@@ -195,7 +195,7 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
 | Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>`; `scribe entry supersede <older> --by <newer> --author <name> --reason <text>` | none |
 | A tag | `scribe tag add <name> --author <name> --description <text> [--alias <a>]… [--stale-after-days <n>]`; `scribe tag update <name> --author <name> [--description <text>] [--add-alias <a>]… [--remove-alias <a>]… [--stale-after-days <n>]` | none |
-| A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal update <p-id> --author <name> --reason <text>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
+| A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
 
 `entry list --current-project` filters to the working directory’s discovered project using the same discovery as SessionStart; it conflicts with `--project` and refuses when the working directory cannot be read. Startup reads global and current-project preferences before the brief, so a brief read error does not hide preferences.
@@ -2782,7 +2782,8 @@ Config and store tags share routing, with source and author in `tag list`.
 The store writes **format 5**, superseding this design's format-4 sketch:
 the workspace guide requires a version bump for nullable agent citations,
 the new provenance variant and additional metadata. Entry retirement
-reasons and proposal updaters are retained; tag updaters are retained too.
+reasons and proposal updaters are retained; tag updaters are retained too. `proposal update`
+was later removed in maintenance mode (ORB-38974, 2026-12-19).
 `entry add` of a statement an active entry of the same tag and project
 already covers writes nothing and exits 1. Plain text and `--json` name
 the existing id, and `--json` carries the stable code `already_covered`

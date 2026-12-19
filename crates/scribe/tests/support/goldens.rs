@@ -48,7 +48,6 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("group-list", &["group", "list", "--help"]),
     ("proposal", &["proposal", "--help"]),
     ("proposal-add", &["proposal", "add", "--help"]),
-    ("proposal-update", &["proposal", "update", "--help"]),
     ("proposal-settle", &["proposal", "settle", "--help"]),
     ("proposal-list", &["proposal", "list", "--help"]),
     ("proposal-show", &["proposal", "show", "--help"]),

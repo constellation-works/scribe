@@ -334,25 +334,6 @@ fn proposals_update_settle_and_replay_with_agent_authorship() {
         .stdout,
     );
     assert_eq!(payload["author"]["kind"], "agent");
-    let updated = json(
-        &fx.check(
-            Cli(&[
-                "proposal",
-                "update",
-                "p-1",
-                "--author",
-                "opus",
-                "--reason",
-                "better explanation",
-                "--json",
-            ]),
-            Success,
-        )
-        .stdout,
-    );
-    assert_eq!(updated["reason"], "better explanation");
-    assert_eq!(updated["author"]["name"], "opus");
-    assert_eq!(updated["updated_by"]["name"], "opus");
     let args = [
         "proposal",
         "settle",
@@ -521,7 +502,6 @@ fn all_agent_verbs_require_author_and_ambiguous_prefixes_exit_two() {
             "--reason",
             "old",
         ],
-        vec!["proposal", "update", "p-1", "--reason", "new"],
         vec!["proposal", "settle", "p-1", "--approve"],
     ] {
         assert_eq!(

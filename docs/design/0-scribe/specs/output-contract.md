@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-12
+updated_date: 2026-12-19
 last_validated: 2026-11-29
 ---
 
@@ -584,7 +584,7 @@ kept (2_design.md, Codex integration).
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
 retire`, `entry supersede`, `entry pickup` (format 8; prints the entry it noted),
 `entry answer`, `entry close`, `tag add`, `tag update`, `proposal add`,
-`proposal update`, `proposal settle`, `session activate` and `session
+`proposal settle`, `session activate` and `session
 deactivate` print the record they wrote in its `show` shape (`--json`: the
 record object). `entry supersede` prints the superseded entry in its `show`
 shape when it applies directly, and a `proposal` in the proposal-list item

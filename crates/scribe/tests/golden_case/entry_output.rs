@@ -74,8 +74,11 @@ fn agent_write_shapes_match_goldens() {
             "proposal-write",
             vec![
                 "proposal",
-                "update",
-                "p-1",
+                "add",
+                "--kind",
+                "stale",
+                "--older",
+                "notes-1",
                 "--author",
                 "opus",
                 "--reason",

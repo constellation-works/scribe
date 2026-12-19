@@ -161,7 +161,7 @@ Don't act on an item unless the human asks.
   lookup as missing evidence. Piped output and the brief use a stable `s-<n>` or a unique prefix; JSON gives the full provider id for citations.
 - Write under your own `--author <name>` (your crew or model name).
   Attribute agent notes to their authors. Any agent may add, update or retire
-  an agent note, add or update a tag, and open, update or settle an agent
+  an agent note, add or update a tag, and open or settle an agent
   proposal. The record keeps who changed it.
 - Do not write under the human's name. Scribe refuses these reserved
   `--author` names on agent writes: `user`, the human's name as stores before

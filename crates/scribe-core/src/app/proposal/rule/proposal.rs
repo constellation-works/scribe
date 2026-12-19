@@ -100,8 +100,6 @@ impl CandidateEntry for Proposal {
 /// Direct proposal change requested by an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProposalChange {
-    /// Replace the reason of an open agent proposal.
-    Update,
     /// Apply the proposal to an agent entry.
     Approve,
     /// Reject a proposal about an agent entry.

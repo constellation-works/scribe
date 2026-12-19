@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-17
+updated_date: 2026-12-19
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -78,13 +78,12 @@ scribe tag add notes --author opus --description 'Agent notes'
 scribe tag update notes --author opus --add-alias note
 ```
 
-List, open, update, and settle proposals:
+List, open, and settle proposals:
 
 ```sh
 scribe proposal list --state open --author-kind scribe
 scribe proposal list --entry <id> --since 2026-11-01
 scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus
-scribe proposal update <id> --author opus --reason 'New evidence'
 scribe proposal settle <id> --approve --author opus
 scribe proposal settle <id> --reject --author opus --session <id> --instruction '<their words>'
 ```

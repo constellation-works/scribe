@@ -4,7 +4,6 @@ Usage: scribe proposal [OPTIONS] <COMMAND>
 
 Commands:
   add     Open a proposal, including against an entry of the user's
-  update  Update the reason of an open agent proposal
   settle  Approve or reject a proposal or candidate
   list    List proposals, newest first
   show    Show one proposal in full: a claim's context, subject and quote

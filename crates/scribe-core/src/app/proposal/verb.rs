@@ -134,84 +134,83 @@ impl ProposalVerbs for Store {
         check_agent_author(&author)?;
         required_reason(reason)?;
         self.write(|tx| {
-        let older = tx.entries().resolve(older)?;
-        let newer = newer.map(|id| tx.entries().resolve(id)).transpose()?;
-        if kind == ProposalKind::Candidate || (kind == ProposalKind::Supersedes) != newer.is_some()
-        {
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "supersedes requires --newer; stale forbids it",
-            ));
-        }
-        if newer.as_ref().is_some_and(|entry| entry.id == older.id) {
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "older and newer must differ",
-            ));
-        }
-        if older.status != EntryStatus::Active
-            || newer
-                .as_ref()
-                .is_some_and(|entry| entry.status != EntryStatus::Active)
-        {
-            return Err(refusal(
-                WriteRefusal::EntryNotActive,
-                "proposal entries must be active",
-            ));
-        }
-        let mut proposals = tx.proposals().all()?;
-        let newer = newer.map(|entry| entry.id);
-        if let Some(other_proposal) = proposals
-            .iter()
-            .find(|proposal| {
-                proposal.kind == kind && proposal.older == older.id && proposal.newer == newer
-            })
-        {
-            if other_proposal.state == ProposalState::Open
-                && other_proposal.reason == redactor.mask(reason)
-                && other_proposal.author == Author::agent(author.clone())
+            let older = tx.entries().resolve(older)?;
+            let newer = newer.map(|id| tx.entries().resolve(id)).transpose()?;
+            if kind == ProposalKind::Candidate
+                || (kind == ProposalKind::Supersedes) != newer.is_some()
             {
-                return Ok((other_proposal.clone(), false));
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "supersedes requires --newer; stale forbids it",
+                ));
             }
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "a proposal already covers these entries; use proposal update on an open agent proposal",
-            ));
-        }
-        let count = proposals
-            .iter()
-            .map(|proposal| proposal.id.number())
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| refusal(WriteRefusal::ProposalInvalid, "proposal ids exhausted"))?;
-        let id: ProposalId = format!("p-{count}")
-            .parse()
-            .map_err(|error: crate::ProposalError| {
-                refusal(WriteRefusal::ProposalInvalid, error.to_string())
-            })?;
-        let proposal = Proposal {
-            id,
-            kind,
-            older: older.id,
-            newer,
-            reason: redactor.mask(reason),
-            quotes: Vec::new(),
-            state: ProposalState::Open,
-            opened_at: now,
-            settled_at: None,
-            settled_by: None,
-            author: Author::agent(author),
-            updated_by: None,
-            settled_author: None,
-            closed_reason: None,
-            instruction: None,
-            candidate: None,
-        };
-        proposals.push(proposal.clone());
-        tx.proposals().put_all(&proposals)?;
-        Ok((proposal, true))
-            })
+            if newer.as_ref().is_some_and(|entry| entry.id == older.id) {
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "older and newer must differ",
+                ));
+            }
+            if older.status != EntryStatus::Active
+                || newer
+                    .as_ref()
+                    .is_some_and(|entry| entry.status != EntryStatus::Active)
+            {
+                return Err(refusal(
+                    WriteRefusal::EntryNotActive,
+                    "proposal entries must be active",
+                ));
+            }
+            let mut proposals = tx.proposals().all()?;
+            let newer = newer.map(|entry| entry.id);
+            if let Some(other_proposal) = proposals.iter().find(|proposal| {
+                proposal.kind == kind && proposal.older == older.id && proposal.newer == newer
+            }) {
+                if other_proposal.state == ProposalState::Open
+                    && other_proposal.reason == redactor.mask(reason)
+                    && other_proposal.author == Author::agent(author.clone())
+                {
+                    return Ok((other_proposal.clone(), false));
+                }
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "a proposal already covers these entries",
+                ));
+            }
+            let count = proposals
+                .iter()
+                .map(|proposal| proposal.id.number())
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| refusal(WriteRefusal::ProposalInvalid, "proposal ids exhausted"))?;
+            let id: ProposalId =
+                format!("p-{count}")
+                    .parse()
+                    .map_err(|error: crate::ProposalError| {
+                        refusal(WriteRefusal::ProposalInvalid, error.to_string())
+                    })?;
+            let proposal = Proposal {
+                id,
+                kind,
+                older: older.id,
+                newer,
+                reason: redactor.mask(reason),
+                quotes: Vec::new(),
+                state: ProposalState::Open,
+                opened_at: now,
+                settled_at: None,
+                settled_by: None,
+                author: Author::agent(author),
+                updated_by: None,
+                settled_author: None,
+                closed_reason: None,
+                instruction: None,
+                candidate: None,
+            };
+            proposals.push(proposal.clone());
+            tx.proposals().put_all(&proposals)?;
+            Ok((proposal, true))
+        })
     }
 
     fn change_agent_proposal(
@@ -237,8 +236,7 @@ impl ProposalVerbs for Store {
         let index = tx.proposals().position(id, &ids)?;
         let proposal = &mut proposals[index];
         if proposal.kind == ProposalKind::Candidate {
-            let Some(instructed) = instruction.filter(|_| change != crate::ProposalChange::Update)
-            else {
+            let Some(instructed) = instruction else {
                 // Without an instruction the refusal reads as it always has.
                 return Err(refusal(
                     WriteRefusal::UserOnly,
@@ -267,7 +265,6 @@ impl ProposalVerbs for Store {
         let before = proposal.clone();
         let reason_changed = reason.is_some_and(|reason| redactor.mask(reason) != proposal.reason);
         let mut changed_entry = None;
-        if change != crate::ProposalChange::Update {
             let approve = change == crate::ProposalChange::Approve;
             let mut older = tx.entries().get(&proposal.older)?;
             if older.author.kind != AuthorKind::Agent {
@@ -326,24 +323,6 @@ impl ProposalVerbs for Store {
             proposal.settled_at = Some(now);
             proposal.settled_by = None;
             proposal.settled_author = Some(Author::agent(author));
-        } else {
-            if proposal.state != ProposalState::Open {
-                return Err(refusal(
-                    WriteRefusal::ProposalSettled,
-                    "only open proposals can be updated",
-                ));
-            }
-            if proposal.author.kind != AuthorKind::Agent {
-                return Err(refusal(
-                    WriteRefusal::ProposalNotAgent,
-                    "only agent-opened proposals can be updated",
-                ));
-            }
-            // Preserve the creator while recording who revised the reason.
-            if reason_changed {
-                proposal.updated_by = Some(Author::agent(author));
-            }
-        }
         if let Some(reason) = reason {
             proposal.reason = redactor.mask(reason);
         }

@@ -2,7 +2,7 @@
 //! 2_design.md §11), and the settling verbs `approve`, `reject`, `retire`
 //! and `forget` behind them.
 //!
-//! `list` and `show` read only; `add`, `update` and `settle` are audited
+//! `list` and `show` read only; `add` and `settle` are audited
 //! agent writes. The consistency scan opens, repairs and closes proposals
 //! through the functions below.
 
@@ -13,7 +13,6 @@ mod settle;
 mod supersede;
 #[cfg(test)]
 mod tests;
-mod update;
 mod verb;
 
 use crate::app::entry::Settled;
@@ -62,15 +61,6 @@ pub enum Command<'i> {
         /// User instruction, if supplied.
         instruction: crate::app::entry::Instruction<'i>,
     },
-    /// `proposal update`.
-    Update {
-        /// The proposal: an id or unique prefix.
-        id: String,
-        /// The replacement reason.
-        reason: String,
-        /// The agent updating it.
-        author: AuthorName,
-    },
     /// `proposal settle`.
     Settle(ProposalSettleInput<'i>),
 }
@@ -92,10 +82,6 @@ impl Command<'_> {
                 command: "entry supersede",
                 mode: crate::runtime::audit::Mode::Items,
             }),
-            Self::Update { .. } => Some(AuditMeta {
-                command: "proposal update",
-                mode: crate::runtime::audit::Mode::Items,
-            }),
             Self::Settle(_) => Some(AuditMeta {
                 command: "proposal settle",
                 mode: crate::runtime::audit::Mode::Items,
@@ -115,10 +101,6 @@ impl Command<'_> {
             },
             Self::Supersede { id, author, .. } => AuditSubject {
                 target: crate::app::entry::resolved_id(ctx, id),
-                author: Some(author.as_str().to_owned()),
-            },
-            Self::Update { id, author, .. } => AuditSubject {
-                target: resolved_id(ctx, id),
                 author: Some(author.as_str().to_owned()),
             },
             Self::Settle(input) => AuditSubject {
@@ -245,7 +227,6 @@ pub(crate) fn run<E: PortError>(
             return supersede::supersede(ctx, &id, &by, &reason, author, &instruction)
                 .map_err(Error::Write);
         }
-        Command::Update { id, reason, author } => update::update(ctx, &id, &reason, author)?,
         Command::Settle(input) => settle::settle(ctx, input)?,
     };
     Ok(Outcome::Written(Box::new(proposal), changed))
