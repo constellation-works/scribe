@@ -224,8 +224,9 @@ impl<'s, A: Access> Memory<'s, A> {
         Err(refusal(WriteRefusal::RevisionNotFound, message))
     }
 
-    /// What the session pass reads before its model call: the `now` items
-    /// and `session`'s pending candidates. Reads only.
+    /// What the session pass reads before its model call: the open `now`
+    /// items whose source sessions `sources` admits, and `session`'s pending
+    /// candidates. Reads only.
     ///
     /// # Errors
     ///
@@ -233,6 +234,7 @@ impl<'s, A: Access> Memory<'s, A> {
     pub fn context(
         &self,
         session: &SessionId,
+        sources: impl Fn(&[SessionId]) -> bool,
     ) -> Result<(Vec<MemoryContext>, Vec<PendingContext>)> {
         let read = self.read_context();
         if !read.root_exists()? {
@@ -247,6 +249,7 @@ impl<'s, A: Access> Memory<'s, A> {
                     item.closed.is_none()
                         && (item.sources.is_empty()
                             || item.sources.iter().any(|id| !forgotten.contains_key(id)))
+                        && sources(&item.sources)
                 })
                 .map(|item| MemoryContext {
                     stem: item.stem.to_string(),

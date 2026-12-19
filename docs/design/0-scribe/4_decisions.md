@@ -7653,7 +7653,11 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   through its own provider, since they quote the user's words. `scribe entry
   add` stamps `cli`, so a `cli` entry counts as its own provider's when it has
   `session:` references and every one names a session of that provider; one
-  that names no session, or a session of another provider, is left out.
+  that names no session, or a session of another provider, is left out. The
+  topics and terms offered for reuse come only from its provider's session
+  records, and the open `now` items listed only from items whose every source
+  session is its provider's, since terms are phrases the user coined
+  ([ORB-38052]).
 - The automatic pass skips sessions whose provider has no crew; they stay due
   and run once it is set. `remaining` counts only the due ones, found by the
   same tail probe as any other session, apart from the crewed sessions' probe
@@ -7691,9 +7695,10 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - Group summaries, the portrait and the weekly memory refresh do not run while
   bound; keep the `scribe-memory-refresh` routine disabled. (Superseded for
   memory refresh by the 2026-12-19 amendment below.)
-- A window's request still carries linked sessions' titles and summaries, the
-  store's topic and term names and the titles of open `now` memory items,
+- A window's request still carries linked sessions' titles and summaries,
   which are model-derived and may come from another provider's sessions.
+- A bound window does not list another provider's `now` items, so its model
+  cannot close them and may add a second item for the same plan.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.

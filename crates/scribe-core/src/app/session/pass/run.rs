@@ -193,27 +193,32 @@ pub struct PassReport {
     pub memory_targets: Vec<String>,
 }
 
-/// The store's topics and terms, offered to the model for reuse, and its
-/// records, for a linked session's context.
+/// The store's records: their topics and terms, offered to the model for
+/// reuse, and a linked session's context.
 struct Known<'a> {
-    topics: Vec<String>,
-    terms: Vec<String>,
     records: &'a [SessionRecord],
 }
 
 impl<'a> Known<'a> {
     fn new(records: &'a [SessionRecord]) -> Self {
+        Self { records }
+    }
+
+    /// The topics and terms of the records `provider` wrote, or of every
+    /// record when it is `None`.
+    fn vocabulary(&self, provider: Option<Provider>) -> (BTreeSet<String>, BTreeSet<String>) {
         let mut topics: BTreeSet<String> = BTreeSet::new();
         let mut terms: BTreeSet<String> = BTreeSet::new();
-        for record in records {
+        for record in self.records.iter().filter(|record| {
+            provider.is_none_or(|provider| record.provider.as_str() == provider.as_str())
+        }) {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
             terms.extend(record.terms.iter().map(|term| term.term.clone()));
         }
-        Self {
-            topics: topics.into_iter().take(MAX_LISTED).collect(),
-            terms: terms.into_iter().take(MAX_LISTED).collect(),
-            records,
-        }
+        (
+            topics.into_iter().take(MAX_LISTED).collect(),
+            terms.into_iter().take(MAX_LISTED).collect(),
+        )
     }
 }
 
@@ -262,8 +267,9 @@ struct Job<'a, E> {
     catalog_project: Option<Project>,
     /// Bound to the transcript's provider: the capture exclusions keep only
     /// entries and candidates recorded through this session's provider (and
-    /// CLI entries naming only its sessions), so no
-    /// other provider's quoted words reach this window's model.
+    /// CLI entries naming only its sessions), and the reused topics, terms
+    /// and open `now` items only its sessions', so no other provider's
+    /// words reach this window's model.
     provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
@@ -327,8 +333,10 @@ impl<E: PortError> Job<'_, E> {
             }
         }
         let linked = pass::linked_context(&links, known.records);
-        let mut topics: BTreeSet<_> = known.topics.iter().cloned().collect();
-        let mut terms: BTreeSet<_> = known.terms.iter().cloned().collect();
+        // Bound, the reused topics and terms come only from this provider's
+        // records: terms are the user's own phrases.
+        let (mut topics, mut terms) =
+            known.vocabulary(self.provider_bound.then_some(self.provider));
         if let Some(record) = previous {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
             terms.extend(record.terms.iter().map(|term| term.term.clone()));
@@ -420,16 +428,26 @@ impl<E: PortError> Job<'_, E> {
         {
             request.candidate_limit = 0;
         }
-        let (entries, proposals) = if self.provider_bound {
-            let own = self.provider.as_str();
-            let control = self
-                .ctx
+        // Bound, a session is this provider's only when its stored switch
+        // names the provider; an unknown session is no provider's.
+        let control = if self.provider_bound {
+            self.ctx
                 .store
                 .read()
                 .sessions()
                 .loaded()
                 .map_err(|err| PassError::new(err.code(), err.to_string()))?
-                .control;
+                .control
+        } else {
+            crate::ControlState::default()
+        };
+        let own_session = |id: &SessionId| {
+            control
+                .get(id)
+                .is_some_and(|switch| switch.provider == self.provider)
+        };
+        let (entries, proposals) = if self.provider_bound {
+            let own = self.provider.as_str();
             // `scribe entry add` stamps `cli`, so a hand-recorded entry
             // belongs to the provider of the sessions it names, and to none
             // when it names no session or any session of another provider.
@@ -445,11 +463,7 @@ impl<E: PortError> Job<'_, E> {
                             .target()
                             .parse::<SessionId>()
                             .ok()
-                            .is_some_and(|id| {
-                                control
-                                    .get(&id)
-                                    .is_some_and(|switch| switch.provider == self.provider)
-                            })
+                            .is_some_and(|id| own_session(&id))
                     })
             };
             (
@@ -479,13 +493,16 @@ impl<E: PortError> Job<'_, E> {
         request.write_exclusions = pass::write_exclusions(&entries, &project, &request);
         // Memory (2_design.md §15.5): only from a session switched on,
         // as every pass's is, within the invocation's slots; the signal
-        // (§15.6) is asked of every window.
+        // (§15.6) is asked of every window. Bound, the open `now` items
+        // listed are those whose every source session is this provider's.
         let (memory_now, memory_pending) = self
             .ctx
             .store
             .read()
             .memory()
-            .context(self.id)
+            .context(self.id, |sources| {
+                !self.provider_bound || (!sources.is_empty() && sources.iter().all(own_session))
+            })
             .map_err(|err| PassError::new(err.code(), err.to_string()))?;
         request.memory = true;
         request.memory_limit = self.memory.slots;

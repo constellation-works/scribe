@@ -1292,7 +1292,11 @@ fn claude_said(fixture: &Fixture, id: &str, said: &str) {
 #[test]
 fn a_bound_window_carries_no_words_recorded_through_another_provider() {
     const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    const IDEA: &str = "What if we sharded widget-0 storage by month?";
+    const IDEA: &str = "What if we sharded widget-0 storage by month from 2027-01-04?";
+    // The Claude Code record's own topic, coined term and open `now` title.
+    const TOPIC: &str = "monthly-shards";
+    const TERM: &str = "sharded";
+    const NOW: &str = "Shard widget storage by month";
     let fixture = Fixture::new();
     small_windows(&fixture);
     let path = fixture.root().join("config.toml");
@@ -1313,11 +1317,20 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
             "context": concat!("The user and the agent were planning widget storage. ",
                 "The user suggested sharding it by month."),
             "subject": "widget storage", "outcome": "open"}]);
+            answer["topics"] = json!([TOPIC]);
+            answer["terms"] = json!([{"term": TERM, "said": IDEA, "message": "c-u00"}]);
+            answer["memory"] = json!([{"kind": "now", "title": NOW,
+                "text": "The user may shard widget storage by month.", "quote": IDEA,
+                "message": "c-u00", "date": "2027-01-04", "now_kind": "plan", "update": null,
+                "completes": null, "owner": "user"}]);
+            answer["signal"] = json!(2);
             Reply::Answer(answer, 4_000)
         },
     );
     let listed = fixture.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(listed["entries"][0]["quote"], IDEA, "{listed}");
+    let memory = fixture.check(Cli(&["memory", "show", "--json"]), Json);
+    assert_eq!(memory["now"][0]["title"], NOW, "{memory}");
     // A Codex session in the same project raises a similar idea.
     let mut codex = Codex::new(&fixture);
     codex.rows[0]["payload"]["cwd"] = json!("/synthetic");
@@ -1343,14 +1356,36 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
             json!({"sessions": [ID]}),
         );
         assert_eq!(prepare["needs_model"], true, "{prepare}");
-        prepare["window_request"].to_string()
+        prepare["window_request"].clone()
     };
     // Unbound, the Codex window lists the recorded idea so the model leaves
-    // it out; bound, the Claude session's words never reach the Codex crew.
+    // it out, and reuses the store's topics, terms and open `now` titles;
+    // bound, none of the Claude session's words reach the Codex crew.
     let mut unbound = config.clone();
     unbound["session_provider_only"] = json!(false);
-    assert!(window(&unbound).contains(IDEA));
-    assert!(!window(&config).contains(IDEA));
+    let listed = |request: &Value, field: &str, key: Option<&str>| -> Vec<String> {
+        request[field]
+            .as_array()
+            .unwrap_or_else(|| panic!("{field}: {request}"))
+            .iter()
+            .map(|item| key.map_or(item, |key| &item[key]))
+            .map(|item| item.as_str().unwrap().to_owned())
+            .collect()
+    };
+    for (request, bound) in [(window(&unbound), false), (window(&config), true)] {
+        assert_eq!(!request.to_string().contains(IDEA), bound, "{request}");
+        for (field, key, shared) in [
+            ("topics", None, TOPIC),
+            ("terms", None, TERM),
+            ("memory_now", Some("title"), NOW),
+        ] {
+            assert_eq!(
+                !listed(&request, field, key).contains(&shared.to_owned()),
+                bound,
+                "{field}: {request}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1421,28 +1456,52 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
     history(&fixture, ID, "s", 6);
     let own = format!("session:{ID}");
     let other = format!("session:{CLAUDE}");
+    // Each note is added without `--provider`, so the CLI defaults to Claude
+    // Code; `from_codex` runs it inside the Codex session. Neither decides
+    // which window sees it: only the providers of the sessions it names.
+    // (marker, related, from_codex, in the Codex window, in the Claude window)
     let cases = [
-        ("codexcompanion", vec![own.as_str()], true),
+        ("codexcompanion", vec![own.as_str()], false, true, false),
         (
             "non_session_companion",
             vec![own.as_str(), "task:ORB-1"],
+            false,
             true,
+            false,
         ),
-        ("claudecompanion", vec![other.as_str()], false),
-        ("untiedcompanion", vec![], false),
-        ("mixedcompanion", vec![own.as_str(), other.as_str()], false),
+        ("claudecompanion", vec![other.as_str()], false, false, true),
+        ("untiedcompanion", vec![], false, false, false),
+        (
+            "mixedcompanion",
+            vec![own.as_str(), other.as_str()],
+            false,
+            false,
+            false,
+        ),
         (
             "unknowncompanion",
             vec![own.as_str(), "session:unknown-session"],
+            false,
+            false,
             false,
         ),
         (
             "invalidcompanion",
             vec![own.as_str(), "session:other/source"],
             false,
+            false,
+            false,
         ),
+        (
+            "codexcallercompanion",
+            vec![own.as_str()],
+            true,
+            true,
+            false,
+        ),
+        ("codexcalleruntied", vec![], true, false, false),
     ];
-    for (marker, related, _) in &cases {
+    for (marker, related, from_codex, _, _) in &cases {
         let content = format!("Decision 0: keep widget-0 compact, per the {marker} rule.");
         let mut args = vec![
             "entry",
@@ -1458,34 +1517,43 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
             args.extend(["--related", reference]);
         }
         args.push(&content);
-        fixture.check(Cli(&args), Success);
+        if *from_codex {
+            fixture.check(with_env(&args, "CODEX_THREAD_ID", ID), Success);
+        } else {
+            fixture.check(Cli(&args), Success);
+        }
     }
-    let window = |config: &Value| {
+    let window = |config: &Value, session: &str| {
         let prepare = tool(
             &fixture,
             config,
             "session-pass-prepare",
-            json!({"sessions": [ID]}),
+            json!({"sessions": [session]}),
         );
         assert_eq!(prepare["needs_model"], true, "{prepare}");
         prepare["window_request"].clone()
     };
-    // Unbound, the window lists every recorded entry so the model leaves
+    // Unbound, each window lists every recorded entry so the model leaves
     // them out.
     let mut unbound = bound(&fixture);
     unbound["session_provider_only"] = json!(false);
-    let all = window(&unbound);
-    let bound_window = window(&bound(&fixture));
-    for field in ["write_exclusions", "candidate_exclusions"] {
-        let unbound_list = all[field].to_string();
-        let bound_list = bound_window[field].to_string();
-        for (marker, _, expected) in &cases {
-            assert!(unbound_list.contains(marker), "{field}: {marker}: {all}");
-            assert_eq!(
-                bound_list.contains(marker),
-                *expected,
-                "{field}: {marker}: {bound_window}"
-            );
+    // The write exclusions keep the window's project's entries, `home`, so
+    // the Claude Code session (project `synthetic`) is checked on the other.
+    let both = ["write_exclusions", "candidate_exclusions"];
+    for (session, codex, fields) in [(ID, true, &both[..]), (CLAUDE, false, &both[1..])] {
+        let all = window(&unbound, session);
+        let bound_window = window(&bound(&fixture), session);
+        for field in fields {
+            let unbound_list = all[field].to_string();
+            let bound_list = bound_window[field].to_string();
+            for (marker, _, _, in_codex, in_claude) in &cases {
+                assert!(unbound_list.contains(marker), "{field}: {marker}: {all}");
+                assert_eq!(
+                    bound_list.contains(marker),
+                    if codex { *in_codex } else { *in_claude },
+                    "{session}: {field}: {marker}: {bound_window}"
+                );
+            }
         }
     }
 }

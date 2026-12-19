@@ -1727,7 +1727,9 @@ true:
 - The pass basis carries `provider_bound: true` (sealed); the window's
   `candidate_exclusions` and `write_exclusions` hold only entries and
   candidates recorded through the window's provider, plus `cli` entries whose
-  `session:` references all name sessions of that provider.
+  `session:` references all name sessions of that provider. Its `topics` and
+  `terms` come only from that provider's session records, and `memory_now`
+  lists only open items whose every source session is that provider's.
 - `scribe.session-pass-failover` returns `retry` `false` and `crew` `null`.
 - `scribe.session-pass-apply` refuses as `invalid_input`, before writing, an
   answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is

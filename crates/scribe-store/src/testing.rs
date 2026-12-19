@@ -576,7 +576,7 @@ impl StoreTestInternals for Store {
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)> {
-        self.read().memory().context(session)
+        self.read().memory().context(session, |_| true)
     }
 
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {

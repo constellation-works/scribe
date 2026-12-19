@@ -2220,6 +2220,10 @@ window apart. While it is on:
   `cli` entries whose `session:` references all name that provider's
   sessions; the store's lexical duplicate check still sees every entry, so
   the cost is an occasional reworded duplicate across providers;
+- the topics and terms the window offers for reuse come only from that
+  provider's session records, and the open `now` memory items it lists only
+  from items whose every source session is that provider's ([ORB-38052]), so
+  a bound window's model cannot close another provider's `now` item;
 - the automatic pass skips the sessions of a provider with no crew: they stay
   due, count as `remaining` once due (not while caught up), record no failure
   and hold back no other session, and run once the crew is set. A named session or a catalog of such
@@ -2239,10 +2243,10 @@ provider without checking which provider it is, so a crew remapped in Orbit to
 another provider still runs until Orbit checks it ([ORB-37945]). An older
 `scribe` binary ignores the setting and routes by the unbound crew settings:
 upgrade the binary before the plugin. A window's request still carries the
-titles and summaries of linked sessions, the store's topic and term names and
-the titles of open `now` memory items, which are model-derived and may come
-from another provider's sessions; no other session's transcript text or
-recorded statement is sent. `false` restores the unbound routing below.
+titles and summaries of linked sessions, which are model-derived and may come
+from another provider's sessions; no other session's transcript text,
+recorded statement, topic, term or `now` title is sent. `false` restores the
+unbound routing below.
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
