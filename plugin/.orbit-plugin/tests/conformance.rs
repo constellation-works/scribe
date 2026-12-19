@@ -869,6 +869,26 @@ pub fn manifest_tool_names() -> Vec<String> {
         .collect()
 }
 
+/// Each shipped package's `spec.config.defaults`, keyed by its directory, as
+/// the plugin call's `context.config` carries them. Both turn
+/// `session_provider_only` on.
+pub fn shipped_config_defaults() -> Vec<(&'static str, serde_json::Value)> {
+    ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"]
+        .into_iter()
+        .map(|package| {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(package)
+                .join("plugin.yaml");
+            let text = std::fs::read_to_string(&path).expect("read plugin.yaml");
+            let manifest: Value = yaml_serde::from_str(&text).expect("plugin.yaml is YAML");
+            let defaults = serde_json::to_value(&manifest["spec"]["config"]["defaults"])
+                .expect("the defaults are JSON");
+            (package, defaults)
+        })
+        .collect()
+}
+
 /// The manifest's tool contract as the record `plugin/orbit-tool-sets.yaml`
 /// keeps it per version, from the manifest, a schema reader and the tools each
 /// definition calls. `tools` holds the declared names (bare; the calls carry

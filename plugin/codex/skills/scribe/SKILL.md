@@ -43,9 +43,9 @@ requires an explicit provider. Set `--provider codex` for Codex transcripts or
 transcript-only.
 
 Scribe itself starts no model. Orbit runs session pass and catalog
-activities on the transcript provider's configured crew by default. The
-default provider binding refuses the mixed-session group close, memory refresh
-and portrait jobs; their availability and manual paths differ.
+activities on the transcript provider's configured crew by default. That
+provider binding leaves memory refresh running either way; the mixed-session
+portrait job is refused.
 
 See [capture controls](references/capture-controls.md#hook-status-and-model-work)
 for the Orbit jobs. List, show and search share the same store without a model

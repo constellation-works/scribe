@@ -19,10 +19,9 @@ for `scribe memory show`.
   this session: `scribe memory ack <id> --session <this session id>
   --author <name>`.
 - **Milestones.** Raise one only when the conversation goes there.
-- **The profile.** The weekly `scribe-memory-refresh` Orbit job refuses with
-  `not_configured` under the shipped `session_provider_only = true` default,
-  because it combines sessions. When binding is disabled, the job uses
-  `profile_refresh_crew` (default `haiku`).
+- **The profile.** The weekly `scribe-memory-refresh` Orbit job uses
+  `profile_refresh_crew` (default `haiku`) whether `session_provider_only` is
+  true or false: provider binding does not apply to it.
 
   An interactive refresh can use
   `scribe memory prepare --json` and `scribe memory apply` with a supplied

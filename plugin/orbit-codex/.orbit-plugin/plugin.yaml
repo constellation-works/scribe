@@ -49,10 +49,11 @@ spec:
       # empty nor made up (4_decisions.md).
       # Bind each session window's model calls (distill, header,
       # correction) to the crew set below for the provider that wrote its
-      # transcript, as the store records it: no alternate crew, and the
-      # tools whose request mixes sessions (group close, portrait, memory
-      # refresh) refuse. Orbit resolves the crew name; keep each crew on its
-      # provider. false uses the crew settings after these.
+      # transcript, as the store records it: no alternate crew. Memory
+      # refresh runs as when it is false; the portrait, whose request mixes
+      # sessions, refuses. Orbit resolves
+      # the crew name; keep each crew on its provider. false uses the crew
+      # settings after these.
       session_provider_only: true
       session_claude_code_crew: haiku
       session_codex_crew: luna

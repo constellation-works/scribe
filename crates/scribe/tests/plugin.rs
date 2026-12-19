@@ -341,30 +341,62 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
 }
 
 #[test]
-fn bound_mixed_source_prepares_refuse_and_model_free_tools_still_run() {
+fn the_provider_binding_refuses_only_the_portrait_prepare() {
+    // The binding gates session distillation (ORB-39042): under each shipped
+    // package's defaults, which turn it on, memory refresh prepares on its
+    // own crew exactly as with the binding off, while the portrait, which
+    // sends several sessions' text to one model, is refused.
     let setup = Setup::new();
-    let mut config = setup.root_config();
-    config["session_provider_only"] = json!(true);
-    let before = support::snapshot(&setup.fx.root());
-    for tool in ["scribe.portrait-prepare", "scribe.memory-refresh-prepare"] {
-        let reply = setup.reply(tool, json!({}), config.clone());
-        assert_eq!(error_code(&reply), "not_configured", "{tool}: {reply}");
-        assert!(reply.get("output").is_none(), "{tool}: {reply}");
-        // A malformed input is still invalid input.
-        let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
-        assert_eq!(error_code(&reply), "invalid_input", "{tool}: {reply}");
+    let root = setup.fx.root();
+    for (package, defaults) in conformance::shipped_config_defaults() {
+        assert_eq!(defaults["session_provider_only"], true, "{package}");
+        let mut config = defaults;
+        config["root"] = json!(root.to_str().unwrap());
+        let mut unbound = config.clone();
+        unbound["session_provider_only"] = json!(false);
+        for (tool, refused) in [
+            ("scribe.portrait-prepare", true),
+            ("scribe.memory-refresh-prepare", false),
+        ] {
+            let before = support::snapshot(&root);
+            let reply = setup.reply(tool, json!({}), config.clone());
+            if refused {
+                assert_eq!(
+                    error_code(&reply),
+                    "not_configured",
+                    "{package} {tool}: {reply}"
+                );
+                assert!(reply.get("output").is_none(), "{package} {tool}: {reply}");
+                assert_eq!(support::snapshot(&root), before, "{package} {tool}");
+            } else {
+                assert_eq!(reply["ok"], true, "{package} {tool}: {reply}");
+                assert_eq!(reply["output"]["nothing_new"], false, "{package} {tool}");
+                assert_eq!(reply["output"]["crew"], "haiku", "{package} {tool}");
+                let off = setup.reply(tool, json!({}), unbound.clone());
+                assert_eq!(reply, off, "{package} {tool}");
+            }
+            // A malformed input is still invalid input.
+            let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
+            assert_eq!(
+                error_code(&reply),
+                "invalid_input",
+                "{package} {tool}: {reply}"
+            );
+        }
+        let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
+        assert_eq!(scan["ok"], true, "{package}: {scan}");
+        let timeout = "cli subprocess exceeded 300s wall-clock timeout";
+        let failover = setup.reply(
+            "scribe.session-pass-failover",
+            json!({"crew": "haiku", "errors": [timeout, null]}),
+            config,
+        );
+        assert_eq!(failover["output"]["retry"], false, "{package}: {failover}");
+        assert!(
+            failover["output"]["crew"].is_null(),
+            "{package}: {failover}"
+        );
     }
-    assert_eq!(support::snapshot(&setup.fx.root()), before);
-    let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
-    assert_eq!(scan["ok"], true, "{scan}");
-    let timeout = "cli subprocess exceeded 300s wall-clock timeout";
-    let failover = setup.reply(
-        "scribe.session-pass-failover",
-        json!({"crew": "haiku", "errors": [timeout, null]}),
-        config,
-    );
-    assert_eq!(failover["output"]["retry"], false, "{failover}");
-    assert!(failover["output"]["crew"].is_null(), "{failover}");
 }
 
 #[test]

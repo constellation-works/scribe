@@ -7662,7 +7662,8 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   non-boolean switch are refused as `not_configured` before any model call.
   Steps that need no model run unchanged.
 - The group close, portrait and memory refresh prepares refuse while bound:
-  no per-provider split of their inputs exists yet.
+  no per-provider split of their inputs exists yet. (Memory refresh no
+  longer does: see the 2026-12-19 amendment below.)
 - An absent setting means off in the binary, so a direct `plugin call` or an
   older plugin's config routes as before; the manifest default turns it on
   for every installed package that upgrades.
@@ -7688,10 +7689,18 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   plugin. The Mac's local package must be replaced by the released one, with
   `session_antigravity_crew` set to its Gemini crew.
 - Group summaries, the portrait and the weekly memory refresh do not run while
-  bound; keep the `scribe-memory-refresh` routine disabled.
+  bound; keep the `scribe-memory-refresh` routine disabled. (Superseded for
+  memory refresh by the 2026-12-19 amendment below.)
 - A window's request still carries linked sessions' titles and summaries, the
   store's topic and term names and the titles of open `now` memory items,
   which are model-derived and may come from another provider's sessions.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.
+- Amended 2026-12-19 ([ORB-39042]): the binding was meant to gate session
+  distillation only, and refusing memory refresh misread that scope; this is
+  the admiral's decision. `scribe.memory-refresh-prepare` is no longer refused
+  while bound: it prepares exactly as it does unbound, on
+  `profile_refresh_crew`, so the `scribe-memory-refresh` routine may run with
+  the binding on. Session windows stay bound to their transcript's provider
+  as decided above. The portrait prepare is unchanged.

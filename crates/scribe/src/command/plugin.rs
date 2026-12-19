@@ -82,9 +82,10 @@ const ROOT_UNSET: &str = "/var/tmp";
 /// tree).
 const TRANSCRIPTS_UNSET: &str = "";
 
-/// The prepare tools whose model request mixes several sessions' text:
-/// refused while transcripts are bound to their provider.
-const MIXED_SOURCE_PREPARES: [&str; 2] = ["memory-refresh-prepare", "portrait-prepare"];
+/// The prepare tools refused while transcripts are bound to their provider:
+/// the portrait's request mixes several sessions' text. Memory refresh runs
+/// either way: the binding gates session distillation only (ORB-39042).
+const MIXED_SOURCE_PREPARES: [&str; 1] = ["portrait-prepare"];
 
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]

@@ -2225,11 +2225,12 @@ window apart. While it is on:
   window that names no provider; one crew named for two providers, or a
   non-boolean switch, refuses every session step; a model-free step names the
   empty crew and is never refused for a missing one;
-- `scribe.portrait-prepare` and
-  `scribe.memory-refresh-prepare` answer `not_configured` before reading the
-  store, since each request carries several sessions' verbatim text to one
-  model. Capture, the catalog switch, the consistency scan and
-  the apply tools run as before.
+- `scribe.portrait-prepare` answers `not_configured` before reading the
+  store, since its request carries several sessions' verbatim text to one
+  model. Capture, the catalog switch, the consistency scan, memory refresh
+  and the apply tools run as before: the binding is meant to gate session
+  distillation, so `scribe.memory-refresh-prepare` prepares exactly as it does
+  unbound, on `profile_refresh_crew` ([ORB-39042]).
 
 Scribe binds crew names only. Orbit resolves an explicit activity crew to a
 provider without checking which provider it is, so a crew remapped in Orbit to

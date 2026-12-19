@@ -108,10 +108,12 @@ unknown or unparseable session id), stays out. The automatic pass skips sessions
 has no crew until one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The
-group close, portrait and memory refresh jobs send several sessions' text to
-one model, so their prepare tools answer `not_configured`; leave the
-`scribe-memory-refresh` routine disabled. Capture, the consistency scan and
-the other model-free tools are unchanged.
+switch does not affect memory refresh, which prepares exactly as it does with
+the switch off, on `profile_refresh_crew`, so the
+`scribe-memory-refresh` routine may run either way. The portrait sends several
+sessions' text to one model, so `scribe.portrait-prepare` answers
+`not_configured`. Capture, the consistency scan and the other model-free tools
+are unchanged.
 
 Scribe binds crew *names*. Orbit resolves a name to a provider and does not
 yet check that the provider matches, so keep each crew on its own provider

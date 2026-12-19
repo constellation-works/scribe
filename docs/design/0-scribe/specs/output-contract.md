@@ -1731,8 +1731,10 @@ true:
   answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is
   not the window's bound crew (blank or missing included), a `header_crew`
   other than it, and a basis without `provider_bound`.
-- `scribe.portrait-prepare` and
-  `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
-  their input (a malformed input is still `invalid_input`).
+- `scribe.portrait-prepare` refuses as `not_configured` after checking its
+  input (a malformed input is still `invalid_input`).
+  `scribe.memory-refresh-prepare` is not refused: the switch is meant to gate
+  session distillation, and it prepares exactly as when the switch is false
+  ([ORB-39042]).
 
 `memory restore <n>` refuses with `profile_edited` when the profile has pending hand edits; refresh first to preserve them. Without pending edits, it writes the selected revision as a new revision when it differs.
