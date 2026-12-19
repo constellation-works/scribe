@@ -627,7 +627,7 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
         ),
         (
             "slash command after a context block",
-            &json!({}),
+            &human,
             format!(
                 "<system-reminder>a</system-reminder><command-name>/x</command-name>\
                  <command-args><agent-message>{selected}</agent-message></command-args>"
