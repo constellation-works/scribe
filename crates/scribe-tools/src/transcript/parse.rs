@@ -61,9 +61,9 @@ const SYNTHETIC: &[&str] = &[
 ];
 
 /// Blocks the harness puts before Daniel's typed words in his own turn: the
-/// page he is viewing, his editor selection or open file, and a reminder. A
-/// leading run of them is cut from the turn before the origin guard reads
-/// it, and none of their text is his.
+/// page he is viewing, his editor selection or open file, and a reminder. On
+/// a line claimed plainly as his, a leading run of them is cut from the turn
+/// before the origin guard reads it, and none of their text is his.
 const CONTEXT_BLOCKS: &[&str] = &[
     "artifact-view-context",
     "ide_selection",
@@ -800,9 +800,12 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
 /// Whether the origin guard (§4.1) refuses a user line. A line is refused
 /// when an origin claim on it refuses it or Claude Code wrote it as a
 /// compaction summary. Otherwise its words are judged as the instruction
-/// check judges a prompt, after any leading [`CONTEXT_BLOCKS`] are cut (the
-/// rest replaces the message's text, so no block's contents count as his):
-/// a slash command's args, a queued message's prompt, or else the rest. A line opening with a
+/// check judges a prompt, after [`after_context`] removes the host's context
+/// blocks (the rest replaces the message's text, so no block's contents count
+/// as his): a slash command's args, a queued message's prompt, or else the
+/// rest. A leading run of blocks is cut only on a line whose claims say
+/// plainly that he typed it ([`origin::OriginClaims::explicitly_plain`]); on
+/// any other line the blocks stay as opening markup. A line opening with a
 /// synthetic tag is not judged by its words: [`user_turn`] drops it. Every
 /// consumer of this parse (quotes, session passes, memory drafts, proposal
 /// candidates) reads the same verdict.
@@ -810,11 +813,14 @@ fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> b
     if message.role != Speaker::User {
         return false;
     }
-    if raw.is_compact_summary.0 || origin::line_refused(line) {
+    let Some(claims) = origin::line_claims(line) else {
+        return true;
+    };
+    if raw.is_compact_summary.0 || claims.claims_agent_originated() {
         return true;
     }
     let text = message.text();
-    let words = after_context(&text);
+    let words = after_context(&text, claims.explicitly_plain());
     if words.len() != text.len() {
         message.blocks = vec![words.to_owned()];
     }
@@ -830,50 +836,65 @@ fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> b
     origin::agent_originated(&[], words)
 }
 
-/// `text` after its leading run of [`CONTEXT_BLOCKS`], trimmed at the start.
-/// A block is cut through the last closing tag of its name, since its contents
-/// (a selection, a page) may hold that tag themselves: words of his after such
-/// a tag are dropped rather than a block's text admitted. Where the cut could
+/// `text`, trimmed at the start, with no host context left in it. With
+/// `cut_leading`, its leading run of [`CONTEXT_BLOCKS`] is cut first. A block
+/// is cut through the last closing tag of its name, since its contents (a
+/// selection, a page) may hold that tag themselves: words of his after such a
+/// tag are dropped rather than a block's text admitted. Where the cut could
 /// have ended inside another block, the line has no words of his (empty): the
-/// cut text holds another context block's tag. So has any line whose remaining
-/// text holds a context closing tag, cut or not: a block after his words is
-/// the host's too. A block with no closing tag is not cut, so the opening
-/// markup refuses the line.
-fn after_context(text: &str) -> &str {
+/// cut text holds another context block's tag. A run that repeats a block's
+/// name around a different block ends that way too.
+///
+/// Text that still opens with a context block (one never closed, or any block
+/// when nothing is cut) is returned as it is, so the opening markup refuses
+/// the line. Otherwise any context tag left in it, opening or closing, leaves
+/// no words of his: a block after his words is the host's, closed or not.
+fn after_context(text: &str, cut_leading: bool) -> &str {
     let mut rest = text.trim_start();
-    'blocks: loop {
-        for name in CONTEXT_BLOCKS {
-            let Some(open) = rest
-                .strip_prefix('<')
-                .and_then(|tail| tail.strip_prefix(name))
-            else {
-                continue;
-            };
-            if !open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()) {
-                continue;
+    if cut_leading {
+        'blocks: loop {
+            for name in CONTEXT_BLOCKS {
+                let Some(open) = opening(rest, name) else {
+                    continue;
+                };
+                let close = format!("</{name}>");
+                let Some(at) = open.rfind(&close) else {
+                    continue;
+                };
+                let inside = &open[..at];
+                if CONTEXT_BLOCKS
+                    .iter()
+                    .filter(|other| *other != name)
+                    .any(|other| {
+                        inside.contains(&format!("<{other}"))
+                            || inside.contains(&format!("</{other}"))
+                    })
+                {
+                    return "";
+                }
+                rest = open[at + close.len()..].trim_start();
+                continue 'blocks;
             }
-            let close = format!("</{name}>");
-            let Some(at) = open.rfind(&close) else {
-                continue;
-            };
-            let inside = &open[..at];
-            if CONTEXT_BLOCKS
-                .iter()
-                .filter(|other| *other != name)
-                .any(|other| {
-                    inside.contains(&format!("<{other}")) || inside.contains(&format!("</{other}"))
-                })
-            {
-                return "";
-            }
-            rest = open[at + close.len()..].trim_start();
-            continue 'blocks;
+            break;
         }
-        let unclosed = CONTEXT_BLOCKS
-            .iter()
-            .any(|name| rest.contains(&format!("</{name}>")));
-        return if unclosed { "" } else { rest };
     }
+    if CONTEXT_BLOCKS
+        .iter()
+        .any(|name| opening(rest, name).is_some())
+    {
+        return rest;
+    }
+    let leftover = CONTEXT_BLOCKS
+        .iter()
+        .any(|name| rest.contains(&format!("<{name}")) || rest.contains(&format!("</{name}>")));
+    if leftover { "" } else { rest }
+}
+
+/// The text after `<name` when `text` opens with that context block's tag.
+fn opening<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.strip_prefix('<')
+        .and_then(|tail| tail.strip_prefix(name))
+        .filter(|open| open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()))
 }
 
 /// Daniel's turn, or `None` when `message` is not one: an assistant line,

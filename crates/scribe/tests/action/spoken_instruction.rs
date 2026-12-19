@@ -457,6 +457,16 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             words.to_owned(),
         ),
         (
+            "context block first, no origin claims",
+            json!({}),
+            format!("<system-reminder>a note</system-reminder>\n{words}"),
+        ),
+        (
+            "selection first, no origin claims",
+            json!({"entrypoint": "claude-vscode"}),
+            format!("<ide_selection>fn main() {{}}</ide_selection>\n{words}"),
+        ),
+        (
             "host block only, claimed human",
             json!({"promptSource": "sdk", "turnOrigin": "human"}),
             format!("<wake reason=\"timer\">{words}</wake>"),
@@ -482,7 +492,12 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
         ),
         (
             "IDE selection",
-            &json!({"entrypoint": "claude-vscode"}),
+            &json!({
+                "entrypoint": "claude-vscode",
+                "promptSource": "sdk",
+                "turnOrigin": "human",
+                "origin": {"kind": "human"}
+            }),
             format!("<ide_selection>fn main() {{}}</ide_selection>\n{words}"),
         ),
         (
@@ -558,7 +573,9 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
     assert!(!entries_of_tag(&fx, "standard"));
 
     // A later block holding an earlier block's closing tag, closed or not,
-    // and a slash command after a context block, admit no host text.
+    // a block name repeated around another block, a context block after his
+    // words, closed or not, and a slash command after a context block admit
+    // no host text.
     for (name, claims, body) in [
         (
             "two blocks",
@@ -578,6 +595,14 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             ),
         ),
         (
+            "block name repeated around another block",
+            &human,
+            format!(
+                "<system-reminder>a</system-reminder><ide_selection>{selected}</ide_selection>\
+                 <system-reminder>c</system-reminder> {words}"
+            ),
+        ),
+        (
             "unclosed later block",
             &human,
             format!(
@@ -589,6 +614,16 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             "context block after his words",
             &human,
             format!("{words}\n<system-reminder>{selected}</system-reminder>"),
+        ),
+        (
+            "unclosed context block after his words",
+            &human,
+            format!("{words}\n<system-reminder>{selected}"),
+        ),
+        (
+            "unclosed context block after his words, no origin claims",
+            &json!({}),
+            format!("{words}\n<ide_selection>{selected}"),
         ),
         (
             "slash command after a context block",

@@ -64,11 +64,7 @@ impl OriginClaims {
         if self.invalid {
             return true;
         }
-        let desktop_plain = self.origin_kinds.iter().any(|key| is_explicitly_plain(key))
-            || self
-                .turn_origins
-                .iter()
-                .any(|text| is_explicitly_plain(text));
+        let desktop_plain = self.explicitly_plain();
         if self.other.iter().any(|text| !is_plain_or_empty(text))
             || self
                 .turn_origins
@@ -89,6 +85,18 @@ impl OriginClaims {
                 !norm.is_empty() && !PLAIN_SOURCES.contains(&norm.as_str())
             }
         })
+    }
+
+    /// Whether a claim says plainly that Daniel typed the turn: a `turnOrigin`
+    /// or `origin.kind` in the plain set. A missing field or bare
+    /// `promptSource` says nothing of the kind.
+    #[must_use]
+    pub fn explicitly_plain(&self) -> bool {
+        self.origin_kinds.iter().any(|key| is_explicitly_plain(key))
+            || self
+                .turn_origins
+                .iter()
+                .any(|text| is_explicitly_plain(text))
     }
 
     /// Whether the claims or `prompt` text mark the turn as agent-originated.
@@ -292,14 +300,13 @@ pub fn prompt_agent_originated(claims: &PromptClaims<'_>, prompt: &str) -> bool 
     origin.is_agent_originated(prompt)
 }
 
-/// Whether the origin claims on one Claude Code line refuse it. A line whose
-/// origin fields do not parse is refused too: its shape is one the guard does
-/// not know.
-pub(crate) fn line_refused(line: &[u8]) -> bool {
-    match serde_json::from_slice::<LineMeta>(line) {
-        Ok(meta) => meta.origin_claims().claims_agent_originated(),
-        Err(_) => true,
-    }
+/// The origin claims on one Claude Code line, or `None` when its origin
+/// fields do not parse: the guard refuses that line, since its shape is one
+/// it does not know.
+pub(crate) fn line_claims(line: &[u8]) -> Option<OriginClaims> {
+    serde_json::from_slice::<LineMeta>(line)
+        .ok()
+        .map(|meta| meta.origin_claims())
 }
 
 /// The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user

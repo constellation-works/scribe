@@ -821,12 +821,19 @@ refused line is not a turn in any of them, and a replay of a refused line
 stays refused. A compaction summary (`isCompactSummary: true`) is the
 model's text and is refused whatever its origin fields say. The desktop app
 and IDEs put context blocks before his typed words (`<artifact-view-context>`,
-`<ide_selection>`, `<ide_opened_file>`, `<system-reminder>`): a leading run of
-them is cut before the guard reads the line (before a slash command's args
-are read too), only the words after them are his turn, and a block's own text
-is never quotable as his. Where a cut could end inside another block, or a
-context closing tag is left anywhere in the line, the line has no words of
-his.
+`<ide_selection>`, `<ide_opened_file>`, `<system-reminder>`). On a line whose
+`turnOrigin` or `origin.kind` is plain, a leading run of them is cut before the
+guard reads the line (before a slash command's args are read too), only the
+words after them are his turn, and a block's own text is never quotable as
+his. A block is cut through the last closing tag of its name. On a line with
+no such claim nothing is cut, so the opening-markup rule keeps a line opening
+with a context block from being his turn. Where a cut could end inside another
+block, the line has no words of his; that includes a run that repeats a
+block's name around a different block (a reminder, a selection, a reminder),
+which fails closed rather than guessing where the blocks end. A line with a
+context tag, opening or closing, left anywhere after his words has no words of
+his either: a block after them is the host's, closed or not. So a turn in
+which he types such a tag himself is lost; he can restate it.
 
 Provenance check (an accident guard, not a security boundary — STD-05 R5):
 before writing, the hook confirms `transcript_path` lies under
