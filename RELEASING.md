@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-13
+updated_date: 2026-12-18
 last_validated: 2026-12-13
 ---
 
@@ -185,12 +185,13 @@ git push origin v<X.Y.Z>
 
 Tags are annotated. Never force-push a release commit or move a tag.
 
-The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. Pull requests, manual `workflow_dispatch` runs and `main` merges never publish a release.
+The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Its publish job runs in the protected `release` environment (see [Release environment](#release-environment)) and waits there after the build: check that the run is for the tag and candidate SHA you pushed, then approve the deployment under **Review deployments**. Wait for that run on the tag to finish green. Pull requests, manual `workflow_dispatch` runs and `main` merges never publish a release.
 
 On an upstream `v*` tag push, the workflow runs all gates before publication:
 
 - Checks released Orbit tool contracts (`released_tool_sets_match_tagged_packages`) and version parity (`scripts/check-release-version.py`).
 - Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
+- Before it downloads or signs anything, refuses a tag whose commit is on neither `agent-main` nor `main` (`git merge-base --is-ancestor` against both fetched branches).
 - Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, the versioned npm archive, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four binaries followed by one `# scribe-release <tag>` line), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all thirteen assets.
 
 A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. The pull-request trigger in [release.yml](.github/workflows/release.yml) filters for packaging and release inputs and does not include ordinary `crates/**` or `Cargo.lock` changes; those changes may first exercise the four-target build matrix on the release tag. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
@@ -335,7 +336,7 @@ Every release publishes one signed checksum list, as Orbit does: `scribe-checksu
 
 - **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
 - **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh`, shipped separately as `npm/scripts/release-signing.pub`, and compiled into `scribe update` from the root file ([release.rs](crates/scribe-core/src/app/update/release.rs)). Keep both checked-in copies byte-identical to the root key.
-- **Private key:** Actions secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` on `constellation-works/scribe`, a PEM private key whose public half is `release-signing.pub`. Only the signing step receives it. Bash passes it to OpenSSL on standard input and removes it from the exported environment before running any child process. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
+- **Private key:** secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` of the `release` environment on `constellation-works/scribe` (never a repository secret), a PEM private key whose public half is `release-signing.pub`. Only the signing step receives it. Bash passes it to OpenSSL on standard input and removes it from the exported environment before running any child process. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
 - **Test override:** `install.sh` and `scribe update` can use
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` with
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` to replace the
@@ -348,14 +349,24 @@ Every release publishes one signed checksum list, as Orbit does: `scribe-checksu
   read the override. It exists for the offline installer harness and
   key-transition drills, never for normal installs.
 
+### Release environment
+
+Only a job in the `release` environment receives the signing key, and only the publish job names it. The environment is a repository setting and its configuration is Daniel's; no task or workflow changes it:
+
+- **Required reviewer:** Daniel, with self-review allowed (he pushes the tag he approves) and administrator bypass off.
+- **Deployment tags:** selected tags only, pattern `v*`; no branch may deploy.
+- **Secret:** `SCRIBE_RELEASE_SIGNING_KEY_PEM`, stored as an environment secret.
+
+A `v*` tag ruleset lets only Daniel create release tags and blocks moving or deleting them.
+
 ### Set up the signing key (one-time, operator only)
 
-Generating the key pair and storing the private key as an Actions secret is the operator's act; no task or workflow does it. The current key was generated and stored this way on 2026-12-13.
+Generating the key pair and storing the private key as a `release` environment secret is the operator's act; no task or workflow does it. The current key was generated on 2026-12-13.
 
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-1.pem
 openssl pkey -in scribe-release-key-1.pem -pubout -out release-signing.pub
-gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe < scribe-release-key-1.pem
+gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe --env release < scribe-release-key-1.pem
 # Commit release-signing.pub, keep the private key in operator custody
 # offline, and delete every working copy.
 ```
@@ -365,7 +376,7 @@ gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe <
 Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
 
 1. Generate the successor pair offline as above (`scribe-release-key-2`, and so on) and keep its private half in custody independent from the current key.
-2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and the packaged copy in `npm/scripts/release-signing.pub`, update `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. The workflow signs with the secret and verifies against the committed root key, so a mismatch fails the release instead of publishing it.
+2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and the packaged copy in `npm/scripts/release-signing.pub`, update `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set the `release` environment's `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. The workflow signs with the secret and verifies against the committed root key, so a mismatch fails the release instead of publishing it.
 3. Before release, check that the installer and npm copies match the root key, then run the npm package tests (including the packaged-key equality test):
 
    ```sh
