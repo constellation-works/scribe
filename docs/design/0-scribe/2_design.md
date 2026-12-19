@@ -99,6 +99,7 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-pass-prepare` | `mutating` | `false` | `none` | selected window or settlement |
 | `scribe.session-pass-apply` | `mutating` | `false` | `none` | write, retry or failure status |
 | `scribe.session-pass-fail` | `mutating` | `false` | `none` | activity failure backoff |
+| `scribe.session-pass-failover` | `read_only` | `false` | `none` | alternate-crew decision: `retry`, `crew`, `error_code` |
 | `scribe.session-catalog-begin` | `mutating` | `false` | `none` | catalog switch write or resume plus catalog selection |
 | `scribe.session-rebuild-prepare` | `mutating` | `false` | `none` | rebuild window or checkpoint ready to finish |
 | `scribe.session-rebuild-apply` | `mutating` | `false` | `none` | checkpoint write, retry or stale status |
@@ -8254,7 +8255,7 @@ Current surfaces:
 - **Plugin `plugin/.orbit-plugin/`**:
   - Deterministic `exec` tools (`agent_callable: false`, `mcp_scope: none`):
     - `scribe.consistency-scan` (unchanged)
-    - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`
+    - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover`
     - `scribe.session-catalog-begin`
     - `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
