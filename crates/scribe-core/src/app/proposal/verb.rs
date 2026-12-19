@@ -237,14 +237,9 @@ impl ProposalVerbs for Store {
         let proposal = &mut proposals[index];
         if proposal.kind == ProposalKind::Candidate {
             let Some(instructed) = instruction else {
-                // Without an instruction the refusal reads as it always has.
                 return Err(refusal(
                     WriteRefusal::UserOnly,
-                    if instruction.is_some() {
-                        "The user settles candidate proposals through #scribe approve or reject; their reason is scribe's"
-                    } else {
-                        "The user settles candidate proposals through #scribe approve or reject"
-                    },
+                    "The user settles candidate proposals through #scribe approve or reject",
                 ));
             };
             let approve = change == crate::ProposalChange::Approve;
