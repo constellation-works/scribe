@@ -188,21 +188,6 @@ impl<'s, A: Access> Memory<'s, A> {
         Err(not_found(id, root))
     }
 
-    /// `memory/portrait.md`'s text, or `None` when there is none. Reads
-    /// only. The product no longer shows this file; the read remains so a
-    /// journaled copy from before the portrait job was removed can be
-    /// recovered in tests.
-    ///
-    /// # Errors
-    ///
-    /// A link, loose modes, text that is not UTF-8, and I/O failures.
-    pub fn portrait(&self) -> Result<Option<String>> {
-        if !self.read_context().root_exists()? {
-            return Ok(None);
-        }
-        self.files().portrait_text()
-    }
-
     /// Profile revision `n`. Reads only.
     ///
     /// # Errors
