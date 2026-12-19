@@ -533,6 +533,15 @@ fn catch_up_isolates_duplicate_transcript_ids() {
 /// Run `models` with warnings captured.
 fn run_logged(setup: &Setup, models: &Answers) -> (Vec<PassPayload>, Logged) {
     let logged = Logged::default();
+    // While only one scoped dispatcher is registered, tracing-core computes a
+    // callsite's interest from the registering thread's default alone. Another
+    // test thread that first reaches a warning would then cache "never" for it
+    // and this run would miss its own warning (ORB-38085). A second registered
+    // dispatcher, here a silent one, makes registration consult both.
+    let _silent = tracing_subscriber::fmt()
+        .with_max_level(tracing_subscriber::filter::LevelFilter::OFF)
+        .finish()
+        .set_default();
     let _guard = tracing_subscriber::fmt()
         .with_writer(logged.clone())
         .with_ansi(false)
