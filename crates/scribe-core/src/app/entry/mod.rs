@@ -15,7 +15,7 @@ mod instruction;
 mod list;
 mod pickup;
 mod retire;
-pub mod rule;
+pub(crate) mod rule;
 mod scope;
 mod show;
 #[cfg(test)]

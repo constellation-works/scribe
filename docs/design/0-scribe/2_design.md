@@ -2157,7 +2157,7 @@ exists here.
 
 As built (S6, model step removed in ORB-27911 step 2a): `scribe
 consistency scan` (and `scribe.consistency-scan`) runs the step above in
-`scribe_core::consistency::stale_candidates`, pure, with
+the consistency app's `stale_candidates` rule, pure, with
 `Store::reapply_approved`, `Store::open_proposals` and `Store::settle` the
 three locked writes. An entry with a `stale` proposal in any state is never
 offered again. A `stale` proposal's reason is scribe's own sentence, and its
@@ -5390,7 +5390,7 @@ differs from the text above:
 - **Codex** ([ORB-26535]). Under `--provider codex` the prompt hook
   (`hook/codex.rs`) echoes a marker once the typed turn is verified in the
   rollout (before that it says Stop will retry), and Stop catalogs it from
-  Codex's own rollout (`scribe_core::codex`): its host-attributed typed
+  Codex's own rollout (`scribe_tools::transcript::codex`): its host-attributed typed
   inputs and assistant text make the window, its `session_meta` cwd the
   cite's, and a `$scribe` skill control is skipped as `/scribe` is. The
   bounds, `marks.json` outcomes, echoes and audit are the same. The Codex

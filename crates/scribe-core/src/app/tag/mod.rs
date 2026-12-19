@@ -6,7 +6,7 @@
 mod add;
 mod config;
 mod list;
-pub mod rule;
+pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;

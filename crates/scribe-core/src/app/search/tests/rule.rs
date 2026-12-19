@@ -6,9 +6,11 @@ use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use time::Duration;
 
+use crate::app::search::rule::{
+    self as search, Corpus, RecordKind, SNIPPET_CHARS, SearchError, SearchQuery,
+};
 use crate::entry::{Entry, EntryStatus};
 use crate::record::{Author, DateRange};
-use crate::search::{self, Corpus, RecordKind, SNIPPET_CHARS, SearchError, SearchQuery};
 use crate::session::{SegmentState, SessionRecord};
 use crate::tag::TagTable;
 use crate::text::tokens;

@@ -6,8 +6,8 @@
 //! the entry app's instruction check finds the session's
 //! transcript on this host, reads it through the provenance check of §4.1
 //! (one no-follow handle for check and read, as the action-tag quote check
-//! does) and hands the bytes to [`scribe_core::instruction`], before the
-//! command takes the store lock. Any refusal changes nothing.
+//! does) and hands the bytes to the entry app's check ([`Instruction`]),
+//! before the command takes the store lock. Any refusal changes nothing.
 
 use clap::Args;
 use scribe_core::SessionId;

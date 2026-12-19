@@ -133,7 +133,7 @@ impl<'a> Index<'a> {
             chronology.sort_by_key(|&pos| (&sources[pos].date, &sources[pos].citation));
         }
         let binding = if generation.is_some() {
-            crate::text::prompt_sha256(&format!(
+            scribe_store::digest::prompt_sha256(&format!(
                 "{generation:?}:{project:?}:{:?}",
                 read.messages().catalog_stamp()?
             ))

@@ -7,6 +7,7 @@
 //! Memory carries no tag, project or topic, and belongs to no group, so the
 //! caller refuses those filters. No I/O (STD-02 R5).
 
+use scribe_tools::text::tokens;
 use std::collections::BTreeSet;
 use time::{Date, OffsetDateTime};
 
@@ -14,7 +15,6 @@ use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, covera
 use crate::Project;
 use crate::repository::HistoryRow;
 use crate::store::{Milestone, NowItem};
-use crate::text::tokens;
 
 /// The memory a search ranks, loaded by the caller.
 #[derive(Clone, Copy, Debug)]

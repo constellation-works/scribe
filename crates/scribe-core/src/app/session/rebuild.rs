@@ -15,6 +15,7 @@
 //! new. No lock is held across steps: the job's `max_active_runs: 1` and
 //! these optimistic checks replace the old `rebuild-<id>.lock` (§19.6).
 
+use scribe_tools::session_distill::{SessionAnswer, SessionHeader, SessionWindowInput};
 use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,7 +30,6 @@ use super::pass::{
 use super::rule::pass::{self, window_digest};
 use super::rule::refuse_busy;
 use crate::app::tag::{ConfigReads, check_agent_author};
-use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
 use crate::store::forgotten_refusal;
@@ -738,7 +738,7 @@ impl Admitted {
 
 struct Transcript {
     messages: Vec<transcript::Message>,
-    conversation: Vec<crate::models::PassMessage>,
+    conversation: Vec<scribe_tools::session_distill::PassMessage>,
     cwd: String,
 }
 

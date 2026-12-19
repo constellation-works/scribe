@@ -23,7 +23,7 @@ pub(super) fn discover(
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| {
             !word.is_empty()
-                && (!crate::text::tokens(word).is_empty()
+                && (!scribe_tools::text::tokens(word).is_empty()
                     || word.chars().any(char::is_numeric)
                     || word.chars().all(char::is_uppercase))
         })

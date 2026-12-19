@@ -1,9 +1,9 @@
 //! Read bounded group evidence and atomically apply a supplied summary.
 
+use scribe_tools::group_close::CloseEvidence;
 use time::OffsetDateTime;
 
 use crate::app::group::rule::GroupCloser;
-use crate::models::CloseEvidence;
 use crate::repository::ReadGroupRows;
 use crate::store::refusal;
 use crate::{Redactor, Related, Result, Store, WriteRefusal};
@@ -21,7 +21,7 @@ pub struct Snapshot {
 impl Snapshot {
     /// Digest of the group id, exact evidence and related references used by a close.
     pub fn digest(&self) -> String {
-        crate::text::bytes_sha256(serde_json::json!(self).to_string().as_bytes())
+        scribe_store::digest::bytes_sha256(serde_json::json!(self).to_string().as_bytes())
     }
 }
 

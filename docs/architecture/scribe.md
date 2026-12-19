@@ -97,7 +97,7 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 
 ## Dependencies
 
-- **Internal:** `scribe-core` only. `scribe-core` re-exports `scribe-store` record shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and moved modules (`scribe_core::handoff`, `scribe_core::capture`, `scribe_core::origin`, …) so rendering needs no dependency on `scribe-store` or `scribe-tools`.
+- **Internal:** `scribe-core` only. `scribe-core` re-exports `scribe-store` record shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and keeps root facades for the concerns the binary renders (`scribe_core::handoff`, `scribe_core::memory`, `scribe_core::brief`, …) so rendering needs no dependency on `scribe-store` or `scribe-tools`. The binary's tests also name `scribe_core::capture`, `control`, `models` and `text`, which are public only under `test-support`.
 - **Normal external:** `cw-app`, `cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing-subscriber`. `scribe` is the only crate that declares `clap` or `tracing-subscriber`.
 - **Banned:** `rusqlite`, `cw-sqlite`, `scribe-store`, and `scribe-tools` in normal and build dependencies. Dev-dependencies are exempt: integration tests stage database states with `rusqlite`, use `tempfile`, and measure display widths with `unicode-width`.
 

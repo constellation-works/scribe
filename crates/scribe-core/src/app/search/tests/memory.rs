@@ -4,10 +4,10 @@ use scribe_store::fixture::T0;
 use std::num::NonZeroUsize;
 use time::macros::date;
 
+use crate::app::search::rule::{self as search, MemoryCorpus, RecordKind, SearchQuery};
 use crate::memory::{CloseOutcome, Milestone, NowClosed, NowItem, NowKind};
 use crate::record::DateRange;
 use crate::repository::HistoryRow;
-use crate::search::{self, MemoryCorpus, RecordKind, SearchQuery};
 
 fn query(terms: &str) -> SearchQuery {
     SearchQuery {

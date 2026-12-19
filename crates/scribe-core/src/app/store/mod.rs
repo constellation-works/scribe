@@ -9,7 +9,7 @@
 //! app's rules before the store imports anything.
 
 mod migrate;
-pub mod rule;
+pub(crate) mod rule;
 
 use std::path::{Path, PathBuf};
 

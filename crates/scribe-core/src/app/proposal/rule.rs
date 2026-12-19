@@ -8,9 +8,9 @@
 //!
 //! 1. [`reapply`]: an approved proposal whose older entry is still `active`
 //!    (a crash between the two writes of an approval) is applied again;
-//! 2. [`stale_candidates`](crate::consistency::stale_candidates): the
+//! 2. [`stale_candidates`](crate::app::consistency::rule::stale_candidates): the
 //!    active entries past `review_after` with no stale proposal in any
-//!    state, each a `stale` [`Draft`] ([`stale`](crate::consistency::stale)).
+//!    state, each a `stale` [`Draft`] ([`stale`](crate::app::consistency::rule::stale)).
 //!    The store numbers and writes them; nothing changes on an entry yet.
 //!
 //! After the entry steps a scan deactivates sessions by age
@@ -42,9 +42,6 @@ use crate::{ContentFrom, EntryCandidate, Outcome, OutcomeState, Topics};
 use crate::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 
 pub use scribe_tools::marker::Settle;
-
-/// The longest reason a proposal keeps, in characters (§3).
-pub const REASON_CHARS: usize = 300;
 
 /// A proposal before the store numbers it.
 #[derive(Clone, Debug, PartialEq, Eq)]

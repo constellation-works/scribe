@@ -27,16 +27,16 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
-- **Crate-root re-exports (`lib.rs`):** Re-exports `scribe-store` contracts and keeps the binary’s compatibility paths. Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
+- **Crate-root re-exports (`lib.rs`):** The public surface is what the binary names: `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `repository`. Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item. The facades `capture`, `control`, `models` and `text`, the `testing` module and the `*Verbs` traits are public only under `test-support`, for the binary's tests. The other facades and re-exports (`consistency`, `instruction`, `pass`, `origin`, `trigger`, `verbatim`, `transcript`, `codex`, …) are crate-private. Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
 
 ## Main modules
 
 ```text
-lib.rs                   pub mod app, composition; store shapes and moved modules re-exported
+lib.rs                   pub mod app, composition; root shapes and the facades the binary names
 app/<app>/
   mod.rs                 Command (audit and subject), Outcome, Error, exec, and (where used) run: dispatch only
   <flow>.rs              one file per command or hook event
-  rule.rs, rule/         the app's pure rules
+  rule.rs, rule/         the app's pure rules (crate-private; reached through mod.rs or a root facade)
   verb.rs                the app's private store verbs (*Verbs)
 runtime/
   mod.rs                 Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)

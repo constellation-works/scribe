@@ -4,7 +4,7 @@
 //!
 //! [`check`] finds the session's transcript on this host, reads it through
 //! the provenance check of §4.1 (one no-follow handle for check and read)
-//! and hands the bytes to [`crate::instruction`], before the command takes
+//! and hands the bytes to the [`instruction`] rule, before the command takes
 //! the store lock. Any refusal changes nothing.
 
 use super::rule::instruction::{self, Act, Instructed, Request, Target};

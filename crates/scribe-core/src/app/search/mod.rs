@@ -4,7 +4,7 @@
 //! It reads only.
 
 mod query;
-pub mod rule;
+pub(crate) mod rule;
 #[cfg(test)]
 mod tests;
 

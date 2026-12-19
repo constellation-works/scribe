@@ -4,6 +4,9 @@ mod crew;
 mod selection;
 
 use scribe_tools::activity_output;
+use scribe_tools::session_distill::{
+    PassMessage, SessionAnswer, SessionHeader, SessionWindowInput,
+};
 use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,7 +21,6 @@ use crate::app::session::pass::PassWrite;
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
-use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
 use selection::ProbeMode;
 
 pub use crew::{CrewDraw, CrewPool};
@@ -1807,7 +1809,7 @@ fn record_failure<E: PortError>(
 
 /// A SHA-256 seal over `value`, labeled by what it seals.
 pub(crate) fn seal(label: &str, value: &Value) -> String {
-    crate::text::bytes_sha256(json!([label, value]).to_string().as_bytes())
+    scribe_store::digest::bytes_sha256(json!([label, value]).to_string().as_bytes())
 }
 
 pub(crate) fn retry_decision(

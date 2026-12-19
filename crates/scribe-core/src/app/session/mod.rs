@@ -14,7 +14,7 @@ mod continuation;
 mod list;
 mod pass;
 mod rebuild;
-pub mod rule;
+pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;

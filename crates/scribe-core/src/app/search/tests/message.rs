@@ -3,15 +3,15 @@
 use scribe_store::fixture::{T0, session};
 use std::num::NonZeroUsize;
 
+use crate::app::search::rule::{self as search, SearchQuery};
 use crate::entry::Speaker;
 use crate::message::{MessageMatch, MessageSearch};
 use crate::record::{DateRange, Project};
-use crate::search::{self, SearchQuery};
 
 fn query(terms: &str) -> SearchQuery {
     SearchQuery {
         terms: terms.to_owned(),
-        kind: Some(crate::search::RecordKind::Message),
+        kind: Some(crate::app::search::rule::RecordKind::Message),
         tag: None,
         project: None,
         topics: Vec::new(),

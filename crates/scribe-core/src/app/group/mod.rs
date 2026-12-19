@@ -11,7 +11,7 @@ mod close;
 mod join;
 mod leave;
 mod open;
-pub mod rule;
+pub(crate) mod rule;
 #[cfg(test)]
 mod tests;
 mod turn;

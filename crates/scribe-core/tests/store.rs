@@ -14,8 +14,8 @@ use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
 use scribe_core::{
     Author, EntryFilter, EntryStatus, Error, Redactor, SessionFilter, Store, StoreTag, TagName,
-    verbatim,
 };
+use scribe_tools::text::verbatim;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};

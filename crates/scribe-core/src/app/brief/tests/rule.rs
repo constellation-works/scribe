@@ -3,7 +3,7 @@
 use scribe_store::fixture::{T0, entry, session};
 use time::Duration;
 
-use crate::brief::{self, Brief};
+use crate::app::brief::rule::{self as brief, Brief};
 use crate::entry::{Cite, Entry, EntryStatus, Speaker};
 use crate::proposal::{EntryCandidate, Proposal, ProposalKind, ProposalState, Quote};
 use crate::record::{Author, Label, Project};

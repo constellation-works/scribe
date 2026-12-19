@@ -297,8 +297,8 @@ fn paginate(
     // Entry changes need not advance the message generation. Bind the visible
     // projection too, including resolved auxiliary references and gaps.
     let binding = serde_json::to_vec(&(stamp, filter, &result)).map_err(|_| invalid())?;
-    let digest = crate::text::bytes_sha256(&binding);
-    let token = |offset| crate::text::prompt_sha256(&format!("{digest}:{offset}"));
+    let digest = scribe_store::digest::bytes_sha256(&binding);
+    let token = |offset| scribe_store::digest::prompt_sha256(&format!("{digest}:{offset}"));
     let start = if let Some(cursor) = cursor {
         let (index, check) = cursor.split_once('.').ok_or_else(invalid)?;
         let offset = index.parse::<usize>().map_err(|_| invalid())?;
