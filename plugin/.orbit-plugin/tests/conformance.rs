@@ -60,10 +60,7 @@ fn the_routine_tools_are_not_agent_callable() {
     assert_eq!(manifest["metadata"]["name"].as_str(), Some("scribe"));
     for tool in tools(&manifest) {
         let name = field(tool, "name").expect("a tool has a name");
-        let kind = if matches!(
-            name,
-            "group-close-prepare" | "portrait-prepare" | "session-pass-failover"
-        ) {
+        let kind = if matches!(name, "portrait-prepare" | "session-pass-failover") {
             "read_only"
         } else {
             "mutating"
@@ -158,7 +155,6 @@ fn model_answer_contracts_match_the_apply_types() {
     for name in [
         "session_distill",
         "session_header_compress",
-        "group_summarize",
         "profile_refresh",
     ] {
         let activity = yaml(&format!("activities/{name}.yaml"));
@@ -282,7 +278,6 @@ fn model_answer_contracts_match_the_apply_types() {
                     "{err}"
                 );
             }
-            "group_summarize" => assert!(example["summary"].is_string()),
             _ => unreachable!(),
         }
     }
@@ -483,9 +478,7 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "memory-refresh-prepare",
             "memory-refresh-apply",
             "portrait-prepare",
-            "portrait-apply",
-            "group-close-prepare",
-            "group-close-apply"
+            "portrait-apply"
         ]
     );
     let empty = yaml("schemas/empty.input.json");

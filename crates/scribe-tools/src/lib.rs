@@ -29,7 +29,6 @@
 pub mod activity_output;
 pub mod anchor;
 pub mod fs;
-pub mod group_close;
 pub mod host;
 pub mod marker;
 pub mod memory_refresh;

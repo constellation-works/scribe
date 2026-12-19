@@ -385,7 +385,7 @@ fn antigravity_lists_all_local_roots_and_surveys_only_supported_turns() {
 }
 
 #[test]
-fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
+fn antigravity_group_join_saves_only_the_callers_typed_turns() {
     use subject::antigravity_input;
 
     let fx = Fixture::new();
@@ -436,19 +436,6 @@ fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
             .clone()
     };
     assert_eq!(search("memberorchid"), 1);
-    assert_eq!(search("injectedorchid"), 0);
-
-    fx.antigravity_log(
-        &root,
-        caller,
-        &[first, antigravity_input(2, "Keep backfillorchid notes.")],
-    );
-    fx.check(
-        Cli(&["--provider", "antigravity", "group", "backfill", "g-1"]),
-        Success,
-    );
-    assert_eq!(search("memberorchid"), 1);
-    assert_eq!(search("backfillorchid"), 1);
     assert_eq!(search("injectedorchid"), 0);
 }
 

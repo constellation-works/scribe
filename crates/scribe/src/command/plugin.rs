@@ -8,7 +8,7 @@
 //! `{"ok": false, "error": {"code", "message", "retryable"}}`, exiting 0
 //! either way (a non-zero exit is an execution error to the host).
 //!
-//! The session-pass, memory-refresh, portrait and group-close tools prepare
+//! The session-pass, memory-refresh and portrait tools prepare
 //! and apply Orbit activities. The consistency scan runs deterministically.
 //!
 //! The store root comes from `[plugins.scribe] root`, and the transcripts
@@ -56,7 +56,7 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 12] = [
+const SERVED_VERBS: [&str; 10] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
@@ -67,8 +67,6 @@ const SERVED_VERBS: [&str; 12] = [
     "memory-refresh-apply",
     "portrait-prepare",
     "portrait-apply",
-    "group-close-prepare",
-    "group-close-apply",
 ];
 
 /// The envelope version this backend speaks.
@@ -86,11 +84,7 @@ const TRANSCRIPTS_UNSET: &str = "";
 
 /// The prepare tools whose model request mixes several sessions' text:
 /// refused while transcripts are bound to their provider.
-const MIXED_SOURCE_PREPARES: [&str; 3] = [
-    "group-close-prepare",
-    "memory-refresh-prepare",
-    "portrait-prepare",
-];
+const MIXED_SOURCE_PREPARES: [&str; 2] = ["memory-refresh-prepare", "portrait-prepare"];
 
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]
@@ -121,20 +115,6 @@ struct Envelope {
 struct EnvelopeContext {
     #[serde(default)]
     config: Value,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GroupCloseRequest {
-    group: String,
-    session: scribe_core::SessionId,
-    provider: scribe_core::Provider,
-    #[serde(default)]
-    quote: Option<String>,
-    #[serde(default)]
-    summary: Option<String>,
-    #[serde(default)]
-    evidence_sha256: Option<String>,
 }
 
 /// The input of a routine tool: an empty object
@@ -353,14 +333,7 @@ fn call(raw: &[u8]) -> PluginReply {
     };
     if binding.is_some() && MIXED_SOURCE_PREPARES.contains(&verb) {
         // A malformed input is still answered as one.
-        let checked = if verb == "group-close-prepare" {
-            serde_json::from_value::<GroupCloseRequest>(envelope.input.clone())
-                .map(drop)
-                .map_err(|err| failure("invalid_input", format!("group close input: {err}"), false))
-        } else {
-            routine_input(&envelope.tool, &envelope.input)
-        };
-        if let Err(reply) = checked {
+        if let Err(reply) = routine_input(&envelope.tool, &envelope.input) {
             return reply;
         }
         return failure(
@@ -373,8 +346,6 @@ fn call(raw: &[u8]) -> PluginReply {
         );
     }
     match verb {
-        "group-close-prepare" => group_close(&envelope.input, &envelope.context.config, false),
-        "group-close-apply" => group_close(&envelope.input, &envelope.context.config, true),
         "session-pass-prepare"
         | "session-pass-apply"
         | "session-pass-fail"
@@ -971,53 +942,6 @@ fn message_of(err: &CliError) -> String {
         source = cause.source();
     }
     message
-}
-
-fn group_close(input: &Value, config: &Value, apply: bool) -> PluginReply {
-    use scribe_core::app::group::{self, Command, GroupCloseInput, Outcome};
-    let input: GroupCloseRequest = match serde_json::from_value(input.clone()) {
-        Ok(value) => value,
-        Err(err) => return failure("invalid_input", format!("group close input: {err}"), false),
-    };
-    if apply && (input.summary.is_none() || input.evidence_sha256.is_none()) {
-        return failure(
-            "invalid_input",
-            "summary and evidence_sha256 are required for apply",
-            false,
-        );
-    }
-    let routine = match routine_context(config, Transcripts::Fixed(transcripts_dir(config).ok())) {
-        Ok(routine) => routine.with_provider(input.provider),
-        Err(reply) => return reply,
-    };
-    let command = if apply {
-        Command::Close(GroupCloseInput {
-            session: Some(input.session),
-            id: input.group,
-            quote: input.quote,
-            provider: input.provider,
-            summary: input.summary,
-            if_evidence: input.evidence_sha256,
-        })
-    } else {
-        Command::Evidence {
-            session: Some(input.session),
-            id: input.group,
-            quote: input.quote,
-            provider: input.provider,
-        }
-    };
-    match group::exec(&routine, command) {
-        Ok(Outcome::Evidence(mut value)) => {
-            value["crew"] = serde_json::json!(crew_setting(config, "group_summary_crew"));
-            PluginReply::Data(value)
-        }
-        Ok(Outcome::Written(value)) => {
-            PluginReply::Data(serde_json::json!({"group": value.group, "changed": value.changed}))
-        }
-        Ok(_) => failure("internal_error", "unexpected group close result", false),
-        Err(err) => error_reply(&CliError::from(err), false),
-    }
 }
 
 #[cfg(test)]

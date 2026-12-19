@@ -2,7 +2,6 @@
 
 use cw_cli::{Column, Mode};
 use scribe_core::ShortIds;
-use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
 use time::OffsetDateTime;
@@ -19,25 +18,6 @@ use super::common::table::{
 const GROUP_COLUMNS: [&str; 10] = [
     "ID", "TITLE", "KIND", "PROJECT", "OPENED", "CLOSED", "OPENER", "RELATED", "SEATS", "SUMMARY",
 ];
-
-/// Result of backfilling the current holders of a group.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct GroupBackfill {
-    pub(crate) group: String,
-    pub(crate) members: Vec<GroupBackfillMember>,
-    pub(crate) stored: usize,
-    pub(crate) skipped: usize,
-}
-
-/// One seat's backfill counts in [`GroupBackfill`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct GroupBackfillMember {
-    pub(crate) seat: String,
-    pub(crate) session: String,
-    pub(crate) stored: usize,
-    pub(crate) skipped: usize,
-    pub(crate) transcript_unavailable: bool,
-}
 
 /// Render a `group list` result.
 pub(crate) fn list<O: Write, E: Write>(
@@ -124,36 +104,6 @@ pub(crate) fn emit_evidence<O: Write, E: Write>(
     value: &serde_json::Value,
 ) -> Result {
     sink.emit_text(value, |_| String::new())
-}
-
-/// Render the result of a group backfill.
-pub(crate) fn emit_backfill<O: Write, E: Write>(
-    sink: &mut Sink<O, E>,
-    shorts: &ShortIds,
-    report: &GroupBackfill,
-) -> Result {
-    sink.emit_text(report, |report| {
-        let mut text = String::new();
-        for member in &report.members {
-            text.push_str(&format!(
-                "{} {}: {} stored, {} skipped{}\n",
-                member.seat,
-                shown_id(&member.session, Some(shorts)),
-                member.stored,
-                member.skipped,
-                if member.transcript_unavailable {
-                    " (transcript unavailable)"
-                } else {
-                    ""
-                }
-            ));
-        }
-        text.push_str(&format!(
-            "Total: {} stored, {} skipped\n",
-            report.stored, report.skipped
-        ));
-        text
-    })
 }
 
 /// The `group list` table: short values only (STD-01 R15). The opener,

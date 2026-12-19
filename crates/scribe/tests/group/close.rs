@@ -1,26 +1,4 @@
 #[test]
-fn group_close_prepare_uses_haiku_for_unset_or_blank_crew_and_preserves_explicit_crew() {
-    for (crew, expected) in [
-        (None, "haiku"),
-        (Some(""), "haiku"),
-        (Some(" \t "), "haiku"),
-        (Some("sonnet"), "sonnet"),
-    ] {
-        let fixture = Fixture::new();
-        transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
-        open(&fixture);
-        let prepared = close_plugin_with_crew(
-            &fixture,
-            "group-close-prepare",
-            json!({"group":"g-1", "session":SESSION_A, "provider":"claude-code"}),
-            crew,
-        );
-        assert_eq!(prepared["ok"], true, "{prepared}");
-        assert_eq!(prepared["output"]["crew"], expected, "{crew:?}: {prepared}");
-    }
-}
-
-#[test]
 fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
     let fixture = Fixture::new();
     transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
@@ -61,18 +39,7 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
         0,
     );
     let before_prepare = support::audit_lines(&fixture.root());
-    let prepared_cli = invoke(&fixture, SESSION_A, &["group", "evidence", "g-1"], 0);
-    let prepared_reply = close_plugin(
-        &fixture,
-        "group-close-prepare",
-        json!({"group":"g-1", "session":SESSION_A, "provider":"claude-code"}),
-    );
-    assert_eq!(prepared_reply["ok"], true, "{prepared_reply}");
-    let prepared = &prepared_reply["output"];
-    assert_eq!(prepared["evidence"], prepared_cli["evidence"]);
-    assert_eq!(prepared["evidence_sha256"], prepared_cli["evidence_sha256"]);
-    assert_eq!(prepared["crew"], "haiku");
-    assert_eq!(prepared["instructions"], "Emphasize the release outcome.");
+    let prepared = invoke(&fixture, SESSION_A, &["group", "evidence", "g-1"], 0);
     assert_eq!(support::audit_lines(&fixture.root()), before_prepare);
     let missing = fixture.check(
         with_env(
@@ -83,7 +50,7 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
         Code(2),
     );
     assert!(text(&missing.stderr).contains("scribe group evidence"));
-    assert!(text(&missing.stderr).contains("scribe-group-close"));
+    assert!(!text(&missing.stderr).contains("scribe-group-close"));
     let evidence = &prepared["evidence"];
     let digest = prepared["evidence_sha256"].as_str().unwrap();
     let summary = format!("Review complete. {private}");
@@ -129,21 +96,10 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
     assert_eq!(after_denied[0]["error_code"], "group_membership");
     assert_eq!(after_denied[0]["instruction_session"], SESSION_B);
 
-    let applied = close_plugin(
-        &fixture,
-        "group-close-apply",
-        json!({
-            "group":"g-1",
-            "session":SESSION_A,
-            "provider":"claude-code",
-            "summary":summary,
-            "evidence_sha256":digest,
-        }),
-    );
-    assert_eq!(applied["ok"], true, "{applied}");
-    assert_eq!(applied["output"]["changed"], true);
     let out = close(SESSION_A);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let again = close(SESSION_A);
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
     let close_successes: Vec<_> = support::audit_lines(&fixture.root())
         .into_iter()
         .filter(|line| line["command"] == "group close" && line["status"] == "success")
@@ -281,14 +237,12 @@ fn a_session_that_left_the_openers_seat_cannot_close() {
 
 /// A closer whose own transcript cannot be verified is refused, and the refusal
 /// names that session's transcript rather than the opener's, for the opener and
-/// for the seat holder that replaced it, through `group close`, `group
-/// evidence` and the job's prepare and apply tools alike.
+/// for the seat holder that replaced it, through `group close` and `group
+/// evidence` alike.
 #[test]
 fn a_closer_whose_own_transcript_cannot_be_verified_is_named_as_itself() {
     let fixture = seated_group();
     join_as(&fixture, SESSION_B, "g-1", "chief", &["--replace"], 0);
-    let digest =
-        invoke(&fixture, SESSION_B, &["group", "evidence", "g-1"], 0)["evidence_sha256"].clone();
     std::fs::remove_file(transcript_path(&fixture, SESSION_A)).unwrap();
     std::fs::remove_file(transcript_path(&fixture, SESSION_B)).unwrap();
     for (closer, other) in [(SESSION_B, SESSION_A), (SESSION_A, SESSION_B)] {
@@ -302,16 +256,6 @@ fn a_closer_whose_own_transcript_cannot_be_verified_is_named_as_itself() {
         let read = invoke(&fixture, closer, &["group", "evidence", "g-1"], 1);
         assert_eq!(read["code"], "group_membership", "{read}");
         assert_eq!(read["error"], message, "{read}");
-        let input = json!({"group": "g-1", "session": closer, "provider": "claude-code"});
-        let prepared = close_plugin(&fixture, "group-close-prepare", input.clone());
-        assert_eq!(prepared["ok"], false, "{prepared}");
-        assert_eq!(prepared["error"]["code"], "group_membership", "{prepared}");
-        let mut input = input;
-        input["summary"] = json!("Review complete.");
-        input["evidence_sha256"] = digest.clone();
-        let applied = close_plugin(&fixture, "group-close-apply", input);
-        assert_eq!(applied["ok"], false, "{applied}");
-        assert_eq!(applied["error"]["code"], "group_membership", "{applied}");
     }
     assert!(show_group(&fixture, SESSION_A, "g-1")["closed"].is_null());
     // A session that may not close is still refused as one, not for its
@@ -326,7 +270,7 @@ fn a_closer_whose_own_transcript_cannot_be_verified_is_named_as_itself() {
     );
 }
 
-/// Once closed, a group's close, evidence and prepare all end without error,
+/// Once closed, a group's close and evidence both end without error,
 /// even for an authorized closer whose transcript is gone; an unauthorized
 /// caller is still refused.
 #[test]
@@ -342,14 +286,6 @@ fn an_already_closed_group_ends_clean_for_its_closer() {
     assert_eq!(again, shown);
     let read = invoke(&fixture, SESSION_A, &["group", "evidence", "g-1"], 0);
     assert_eq!(read, json!({"id": "g-1", "closed": true}));
-    let prepared = close_plugin(
-        &fixture,
-        "group-close-prepare",
-        json!({"group": "g-1", "session": SESSION_A, "provider": "claude-code"}),
-    );
-    assert_eq!(prepared["ok"], true, "{prepared}");
-    assert_eq!(prepared["output"]["closed"], true, "{prepared}");
-    assert!(prepared["output"]["evidence"].is_null(), "{prepared}");
     assert_eq!(show_group(&fixture, SESSION_A, "g-1"), shown);
     let refused = invoke(&fixture, SESSION_C, &["group", "evidence", "g-1"], 1);
     assert_eq!(refused["code"], "group_membership", "{refused}");
@@ -657,7 +593,7 @@ fn a_quoted_close_keeps_a_transcript_io_failure_apart_from_missing_evidence() {
 }
 
 #[test]
-fn group_close_usage_error_and_help_include_required_job_inputs_and_optional_quote() {
+fn group_close_usage_error_and_help_point_to_evidence_and_summary() {
     let fixture = Fixture::new();
     let missing = fixture.check(Cli(&["group", "close", "g-1"]), Code(2));
     let stderr = text(&missing.stderr);
@@ -665,14 +601,8 @@ fn group_close_usage_error_and_help_include_required_job_inputs_and_optional_quo
         stderr.contains("scribe group evidence <id> --json"),
         "{stderr}"
     );
-    assert!(
-        stderr.contains(
-            "orbit run job scribe-group-close --input group=<id> \
-             --input session=<session-id> --input provider=<claude-code|codex>"
-        ),
-        "{stderr}"
-    );
-    assert!(stderr.contains("--input quote='<span>'"), "{stderr}");
+    assert!(stderr.contains("--summary"), "{stderr}");
+    assert!(!stderr.contains("scribe-group-close"), "{stderr}");
 
     let missing_with_quote = fixture.check(
         Cli(&["group", "close", "g-1", "--quote", "close g-1"]),
@@ -684,58 +614,11 @@ fn group_close_usage_error_and_help_include_required_job_inputs_and_optional_quo
         "{quoted_stderr}"
     );
     assert!(
-        quoted_stderr.contains(
-            "orbit run job scribe-group-close --input group=<id> \
-             --input session=<session-id> --input provider=<claude-code|codex> \
-             --input quote='<span>'"
-        ),
+        !quoted_stderr.contains("scribe-group-close"),
         "{quoted_stderr}"
     );
 
     let help = fixture.check(Cli(&["group", "close", "--help"]), Text);
-    let schema: Value = serde_json::from_str(include_str!(
-        "../../../../plugin/.orbit-plugin/schemas/group-close-prepare.input.json"
-    ))
-    .unwrap();
-    let props = schema["properties"].as_object().unwrap();
-    for key in schema["required"].as_array().unwrap() {
-        let name = key.as_str().unwrap();
-        assert!(
-            help.contains(&format!("--input {name}=")),
-            "help omits required input `{name}`:\n{help}"
-        );
-        assert!(
-            stderr.contains(&format!("--input {name}=")),
-            "usage error omits required input `{name}`:\n{stderr}"
-        );
-    }
-    for provider in schema["properties"]["provider"]["enum"].as_array().unwrap() {
-        let name = provider.as_str().unwrap();
-        assert!(
-            help.contains(name),
-            "help omits allowed provider `{name}`:\n{help}"
-        );
-        assert!(
-            stderr.contains(name),
-            "usage error omits allowed provider `{name}`:\n{stderr}"
-        );
-    }
-    assert!(
-        props.contains_key("quote") && help.contains("--input quote='<span>'"),
-        "help omits optional quote input:\n{help}"
-    );
-    for line in help
-        .lines()
-        .chain(stderr.lines())
-        .chain(quoted_stderr.lines())
-        .filter(|line| line.contains("orbit run job scribe-group-close --input"))
-    {
-        for flag in line.split("--input ").skip(1) {
-            let key = flag.split('=').next().unwrap();
-            assert!(
-                props.contains_key(key),
-                "documented input `{key}` is not in prepare input schema: {line}"
-            );
-        }
-    }
+    assert!(help.contains("scribe group evidence <id> --json"), "{help}");
+    assert!(!help.contains("scribe-group-close"), "{help}");
 }

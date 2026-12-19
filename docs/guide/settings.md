@@ -99,7 +99,7 @@ Text under `[instructions]` adds guidance to each shipped Orbit activity (the mo
 | `session` | `request.instructions`, before the fixed output contract | Expanded to `[user] name`, or `the user` / `The user`. |
 | `session_header` | `request.instructions`, before the fixed output contract | Expanded to `[user] name`, or `the user` / `The user`. |
 | `profile` | `inputs.instructions`, before the fixed output contract | Expanded to `[user] name`, or `the user` / `The user`. |
-| `group_summary` | Optional guidance for Orbit's group-close summary activity | Literal (not expanded; `{user}` stays literal). |
+| `group_summary` | Optional guidance returned by `scribe group evidence` | Literal (not expanded; `{user}` stays literal). |
 
 In `session`, `session_header`, and `profile`, `{user}` and `{User}` both expand to the configured `[user] name` with its casing preserved. Without a configured name, `{user}` expands to `the user` and `{User}` to `The user`. For example, with `[user] name = "sam"`, `{User} can help {user}.` resolves to `sam can help sam.`; without a name, it resolves to `The user can help the user.`
 

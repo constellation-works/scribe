@@ -48,7 +48,6 @@ pub(crate) use consistency::{
 };
 pub(crate) use entry::EntryPayload;
 pub(crate) use export::ExportPayload;
-pub(crate) use group::{GroupBackfill, GroupBackfillMember};
 pub(crate) use hook::HookReply;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
@@ -188,8 +187,6 @@ pub(crate) enum Output {
     },
     /// Bounded evidence for a group close.
     GroupEvidence(serde_json::Value),
-    /// Group backfill counts.
-    GroupBackfill(GroupBackfill),
     /// A hook's reply.
     Hook(HookReply),
     /// An Antigravity hook's reply, in Antigravity's hook protocol.
@@ -228,7 +225,6 @@ impl RenderOutput for Output {
                 SinkStyle::MachineCompactJson
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
-            Self::GroupBackfill(_) => SinkStyle::Compact,
             Self::Messages(_)
             | Self::Context(_)
             | Self::Init(_)
@@ -280,7 +276,6 @@ impl RenderOutput for Output {
                 show(sink, shorts, now, record)
             }
             Self::GroupEvidence(value) => group::emit_evidence(sink, value),
-            Self::GroupBackfill(report) => group::emit_backfill(sink, shorts, report),
             Self::Hook(reply) => hook::emit(sink, reply),
             Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
@@ -302,7 +297,6 @@ impl RenderOutput for Output {
             | Self::Written { .. }
             | Self::PassStep(_)
             | Self::GroupEvidence(_)
-            | Self::GroupBackfill(_)
             | Self::Hook(_)
             | Self::AntigravityHook(_)
             | Self::Scan(_)

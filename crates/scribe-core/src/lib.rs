@@ -123,12 +123,12 @@ pub mod control {
 /// membership of an entry (`app/entry`).
 pub mod group {
     pub use crate::app::entry::rule::entry_belongs;
+    pub use crate::app::group::CloseEvidence;
     pub use crate::app::group::rule::{
         Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, OpenedGroup,
         SeatStart, automatic_seat,
     };
     pub use scribe_store::{Group, NewGroup, Seat, SeatHold};
-    pub use scribe_tools::group_close::CloseEvidence;
 }
 
 /// `handoff` at its old path: the handoff record's shape (the store's
@@ -173,7 +173,7 @@ pub mod message {
 /// Public only with `test-support`, for the binary's tests.
 #[cfg(any(test, feature = "test-support"))]
 pub mod models {
-    pub use scribe_tools::group_close::CloseEvidence;
+    pub use crate::app::group::CloseEvidence;
     pub use scribe_tools::memory_refresh::{
         HEADINGS, PROFILE_CHARS, ProfileAnswer, ProfileMilestoneAnswer, ProfileSession,
     };

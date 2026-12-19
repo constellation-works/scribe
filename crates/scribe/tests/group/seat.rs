@@ -317,9 +317,13 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
         invoke(&fixture, SESSION_A, &["group", "leave"], 0);
     };
     open_project();
-    let input = json!({"group":"close-reuse", "session":SESSION_A, "provider":"claude-code"});
-    let prepared = close_plugin(&fixture, "group-close-prepare", input.clone());
-    assert_eq!(prepared["output"]["id"], "g-1", "{prepared}");
+    let prepared = invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "evidence", "close-reuse"],
+        0,
+    );
+    assert_eq!(prepared["id"], "g-1", "{prepared}");
     invoke(
         &fixture,
         SESSION_A,
@@ -327,43 +331,49 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
         0,
     );
     open_project();
-    let replacement = close_plugin(&fixture, "group-close-prepare", input.clone());
-    assert_eq!(replacement["output"]["id"], "g-2", "{replacement}");
-    assert_eq!(
-        prepared["output"]["evidence"],
-        replacement["output"]["evidence"]
+    let replacement = invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "evidence", "close-reuse"],
+        0,
     );
-    assert_eq!(
-        prepared["output"]["related"],
-        replacement["output"]["related"]
-    );
-    assert_ne!(
-        prepared["output"]["evidence_sha256"],
-        replacement["output"]["evidence_sha256"]
-    );
+    assert_eq!(replacement["id"], "g-2", "{replacement}");
+    assert_eq!(prepared["evidence"], replacement["evidence"]);
+    assert_eq!(prepared["related"], replacement["related"]);
+    assert_ne!(prepared["evidence_sha256"], replacement["evidence_sha256"]);
 
-    let mut apply = input;
-    apply["summary"] = json!("Summary for the original group");
-    apply["evidence_sha256"] = prepared["output"]["evidence_sha256"].clone();
-    let rejected = close_plugin(&fixture, "group-close-apply", apply.clone());
-    assert_eq!(
-        rejected["error"]["code"], "group_evidence_changed",
-        "{rejected}"
+    let digest = prepared["evidence_sha256"].as_str().unwrap();
+    let rejected = invoke(
+        &fixture,
+        SESSION_A,
+        &[
+            "group",
+            "close",
+            "close-reuse",
+            "--summary",
+            "Summary for the original group",
+            "--if-evidence",
+            digest,
+        ],
+        1,
     );
-    apply["group"] = prepared["output"]["id"].clone();
-    let original = close_plugin(&fixture, "group-close-apply", apply);
-    assert_eq!(original["output"]["group"]["id"], "g-1", "{original}");
-    assert_eq!(original["output"]["changed"], false, "{original}");
+    assert_eq!(rejected["code"], "group_evidence_changed", "{rejected}");
+    let original = invoke(
+        &fixture,
+        SESSION_A,
+        &[
+            "group",
+            "close",
+            prepared["id"].as_str().unwrap(),
+            "--summary",
+            "Summary for the original group",
+            "--if-evidence",
+            digest,
+        ],
+        0,
+    );
+    assert_eq!(original["id"], "g-1", "{original}");
     assert!(show_group(&fixture, SESSION_A, "g-2")["closed"].is_null());
-
-    // Both shipped jobs must pass the prepared id to apply after drafting.
-    for job in [
-        include_str!("../../../../plugin/.orbit-plugin/jobs/group_close.yaml"),
-        include_str!("../../../../plugin/orbit-codex/.orbit-plugin/jobs/group_close.yaml"),
-    ] {
-        let apply_step = job.split("    - id: apply\n").nth(1).unwrap();
-        assert!(apply_step.contains("group: \"{{ steps.prepare.output.id }}\""));
-    }
 }
 
 #[test]

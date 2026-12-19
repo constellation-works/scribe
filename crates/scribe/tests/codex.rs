@@ -587,11 +587,6 @@ fn agent_created_desktop_threads_open_groups_backfill_and_catalog() {
     };
     assert_eq!(found("release")["total"], 1);
     assert_eq!(found("Injected")["total"], 0);
-    let backfill = run(&["group", "backfill", "g-1"]);
-    assert!(backfill.status.success(), "{}", text(&backfill.stderr));
-    let report: Value = serde_json::from_slice(&backfill.stdout).unwrap();
-    assert_eq!(report["stored"], 0, "{report}");
-    assert_eq!(report["skipped"], 1, "{report}");
     let path = fake_model(&fixture);
     let out = fixture.check(
         with_env(
@@ -715,7 +710,7 @@ fn composer_typed_formation_wake_text_is_a_user_turn_and_the_synthetic_wake_is_n
 }
 
 #[test]
-fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempotent() {
+fn agent_created_thread_mixed_group_join_skips_formation_wake_and_is_idempotent() {
     const WAKE: &str = concat!(
         "Formation: mail is waiting for this seat. ",
         "Formation queued this line. The operator did not type it.",
@@ -723,8 +718,8 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     const SEAT: &str = "33333333-4444-4555-8666-777777777777";
     let fixture = Fixture::new();
 
-    // Opener opens the group and takes chief; seat joins before its rollout
-    // hits disk so backfill exercises the full mixed rollout.
+    // Opener opens the group and takes chief; seat writes its mixed rollout
+    // before joining so join exercises the full wake-filtering path.
     let mut opener = Codex::new(&fixture);
     opener.typed("open", "t-open", "Please open our release review");
     opener.write();
@@ -760,17 +755,6 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
         joined_chief.status.success(),
         "{}",
         text(&joined_chief.stderr)
-    );
-    let joined_seat = run_as(
-        SEAT,
-        &[
-            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
-        ],
-    );
-    assert!(
-        joined_seat.status.success(),
-        "{}",
-        text(&joined_seat.stderr)
     );
 
     let seat_dir = fixture.home().join(".codex/sessions/2026/12/11");
@@ -819,7 +803,7 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
                 "role": "user",
                 "content": [{
                     "type": "input_text",
-                    "text": "Ship the g-16 backfill once wake filtering lands",
+                    "text": "Ship the g-16 join once wake filtering lands",
                 }],
                 "internal_chat_message_metadata_passthrough": {
                     "turn_id": "t-seat-1",
@@ -865,20 +849,17 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     .unwrap();
     support::make_private(&seat_path);
 
-    let first = run_as(ID, &["group", "backfill", "g-1"]);
-    assert!(first.status.success(), "{}", text(&first.stderr));
-    let first_report: Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(first_report["stored"], 1, "{first_report}");
-    assert_eq!(first_report["skipped"], 1, "{first_report}");
-    let advisor = first_report["members"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|member| member["seat"] == "advisor")
-        .unwrap();
-    assert_eq!(advisor["stored"], 1, "{first_report}");
-    assert_eq!(advisor["skipped"], 0, "{first_report}");
-    assert_eq!(advisor["transcript_unavailable"], false, "{first_report}");
+    let joined_seat = run_as(
+        SEAT,
+        &[
+            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
+        ],
+    );
+    assert!(
+        joined_seat.status.success(),
+        "{}",
+        text(&joined_seat.stderr)
+    );
 
     let found = |query: &str| -> Value {
         let out = run_as(
@@ -894,11 +875,13 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     assert_eq!(found("Delegated seat boot")["total"], 0);
     assert!(!support::has_control(&fixture.root()));
 
-    let second = run_as(ID, &["group", "backfill", "g-1"]);
-    assert!(second.status.success(), "{}", text(&second.stderr));
-    let second_report: Value = serde_json::from_slice(&second.stdout).unwrap();
-    assert_eq!(second_report["stored"], 0, "{second_report}");
-    assert_eq!(second_report["skipped"], 2, "{second_report}");
+    let rejoined = run_as(
+        SEAT,
+        &[
+            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
+        ],
+    );
+    assert!(rejoined.status.success(), "{}", text(&rejoined.stderr));
     assert_eq!(found("wake filtering lands")["total"], 1);
     assert_eq!(found("Formation")["total"], 0);
     assert!(!support::has_control(&fixture.root()));

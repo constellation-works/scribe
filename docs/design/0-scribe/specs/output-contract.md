@@ -1486,8 +1486,7 @@ false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 `scribe.session-pass-fail`, `scribe.session-pass-failover`, `scribe.session-catalog-begin`,
 `scribe.consistency-scan`,
 `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`,
-`scribe.portrait-prepare`, `scribe.portrait-apply`,
-`scribe.group-close-prepare` and `scribe.group-close-apply`,
+`scribe.portrait-prepare` and `scribe.portrait-apply`,
 the tools of `plugin/.orbit-plugin/plugin.yaml` ([2_design.md §1](../2_design.md#1-boundary-and-surfaces), [§19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved)).
 A success is `{"ok": true, "output": <output>}`, where `<output>` is the
 prepare, apply or failure payload for the respective session-pass tool,
@@ -1505,17 +1504,6 @@ where `answer` is the read step's output, and returns `{"status":
 `allow_retry` false a refusal is the failure reply with its `portrait_*`
 code ([portrait design §3](../../portrait/2_design.md#3-the-checks)). A failure is `{"ok": false, "error": {"code",
 "message", "retryable"}}`.
-
-`scribe.group-close-prepare` takes `group`, `session` and `provider`, with an
-optional `quote`. For an open group its success output contains `id`,
-`closed: false`, `evidence` (`title`, `handoffs`, `turns`), `related`,
-`evidence_sha256`, `instructions` and `crew`. `scribe.group-close-apply` takes
-the same caller fields plus required `summary` (1–4,000 characters) and
-`evidence_sha256`; its success output is
-`{"group": <closed group record>, "changed": <boolean>}`. For an already
-closed group, prepare returns `id`, `closed: true` and `crew`. The
-`scribe-group-close` job passes the prepare digest to apply. A stale digest
-returns `ok: false` with code `group_evidence_changed`.
 
 **Configuration.** For every tool, `root` must be an absolute store path. A
 `root` that is missing, empty, relative or the manifest's `/var/tmp` default
@@ -1653,8 +1641,6 @@ their CLI commands do, in the store `root` names.
 
 ## Session groups
 
-`group backfill <id>` reports `group`, `members` (each with `seat`, `session`, `stored`, `skipped`, and `transcript_unavailable`), and total `stored` and `skipped` in JSON. A member's `skipped` count is every typed turn in its checked transcript that the run did not store: turns already stored, and turns a restored displaced holder's consent cutoff excludes. On stores upgraded by V19, a missing later membership can conservatively mark a never-displaced holder as restored; that cutoff also excludes the holder's pre-join turns, which count as skipped. An unavailable or refused transcript is named separately because its turn count is unknown. Terminal output gives the same counts and marks unavailable transcripts.
-
 `group open`, `group join`, `group leave`, `group close` and `group show` return one group.
 Its JSON fields are `id`, optional `slug` (present on project groups, omitted when
 absent), `title`, `kind`, `project`, `opened`, `closed` (null while open),
@@ -1745,7 +1731,7 @@ true:
   answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is
   not the window's bound crew (blank or missing included), a `header_crew`
   other than it, and a basis without `provider_bound`.
-- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+- `scribe.portrait-prepare` and
   `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
   their input (a malformed input is still `invalid_input`).
 

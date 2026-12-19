@@ -28,8 +28,6 @@ pub(crate) enum SinkStyle {
     MachineCompactJson,
     /// Always pretty JSON on stdout regardless of `--format` (group evidence, pass step).
     MachinePrettyJson,
-    /// User's requested mode; compact JSON in JSON mode (group backfill).
-    Compact,
     /// User's requested mode; pretty JSON in JSON mode (standard commands).
     Pretty,
 }
@@ -83,13 +81,12 @@ impl Console {
     }
 
     /// The sink for `style`. A document the user reads in JSON is indented, as
-    /// it always was; a hook reply, a plugin reply and a group backfill stay
+    /// it always was; a hook reply and a plugin reply stay
     /// compact, and the machine replies are JSON in every mode.
     fn sink(&self, style: SinkStyle) -> Sink {
         match style {
             SinkStyle::MachineCompactJson => Sink::stdio(self.json),
             SinkStyle::MachinePrettyJson => Sink::stdio(self.json).pretty_json(),
-            SinkStyle::Compact => Sink::stdio(self.terminal),
             SinkStyle::Pretty => Sink::stdio(self.terminal).pretty_json(),
         }
     }
