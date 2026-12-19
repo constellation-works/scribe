@@ -296,6 +296,12 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
             stderr.contains(fx.root().to_str().unwrap()),
             "names the store: {stderr}"
         );
+        if args[0] == "proposal" {
+            assert!(
+                stderr.contains("scribe proposal add opens one"),
+                "names the live way to open one: {stderr}"
+            );
+        }
     }
     let tags = fx.check(&["tag", "list"], Text);
     let names: Vec<&str> = tags

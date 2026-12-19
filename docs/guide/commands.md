@@ -124,7 +124,7 @@ scribe session activate <id> --author opus --pin
 
 ## Read the brief, memory, search, and transcripts
 
-Use these commands to print the session-start brief, manage long-term memory, search stored records, scan for stale items, and inspect raw host transcripts.
+Use these commands to print the session-start brief, manage long-term memory, search stored records, and inspect raw host transcripts.
 
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 

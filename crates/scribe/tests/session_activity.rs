@@ -344,9 +344,28 @@ fn a_session_reference_is_kept_as_typed_and_a_lookup_of_a_session_is_not_found()
 fn the_retired_age_limit_is_checked_and_deactivates_nothing() {
     // Since 0.8.0 nothing deactivates a session by age: `[sessions]
     // inactive_after_days` still parses, so configs that set it keep loading,
-    // but even a one-day limit leaves the long-idle seeded session active.
+    // but even a one-day limit leaves the long-idle seeded session active,
+    // and each use warns on stderr (STD-01 R35) while JSON stdout stays clean.
     let fx = Fixture::seeded();
+    let show = &["session", "show", SESSION, "--json"][..];
+    let quiet = fx.check(show, Success);
+    assert!(
+        !text(&quiet.stderr).contains("inactive_after_days"),
+        "no warning without the key: {}",
+        text(&quiet.stderr)
+    );
     fx.config("[sessions]\ninactive_after_days = 1\n");
+    let pin = &[
+        "session", "activate", SESSION, "--author", "opus", "--pin", "--json",
+    ][..];
+    let warned = fx.check(pin, Success);
+    let stderr = text(&warned.stderr);
+    assert!(
+        stderr.contains("inactive_after_days is ignored")
+            && stderr.contains("scribe session deactivate"),
+        "{stderr}"
+    );
+    assert_eq!(json(&warned.stdout)["active"], true);
     for args in [
         &[
             "session", "activate", SESSION, "--author", "opus", "--pin", "--json",

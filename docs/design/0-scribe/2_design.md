@@ -50,13 +50,13 @@ STD-01 grammar:
 |---|---|---|
 | `scribe hook <event>` | Claude Code, Codex and Antigravity hooks (the `plugin/claude-code/`, `plugin/codex/` and `plugin/antigravity/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
 | `scribe plugin call` | Orbit's exec backend (`plugin/.orbit-plugin/`) | Reads the Orbit tool request on stdin, writes the `{"ok", …}` envelope on stdout. Serves the routines' tools. |
-| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
+| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
 
 **The Orbit plugin tree** is `plugin/.orbit-plugin/`: `plugin.yaml`
 (`schemaVersion: 2`, `kind: Plugin`, `metadata.name: scribe`), `bin/scribe-plugin`
 (a launcher that execs the installed binary as `scribe plugin call`), `schemas/`,
-`routines/` and `jobs/`: three routines (`scribe-session-pass`,
-`scribe-consistency` and `scribe-memory-refresh`, each seeded `enabled: false`)
+`routines/` and `jobs/`: two routines (`scribe-session-pass` and
+`scribe-memory-refresh`, each seeded `enabled: false`)
 and their jobs, listed under `spec.definitions`. The exec backend caps a
 deterministic call at 300 seconds. Model activities run in Orbit.
 
@@ -1511,14 +1511,13 @@ a pass; an explicit catalog is still required for past sessions.
   ordinary already-rejected refusal and does not name the id again. The
   covering id is not stored on the proposal, and that typed close has no
   closed reason. An interrupted approval whose entry file is
-  missing is closed by a repeated approval or by `consistency
-  scan`, which reports it in `covered` and writes one audit line whose
-  target is the proposal id; since format 15 it keeps its settlement (and
+  missing is closed by a repeated approval (before 0.8.0 also by
+  `consistency scan`, which reported it in `covered` with one audit line
+  whose target is the proposal id); since format 15 it keeps its settlement (and
   an agent's instruction) and records `closed_reason: covered`, as does an
   approval on Daniel's instruction that finds its claim covered
   ([§12](#12-settling-and-deleting-on-daniels-instruction-proposed)). Approved proposals
-  journal the entry creation, recoverable by a repeated approval or the
-  consistency scan. Rejection writes no entry and keeps the statement in the
+  journal the entry creation, recoverable by a repeated approval. Rejection writes no entry and keeps the statement in the
   suppression set. Agents cannot edit candidate proposals, and settle them
   only on his checked instruction ([§12](#12-settling-and-deleting-on-daniels-instruction-proposed)). Forgetting
   the resulting entry blanks the candidate's copy too (its `quote`, `evidence`
@@ -2038,8 +2037,10 @@ refuses those filters in this mode.
 
 Removed in 0.8.0 with `scribe consistency`, `scribe.consistency-scan` and
 the `scribe-consistency` job and routine (ORB-38979). Nothing now reapplies
-approvals, opens stale-entry proposals, closes candidates for retired tags or
-deactivates sessions on its own; `scribe proposal add` opens a proposal, and
+approvals, opens stale-entry proposals or deactivates sessions on its own. A
+session pass still closes open candidates whose tag has retired, as its
+candidate write path always did ([§11.3](#113-the-shipped-tag-set-and-retired-tag-cleanup)); `scribe proposal
+add` opens a proposal, and
 only the `manual` route of [§5.7](#57-active-and-inactive-sessions) changes
 `active`. The rest of this section records how the routine worked.
 

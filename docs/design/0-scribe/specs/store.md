@@ -1456,8 +1456,9 @@ exits 0.
   `Store::settle` applies one `#scribe approve|reject|retire|forget` in
   one transaction with the claim, each entry it changed and the command's
   audit line (phase 7), so an approved claim never leaves its older entry
-  `active`; `Store::reapply_approved` (the scan's first step) still repairs
-  a store a format-26 build left that way. A forget blanks the entry's `said` and body and, in
+  `active`. `Store::reapply_approved` repaired a store a format-26 build left
+  that way as the consistency scan's first step until 0.8.0 removed the scan;
+  a repeated approval now repairs it. A forget blanks the entry's `said` and body and, in
   `proposals.json`, the `text` of its quotes and the `reason` of every
   proposal about it, and clears `instruction.quote` and
   `removal_instruction.quote` to `null` on the entry and `instruction.quote`
@@ -1465,8 +1466,8 @@ exits 0.
   `message` and `at`. Nothing is written when nothing changed.
 - **Retired-tag cleanup** (format 11, 2_design.md §11.3). In a write's transaction
   in the candidate write path (`open_pass_candidates` in `write_pass_window`,
-  before counting the 20-open cap) and in `consistency scan`
-  (`close_retired_candidates`), any open `candidate` proposal whose tag is
+  before counting the 20-open cap; before 0.8.0 also in `consistency scan`),
+  any open `candidate` proposal whose tag is
   absent from the effective tag table (`config.toml`, shipped tags, and
   `tags.json`) is closed automatically without calling a model or writing
   an entry: `state` becomes `rejected`, `settled_at` the current time,
@@ -1554,8 +1555,8 @@ exits 0.
 - **Activity** *(S10)*. `Store::set_active` changes `active` or
   `keep_active` and `active_change` under the lock, and nothing else on
   the record (`updated` included); it writes only when something changed.
-  `active_change.reason` and `cite` pass the redactor. The consistency
-  scan's deactivations go through `Store::set_active_many`, one lock for
+  `active_change.reason` and `cite` pass the redactor. Until 0.8.0 the
+  consistency scan's deactivations went through `Store::set_active_many`, one lock for
   the batch, each checked again against the record on disk: a session
   pinned or already inactive by then is left as it is, and a missing or
   unreadable record fails only its own request so the remaining requests

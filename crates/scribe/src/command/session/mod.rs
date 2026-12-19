@@ -94,9 +94,10 @@ pub(crate) enum SessionCommand {
     /// Hides a session whose content no longer describes something current, with a reason.
     #[command(after_help = activity::DEACTIVATE_EXAMPLES)]
     Deactivate(activity::DeactivateArgs),
-    /// Show an inactive session or pin it against hiding
+    /// Show an inactive session again, or set or clear its pin
     ///
-    /// Shows an inactive session again, or pins or unpins it against automatic deactivation.
+    /// Shows an inactive session again, or sets or clears keep_active, which marks a session to
+    /// keep.
     #[command(after_help = activity::ACTIVATE_EXAMPLES)]
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging

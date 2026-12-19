@@ -31,8 +31,8 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "ID")]
     pub(crate) entry: Option<String>,
 
-    /// Only proposals opened through this channel: user, agent (proposal add) or scribe
-    /// (consistency or session pass) [default: any]
+    /// Only proposals opened through this channel: user, agent (proposal add) or scribe (the
+    /// session pass, or the consistency routine before 0.8.0) [default: any]
     #[arg(long, value_name = "KIND", value_enum)]
     pub(in crate::command) author_kind: Option<AuthorKindArg>,
 }

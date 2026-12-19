@@ -156,6 +156,9 @@ pub struct Config {
     /// they are not errors, and an empty list means the merge changed nothing
     /// a shipped tag already held.
     pub tag_warnings: Vec<String>,
+    /// Retired keys this file still sets, each a sentence naming the key and
+    /// what to use instead. [`load`] prints them on stderr (STD-01 R35).
+    pub retired_keys: Vec<String>,
     /// Only read on explicit anchor rebuild.
     pub anchor_manifest: Option<std::path::PathBuf>,
     /// How often an opted-in session gets a pass.
@@ -197,9 +200,16 @@ impl Config {
         }
         let cadence = Cadence::default();
         let window = WindowLimits::default();
+        let mut retired_keys = Vec::new();
+        if raw.sessions.inactive_after_days.is_some() {
+            retired_keys.push(String::from(
+                "[sessions] inactive_after_days is ignored since 0.8.0: nothing deactivates a session by age; use scribe session deactivate",
+            ));
+        }
         Ok(Self {
             tags,
             tag_warnings,
+            retired_keys,
             anchor_manifest: raw.catalog.manifest,
             catalog: Cadence {
                 every_minutes: raw.catalog.every_minutes.unwrap_or(cadence.every_minutes),
@@ -260,6 +270,7 @@ impl Default for Config {
         Self {
             tags: TagTable::defaults(),
             tag_warnings: Vec::new(),
+            retired_keys: Vec::new(),
             anchor_manifest: None,
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
@@ -280,7 +291,6 @@ struct RawConfig {
     #[serde(default)]
     catalog: RawCatalog,
     #[serde(default)]
-    #[expect(dead_code, reason = "parsed only to keep checking [sessions]")]
     sessions: RawSessions,
     #[serde(default)]
     redact: RawRedact,
@@ -360,8 +370,8 @@ struct RawCatalog {
 struct RawSessions {
     /// Accepted, checked and ignored since 0.8.0: nothing deactivates a
     /// session by age once the consistency routine was removed (ORB-38979),
-    /// and refusing the key would break configs that still set it.
-    #[expect(dead_code, reason = "parsed only to keep checking the key")]
+    /// and refusing the key would break configs that still set it. Setting
+    /// it adds a [`Config::retired_keys`] warning.
     inactive_after_days: Option<NonZeroU32>,
 }
 
@@ -450,10 +460,14 @@ pub(crate) fn load(text: Option<(std::path::PathBuf, String)>) -> crate::Result<
     let Some((path, text)) = text else {
         return Ok(Config::default());
     };
-    Config::parse(&text).map_err(|source| crate::Error::Config {
+    let config = Config::parse(&text).map_err(|source| crate::Error::Config {
         path,
         source: Box::new(source),
-    })
+    })?;
+    for warning in &config.retired_keys {
+        tracing::warn!("{warning}");
+    }
+    Ok(config)
 }
 
 /// The `[redact] env` names in `config` whose value `lookup` cannot supply

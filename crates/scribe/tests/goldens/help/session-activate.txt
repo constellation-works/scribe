@@ -1,6 +1,6 @@
-Show an inactive session or pin it against hiding
+Show an inactive session again, or set or clear its pin
 
-Shows an inactive session again, or pins or unpins it against automatic deactivation.
+Shows an inactive session again, or sets or clears keep_active, which marks a session to keep.
 
 Usage: scribe session activate [OPTIONS] --author <NAME> <ID>
 
