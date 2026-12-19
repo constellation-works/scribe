@@ -105,8 +105,6 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
 | `scribe.portrait-prepare` | `read_only` | `false` | `none` | the portrait's sample and numbering, or `too_little` ([portrait design](../portrait/2_design.md)) |
 | `scribe.portrait-apply` | `mutating` | `false` | `none` | `memory/portrait.md` written, or a retry with its `portrait_*` code |
-| `scribe.group-close-prepare` | `read_only` | `false` | `none` | open group: `{id, closed: false, evidence: {title, handoffs, turns}, related, evidence_sha256, instructions, crew}`; closed group: `{id, closed: true, crew}` |
-| `scribe.group-close-apply` | `mutating` | `false` | `none` | `{group: <closed group record>, changed: <boolean>}`; input requires `summary` and `evidence_sha256` |
 
 The Codex-enabled package declares the same tools, routines and jobs and the
 same `timeout_ms`. Its schema describes `codex_home` as required.
@@ -2217,7 +2215,7 @@ window apart. While it is on:
   window that names no provider; one crew named for two providers, or a
   non-boolean switch, refuses every session step; a model-free step names the
   empty crew and is never refused for a missing one;
-- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+- `scribe.portrait-prepare` and
   `scribe.memory-refresh-prepare` answer `not_configured` before reading the
   store, since each request carries several sessions' verbatim text to one
   model. Capture, the catalog switch, the consistency scan and
@@ -2238,10 +2236,9 @@ recorded statement is sent. `false` restores the unbound routing below.
 | Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
 | Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
-| Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
 | Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
 
-Orbit crews choose the provider, model and effort. Configure the five crew
+Orbit crews choose the provider, model and effort. Configure the four crew
 settings in the Orbit plugin. Scribe carries `[user] name` and the active
 `[instructions]` overrides to the activities. Its `config.toml` contains
 redaction settings and rejects the retired model tables. See the
@@ -6742,7 +6739,7 @@ so no kind is ever unreadable outside the binary.
 | `[user] name` | how supported prompts name the user; session memory always says "the user" | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
-| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own guidance, which the shipped Orbit activity applies beside its own instructions and before its fixed output contract (as `request.instructions` for `session` and `session_header`, and `inputs.instructions` for `profile`), so the shipped instructions and reply schema still apply; for `group_summary`, not a replacement: its text is passed as written to the group-close summary activity as optional supplemental guidance (`evidence.instructions`), beside that activity's fixed instructions and reply schema. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
+| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own guidance, which the shipped Orbit activity applies beside its own instructions and before its fixed output contract (as `request.instructions` for `session` and `session_header`, and `inputs.instructions` for `profile`), so the shipped instructions and reply schema still apply; for `group_summary`, optional supplemental guidance returned as `instructions` by `scribe group evidence`. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
 | `[sessions] inactive_after_days`, cadence keys | as today | as today |
 
 **What stays fixed in code:**
@@ -7531,9 +7528,7 @@ joined and `additionalContext` tells the session to re-run
 `scribe group join`. If the seat lookup fails, the hook reports the failure
 and also recommends running `scribe group join`.
 
-**Stored turns.** `scribe group backfill <id>` stores each current seat holder’s eligible typed turns from the first line of its checked transcript, including for seats joined before join-time backfill. It skips and names unavailable or refused transcripts, reports stored and skipped counts per seat and in total, where skipped is every typed turn of the transcript it did not store, whether already stored or excluded by the cutoff below, refuses closed groups, and never changes capture cursors. Repeating it stores no turn twice and makes no model call. It uses the selection and cutoffs of join-time backfill: a restored displaced holder keeps its restarted consent window, so backfill never stores a turn it typed while a later member held its seat, and a turn dated before the restore is stored only if it was stored earlier. A store upgraded from before the mark existed cannot tell a restored holder from any other, so the upgrade treats every seat holder with a vanished later membership as restored; its backfill may then skip turns dated before its join.
-
-Joining starts no catalog pass and creates no session record.
+**Stored turns.** Joining starts no catalog pass and creates no session record.
 An explicit `group open`, `group join` or `/scribe group add` stores a session's
 own typed turns from the first line of its transcript, not from its join time:
 `group open` stores the opener's earlier turns, and `group join` and `/scribe
@@ -7551,7 +7546,7 @@ hooks move its capture cursor past the turns it types meanwhile without storing
 them, and when the replacement leaves or is forgotten, the restored holder's
 consent window restarts at that moment and its capture cursor is cleared, so
 ordinary capture never stores turns typed during the displacement, even when no hook
-ran for the replaced session meanwhile, and explicit `group backfill` keeps the same cutoff. Capture uses the pass's exclusions for
+ran for the replaced session meanwhile. Capture uses the pass's exclusions for
 synthetic and control
 turns, pasted blocks, fenced code and sensitive text, plus its store redactor.
 Claude group capture records its byte position and first-seen message
@@ -7575,8 +7570,7 @@ session, or the newest transcript of the seat whose chain contains the opener
 provider transcript, an accident guard against closing from the wrong session:
 without a quote, a caller whose own transcript cannot be verified on this host
 is refused with `group_membership` naming that session, even when its session
-variable names the opener. `group evidence` and the `scribe-group-close` job's
-prepare and apply tools apply the same check.
+variable names the opener. `group evidence` applies the same check.
 An opener that holds no seat can be closed only by the opening session itself,
 and a caller that is not authorized is refused even on a closed group.
 `--quote '<span>'` is the one exception: `group close <id> --quote` closes the
@@ -7592,7 +7586,7 @@ first check and again before the commit, so a slug reused after a close or a
 concurrent reopen cannot apply an old request to the replacement group. The
 user's explicit ask satisfies the accident guard. The caller
 takes no seat, and the success audit names the consenting message id, as `open`
-does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended. Orbit's `scribe-group-close` job can draft the summary through its configurable `group_summary_crew` (default `haiku`); optional `[instructions] group_summary` guidance is passed to that activity as supplemental evidence (`evidence.instructions`), as written, with no `{user}` placeholder expansion; the activity's fixed instructions and reply schema stay in place. The closing
+does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended; optional `[instructions] group_summary` guidance is returned by `group evidence` as `instructions`, as written, with no `{user}` placeholder expansion. The closing
 timestamp, summary and success audit commit together. If store cleanup fails
 after that commit, the CLI reports the cleanup error and the committed success
 audit remains the sole audit for the attempt. Once admitted, a refusal or
@@ -7600,9 +7594,8 @@ transaction failure leaves the group unchanged and records a failure audit. A
 `store_too_new` compatibility preflight refusal happens before admission and
 has no audit effect. An already closed
 group returns its current record unchanged to an authorized closer, without the
-transcript guard; `group evidence` and `scribe.group-close-prepare` return
-`{"id", "closed": true}` for it, so a rerun of the job skips its summarize and
-apply steps and ends clean.
+transcript guard; `group evidence` returns
+`{"id", "closed": true}` for it.
 
 **Reading.** `group show <id>` and `group list --json` include related
 references, seat names and roles, transcript ids in join order, the newest
@@ -8090,7 +8083,7 @@ This boundary preserves every security and correctness guarantee of the former i
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
 3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` body equality apart from trailing whitespace (newline, carriage return, space, tab), `profile::check` entry-link and sensitive gates on the generated sections only, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
-4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `app/{session,memory,group}/`.
+4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `app/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
 
@@ -8159,14 +8152,14 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
      - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
-   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
-   - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh and group-close jobs template tool inputs under `default_input.input`, as do the session pass, catalog, and rebuild jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
+   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`; `prepare` and the apply steps have 60.
+   - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
 `scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
 
-#### 19.3.6 `group close` summary (`--summary` flag, `group evidence`, and `scribe-group-close` job)
+#### 19.3.6 `group close` summary (`--summary` flag and `group evidence`)
 
-Resolves the open question in [specs/architecture.md](./specs/architecture.md#not-decided-here): **yes, `scribe group close <id>` takes `--summary`**, paired with a read-only evidence command and an optional Orbit job:
+Resolves the open question in [specs/architecture.md](./specs/architecture.md#not-decided-here): **yes, `scribe group close <id>` takes `--summary`**, paired with a read-only evidence command:
 
 1. **New read-only verb `scribe group evidence <id> [--quote '<span>'] [--json]`**:
    - Checks closer authorization (calling session matches opener or current holder of opener's seat, or `--quote '<span>'` verifies typed consent naming `g-<n>`), reads bounded `CloseEvidence` (`title`, up to 16 active `handoffs`, up to 32 stored user `turns`, `related`), computes `evidence_sha256` over the canonical group id and snapshot, and prints the snapshot (with `closed: false`) with no lock and no audit line. Without `--quote` it also applies the closer's local transcript guard (**Closing** in [§17](#17-session-groups-and-seats)). An already-closed group prints `{"id", "closed": true}` and ends without error.
@@ -8174,12 +8167,11 @@ Resolves the open question in [specs/architecture.md](./specs/architecture.md#no
    - Re-checks closer authorization (and `--quote` when provided).
    - With `--summary <text>` (or `-` from stdin): redacts the summary, requires 1–4,000 characters before and after redaction (`invalid_text`), and appends `\n\nFor work missing from the handoffs, see <related>.` when `related` is non-empty.
    - With `--no-summary`: closes the group with `summary: null` (or related-refs note only if present) without calling a model.
-   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` and `orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex>` (including `--quote '<span>'` / `--input quote='<span>'` when `--quote` was passed, or noting `--input quote='<span>'` for a session without a seat).
+   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` (including `--quote '<span>'` when `--quote` was passed).
    - When `--if-evidence <sha256>` is supplied, the `scribe.db` write transaction verifies that the group's current `CloseEvidence` digest still matches before setting `closed` and `summary` (refusing with `group_evidence_changed` if new handoffs or turns arrived while the summary was drafted).
    - Already-closed groups still return the current record unchanged (`changed: false`).
-3. **Interactive vs. automated callers**:
-   - Interactive agents (the normal callers of `group close`) already run inside a model session: they call `scribe group evidence <id> --json`, draft the summary directly, and run `scribe group close <id> --summary ... --if-evidence <sha256>` using the canonical id returned by evidence with no Orbit job dispatch needed.
-   - For headless automation or when Daniel runs a close outside a live agent session, the Orbit job `scribe-group-close` (`input: {group, session, provider, quote?}`, run as `orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex>`, adding `--input quote='<span>'` when closing from a session with no seat; `provider` is `claude-code` or `codex` per `schemas/group-close-prepare.input.json`) runs `scribe.group-close-prepare` (same authorization + `CloseEvidence` + `evidence_sha256`) -> `scribe_group_summarize` (`agent_loop`, returning `{summary}` 1–4,000 chars) -> `scribe.group-close-apply` (using the prepared canonical group id, with the same redaction + `--if-evidence` check + atomic close). Each step has a 300-second `timeout_seconds`, as the sibling jobs; when prepare reports `closed: true`, the summarize and apply steps are skipped.
+3. **Interactive callers**:
+   - Interactive agents call `scribe group evidence <id> --json`, draft the summary directly, and run `scribe group close <id> --summary ... --if-evidence <sha256>` using the canonical id returned by evidence with no Orbit job dispatch needed.
 
 ### 19.4 Surface summary (CLI and Orbit plugin)
 
@@ -8192,10 +8184,9 @@ Current surfaces:
     - `scribe.session-catalog-begin`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
     - `scribe.portrait-prepare`, `scribe.portrait-apply` (added later; [portrait design](../portrait/2_design.md))
-    - `scribe.group-close-prepare`, `scribe.group-close-apply`
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
-    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_group_summarize`, `scribe_portrait_read`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`, `scribe-group-close`, `scribe-portrait`.
+    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_portrait_read`
+  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`, `scribe-portrait`.
   - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
@@ -8430,13 +8421,12 @@ Metadata, settings changes and skill wrappers are stripped. Thinking,
 tool calls and generic tool output do not enter the conversation. Step
 indices identify messages within the conversation.
 
-Transcript list/show, group join and backfill, and the existing typed
+Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
 model work, and the `[models]` and `[codex.models]` tables are retired and
 rejected by config loading. The Orbit jobs use their configured crews and
-read `antigravity_home` when it is set, as described above. The
-`scribe-group-close` job schema accepts `claude-code` and `codex`.
+read `antigravity_home` when it is set, as described above.
 
 ### Antigravity lifecycle hooks
 

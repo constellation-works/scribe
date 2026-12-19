@@ -261,7 +261,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                 | Records::Hits(_)
                 | Records::Proposals(_)
         ),
-        Output::Pass(_) | Output::Scan(_) | Output::GroupBackfill(_) => true,
+        Output::Pass(_) | Output::Scan(_) => true,
         Output::Show { record } | Output::Written { record, .. } => {
             matches!(
                 record,

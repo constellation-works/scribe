@@ -6,11 +6,11 @@ schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.8.0
+  version: 0.9.0
   description: >-
     The routine jobs that keep the user's scribe store current: session
     passes, the consistency scan and the memory refresh; and the session
-    catalog, group close and portrait jobs.
+    catalog and portrait jobs.
   homepage: https://github.com/constellation-works/scribe
 spec:
   requires:
@@ -186,22 +186,6 @@ spec:
       input_schema: { $ref: schemas/portrait-apply.input.json }
       output_schema: { $ref: schemas/portrait-apply.output.json }
 
-    - name: group-close-prepare
-      description: Prepare bounded authorized group evidence for a summary.
-      execution_kind: read_only
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/group-close-prepare.input.json }
-      output_schema: { $ref: schemas/group-close-prepare.output.json }
-
-    - name: group-close-apply
-      description: Verify and commit a supplied group summary.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/group-close-apply.input.json }
-      output_schema: { $ref: schemas/group-close-apply.output.json }
-
   definitions:
     jobs:
       - jobs/session_pass.yaml
@@ -209,9 +193,7 @@ spec:
       - jobs/consistency.yaml
       - jobs/memory_refresh.yaml
       - jobs/portrait.yaml
-      - jobs/group_close.yaml
     activities:
-      - activities/group_summarize.yaml
       - activities/portrait_read.yaml
       - activities/profile_refresh.yaml
       - activities/session_distill.yaml

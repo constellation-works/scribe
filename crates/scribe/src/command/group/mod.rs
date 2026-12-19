@@ -1,6 +1,5 @@
 //! Quote-checked group opening, caller-bound seat membership and roster reads.
 
-mod backfill;
 mod close;
 mod evidence;
 mod join;
@@ -15,7 +14,6 @@ use scribe_core::composition::Context;
 
 use crate::error::CliError;
 use crate::output::Output;
-use backfill::BackfillArgs;
 use close::CloseArgs;
 use evidence::EvidenceArgs;
 use join::JoinArgs;
@@ -40,9 +38,6 @@ pub(crate) enum GroupCommand {
     /// Join a named seat under your own author name
     #[command(after_help = join::JOIN_EXAMPLES)]
     Join(JoinArgs),
-    /// Store earlier typed turns for each current seat holder
-    #[command(after_help = backfill::BACKFILL_EXAMPLES)]
-    Backfill(BackfillArgs),
     /// Remove the calling session from its seat
     #[command(after_help = leave::LEAVE_EXAMPLES)]
     Leave(LeaveArgs),
@@ -75,7 +70,6 @@ pub(super) fn run(command: GroupCommand, ctx: &Context) -> Result<Output, CliErr
     match command {
         GroupCommand::Open(args) => open::run(args, ctx),
         GroupCommand::Join(args) => join::run(args, ctx),
-        GroupCommand::Backfill(args) => backfill::run(args, ctx),
         GroupCommand::Leave(args) => leave::run(args, ctx),
         GroupCommand::Close(args) => close::run(args, ctx),
         GroupCommand::Evidence(args) => evidence::run(args, ctx),

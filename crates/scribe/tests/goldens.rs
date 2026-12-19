@@ -175,20 +175,6 @@ fn group_roster_matches_goldens() {
             ));
         }
     }
-    support::sql(
-        &fx.root(),
-        "INSERT INTO group_seats VALUES (2,'reviewer','member'); INSERT INTO group_members (position, group_id, seat, session, author, joined) VALUES (2,2,'reviewer','member2','aide','2026-11-22T11:05:00Z');",
-    );
-    for (suffix, mode) in MODES {
-        let out = fx.check(
-            &[&["group", "backfill", "g-2"][..], *mode].concat(),
-            Success,
-        );
-        failures.extend(compare_golden(
-            &format!("output/group-backfill.{suffix}"),
-            &text(&out.stdout),
-        ));
-    }
     report(&failures);
 }
 

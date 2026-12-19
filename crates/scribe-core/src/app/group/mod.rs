@@ -1,12 +1,11 @@
 //! The `group` app: session groups (`scribe group`; 2_design.md §17) —
-//! opening, joining, leaving, backfilling and closing a group, reading one
+//! opening, joining, leaving and closing a group, reading one
 //! or all, and the member turns the hooks capture.
 //!
 //! The flows share the caller's transcript reads below. The hooks reach the
 //! membership verbs and the turn capture through the functions this module
 //! exports.
 
-mod backfill;
 mod close;
 mod join;
 mod leave;
@@ -32,7 +31,6 @@ use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
 use rule::GroupAdded;
 use turn as group_turns;
 
-pub use backfill::{BackfilledMember, GroupBackfilled};
 pub use close::{CLOSE_COMMAND, GroupCloseInput, GroupClosed};
 pub use join::{GroupJoinInput, GroupJoined};
 pub use open::{GroupOpenInput, GroupOpened};
@@ -40,6 +38,7 @@ pub(crate) use rule::{Added, GroupAddition, SeatStart};
 pub use turn::{
     claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
 };
+pub use verb::CloseEvidence;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use verb::{CloseGroupOutcome, GroupVerbs};
@@ -50,11 +49,6 @@ pub enum Command {
     Open(GroupOpenInput),
     /// `group join`.
     Join(GroupJoinInput),
-    /// `group backfill`: the group (an id, prefix or slug).
-    Backfill {
-        /// Group id, unique prefix, or project group slug.
-        id: String,
-    },
     /// `group leave`.
     Leave {
         /// The calling session, from the provider's session variable;
@@ -93,7 +87,6 @@ impl Command {
             Self::Open(_) => "group open",
             Self::Join(_) => "group join",
             Self::Leave { .. } => "group leave",
-            Self::Backfill { .. } => "group backfill",
             Self::Close(_) => CLOSE_COMMAND,
             Self::List | Self::Show(_) | Self::Evidence { .. } => return None,
         };
@@ -102,11 +95,9 @@ impl Command {
             mode: match self {
                 Self::Open(_) | Self::Leave { .. } => crate::runtime::audit::Mode::Single,
                 Self::Close(_) => crate::runtime::audit::Mode::Stepwise,
-                Self::Join(_)
-                | Self::Backfill { .. }
-                | Self::List
-                | Self::Show(_)
-                | Self::Evidence { .. } => crate::runtime::audit::Mode::Items,
+                Self::Join(_) | Self::List | Self::Show(_) | Self::Evidence { .. } => {
+                    crate::runtime::audit::Mode::Items
+                }
             },
         })
     }
@@ -120,7 +111,7 @@ impl Command {
                 target: resolved_id(ctx, &input.id),
                 author: Some(input.author.to_string()),
             },
-            Self::Close(GroupCloseInput { id, .. }) | Self::Backfill { id, .. } => AuditSubject {
+            Self::Close(GroupCloseInput { id, .. }) => AuditSubject {
                 target: resolved_id(ctx, id),
                 author: None,
             },
@@ -137,8 +128,6 @@ impl Command {
 pub enum Outcome {
     /// The group as read after an `open`, `join`, `leave` or `close`.
     Written(Box<Written>),
-    /// What a `backfill` stored.
-    Backfilled(Box<GroupBackfilled>),
     /// Bounded group close evidence.
     Evidence(serde_json::Value),
     /// The group `show` read.
@@ -147,16 +136,12 @@ pub enum Outcome {
     Listed(Vec<crate::store::Group>),
 }
 
-/// A write names its group when it changed it; a backfill names it when it
-/// stored a turn.
+/// A write names its group when it changed it.
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Written(written) => {
                 Line::written(Some(written.group.id.clone()), written.changed)
-            }
-            Self::Backfilled(report) => {
-                Line::written(Some(report.group.clone()), report.stored != 0)
             }
             Self::Shown(group) => vec![Line::success(Some(group.id.clone()))],
             Self::Listed(_) | Self::Evidence(_) => vec![Line::success(None)],
@@ -340,9 +325,6 @@ pub(crate) fn run<E: PortError>(
         Command::Join(input) => {
             let joined = join::run(ctx, input)?;
             (joined.id, joined.changed, joined.notices)
-        }
-        Command::Backfill { id } => {
-            return Ok(Outcome::Backfilled(Box::new(backfill::run(ctx, &id)?)));
         }
         Command::Leave { session, provider } => {
             let session = calling(session, provider)?;

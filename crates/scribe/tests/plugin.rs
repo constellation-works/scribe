@@ -346,18 +346,8 @@ fn bound_mixed_source_prepares_refuse_and_model_free_tools_still_run() {
     let mut config = setup.root_config();
     config["session_provider_only"] = json!(true);
     let before = support::snapshot(&setup.fx.root());
-    for tool in [
-        "scribe.portrait-prepare",
-        "scribe.memory-refresh-prepare",
-        "scribe.group-close-prepare",
-    ] {
-        let input = if tool == "scribe.group-close-prepare" {
-            json!({"group": "g-1", "session": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-                "provider": "claude-code"})
-        } else {
-            json!({})
-        };
-        let reply = setup.reply(tool, input, config.clone());
+    for tool in ["scribe.portrait-prepare", "scribe.memory-refresh-prepare"] {
+        let reply = setup.reply(tool, json!({}), config.clone());
         assert_eq!(error_code(&reply), "not_configured", "{tool}: {reply}");
         assert!(reply.get("output").is_none(), "{tool}: {reply}");
         // A malformed input is still invalid input.

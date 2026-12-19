@@ -26,7 +26,7 @@ Examples:
   scribe search \"merge policy\" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 
-Orbit jobs run the activities for session distillation, profile refresh and group summaries.
+Orbit jobs run the activities for session distillation and profile refresh.
 
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.";
 
@@ -84,16 +84,10 @@ impl Cli {
         {
             let message = if group.has_close_quote() {
                 "group close requires --summary or --no-summary; draft with \
-                 `scribe group evidence <id> --quote '<span>' --json` and --summary, or run \
-                 `orbit run job scribe-group-close --input group=<id> \
-                 --input session=<session-id> --input provider=<claude-code|codex> \
-                 --input quote='<span>'`"
+                 `scribe group evidence <id> --quote '<span>' --json` and --summary"
             } else {
                 "group close requires --summary or --no-summary; draft with \
-                 `scribe group evidence <id> --json` and --summary, or run \
-                 `orbit run job scribe-group-close --input group=<id> \
-                 --input session=<session-id> --input provider=<claude-code|codex>` \
-                 (add `--input quote='<span>'` when closing from a session with no seat)"
+                 `scribe group evidence <id> --json` and --summary"
             };
             return Err(Self::command().error(ErrorKind::MissingRequiredArgument, message));
         }

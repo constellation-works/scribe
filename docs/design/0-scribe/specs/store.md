@@ -342,8 +342,6 @@ error.
 | `archives` | `name TEXT PRIMARY KEY NOT NULL`, `GLOB 'pre-sqlite-*'` or `'pre-issue-*'` (the directory's name); `imported TEXT NOT NULL`; `files INTEGER NOT NULL`, `>= 0`, the files imported | the archive import, one row per directory; a directory with a row is only removed, never imported again (version 20) |
 | `archive_records` | `id INTEGER PRIMARY KEY`; `archive TEXT NOT NULL` (an `archives.name`); `path TEXT NOT NULL`, the file's path inside the archive; `line INTEGER NOT NULL`, `>= 0` (an `audit.jsonl` line's number from 1, else 0); `kind TEXT NOT NULL CHECK (kind IN ('session', 'checkpoint', 'entry', 'issue', 'claims', 'control', 'tags', 'marks', 'pickups', 'audit', 'other'))`; `record TEXT NOT NULL CHECK (json_valid(record))`; `UNIQUE (archive, path, line)`; index on `kind` | the archive import, one row per file (one per non-blank line of an `audit.jsonl`); `#scribe forget` and `entry forget` rewrite or delete rows (version 20) |
 
-`group backfill <id>` rechecks that the group is open and each supplied session still holds its seat in the write transaction. A holder restored after a displacement (`restarted = 1`) has only the turns dated at or after its restarted `joined` time inserted. It inserts each checked transcript’s eligible turns as group-only rows, preserves existing rows and capture cursors, and reports unavailable transcripts and stored and skipped counts.
-
 Group turns use the same `messages` and FTS5 rows, with `group_only = 1` for
 turns kept solely through membership. `group open` stores the opener's typed
 turns from the start of its transcript in the transaction that inserts the
@@ -368,14 +366,13 @@ invalidates the affected summary. Affected writes use the normal FTS cleanup
 and WAL checkpoint after deleting text.
 
 Close is split into evidence preparation, drafting and apply. `group evidence`
-and `scribe.group-close-prepare` authorize the closer and read a bounded
+authorizes the closer and reads a bounded
 snapshot without a write lock or audit row. The caller drafts the summary
-outside the store transaction. `group close` and `scribe.group-close-apply`
-then recheck authorization and admit the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
+outside the store transaction. `group close`
+then rechecks authorization and admits the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
 transaction compares the current snapshot digest and refuses with
 `group_evidence_changed` if it changed while the summary was drafted; omitting
-that optional flag skips the comparison. The plugin apply tool requires the
-digest. A refusal or transaction failure leaves an open group open.
+that optional flag skips the comparison. A refusal or transaction failure leaves an open group open.
 
 ### Decisions and open items
 
@@ -1302,7 +1299,7 @@ name = "Sam"
 [instructions]                   # guidance beside a use's shipped text (see below)
 session = "You write {user}'s session record from the messages below."
 # guidance for session, session_header and profile. group_summary is optional
-# supplemental guidance for the group-close activity. annotation, consistency
+# supplemental guidance returned by `scribe group evidence`. annotation, consistency
 # and removal load and are checked but unused.
 ```
 
@@ -1335,11 +1332,7 @@ they expand to "the user" and "The user", respectively. For
 `[user] name = "sam"`, `{User} can help {user}.` resolves to
 `sam can help sam.`; without a name, it resolves to
 `The user can help the user.` `group_summary` is optional supplemental
-guidance: the group-close prepare tool returns it as `instructions`, which the
-`scribe-group-close` job hands to `scribe_group_summarize` as
-`evidence.instructions`. That activity keeps its fixed instructions and reply
-schema.
-The text reaches that activity as written, so `{user}` and `{User}` there are
+guidance returned as `instructions` by `scribe group evidence`. That text reaches callers as written, so `{user}` and `{User}` there are
 literal, not expanded. A name
 that is empty, longer than 64 characters or holds a control character or
 brace, and an instruction that is empty, longer than 4000 characters or holds

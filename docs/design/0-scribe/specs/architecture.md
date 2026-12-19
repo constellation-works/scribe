@@ -148,8 +148,8 @@ Every top-level command except `plugin` maps to exactly one app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
-`consistency-scan`, `memory-refresh-prepare`, `memory-refresh-apply`, `portrait-prepare`,
-`portrait-apply`, `group-close-prepare`, `group-close-apply`) has no flow of its own. The binary's `plugin` handler
+`consistency-scan`, `memory-refresh-prepare`, `memory-refresh-apply`, `portrait-prepare`
+and `portrait-apply`) has no flow of its own. The binary's `plugin` handler
 resolves the envelope's root (`Context::at`) and calls the app's `exec` (or
 command handler that owns the work). `plugin` is the Orbit backend's transport,
 not a subject, so it has no app and no row in the table; each of its tools calls
@@ -415,7 +415,6 @@ marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` comm
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       the project a working directory belongs to
-group_close.rs                   pure group-close request and answer shapes
 memory_refresh.rs                pure memory-refresh request, answer, basis and apply shapes
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
@@ -495,7 +494,7 @@ request.
 | Files | To |
 |---|---|
 | `entry`, `entry_cmd`, `entry_verify`, `pickup` | `app/entry/` |
-| `group`, `group/capture`, `group/close`, `group_add`, `group_backfill`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
+| `group`, `group/capture`, `group/close`, `group_add`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
 | `session`, `session_activity`, `catalog`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
 | `mark`, `mark_retry`, `annotation` | `app/mark/` |
 | `proposal`, `proposal_cmd`, `proposal_command` | `app/proposal/` |
@@ -509,7 +508,7 @@ request.
 
 Inside an app, a `<noun>_cmd` or `<noun>_command` file is the dispatcher and
 becomes `mod.rs`; the rest become flow files named for their command
-(`app/group/{open,join,leave,add,close,backfill,turns}.rs`).
+(`app/group/{open,join,leave,add,close,turns}.rs`).
 
 ### `scribe-store`
 

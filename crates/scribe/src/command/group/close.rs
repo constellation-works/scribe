@@ -7,16 +7,10 @@ use crate::error::CliError;
 use crate::output::Output;
 
 pub(super) const CLOSE_EXAMPLES: &str = "\
-Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run \
-`orbit run job scribe-group-close` (`provider` is `claude-code` or `codex`; add \
-`--input quote='<span>'` when closing from a session with no seat).
+Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence.
 
 Examples:
-  scribe group close <id> --summary 'Review complete'
-  orbit run job scribe-group-close --input group=<id> --input session=<session-id> \
---input provider=<claude-code|codex>
-  orbit run job scribe-group-close --input group=<id> --input session=<session-id> \
---input provider=<claude-code|codex> --input quote='<span>'";
+  scribe group close <id> --summary 'Review complete'";
 
 /// Arguments to `group close`.
 #[derive(Debug, Args)]

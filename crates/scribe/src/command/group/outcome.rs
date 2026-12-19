@@ -1,4 +1,4 @@
-use scribe_core::app::group::{GroupBackfilled, Outcome};
+use scribe_core::app::group::Outcome;
 
 use crate::command::{ListNotice, list_output};
 use crate::output::{Output, Record, Records};
@@ -14,7 +14,6 @@ pub(super) fn output(outcome: Outcome) -> Output {
                 notices: written.notices,
             }
         }
-        Outcome::Backfilled(report) => backfilled(*report),
         Outcome::Evidence(value) => Output::GroupEvidence(value),
         Outcome::Shown(group) => Output::Show {
             record: Record::Group(group),
@@ -33,24 +32,4 @@ pub(super) fn output(outcome: Outcome) -> Output {
             )
         }
     }
-}
-
-/// What `group backfill` stored.
-fn backfilled(report: GroupBackfilled) -> Output {
-    Output::GroupBackfill(crate::output::GroupBackfill {
-        group: report.group,
-        members: report
-            .members
-            .into_iter()
-            .map(|member| crate::output::GroupBackfillMember {
-                seat: member.seat,
-                session: member.session,
-                stored: member.stored,
-                skipped: member.skipped,
-                transcript_unavailable: member.transcript_unavailable,
-            })
-            .collect(),
-        stored: report.stored,
-        skipped: report.skipped,
-    })
 }

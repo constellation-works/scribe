@@ -39,7 +39,6 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("group", &["group", "--help"]),
     ("group-open", &["group", "open", "--help"]),
     ("group-join", &["group", "join", "--help"]),
-    ("group-backfill", &["group", "backfill", "--help"]),
     ("group-leave", &["group", "leave", "--help"]),
     ("group-close", &["group", "close", "--help"]),
     ("group-evidence", &["group", "evidence", "--help"]),

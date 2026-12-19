@@ -5,7 +5,6 @@ Usage: scribe group [OPTIONS] <COMMAND>
 Commands:
   open      Open a group on a verbatim quote from the calling session
   join      Join a named seat under your own author name
-  backfill  Store earlier typed turns for each current seat holder
   leave     Remove the calling session from its seat
   close     Close the group with a supplied summary or explicit --no-summary
   evidence  Read bounded evidence for drafting a close summary
