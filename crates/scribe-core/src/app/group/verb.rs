@@ -9,8 +9,10 @@ pub(super) mod close;
 
 use time::OffsetDateTime;
 
+#[cfg(any(test, feature = "test-support"))]
+use super::rule::GroupCloser;
 use super::rule::{
-    Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, OpenedGroup, SeatStart,
+    Added, GroupAdded, GroupAddition, GroupConsent, JoinGroup, OpenedGroup, SeatStart,
     automatic_seat,
 };
 use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
@@ -25,6 +27,7 @@ use crate::{
     WriteRefusal,
 };
 
+#[cfg(any(test, feature = "test-support"))]
 pub use close::CloseGroupOutcome;
 
 /// The group membership verbs, implemented for [`Store`].

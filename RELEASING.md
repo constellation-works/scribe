@@ -503,7 +503,7 @@ PASS: local package check (@orbit-tools/scribe@0.3.0)
 PASS: local binary check (<checkout>/target/release/scribe through @orbit-tools/scribe@0.3.0)
 ```
 
-The dry run must list five files: `LICENSE`, `README.md`, `bin/scribe.js`, `package.json` and `scripts/install-binary.js`.
+The dry run must list six files: `LICENSE`, `README.md`, `bin/scribe.js`, `package.json`, `scripts/install-binary.js` and `scripts/release-signing.pub`.
 
 ### 4. Publish (Daniel only)
 
