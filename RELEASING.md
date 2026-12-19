@@ -334,7 +334,7 @@ Restart each harness afterwards.
 
 Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
 
-- **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
+- **Key ID:** `scribe-release-key-2` (a generation label, following Orbit's `orbit-release-key-N`).
 - **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh`, shipped separately as `npm/scripts/release-signing.pub`, and compiled into `scribe update` from the root file ([release.rs](crates/scribe-core/src/app/update/release.rs)). Keep both checked-in copies byte-identical to the root key.
 - **Private key:** secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` of the `release` environment on `constellation-works/scribe` (never a repository secret), a PEM private key whose public half is `release-signing.pub`. Only the signing step receives it. Bash passes it to OpenSSL on standard input and removes it from the exported environment before running any child process. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
 - **Test override:** `install.sh` and `scribe update` can use
@@ -361,7 +361,7 @@ A `v*` tag ruleset lets only Daniel create release tags and blocks moving or del
 
 ### Set up the signing key (one-time, operator only)
 
-Generating the key pair and storing the private key as a `release` environment secret is the operator's act; no task or workflow does it. The current key was generated on 2026-12-13.
+Generating the key pair and storing the private key as a `release` environment secret is the operator's act; no task or workflow does it. The current key, `scribe-release-key-2`, was generated on 2026-12-19 and replaced `scribe-release-key-1` (generated 2026-12-13).
 
 ```sh
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-1.pem

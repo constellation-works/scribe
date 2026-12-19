@@ -234,7 +234,7 @@ fn a_signature_verifies_only_over_its_own_list_and_key() {
 #[test]
 fn the_trusted_key_is_the_committed_public_key() {
     assert!(RELEASE_SIGNING_PUB.starts_with("-----BEGIN PUBLIC KEY-----"));
-    assert_eq!(RELEASE_KEY_ID, "scribe-release-key-1");
+    assert_eq!(RELEASE_KEY_ID, "scribe-release-key-2");
     assert_eq!(CHECKSUMS_FILE, "scribe-checksums.txt");
     assert_eq!(CHECKSUMS_SIGNATURE_FILE, "scribe-checksums.txt.sig");
 }
