@@ -60,7 +60,7 @@ fn the_routine_tools_are_not_agent_callable() {
     assert_eq!(manifest["metadata"]["name"].as_str(), Some("scribe"));
     for tool in tools(&manifest) {
         let name = field(tool, "name").expect("a tool has a name");
-        let kind = if matches!(name, "portrait-prepare" | "session-pass-failover") {
+        let kind = if name == "session-pass-failover" {
             "read_only"
         } else {
             "mutating"
@@ -477,8 +477,6 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "consistency-scan",
             "memory-refresh-prepare",
             "memory-refresh-apply",
-            "portrait-prepare",
-            "portrait-apply"
         ]
     );
     let empty = yaml("schemas/empty.input.json");

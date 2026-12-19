@@ -51,7 +51,7 @@ pub(crate) use export::ExportPayload;
 pub(crate) use hook::HookReply;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
-    RevisionPayload, portrait_applied, portrait_prepared,
+    RevisionPayload,
 };
 pub(crate) use plugin::{PluginError, PluginReply};
 pub(crate) use proposal::ProposalPayload;
@@ -193,7 +193,7 @@ pub(crate) enum Output {
     AntigravityHook(HookReply),
     /// A session pass's report.
     Pass(PassReport),
-    /// A session pass or portrait prepare or apply result.
+    /// A session pass prepare or apply result.
     PassStep(serde_json::Value),
     /// A consistency scan's report.
     Scan(Box<ScanReport>),

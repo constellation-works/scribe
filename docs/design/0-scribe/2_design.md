@@ -103,8 +103,6 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-catalog-begin` | `mutating` | `false` | `none` | catalog switch write or resume plus catalog selection |
 | `scribe.consistency-scan` | `mutating` | `false` | `none` | consistency scan report |
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
-| `scribe.portrait-prepare` | `read_only` | `false` | `none` | the portrait's sample and numbering, or `too_little` ([portrait design](../portrait/2_design.md)) |
-| `scribe.portrait-apply` | `mutating` | `false` | `none` | `memory/portrait.md` written, or a retry with its `portrait_*` code |
 
 The Codex-enabled package declares the same tools, routines and jobs and the
 same `timeout_ms`. Its schema describes `codex_home` as required.
@@ -2218,9 +2216,8 @@ window apart. While it is on:
   window that names no provider; one crew named for two providers, or a
   non-boolean switch, refuses every session step; a model-free step names the
   empty crew and is never refused for a missing one;
-- `scribe.portrait-prepare` and
-  `scribe.memory-refresh-prepare` answer `not_configured` before reading the
-  store, since each request carries several sessions' verbatim text to one
+- `scribe.memory-refresh-prepare` answers `not_configured` before reading the
+  store, since its request carries several sessions' verbatim text to one
   model. Capture, the catalog switch, the consistency scan and
   the apply tools run as before.
 
@@ -2239,10 +2236,11 @@ recorded statement is sent. `false` restores the unbound routing below.
 | Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
 | Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
-| Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
 
-Orbit crews choose the provider, model and effort. Configure the four crew
-settings in the Orbit plugin. Scribe carries `[user] name` and the active
+Orbit crews choose the provider, model and effort. Configure the three crew
+settings in the Orbit plugin. `portrait_crew` remains in the config schema and
+is ignored, so a config written while the withdrawn portrait job existed still
+validates. Scribe carries `[user] name` and the active
 `[instructions]` overrides to the activities. Its `config.toml` contains
 redaction settings and rejects the retired model tables. See the
 [migration in §19.5](#195-deletions-and-configuration-migration-after-approval).
@@ -6324,15 +6322,14 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
   in code. A `now` statement that infers a mood its quote does not hold is
   still refused.
 - `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`),
-  or `profile`; `show` also accepts `portrait`. `ack` accepts only `now`
-  items, so `profile` and `portrait` return `usage_error`. `forget profile`
-  with `--confirm` returns `usage_error`: edit outside Pinned to correct
-  the profile; without `--confirm` it looks the readable profile up and
-  refuses `confirm_required` (`memory_not_found` when no profile file and
-  no history covers it), changing nothing. `forget portrait` returns
-  `usage_error` with and without `--confirm`; forgetting it is unsupported,
-  so delete `memory/portrait.md` to remove it or rerun
-  `orbit run job scribe-portrait` to replace it. `retire` goes:
+  or `profile`. `ack` accepts only `now` items, so `profile` returns
+  `usage_error`. `forget profile` with `--confirm` returns `usage_error`:
+  edit outside Pinned to correct the profile; without `--confirm` it looks
+  the readable profile up and refuses `confirm_required` (`memory_not_found`
+  when no profile file and no history covers it), changing nothing.
+  `memory show portrait` is not a view: the stem is looked up like any other
+  id and is `memory_not_found` unless a now item or milestone has that stem.
+  `retire` goes:
   a `now` item removed by hand is forgotten.
 - `memory forget` clears the item's history, cited turns and older file
   copies from the memory journal. Commit makes the deletion visible to
@@ -8201,10 +8198,10 @@ Current surfaces:
     - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover`
     - `scribe.session-catalog-begin`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
-    - `scribe.portrait-prepare`, `scribe.portrait-apply` (added later; [portrait design](../portrait/2_design.md))
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
-    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_portrait_read`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`, `scribe-portrait`.
+    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`
+  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`.
+  - The portrait job, `scribe_portrait_read`, `scribe.portrait-prepare` and `scribe.portrait-apply` were removed (2026-12-19). The design history is [archived](../_archived/portrait/1_overview.md).
   - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`

@@ -346,14 +346,13 @@ fn bound_mixed_source_prepares_refuse_and_model_free_tools_still_run() {
     let mut config = setup.root_config();
     config["session_provider_only"] = json!(true);
     let before = support::snapshot(&setup.fx.root());
-    for tool in ["scribe.portrait-prepare", "scribe.memory-refresh-prepare"] {
-        let reply = setup.reply(tool, json!({}), config.clone());
-        assert_eq!(error_code(&reply), "not_configured", "{tool}: {reply}");
-        assert!(reply.get("output").is_none(), "{tool}: {reply}");
-        // A malformed input is still invalid input.
-        let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
-        assert_eq!(error_code(&reply), "invalid_input", "{tool}: {reply}");
-    }
+    let tool = "scribe.memory-refresh-prepare";
+    let reply = setup.reply(tool, json!({}), config.clone());
+    assert_eq!(error_code(&reply), "not_configured", "{tool}: {reply}");
+    assert!(reply.get("output").is_none(), "{tool}: {reply}");
+    // A malformed input is still invalid input.
+    let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
+    assert_eq!(error_code(&reply), "invalid_input", "{tool}: {reply}");
     assert_eq!(support::snapshot(&setup.fx.root()), before);
     let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
     assert_eq!(scan["ok"], true, "{scan}");
@@ -406,5 +405,3 @@ fn an_envelope_over_one_mib_is_refused_not_truncated() {
     );
     assert_eq!(over["error"]["retryable"], false, "{over}");
 }
-
-include!("plugin/portrait.rs");

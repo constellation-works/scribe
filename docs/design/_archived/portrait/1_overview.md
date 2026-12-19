@@ -2,22 +2,24 @@
 title: Portrait — Overview
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-12
+updated_date: 2026-12-19
 last_validated: 2026-12-10
-status: Accepted
+status: Deprecated
 stage: shipped
-next: Manual-only Stage 1 is shipped; Stages 2–3 are retired (no profile injection or monthly routine).
+next: Withdrawn in maintenance mode on 2026-12-19; the design history stays archived.
 feature: portrait
 doc_role: overview
 type: design
 summary: A manually run cold read of the user's typed messages, saved with citations and actionable lines in memory/portrait.md for explicit reading.
 tags: [portrait]
-paths: ["docs/design/portrait/**"]
+paths: ["docs/design/_archived/portrait/**"]
 related_features: [0-scribe]
 related_artifacts: [ORB-34427, ORB-34327, ORB-34440]
 ---
 
 # Portrait — Overview
+
+Trimmed in maintenance mode, 2026-12-19. No replacement.
 
 ## 1. What it is
 

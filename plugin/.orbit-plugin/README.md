@@ -10,7 +10,6 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
 | `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
-| `scribe-portrait` | `scribe.portrait-prepare`, `scribe.portrait-apply` | None; run by hand with `orbit run job scribe-portrait` |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
 [Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
@@ -108,8 +107,8 @@ unknown or unparseable session id), stays out. The automatic pass skips sessions
 has no crew until one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The
-group close, portrait and memory refresh jobs send several sessions' text to
-one model, so their prepare tools answer `not_configured`; leave the
+The memory refresh job sends several sessions' text to
+one model, so its prepare tool answers `not_configured`; leave the
 `scribe-memory-refresh` routine disabled. Capture, the consistency scan and
 the other model-free tools are unchanged.
 
@@ -169,19 +168,6 @@ its windows to the end with no five-session cap and no 50-second cutoff.
 It keeps one active run at a time, and a failed run keeps what it wrote:
 running the job again resumes it. `scribe session catalog` makes the same
 checks, writes only the switch, and prints this command.
-
-```sh
-orbit run job scribe-portrait
-```
-
-The portrait job draws a random sample of the user's stored typed messages
-of 20 to 500 characters from the last 180 days, each with the tail of the
-reply its transcript puts before it, so it reads the transcript roots too.
-One model on the `portrait_crew` crew (default `sonnet`) reads it with no
-tools, and the job replaces `memory/portrait.md` once the citations check
-out; `scribe memory show portrait` prints it. With fewer than 200 such
-messages it writes nothing and says so.
-[Portrait design](../../docs/design/portrait/2_design.md)
 
 `scribe session pass` settles eligible sessions locally and prints the Orbit
 job command when new windows need distillation. `scribe session pass-prepare`

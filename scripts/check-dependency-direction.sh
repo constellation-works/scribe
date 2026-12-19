@@ -267,7 +267,7 @@ CONTRACTS_ORDER='catalog provider record session entry handoff tag action group 
 REPOSITORY_ORDER='sealed catalog id tombstone stamp document message memory entry group mark
   pickup proposal session tag'
 TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
-  window memory_refresh portrait session_distill'
+  window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory
   proposal search message context session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message

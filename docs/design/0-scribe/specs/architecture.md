@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-18
+updated_date: 2026-12-19
 last_validated: 2026-12-18
 ---
 
@@ -148,8 +148,7 @@ Every top-level command except `plugin` maps to exactly one app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
-`consistency-scan`, `memory-refresh-prepare`, `memory-refresh-apply`, `portrait-prepare`
-and `portrait-apply`) has no flow of its own. The binary's `plugin` handler
+`consistency-scan`, `memory-refresh-prepare` and `memory-refresh-apply`) has no flow of its own. The binary's `plugin` handler
 resolves the envelope's root (`Context::at`) and calls the app's `exec` (or
 command handler that owns the work). `plugin` is the Orbit backend's transport,
 not a subject, so it has no app and no row in the table; each of its tools calls

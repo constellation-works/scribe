@@ -224,28 +224,20 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
 }
 
 #[test]
-fn reserved_memory_files_are_rejected_by_ack_and_forget_without_changes() {
+fn the_profile_file_is_shown_and_ack_refuses_it_without_changes() {
     let setup = Setup::new();
     let memory_dir = setup.fx.root().join("memory");
     setup.fx.create_private_dir_all(&memory_dir);
     let profile_path = memory_dir.join("profile.md");
-    let portrait_path = memory_dir.join("portrait.md");
     std::fs::write(&profile_path, "profile reserved-file fixture\n").unwrap();
-    std::fs::write(&portrait_path, "portrait reserved-file fixture\n").unwrap();
     make_private(&profile_path);
-    make_private(&portrait_path);
 
-    for (id, marker) in [
-        ("profile", "profile reserved-file fixture"),
-        ("portrait", "portrait reserved-file fixture"),
-    ] {
-        let shown = setup.run(&["memory", "show", id, "--json"], b"");
-        assert!(
-            text(&shown.stdout).contains(marker),
-            "{}",
-            text(&shown.stdout)
-        );
-    }
+    let shown = setup.run(&["memory", "show", "profile", "--json"], b"");
+    assert!(
+        text(&shown.stdout).contains("profile reserved-file fixture"),
+        "{}",
+        text(&shown.stdout)
+    );
 
     let assert_reserved_refusal = |args: &[&str], id: &str, fix: &str| {
         let before = support::snapshot(&memory_dir);
@@ -281,38 +273,6 @@ fn reserved_memory_files_are_rejected_by_ack_and_forget_without_changes() {
         ],
         "profile",
         "only now items can be acknowledged",
-    );
-    assert_reserved_refusal(
-        &[
-            "memory",
-            "ack",
-            "portrait",
-            "--session",
-            ON,
-            "--author",
-            "opus",
-            "--json",
-        ],
-        "portrait",
-        "only now items can be acknowledged",
-    );
-    assert_reserved_refusal(
-        &["memory", "forget", "portrait", "--author", "opus", "--json"],
-        "portrait",
-        "delete memory/portrait.md to remove it",
-    );
-    assert_reserved_refusal(
-        &[
-            "memory",
-            "forget",
-            "portrait",
-            "--author",
-            "opus",
-            "--confirm",
-            "--json",
-        ],
-        "portrait",
-        "delete memory/portrait.md to remove it",
     );
 }
 

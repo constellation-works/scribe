@@ -7661,8 +7661,9 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   provider, a window with no provider, one crew named for two providers and a
   non-boolean switch are refused as `not_configured` before any model call.
   Steps that need no model run unchanged.
-- The group close, portrait and memory refresh prepares refuse while bound:
-  no per-provider split of their inputs exists yet.
+- The group close and memory refresh prepares refuse while bound:
+  no per-provider split of their inputs exists yet. The portrait prepare
+  refused the same way until the job was removed (ORB-38977).
 - An absent setting means off in the binary, so a direct `plugin call` or an
   older plugin's config routes as before; the manifest default turns it on
   for every installed package that upgrades.
@@ -7687,8 +7688,11 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - An older `scribe` binary ignores the setting: upgrade the binary before the
   plugin. The Mac's local package must be replaced by the released one, with
   `session_antigravity_crew` set to its Gemini crew.
-- Group summaries, the portrait and the weekly memory refresh do not run while
-  bound; keep the `scribe-memory-refresh` routine disabled.
+- Group summaries and the weekly memory refresh do not run while
+  bound; keep the `scribe-memory-refresh` routine disabled. The portrait job
+  was removed (ORB-38977): it is no longer a mixed-source prepare.
+  `portrait_crew` stays in the config schema and is ignored, so a config
+  written while the job existed still validates.
 - A window's request still carries linked sessions' titles and summaries, the
   store's topic and term names and the titles of open `now` memory items,
   which are model-derived and may come from another provider's sessions.

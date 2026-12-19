@@ -2,15 +2,15 @@
 title: Portrait — Design
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-12
+updated_date: 2026-12-19
 last_validated: 2026-12-10
-status: Accepted
+status: Deprecated
 feature: portrait
 doc_role: design
 type: design
 summary: How the manually run scribe-portrait job draws a sample, checks a cold read's citations, and writes the portrait and lines to memory/portrait.md.
 tags: [portrait]
-paths: ["docs/design/portrait/**"]
+paths: ["docs/design/_archived/portrait/**"]
 related_features: [0-scribe]
 related_artifacts: [ORB-34427, ORB-34455, ORB-34440]
 ---
@@ -22,7 +22,7 @@ related_artifacts: [ORB-34427, ORB-34455, ORB-34440]
 The sample is drawn from the `messages` table, which holds the user's typed turns of
 sessions the user switched on or named for catalog. It holds an assistant message only
 when a claim cites it
-([decision](../0-scribe/4_decisions.md#the-store-keeps-only-the-assistant-turns-a-claim-cites-proposed)).
+([decision](../../0-scribe/4_decisions.md#the-store-keeps-only-the-assistant-turns-a-claim-cites-proposed)).
 The table does not keep the order of turns, so it cannot say what a turn answers. Each
 turn's reply is read
 from its session's transcript instead, in `prepare`, as
@@ -106,7 +106,7 @@ Why not the alternatives:
 - **The transcript is read in `prepare` only.** It is deterministic code, reading the
   sessions the user switched on or named for catalog, which are the sessions the table
   holds. The model reads no transcript and has no tools, as the Orbit job rule requires
-  ([0-scribe §19.2](../0-scribe/2_design.md#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs)).
+  ([0-scribe §19.2](../../0-scribe/2_design.md#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs)).
 - **Only the tail leaves `prepare`.** The reader parses the whole transcript, but the job
   keeps each sampled turn's reply tail and drops the rest in memory.
 - **A tail passes the store's checks first.** It is redacted with the store's redactor
@@ -216,7 +216,7 @@ No routine is seeded. Stage 1 is run by hand with `orbit run job scribe-portrait
   activity, with `tools: []`. The job's steps are `prepare`, then, unless
   `too_little`, `read`, `apply` and, when apply returns `retry`, `read_retry` and
   `apply_retry` with retry off, as in the weekly profile job. The output schemas are in
-  [the output contract](../0-scribe/specs/output-contract.md#plugin-envelope). Adding
+  [the output contract](../../0-scribe/specs/output-contract.md#plugin-envelope). Adding
   the tools moved the plugin to 0.4.1.
 - **Which turns.** The `messages` table's user rows of the window, leaving out
   group-only rows (a group member's session that was not switched on) and forgotten
