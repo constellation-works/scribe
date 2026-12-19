@@ -1,6 +1,7 @@
 //! `scribe update`: resolve the release once, bring the executable to it if
-//! this install's owner is known, then converge every project `init`
-//! scaffolded in the target directory through the new binary.
+//! this install's owner is known, then converge every project in the target
+//! directory that `init` recorded in the scribe root, through the new binary.
+//! A receipt the root has no record of is reported and never converged.
 //!
 //! The flow owns the [`Children`] port: the three child processes it needs,
 //! in its own values. `child.rs` implements it under supervision; tests pass
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::release::{self, INSTALL_RECEIPT, NPM_PACKAGE, Version};
-use super::{BinaryStatus, Channel, Project, ProjectStatus, UpdateReport};
+use super::{BinaryStatus, Channel, Project, ProjectStatus, Unrecorded, UpdateReport};
 use crate::Provider;
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
@@ -26,6 +27,13 @@ const BINARY_CAP: usize = 256 * 1024 * 1024;
 /// command (`npm/README.md`, "Environment variables"): `SCRIBE_BINARY` would
 /// run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would skip the download.
 const NPM_RECOVERY_ENV: &str = "env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD";
+
+/// How guidance names a scribe root whose path is not one portable shell
+/// word: by where the user selected it, never by printing the path.
+const ROOT_BY_REFERENCE: &str = concat!(
+    "with --root naming the data directory this update read ",
+    "(the --root or SCRIBE_ROOT you gave it, or ~/.scribe if you gave neither)"
+);
 
 /// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
@@ -149,6 +157,26 @@ impl Owner {
     }
 }
 
+/// The receipts found, split by the scribe root's record of the projects
+/// `init` set up.
+/// Where a suggested `update` command points: the project directory and the
+/// scribe root this update read, so following it reaches the same store.
+#[derive(Clone, Copy)]
+pub(super) struct Place<'p> {
+    pub(super) target: &'p Path,
+    pub(super) root: &'p Path,
+}
+
+struct Found {
+    /// The projects `init` recorded: the ones converged.
+    projects: Vec<Project>,
+    /// The receipts with no record: reported, never converged.
+    unrecorded: Vec<Unrecorded>,
+    /// Why the record could not be read, when it could not: every receipt
+    /// is then unrecorded.
+    unreadable: Option<String>,
+}
+
 /// Run `update` with `children`. `admit` is called with the release once,
 /// before the first change to the executable.
 pub(super) fn update(
@@ -171,7 +199,11 @@ pub(super) fn update(
     // Without `--version`, `update` only moves forward: a newest release
     // older than the running executable is reported, never installed.
     let older = request.version.is_none() && release < running;
-    let mut projects = receipts(&target);
+    let Found {
+        mut projects,
+        unrecorded,
+        unreadable,
+    } = recorded(ctx, receipts(&target));
     let current = release == running;
     let mut report = UpdateReport {
         running: running.to_string(),
@@ -186,14 +218,21 @@ pub(super) fn update(
             BinaryStatus::Available
         },
         projects: Vec::new(),
+        unrecorded: Vec::new(),
         changed: false,
         next: Vec::new(),
     };
+    let root = selected_root(ctx);
+    let place = Place {
+        target: &target,
+        root: &root,
+    };
+    let unrecorded_steps = unrecorded_steps(&unrecorded, unreadable.as_deref(), &root);
     if request.check {
         if older {
             report.next.push(format!(
                 "The newest published release, {release}, is older than the running scribe {running}, so scribe update keeps {running}. {}",
-                install_older(release, &owner, &executable.resolved, &target)
+                install_older(release, &owner, &executable.resolved, place)
             ));
         } else if !current {
             report.next.push(match &owner {
@@ -205,12 +244,16 @@ pub(super) fn update(
                 Owner::Unowned => format!(
                     "Neither install.sh nor npm installed {}, so scribe update does not replace it. {}",
                     executable.resolved.display(),
-                    by_hand(release, &executable.resolved, &target)
+                    by_hand(release, &executable.resolved, place)
                 ),
             });
         }
-        report.next.extend(project_steps(&projects, &target, true));
+        report
+            .next
+            .extend(project_steps(&projects, &unrecorded, &target, true));
+        report.next.extend(unrecorded_steps);
         report.projects = projects;
+        report.unrecorded = unrecorded;
         return Ok(report);
     }
     if older {
@@ -218,7 +261,7 @@ pub(super) fn update(
             code: "update_downgrade_refused",
             message: format!(
                 "the newest published release, {release}, is older than the running scribe {running}, so scribe update does not install it; nothing changed. {}",
-                install_older(release, &owner, &executable.resolved, &target)
+                install_older(release, &owner, &executable.resolved, place)
             ),
         });
     }
@@ -230,7 +273,7 @@ pub(super) fn update(
                     children,
                     release,
                     &executable.resolved,
-                    &target,
+                    place,
                     signing_pub.as_deref(),
                 )?;
                 admit(release)?;
@@ -240,7 +283,7 @@ pub(super) fn update(
                     digest,
                     &binary,
                     release,
-                    &target,
+                    place,
                 )?;
                 BinaryStatus::Replaced
             }
@@ -261,7 +304,7 @@ pub(super) fn update(
                         digest: digest.as_deref(),
                     },
                     release,
-                    &target,
+                    place,
                 )?;
                 BinaryStatus::Upgraded
             }
@@ -271,7 +314,7 @@ pub(super) fn update(
                     message: format!(
                         "neither install.sh nor npm installed {}, so scribe update does not replace it with {release}; nothing changed. {}",
                         executable.resolved.display(),
-                        by_hand(release, &executable.resolved, &target)
+                        by_hand(release, &executable.resolved, place)
                     ),
                 });
             }
@@ -279,7 +322,7 @@ pub(super) fn update(
         report.changed = true;
     }
     for project in &mut projects {
-        let changed = converge(children, &executable.invoked, project)?;
+        let changed = converge(children, &executable.invoked, project, &root)?;
         project.status = if changed {
             ProjectStatus::Updated
         } else {
@@ -287,8 +330,12 @@ pub(super) fn update(
         };
         report.changed |= changed;
     }
-    report.next.extend(project_steps(&projects, &target, false));
+    report
+        .next
+        .extend(project_steps(&projects, &unrecorded, &target, false));
+    report.next.extend(unrecorded_steps);
     report.projects = projects;
+    report.unrecorded = unrecorded;
     Ok(report)
 }
 
@@ -366,6 +413,38 @@ fn receipts(dir: &Path) -> Vec<Project> {
         .collect()
 }
 
+/// Keep the `found` receipts whose project `init` recorded in the scribe
+/// root (STD-05 R1): a receipt is a file in the directory, and only the
+/// root's own record shows that this user ran `init` there. A record that
+/// cannot be read converges nothing, and the binary still updates.
+fn recorded(ctx: &Context, found: Vec<Project>) -> Found {
+    let targets = ctx.store().read().init_targets();
+    let known: Result<Vec<bool>, _> = found
+        .iter()
+        .map(|project| targets.contains(project.provider, &project.target))
+        .collect();
+    let (known, unreadable) = match known {
+        Ok(known) => (known, None),
+        Err(error) => (vec![false; found.len()], Some(error.to_string())),
+    };
+    let mut sorted = Found {
+        projects: Vec::new(),
+        unrecorded: Vec::new(),
+        unreadable,
+    };
+    for (project, known) in found.into_iter().zip(known) {
+        if known {
+            sorted.projects.push(project);
+        } else {
+            sorted.unrecorded.push(Unrecorded {
+                provider: project.provider,
+                target: project.target,
+            });
+        }
+    }
+    sorted
+}
+
 /// The newest published release, from the GitHub API.
 fn newest(children: &dyn Children) -> Result<Version, CommandError> {
     let url = release::latest_url();
@@ -393,7 +472,7 @@ fn download(
     children: &dyn Children,
     release: Version,
     executable: &Path,
-    target: &Path,
+    place: Place<'_>,
     signing_pub: Option<&str>,
 ) -> Result<Vec<u8>, CommandError> {
     let platform = release::target().ok_or_else(|| {
@@ -408,7 +487,7 @@ fn download(
         } = &mut error
         {
             message.push(' ');
-            message.push_str(&by_hand(release, executable, target));
+            message.push_str(&by_hand(release, executable, place));
         }
         error
     })
@@ -486,9 +565,9 @@ fn replace(
     digest: &str,
     binary: &[u8],
     release: Version,
-    target: &Path,
+    place: Place<'_>,
 ) -> Result<(), CommandError> {
-    replace_after_check(executable, receipt, digest, binary, release, target, || {})
+    replace_after_check(executable, receipt, digest, binary, release, place, || {})
 }
 
 /// Take the preceding generation's parent lock. Only an absent lock whose
@@ -521,7 +600,7 @@ pub(super) fn replace_after_check(
     digest: &str,
     binary: &[u8],
     release: Version,
-    target: &Path,
+    place: Place<'_>,
     checked: impl FnOnce(),
 ) -> Result<(), CommandError> {
     let install_dir = receipt.parent().unwrap_or_else(|| Path::new("."));
@@ -550,7 +629,7 @@ pub(super) fn replace_after_check(
             message: format!(
                 "{} changed while {release} downloaded, so it no longer matches its install receipt and scribe update does not replace it; nothing changed. {}",
                 executable.display(),
-                by_hand(release, executable, target)
+                by_hand(release, executable, place)
             ),
         });
     }
@@ -592,21 +671,18 @@ pub(super) fn shell_word(path: &Path) -> Option<String> {
     Some(format!("'{}'", text.replace('\'', "'\\''")))
 }
 
-/// The follow-up `scribe update` step for `target`: a copy-pasteable command
-/// when `target` can be quoted portably in POSIX `sh`, or directory-relative
-/// guidance otherwise.
 /// How to install an older `release` the user did not name: an owned binary
 /// reruns `update` with that `--version` for the same project, and an unowned
 /// one is installed by hand, as for any release.
-fn install_older(release: Version, owner: &Owner, executable: &Path, target: &Path) -> String {
+fn install_older(release: Version, owner: &Owner, executable: &Path, place: Place<'_>) -> String {
     match owner {
         Owner::Unowned => format!(
             "Neither install.sh nor npm installed {}, so scribe update does not replace it. {}",
             executable.display(),
-            by_hand(release, executable, target)
+            by_hand(release, executable, place)
         ),
         Owner::Npm { .. } | Owner::Installer { .. } => {
-            let step = rerun_update_step(release, target);
+            let step = rerun_update_step(release, place);
             if step.starts_with('`') {
                 format!("To install {release} anyway, run {step}.")
             } else {
@@ -616,13 +692,23 @@ fn install_older(release: Version, owner: &Owner, executable: &Path, target: &Pa
     }
 }
 
-fn rerun_update_step(release: Version, target: &Path) -> String {
-    match shell_word(target) {
-        Some(target_word) => code_span(&format!(
-            "scribe update --version {release} --target {target_word}"
+/// The follow-up `scribe update` step for `place`, against the scribe root
+/// this update read: a copy-pasteable command when both paths quote
+/// portably in POSIX `sh`, directory-relative when only the root does, and
+/// otherwise guidance that refers to the root instead of printing it.
+fn rerun_update_step(release: Version, place: Place<'_>) -> String {
+    match (shell_word(place.root), shell_word(place.target)) {
+        (Some(root_word), Some(target_word)) => code_span(&format!(
+            "scribe --root {root_word} update --version {release} --target {target_word}"
         )),
-        None => format!(
-            "change to the project directory and run `scribe update --version {release} --target .`"
+        (Some(root_word), None) => format!(
+            "change to the project directory and run {}",
+            code_span(&format!(
+                "scribe --root {root_word} update --version {release} --target ."
+            ))
+        ),
+        (None, _) => format!(
+            "change to the project directory and run `scribe update --version {release} --target .` {ROOT_BY_REFERENCE}"
         ),
     }
 }
@@ -683,10 +769,11 @@ fn npm_upgrade(
     executable: &Path,
     package: Npm<'_>,
     release: Version,
-    target: &Path,
+    place: Place<'_>,
 ) -> Result<(), CommandError> {
+    let target = place.target;
     let command = npm_command(release);
-    let then = rerun_update_step(release, target);
+    let then = rerun_update_step(release, place);
     children.npm_install(archive).map_err(|error| match error {
         ChildError::Missing(_) => CommandError::Update {
             code: "npm_required",
@@ -783,31 +870,48 @@ fn npm_upgrade(
 
 /// Run the new binary's `init` for `project`, and report whether it changed
 /// a file. Its own refusals (a user edit, a missing runtime) end `update`
-/// with init's message and the command to rerun.
+/// with init's message and the command to rerun, against `root`, the scribe
+/// root the child was given.
 fn converge(
     children: &dyn Children,
     executable: &Path,
     project: &Project,
+    root: &Path,
 ) -> Result<bool, CommandError> {
-    let command = match (shell_word(executable), shell_word(&project.target)) {
-        (Some(exe_word), Some(target_word)) => Some(code_span(&format!(
-            "{exe_word} --provider {} init --target {target_word}",
-            project.provider
+    let provider = project.provider;
+    let root_word = shell_word(root);
+    let command = match (
+        shell_word(executable),
+        root_word.as_deref(),
+        shell_word(&project.target),
+    ) {
+        (Some(exe_word), Some(root_word), Some(target_word)) => Some(code_span(&format!(
+            "{exe_word} --root {root_word} --provider {provider} init --target {target_word}"
         ))),
         _ => None,
+    };
+    let rerun = match root_word.as_deref() {
+        Some(root_word) => format!(
+            "rerun {} (or {}) with the updated binary",
+            code_span(&format!(
+                "scribe --root {root_word} --provider {provider} init --target ."
+            )),
+            code_span(&format!("scribe --root {root_word} update"))
+        ),
+        None => format!(
+            "rerun `scribe --provider {provider} init --target .` (or `scribe update`) with the updated binary, {ROOT_BY_REFERENCE}"
+        ),
     };
     let stdout = children
         .init(executable, project.provider, &project.target)
         .map_err(|error| match &command {
             Some(command) => failed(format!(
-                "{command} {}; resolve it, then rerun it or scribe update",
+                "{command} {}; resolve it, then rerun it or scribe update with the same --root",
                 error.said()
             )),
             None => failed(format!(
-                "{} init for the target project {}; resolve it, then change to the project directory and rerun `scribe --provider {} init --target .` (or `scribe update`) with the updated binary",
-                project.provider,
+                "{provider} init for the target project {}; resolve it, then change to the project directory and {rerun}",
                 error.said(),
-                project.provider
             )),
         })?;
     let report: serde_json::Value =
@@ -833,7 +937,7 @@ fn converge(
 /// The commands that install `release` over `executable` by hand, for when
 /// `update` cannot or may not: the checksum installer into its directory,
 /// then `update` to converge.
-fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
+fn by_hand(release: Version, executable: &Path, place: Place<'_>) -> String {
     let dir = executable
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -841,7 +945,7 @@ fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
         .unwrap_or_else(|| String::from("<dir>"));
     let tag = release.tag();
     let install = code_span(&format!("SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}"));
-    let rerun = rerun_update_step(release, target);
+    let rerun = rerun_update_step(release, place);
     format!(
         "To install it by hand, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure) and run {install}, then {rerun}."
     )
@@ -849,8 +953,16 @@ fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
 
 /// What is left to do for the projects: nothing found, or the restart and
 /// hook review a changed scaffold needs.
-fn project_steps(projects: &[Project], dir: &Path, check: bool) -> Vec<String> {
+fn project_steps(
+    projects: &[Project],
+    unrecorded: &[Unrecorded],
+    dir: &Path,
+    check: bool,
+) -> Vec<String> {
     if projects.is_empty() {
+        if !unrecorded.is_empty() {
+            return Vec::new();
+        }
         return vec![format!(
             "No scribe init receipt in {}; pass --target <dir> for each initialized project.",
             dir.display()
@@ -876,6 +988,72 @@ fn project_steps(projects: &[Project], dir: &Path, check: bool) -> Vec<String> {
         });
     }
     steps
+}
+
+/// What is left to do for the receipts the scribe root has no record of:
+/// the `init` that records each in `root`, for a project the user set up,
+/// and why none was converged when the record could not be read.
+fn unrecorded_steps(
+    unrecorded: &[Unrecorded],
+    unreadable: Option<&str>,
+    root: &Path,
+) -> Vec<String> {
+    let mut steps = Vec::new();
+    if let Some(error) = unreadable
+        && !unrecorded.is_empty()
+    {
+        steps.push(format!(
+            "The scribe root's record of the projects scribe init set up could not be read ({error}), so no project was converged."
+        ));
+    }
+    for project in unrecorded {
+        steps.push(format!(
+            "{} holds a {} scribe init receipt that this scribe root has no record of, so scribe update left the project as it is. If you set scribe up in that project, {}; otherwise leave it.",
+            project.target.display(),
+            project.provider,
+            adopt_step(project, root)
+        ));
+    }
+    steps
+}
+
+/// The `init` that records `project` in the scribe root `root`, the one
+/// this update read, so the record lands in the store that reported it
+/// unrecorded (STD-05 R1): a copyable command when both paths quote
+/// portably, directory-relative when only the root does, and otherwise
+/// guidance that refers to the root instead of printing it.
+fn adopt_step(project: &Unrecorded, root: &Path) -> String {
+    let provider = project.provider;
+    match (shell_word(root), shell_word(&project.target)) {
+        (Some(root_word), Some(target_word)) => format!(
+            "run {} once to record it",
+            code_span(&format!(
+                "scribe --root {root_word} --provider {provider} init --target {target_word}"
+            ))
+        ),
+        (Some(root_word), None) => format!(
+            "change to the project directory and run {} once to record it",
+            code_span(&format!(
+                "scribe --root {root_word} --provider {provider} init --target ."
+            ))
+        ),
+        (None, _) => format!(
+            "change to the project directory and run `scribe --provider {provider} init --target .` once {ROOT_BY_REFERENCE}, to record it there"
+        ),
+    }
+}
+
+/// The scribe root this update read, made absolute so the advice names it
+/// from any directory: a relative `--root` or `SCRIBE_ROOT` is joined to the
+/// working directory, where the `init` children resolve it too, and kept as
+/// given when that cannot be read.
+fn selected_root(ctx: &Context) -> PathBuf {
+    let root = ctx.root();
+    if root.is_absolute() {
+        return root.to_path_buf();
+    }
+    ctx.cwd()
+        .map_or_else(|| root.to_path_buf(), |cwd| cwd.join(root))
 }
 
 /// An update step that failed, under the one code scripts branch on.

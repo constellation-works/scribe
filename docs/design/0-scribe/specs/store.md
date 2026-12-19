@@ -294,7 +294,12 @@ a time, never model or transcript text, is omitted from exports, and
 `#scribe forget` deletes it. Reads of an older database report no last
 error.
 
-### Tables (version 30)
+Version 31 adds `init_targets`: each provider and project directory
+`scribe init` set up through this root. `scribe update` converges only these
+projects. It holds the directory's path bytes, never project content, is
+omitted from exports, and reads of an older database find no project.
+
+### Tables (version 31)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -316,6 +321,7 @@ error.
 | `catalog_checkpoints` | Source kind, session/message key, revision and `complete`/`partial` status (version 27). | Generation publication and source invalidation. Independent of session ingestion/rebuild cursors. |
 | `catalog_tombstones` | Source kind and session/message key, without source text (version 27). | Eligible passage deletion and entry forget; retained across derived-data discard to reject stale workers. Group-only capture cleanup does not reserve durable source identities. |
 | `anchor_sources` | View of eligible message and active entry sources for the catalog. A project-less session scopes to `session <id>` and an entry with no project to `entry <id>` (one space); a project label never contains whitespace, so neither shares a scope with another source or with any project, including one named `session:<id>` or `entry:<id>` (version 27, scope correction in version 28, spelling in version 29). | Read by the catalog inventory; no writer. |
+| `init_targets` | `provider TEXT NOT NULL`, one of `claude-code`, `codex`, `antigravity`; `target BLOB NOT NULL`, nonempty, the canonical project directory's path bytes; `PRIMARY KEY (provider, target)` (version 31) | `scribe init`, after it scaffolds the project; read by `scribe update` |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

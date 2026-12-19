@@ -16,7 +16,7 @@ use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::Provider;
 use crate::app::update::child::Supervised;
 use crate::app::update::flow::{
-    ChildError, Children, Executable, Fetch, Request, replace_after_check, shell_word,
+    ChildError, Children, Executable, Fetch, Place, Request, replace_after_check, shell_word,
     take_legacy_lock, update,
 };
 use crate::app::update::release::{self, Version};
@@ -251,10 +251,23 @@ impl Host {
         Self::executable(self.write(&format!("{package}/binaries/scribe"), b"old binary"))
     }
 
-    /// A project with a Claude Code `init` receipt.
+    /// A project with a Claude Code `init` receipt, recorded in the root as
+    /// `init` records it.
     fn project(&self) -> PathBuf {
         self.write("project/.claude/scribe-init.json", b"{}");
-        std::fs::canonicalize(self.path("project")).unwrap_or_else(|error| panic!("{error}"))
+        let project =
+            std::fs::canonicalize(self.path("project")).unwrap_or_else(|error| panic!("{error}"));
+        self.record(&project);
+        project
+    }
+
+    /// Record `project`'s Claude Code `init` in the root, as `init` does.
+    fn record(&self, project: &Path) {
+        let project = std::fs::canonicalize(project).unwrap_or_else(|error| panic!("{error}"));
+        self.ctx()
+            .store()
+            .write(|tx| tx.init_targets().record(Provider::ClaudeCode, &project))
+            .unwrap_or_else(|error: crate::Error| panic!("{error}"));
     }
 
     fn ctx(&self) -> Context {
@@ -900,7 +913,10 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
                 old_digest_ref,
                 b"first",
                 version,
-                target,
+                Place {
+                    target,
+                    root: target,
+                },
                 || {
                     checked_tx.send(()).unwrap();
                     resume_rx
@@ -924,7 +940,10 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
                 second_old_digest,
                 b"second",
                 version,
-                second_target,
+                Place {
+                    target: second_target,
+                    root: second_target,
+                },
                 || {},
             )
         });
@@ -969,7 +988,10 @@ fn preceding_generation_lock_excludes_replacement() {
             &digest,
             b"new binary",
             NEWEST.parse().unwrap(),
-            host.dir.path(),
+            Place {
+                target: host.dir.path(),
+                root: host.dir.path(),
+            },
             || panic!("checked under old lock"),
         );
         assert!(result.is_err());
@@ -1078,7 +1100,10 @@ fn the_installation_lock_needs_no_write_access_above_the_install_directory() {
         &digest,
         b"new binary",
         version,
-        host.dir.path(),
+        Place {
+            target: host.dir.path(),
+            root: host.dir.path(),
+        },
         || {
             // The lock is held now; the aliased path reaches the same file.
             let through_alias = alias.join(".scribe-install.lock");
@@ -1124,7 +1149,8 @@ fn without_npm_the_exact_commands_are_reported() {
     );
     assert!(
         text.contains(&format!(
-            "`scribe update --version {NEWEST} --target {}`",
+            "`scribe --root {} update --version {NEWEST} --target {}`",
+            shell_word(&host.path("root")).unwrap(),
             shell_word(&project).unwrap()
         )),
         "{text}"
@@ -1195,8 +1221,9 @@ fn an_init_refusal_ends_update_with_the_command_to_rerun() {
     assert!(text.contains("user-modified"), "{text}");
     assert!(
         text.contains(&format!(
-            "{} --provider claude-code init --target {}",
+            "{} --root {} --provider claude-code init --target {}",
             exe.invoked.display(),
+            host.path("root").display(),
             project.display()
         )),
         "{text}"
@@ -1341,6 +1368,7 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
         std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
         std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
         let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+        host.record(&canonical_target);
 
         let replies = [
             Err(String::from("invalid installation receipt")),
@@ -1359,8 +1387,9 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
             );
             assert_eq!(code, "update_failed");
             let expected_cmd = format!(
-                "{} --provider claude-code init --target {}",
+                "{} --root {} --provider claude-code init --target {}",
                 shell_word(&exe.invoked).unwrap(),
+                shell_word(&host.path("root")).unwrap(),
                 shell_word(&canonical_target).unwrap()
             );
             assert_eq!(
@@ -1428,6 +1457,8 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
                 assert_eq!(
                     args,
                     vec![
+                        "--root",
+                        host.path("root").to_str().unwrap(),
                         "--provider",
                         "claude-code",
                         "init",
@@ -1454,6 +1485,7 @@ fn converge_failures_omit_path_commands_for_control_character_paths() {
     std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
     std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
     let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+    host.record(&canonical_target);
 
     for reply in [
         Err(String::from("invalid installation receipt")),
@@ -1494,7 +1526,10 @@ fn converge_failures_omit_path_commands_for_control_character_paths() {
             .unwrap(),
     );
     assert!(
-        text.contains("`scribe --provider claude-code init --target .`"),
+        text.contains(&format!(
+            "`scribe --root {} --provider claude-code init --target .`",
+            shell_word(&host.path("root")).unwrap()
+        )),
         "expected directory-relative fallback command: {text}"
     );
 }
@@ -1529,7 +1564,8 @@ fn unowned_manual_guidance_quotes_executable_dir_and_target_paths() {
         shell_word(canonical_bin_dir).unwrap()
     );
     let expected_rerun = format!(
-        "`` scribe update --version {NEWEST} --target {} ``",
+        "`` scribe --root {} update --version {NEWEST} --target {} ``",
+        shell_word(&host.path("root")).unwrap(),
         shell_word(&canonical_target).unwrap()
     );
     assert!(
@@ -1575,7 +1611,8 @@ fn unowned_manual_guidance_falls_back_for_control_character_paths() {
     );
     assert!(
         text.contains(&format!(
-            "change to the project directory and run `scribe update --version {NEWEST} --target .`"
+            "change to the project directory and run `scribe --root {} update --version {NEWEST} --target .`",
+            shell_word(&host.path("root")).unwrap()
         )),
         "expected directory-relative fallback rerun for control-char target: {text}"
     );

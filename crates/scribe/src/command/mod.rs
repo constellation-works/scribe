@@ -54,14 +54,17 @@ pub(crate) use tag::TagCommand;
 pub(crate) enum Command {
     /// Scaffold the embedded skill and selected provider hooks
     ///
-    /// Requires --provider, preserves existing edits, and never trusts hooks.
+    /// Requires --provider, preserves existing edits, and never trusts hooks. Records the project
+    /// in the data directory, so scribe update converges it.
     Init(init::InitArgs),
     /// Install a scribe release and converge the projects init scaffolded
     ///
     /// Installs the newest published release, or the one --version names, over the running scribe,
     /// then reruns the new binary's init for every project directory whose scribe init receipt it
-    /// finds. Without --version it refuses a newest release older than the running scribe; name
-    /// that release with --version to install it.
+    /// finds and that scribe init recorded in the data directory. A receipt with no record is
+    /// reported with the init that records it, and the project is left as it is. Without
+    /// --version it refuses a newest release older than the running scribe; name that release
+    /// with --version to install it.
     ///
     /// Scribe verifies the signed release checksums before replacing the binary. For npm-owned
     /// installs it verifies the versioned package archive and installs that file offline with npm.

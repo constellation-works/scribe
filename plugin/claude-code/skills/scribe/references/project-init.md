@@ -25,7 +25,20 @@ restart/resume. Initialization and loading this skill do not enable recording.
 
 To upgrade on the human's request, run `scribe update --check` first, then
 `scribe update --target <project-directory>`. It installs the newest release
-(through npm when npm owns the binary) and reruns `init` for that project.
+(through npm when npm owns the binary) and reruns `init` for that project
+when `scribe init` recorded it in the data directory.
+
+A receipt with no record is listed under `unrecorded` and left as it is.
+Relay the `init` command `update` prints exactly, including its `--root`,
+and run it only when the human confirms they set scribe up in that project;
+without that `--root` it records the project in another data directory.
+When the printed command has no `--root` and the report asks for one, add
+the `--root` or `SCRIBE_ROOT` the human gave `update`.
+
+A project initialized before the record existed needs that `init` once.
+It can also update the hooks `init` owns (`changed: true`), so have the
+human review the provider hooks afterwards.
+
 If the newest release is older than the running binary, `update` refuses with
 `update_downgrade_refused` and `--check` reports the binary as `newer`; relay
 that to the human, and run the step it names (`--version <release> --target <dir>`)

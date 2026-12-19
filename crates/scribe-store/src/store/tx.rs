@@ -38,8 +38,8 @@ use crate::legacy::forget;
 use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
 use crate::legacy::refuse;
 use crate::repository::{
-    Entries, Groups, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite, Sessions, Tags,
-    WriteContext, stamp,
+    Entries, Groups, InitTargets, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite,
+    Sessions, Tags, WriteContext, stamp,
 };
 use crate::{Entry, Proposal, SessionErasure, SessionId};
 
@@ -548,6 +548,12 @@ impl<'s> Tx<'s> {
     #[must_use]
     pub fn pickups(&self) -> Pickups<'s, ReadWrite> {
         Pickups::new(self.write)
+    }
+
+    /// The projects `scribe init` set up through this root.
+    #[must_use]
+    pub fn init_targets(&self) -> InitTargets<'s, ReadWrite> {
+        InitTargets::new(self.write)
     }
 }
 

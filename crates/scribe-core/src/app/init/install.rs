@@ -38,6 +38,9 @@ pub struct InitReport {
     pub files: Vec<InitFile>,
     /// Whether any generated artifact changed.
     pub changed: bool,
+    /// Whether this run recorded the project in the scribe root, which
+    /// `scribe update` converges only when it is recorded there.
+    pub recorded: bool,
     /// Exact remaining runtime steps.
     pub next: Vec<String>,
 }
@@ -99,12 +102,17 @@ pub fn integration_hooks(provider: Provider, binary: &Path) -> BTreeMap<String, 
     .collect()
 }
 
+/// Scaffold `provider` in `target`. `recorded` answers whether the scribe
+/// root already records the canonical project directory; one it does not is
+/// a write too, so `admit` runs before any write, and the report asks the
+/// caller to record it.
 pub(super) fn install(
     target: &Path,
     provider: Provider,
     binary: &Path,
     skill: &str,
     skill_files: &[(&str, &str)],
+    recorded: impl FnOnce(&Path) -> Result<bool>,
     admit: impl FnOnce() -> Result<()>,
 ) -> Result<InitReport> {
     let (config_dir, skill_dir, hook_file) = match provider {
@@ -239,9 +247,11 @@ pub(super) fn install(
         (hook_path, hook_bytes, hook_before),
         (receipt_path, receipt_bytes, old),
     ]);
-    if plans
-        .iter()
-        .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
+    let record = !recorded(&target)?;
+    if record
+        || plans
+            .iter()
+            .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
     {
         admit()?;
     }
@@ -290,6 +300,7 @@ pub(super) fn install(
         target,
         files,
         changed,
+        recorded: record,
         next,
     })
 }

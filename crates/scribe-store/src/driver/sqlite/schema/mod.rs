@@ -7,6 +7,7 @@ mod archive;
 mod catalog;
 mod document;
 pub(crate) mod group;
+mod init_target;
 mod memory;
 mod message;
 mod meta;
@@ -22,6 +23,7 @@ use message::migrate_v26;
 use meta::migrate_v1;
 use session::{V3, V4, V8, V10, V25};
 
+pub(crate) use init_target::INIT_TARGETS_VERSION;
 pub(crate) use message::CATALOG_VERSION;
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
@@ -61,4 +63,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(catalog::migrate_v28),
     Step::function(catalog::migrate_v29),
     Step::function(meta::migrate_v30),
+    Step::sql(init_target::V31),
 ];

@@ -264,8 +264,8 @@ done
 STORE_ORDER='snapshot tx export seed'
 CONTRACTS_ORDER='catalog provider record session entry handoff tag action group mark memory message
   proposal'
-REPOSITORY_ORDER='sealed catalog id tombstone stamp document message memory entry group mark
-  pickup proposal session tag'
+REPOSITORY_ORDER='sealed catalog id init_target tombstone stamp document message memory entry
+  group mark pickup proposal session tag'
 TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory

@@ -4,7 +4,7 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-14
+updated_date: 2026-12-18
 last_validated: 2026-12-13
 ---
 
@@ -36,7 +36,7 @@ store/               Store (mod.rs), Snapshot (snapshot.rs), Tx and writes (tx.r
                      store-wide export (export.rs), and test seeding (seed.rs)
 legacy/              file-store archive rows, import, erasure and refusal
 repository/          contexts and handles for entries, sessions, messages, proposals,
-                     tags, groups, memory, marks and pickups; id resolution, format
+                     tags, groups, memory, marks, pickups and init targets; id resolution, format
                      stamps, tombstones and the documents' shared SQL and row mapping
 codec/               record formats, bytes in and a record out, and the log check
 driver/              storage mechanisms
@@ -71,7 +71,7 @@ contract < error < digest, redact < driver < codec < repository < legacy < store
 |---|---|
 | `store/` | `snapshot < tx < export < seed` |
 | `contract/` | `catalog < provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
-| `repository/` | `sealed < catalog < id < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
+| `repository/` | `sealed < catalog < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
 
 ### Persistence invariants
 

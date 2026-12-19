@@ -186,11 +186,30 @@ fn install_copy(path: &Path, receipt: bool) -> PathBuf {
     path.to_path_buf()
 }
 
-/// A project with a Claude Code `init` receipt.
+/// Run the built binary's `scribe init` for Claude Code in `project`, as the
+/// user does, so the scribe root records the project.
+fn init(fx: &Fixture, project: &Path) -> Value {
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let out = fx
+        .cmd(&[
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            project.to_str().unwrap(),
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    json(&out)
+}
+
+/// A project `scribe init` set up for Claude Code.
 fn project(fx: &Fixture) -> PathBuf {
     let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project.join(".claude"));
-    write_receipt(&project);
+    fx.create_private_dir_all(&project);
+    init(fx, &project);
     project
 }
 
@@ -200,6 +219,266 @@ fn write_receipt(project: &Path) {
     let receipt = project.join(".claude/scribe-init.json");
     std::fs::write(&receipt, "{}").unwrap();
     make_private(&receipt);
+}
+
+/// Every file under `dir`, with its bytes, sorted.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn update_converges_only_projects_init_recorded() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let recorded = project(&fx);
+    let receipt = std::fs::read(recorded.join(".claude/scribe-init.json")).unwrap();
+    // A directory holding a receipt that no `scribe init` here wrote.
+    let unrecorded = fx.elsewhere("unrecorded");
+    fx.create_private_dir_all(&unrecorded.join(".claude"));
+    std::fs::write(unrecorded.join(".claude/scribe-init.json"), &receipt).unwrap();
+    make_private(&unrecorded.join(".claude/scribe-init.json"));
+    let before = tree(&unrecorded);
+    let path = fx.program_path();
+    let running = env!("CARGO_PKG_VERSION");
+
+    let converged = json(&run(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            running,
+            "--target",
+            recorded.to_str().unwrap(),
+        ],
+        &path,
+    ));
+    assert_eq!(converged["projects"][0]["provider"], "claude-code");
+    assert_eq!(converged["projects"][0]["status"], "updated");
+    assert_eq!(converged["unrecorded"], serde_json::json!([]));
+    let settings = std::fs::read_to_string(recorded.join(".claude/settings.json")).unwrap();
+    assert!(
+        settings.contains(exe.to_str().unwrap()),
+        "the recorded project converged through the updating binary: {settings}"
+    );
+
+    let canonical = std::fs::canonicalize(&unrecorded).unwrap();
+    for check in [true, false] {
+        let mut args = vec!["--json", "update", "--version", running];
+        if check {
+            args.push("--check");
+        }
+        let mut command = Command::new(&exe);
+        command
+            .args(&args)
+            .current_dir(&unrecorded)
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("SCRIBE_ROOT", fx.root())
+            .env("PATH", &path);
+        let report = json(&command.output().unwrap());
+        assert_eq!(report["projects"], serde_json::json!([]), "{report}");
+        assert_eq!(report["unrecorded"][0]["provider"], "claude-code");
+        assert_eq!(
+            report["unrecorded"][0]["target"],
+            canonical.to_str().unwrap()
+        );
+        assert_eq!(report["changed"], false);
+        let next = report["next"].to_string();
+        assert!(
+            next.contains(&format!(
+                "scribe --root {} --provider claude-code init --target {}",
+                fx.root().display(),
+                canonical.display()
+            )),
+            "the report names the init that records the project: {next}"
+        );
+        assert_eq!(
+            tree(&unrecorded),
+            before,
+            "nothing was written into a project the root has no record of"
+        );
+    }
+}
+
+#[test]
+fn init_records_a_project_set_up_before_the_record_so_update_converges_it() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    // A project initialized by a scribe that kept no record has its receipt
+    // and files, and no row.
+    support::sql(&fx.root(), "DELETE FROM init_targets");
+    let path = fx.program_path();
+    let running = env!("CARGO_PKG_VERSION");
+    let update = |fx: &Fixture| {
+        json(&run(
+            fx,
+            &exe,
+            &[
+                "--json",
+                "update",
+                "--version",
+                running,
+                "--target",
+                project.to_str().unwrap(),
+            ],
+            &path,
+        ))
+    };
+
+    let before = tree(&project);
+    let reported = update(&fx);
+    assert_eq!(reported["projects"], serde_json::json!([]));
+    assert_eq!(reported["unrecorded"][0]["provider"], "claude-code");
+    assert_eq!(
+        tree(&project),
+        before,
+        "an unrecorded project is not written"
+    );
+
+    let adopted = init(&fx, &project);
+    assert_eq!(adopted["recorded"], true, "{adopted}");
+    assert_eq!(adopted["changed"], false, "{adopted}");
+    assert_eq!(init(&fx, &project)["recorded"], false);
+
+    let converged = update(&fx);
+    assert_eq!(converged["projects"][0]["status"], "updated");
+    assert_eq!(converged["unrecorded"], serde_json::json!([]));
+
+    // The update left hooks naming its own binary. Adopting through the
+    // binary at another path records the project and also rewrites those
+    // hooks, as any init does.
+    support::sql(&fx.root(), "DELETE FROM init_targets");
+    let moved = init(&fx, &project);
+    assert_eq!(moved["recorded"], true, "{moved}");
+    assert_eq!(moved["changed"], true, "{moved}");
+}
+
+#[test]
+fn unrecorded_advice_records_the_project_in_the_selected_root() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let running = env!("CARGO_PKG_VERSION");
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project);
+    let canonical = std::fs::canonicalize(&project).unwrap();
+    // The project is set up, and recorded, in the default store under HOME.
+    let default = fx.home().join(".scribe");
+    let scribe = |args: &[&str]| {
+        Command::new(&exe)
+            .args(args)
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let set_up = json(&scribe(&[
+        "--provider",
+        "claude-code",
+        "--json",
+        "init",
+        "--target",
+        canonical.to_str().unwrap(),
+    ]));
+    assert_eq!(set_up["recorded"], true, "{set_up}");
+
+    // `--root` selects a separate store with no record of the project.
+    let selected = fx.elsewhere("selected-root");
+    let selected_arg = selected.to_str().unwrap();
+    let check = |root: &str| {
+        json(&scribe(&[
+            "--json",
+            "--root",
+            root,
+            "update",
+            "--check",
+            "--version",
+            running,
+            "--target",
+            canonical.to_str().unwrap(),
+        ]))
+    };
+    let report = check(selected_arg);
+    assert_eq!(
+        report["unrecorded"][0]["provider"], "claude-code",
+        "{report}"
+    );
+    let next: Vec<&str> = report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let advice = next
+        .iter()
+        .find(|step| step.contains("no record of"))
+        .unwrap_or_else(|| panic!("no adoption advice: {next:?}"));
+    let command = first_code_span(advice);
+    assert_eq!(
+        command,
+        format!(
+            "scribe --root {selected_arg} --provider claude-code init --target {}",
+            canonical.display()
+        ),
+        "the advice keeps the store update read: {advice}"
+    );
+
+    let before = support::snapshot(&default);
+    let words: Vec<&str> = command.split(' ').collect();
+    assert_eq!(words[0], "scribe");
+    let mut args = vec!["--json"];
+    args.extend(&words[1..]);
+    let adopted = json(&scribe(&args));
+    assert_eq!(adopted["recorded"], true, "{adopted}");
+
+    let after = check(selected_arg);
+    assert_eq!(after["unrecorded"], serde_json::json!([]), "{after}");
+    assert_eq!(after["projects"][0]["provider"], "claude-code", "{after}");
+    assert_eq!(
+        support::snapshot(&default),
+        before,
+        "following the advice leaves the default store as it was"
+    );
+
+    // A root that cannot be quoted portably is referred to, never printed
+    // or dropped from the command.
+    let awkward = fx.elsewhere("selected\nroot");
+    let report = check(awkward.to_str().unwrap());
+    let advice = report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|step| step.contains("no record of"))
+        .unwrap_or_else(|| panic!("no adoption advice: {report}"))
+        .to_owned();
+    assert_eq!(
+        first_code_span(&advice),
+        "scribe --provider claude-code init --target .",
+        "{advice}"
+    );
+    assert!(
+        advice.contains("with --root naming the data directory this update read")
+            && !advice.contains(awkward.to_str().unwrap()),
+        "{advice}"
+    );
 }
 
 /// Run `exe` with `args` in the fixture's hermetic environment, plus a
@@ -469,10 +748,19 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
     let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", None);
 
+    // An explicit --root, separate from HOME and SCRIBE_ROOT, is the one
+    // the manual rerun names.
+    let selected = fx.elsewhere("selected-root");
     let out = run(
         &fx,
         &exe,
-        &["update", "--target", project.to_str().unwrap()],
+        &[
+            "--root",
+            selected.to_str().unwrap(),
+            "update",
+            "--target",
+            project.to_str().unwrap(),
+        ],
         &path,
     );
 
@@ -481,6 +769,14 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
     assert!(
         stderr.contains(&format!("sh install.sh v{NEWEST}")),
         "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "`scribe --root {} update --version {NEWEST} --target {}`",
+            selected.display(),
+            std::fs::canonicalize(&project).unwrap().display()
+        )),
+        "the manual rerun keeps the selected root: {stderr}"
     );
     assert!(
         stderr.contains(&format!("exactly one signed tag matching v{NEWEST}"))
@@ -553,11 +849,12 @@ fn an_older_newest_release_is_refused_without_version_and_reported_by_check() {
         let out = run(&fx, &exe, &args, &path);
 
         let case = format!("receipt={receipt} check={check}");
-        // The remedy keeps this project, and an unowned binary is installed
-        // by hand before that rerun.
+        // The remedy keeps this project and the selected root, and an
+        // unowned binary is installed by hand before that rerun.
         let canonical_project = project.canonicalize().unwrap();
         let rerun = format!(
-            "scribe update --version {OLDER} --target {}",
+            "scribe --root {} update --version {OLDER} --target {}",
+            fx.root().display(),
             canonical_project.display()
         );
         let remedy_ok = |remedy: &str| {
@@ -870,15 +1167,35 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
         marker.display()
     );
     let project = fx.elsewhere(&project_name);
-    fx.create_private_dir_all(&project.join(".claude"));
+    fx.create_private_dir_all(&project);
+    // The project is recorded in an explicit --root, separate from HOME and
+    // SCRIBE_ROOT, whose path needs quoting too.
+    let selected = fx.elsewhere("data's root");
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let set_up = fx
+        .cmd(&[
+            "--root",
+            selected.to_str().unwrap(),
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            project.to_str().unwrap(),
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert_eq!(json(&set_up)["recorded"], true);
     write_receipt(&project);
     let canonical_project = std::fs::canonicalize(&project).unwrap();
-    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
 
     let out = run(
         &fx,
         &exe,
         &[
+            "--root",
+            selected.to_str().unwrap(),
             "update",
             "--version",
             env!("CARGO_PKG_VERSION"),
@@ -934,13 +1251,15 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
         assert_eq!(
             args,
             vec![
+                "--root",
+                selected.to_str().unwrap(),
                 "--provider",
                 "claude-code",
                 "init",
                 "--target",
                 canonical_project.to_str().unwrap(),
             ],
-            "{shell} rerun command did not keep target path literal: {rerun}"
+            "{shell} rerun command did not keep the root and target paths literal: {rerun}"
         );
     }
     assert!(
@@ -954,7 +1273,8 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
     let fx = Fixture::new();
     let exe = install_copy(&fx.elsewhere("install/scribe"), true);
     let project = fx.elsewhere("line1\nline2");
-    fx.create_private_dir_all(&project.join(".claude"));
+    fx.create_private_dir_all(&project);
+    init(&fx, &project);
     write_receipt(&project);
     let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
 
@@ -976,7 +1296,10 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
     assert!(stderr.contains("invalid installation receipt"), "{stderr}");
     assert_eq!(
         first_code_span(&stderr),
-        "scribe --provider claude-code init --target .",
+        format!(
+            "scribe --root {} --provider claude-code init --target .",
+            fx.root().display()
+        ),
         "expected safe directory-relative guidance as the only runnable command: {stderr}"
     );
     assert!(

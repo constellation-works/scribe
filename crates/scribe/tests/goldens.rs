@@ -513,8 +513,9 @@ fn environment_table_matches_guide() {
 
 /// `update --check --json` against a fake GitHub whose newest release is
 /// 9.9.9, for a project initialized for Claude Code. The running version,
-/// the executable and the project are machine paths and the build's
-/// version, so they are replaced by placeholders before the comparison.
+/// the executable, the project and the data directory are machine paths and
+/// the build's version, so they are replaced by placeholders before the
+/// comparison.
 #[cfg(unix)]
 #[test]
 fn update_check_matches_golden() {
@@ -545,6 +546,7 @@ fn update_check_matches_golden() {
         .replace(exe.to_str().unwrap(), "<scribe>")
         .replace(exe.parent().unwrap().to_str().unwrap(), "<install-dir>")
         .replace(project.to_str().unwrap(), "<project>")
+        .replace(fx.root().to_str().unwrap(), "<root>")
         .replace(
             &format!("\"running\": \"{}\"", env!("CARGO_PKG_VERSION")),
             "\"running\": \"<running>\"",

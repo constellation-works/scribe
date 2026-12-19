@@ -2,7 +2,7 @@
 type: guide
 summary: Write scribe's skill and hooks into an existing project with scribe init.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-18
 reader: someone who has a project and wants scribe's skill and hooks in it
 question: how do I set up scribe in a project with scribe init?
 ---
@@ -47,6 +47,10 @@ Loading the skill changes no recording state. Type one of these exact control co
 | Claude Code | `.claude/skills/scribe/` | `.claude/settings.json` | `.claude/scribe-init.json` |
 
 Each hook command points to the absolute path of the installed `scribe` binary. Unrelated hooks and configuration are preserved, and created state is owner-only.
+
+`scribe init` also records the provider and the resolved project directory in the data directory (`init_targets` in `scribe.db`); [`scribe update`](update.md#projects-with-no-record) converges only recorded projects. The `--json` report's `recorded` is `true` when this run added the record, and the text output prints a `recorded` line.
+
+Rerunning `scribe init` in a project set up before the record existed records it and leaves files that are already current unchanged. It is an ordinary `init`, so a binary at another path or a newer bundled skill also updates the files `init` owns (`changed: true`); review the provider hooks afterwards. Pass the same `--root` as the `scribe update` that reported the project, so the record lands in the data directory that update reads.
 
 ## Receipts, locks and refusals
 

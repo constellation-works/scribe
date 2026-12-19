@@ -7100,7 +7100,7 @@ Daniel's words, with its reason.
 | `.lock` | removed | phase 7; SQLite's locking replaces it, and memory files follow the journal order of §15.6 |
 | `.codex-<id>.lock`, `.<id>.rebuild.lock` | kept as lock files, moved to `locks/` | phase 6; they hold no data. The rebuild lock was retired by ORB-28143, so only `.codex-<id>.lock` remains (§15.7) |
 | `sessions/…/.<id>.rebuild.md` (rebuild checkpoints) | `rebuild_checkpoints` rows | phase 6; `store migrate` refuses while one exists, so the user deletes it first (no command resumes it) |
-| `scribe-init.json`, `.scribe-init.lock` (in the provider's config directory, outside the store) | unchanged | none: they belong to `scribe init`, not the store |
+| `scribe-init.json`, `.scribe-init.lock` (in the provider's config directory, outside the store) | unchanged | none: they belong to `scribe init`, not the store. Since schema version 31 `init` also records each project in the store's `init_targets`, which `scribe update` converges |
 | `config.toml` | stays the user's file | phase 2 adds `[user]` and `[instructions]`; route `agent`, any `[memory]` key, `instructions.memory_pairs` and `from = "daniel"` are refused as `config_invalid` (STD-14@1) |
 | `store/format.rs::UPGRADES` | replaced by SQL migrations on `user_version` | phase 8 removes it with `format.rs`; the current-format codecs stay in `store/codec.rs` |
 | `pre-sqlite-<date>/`, `pre-issue-<date>/` | imported into the `archives` and `archive_records` tables of `scribe.db` | phase 8, at the first write or `store migrate`; the files are removed after the commit |

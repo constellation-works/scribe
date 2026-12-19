@@ -6870,9 +6870,16 @@ exception; the socket ban and the `std::net` lints stay as they are.
   script in integration tests, and the adapter refuses to run a test harness
   binary (STD-03@2 §R19).
 - Convergence runs for each provider whose `scribe-init.json` receipt is in
-  the working directory or `--target`. `init` keeps no list of projects, so
-  `update` finds no others. `init`'s refusals stand: user edits stop it, and
-  hooks are never trusted.
+  the working directory or `--target` and whose project `scribe init`
+  recorded in the data directory (`init_targets`, schema version 31, keyed by
+  provider and the canonical directory's path bytes). A receipt with no
+  record is reported under `unrecorded` with the `init` that records it, and
+  nothing is written in that project (STD-05@3 §R1, §R21: authority comes from
+  host-owned state, not from a file in the directory). `update` only reads the
+  record; a record it cannot read converges no project and still updates the
+  binary. `update` converges only the directory it is given, so it finds no
+  other project. `init`'s refusals stand: user edits stop it, and hooks are
+  never trusted.
 
 ### Alternatives
 
@@ -6895,6 +6902,21 @@ exception; the socket ban and the `std::net` lints stay as they are.
   replaced; reinstalling once with `install.sh` records it.
 - A project not in the working directory needs `--target`. Each initialized
   project converges with its own `scribe update --target <dir>`.
+- A project initialized before `init` kept the record has a receipt and no
+  record. `update` reports it with the `init` that records it in the data
+  directory `update` read: the command carries `--root` (absolute, as the
+  convergence children get it), because an `init` without it records in
+  whichever directory it resolves and the selected one would keep reporting
+  the project (STD-01@7 §R21, STD-05@3 §R1). The other commands `update`
+  suggests, the `init` to rerun after a convergence failure and the manual
+  install's closing `scribe update`, carry the same `--root`. A root that
+  cannot be quoted portably is left out of the command and referred to by
+  how the user selected it, never printed. Running that
+  `init` once records the project (`recorded: true`). It is an ordinary
+  `init`: files already current stay unchanged, but a binary at another path
+  or a newer bundled skill also updates owned files (`changed: true`), so the
+  user reviews the provider hooks. Recording is explicit rather than
+  automatic, because only the user knows which receipts are theirs.
 
 ## A `now` item is admitted by checks in code, not by the prompt
 

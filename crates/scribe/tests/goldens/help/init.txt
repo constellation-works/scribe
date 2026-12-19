@@ -1,6 +1,6 @@
 Scaffold the embedded skill and selected provider hooks
 
-Requires --provider, preserves existing edits, and never trusts hooks.
+Requires --provider, preserves existing edits, and never trusts hooks. Records the project in the data directory, so scribe update converges it.
 
 Usage: scribe init [OPTIONS] --target <DIR>
 

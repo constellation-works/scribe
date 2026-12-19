@@ -1,6 +1,6 @@
 ---
 type: guide
-summary: Bring scribe to the newest published release and rerun init for the projects it finds.
+summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
 updated_date: 2026-12-19
 reader: someone who has scribe installed and wants the newest release
@@ -9,7 +9,14 @@ question: how do I update scribe and the projects I set up with it?
 
 # Update
 
-Run `scribe update` to bring the binary to the newest published release and rerun its `init` for the projects it finds, or add `--check` to report the release and projects without changing anything.
+Run `scribe update` to bring the binary to the newest published release and rerun its `init` for the projects `scribe init` recorded, or add `--check` to report the release and projects without changing anything.
+
+**On this page**
+
+- [Update scribe](#update-scribe)
+- [How projects are updated](#how-projects-are-updated)
+- [How scribe replaces the binary](#how-scribe-replaces-the-binary)
+- [Downloads, failures and child processes](#downloads-failures-and-child-processes)
 
 ## Update scribe
 
@@ -27,13 +34,31 @@ With no `--version`, `scribe update` looks up the newest release once on the Git
 
 ## How projects are updated
 
-After the binary is current, `update` converges (brings up to date) each provider whose `scribe-init.json` [receipt](project-init.md#receipts-locks-and-refusals) sits in the working directory or in `--target`, by running:
+After the binary is current, `update` converges (brings up to date) each provider whose `scribe-init.json` [receipt](project-init.md#receipts-locks-and-refusals) sits in the working directory or in `--target` and whose project `scribe init` recorded in the data directory, by running:
 
 ```text
 <binary> --root <root> --provider <p> --json init --target <dir>
 ```
 
-`scribe init` keeps no list of projects, so run `scribe update --target <dir>` once for each other initialized project.
+`update` converges only the directory it is given, so run `scribe update --target <dir>` once for each other initialized project.
+
+### Projects with no record
+
+`scribe init` records each project it sets up in the data directory (`init_targets` in `scribe.db`), keyed by provider and the resolved project directory. `update` acts on that record, not on a receipt alone.
+
+A receipt whose project has no record is listed under `unrecorded` (`--json`) or as an `unrecorded` line, and `update` writes nothing in that project. The report prints the `init` that records it in the data directory this `update` read, whether `--root`, `SCRIBE_ROOT` or the default selected it:
+
+```sh
+scribe --root /absolute/path/to/data --provider claude-code init --target /absolute/path/to/project
+```
+
+Run it only for a project you set up yourself. An `init` without that `--root` records the project in whichever data directory it resolves, and the one `update` read still lists it as unrecorded. A relative root is printed joined to the working directory.
+
+When the data directory's path cannot be quoted for a POSIX shell, the command leaves `--root` out and the report asks you to add the `--root` or `SCRIBE_ROOT` you gave `update`; it never prints that path. When only the project's path cannot be quoted, the command uses `--target .`, run from the project directory.
+
+A project initialized before scribe kept this record has a receipt and no record, so it needs that `init` once; later updates converge it. Files that are already current are reported as unchanged. That `init` is an ordinary one, though: a binary at another path or a newer bundled skill also updates the files `init` owns (`changed: true`). Review the project's provider hooks afterwards, since they name the binary that ran.
+
+If the record cannot be read, `update` still updates the binary, converges no project, and says why.
 
 Each `init` follows the rules in [project init](project-init.md): your edits stop it with a conflict, and hooks are never trusted for you. A Codex project whose files changed needs its hooks reviewed again.
 
@@ -91,7 +116,7 @@ This changes the project hooks to use the separate installation. The original np
 
 ## Downloads, failures and child processes
 
-When `curl` or `npm` is missing or fails, `update` stops and prints the exact commands to run instead.
+When `curl` or `npm` is missing or fails, `update` stops and prints the exact commands to run instead. When an `init` it runs stops, `update` prints that `init` to rerun. Each printed `scribe update` or `init` carries `--root` with the data directory this run read, under the same quoting rules as the [`init` that records a project](#projects-with-no-record).
 
 Downloads enforce HTTPS on every hop and ignore `.curlrc` (like `install.sh`, without `--retry`), plus a connect timeout and an idle deadline so a stalled transfer ends while a slow one finishes.
 

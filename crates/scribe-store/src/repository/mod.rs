@@ -10,6 +10,7 @@ pub(crate) mod document;
 pub(crate) mod entry;
 pub(crate) mod group;
 pub(crate) mod id;
+pub(crate) mod init_target;
 pub(crate) mod mark;
 pub(crate) mod memory;
 pub(crate) mod message;
@@ -143,6 +144,8 @@ repositories! {
     Marks;
     /// Consumer pickups of action entries.
     Pickups;
+    /// The projects `scribe init` set up through this root.
+    InitTargets;
 }
 
 /// What a read of the store holds: the root, the lock wait, and what to do
