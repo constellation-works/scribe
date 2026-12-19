@@ -2307,7 +2307,7 @@ versions:
         mcp_scope: none
         output_schema:
           ref: schemas/session-pass-prepare.output.json
-          sha256: d6213d9b0af3ef823d122202429ea175cece663c59ce4d7b71a6f4de43c5a7ae
+          sha256: cbca5537f830db01a1aa7c408494091cec95ab55155f6a140a56aa1eb186fdd9
     definitions:
       activities/session_pass_fail.yaml:
         - scribe.session-pass-fail
@@ -2554,7 +2554,7 @@ versions:
         mcp_scope: none
         output_schema:
           ref: schemas/session-pass-prepare.output.json
-          sha256: cbca5537f830db01a1aa7c408494091cec95ab55155f6a140a56aa1eb186fdd9
+          sha256: d6213d9b0af3ef823d122202429ea175cece663c59ce4d7b71a6f4de43c5a7ae
     definitions:
       activities/session_pass_fail.yaml:
         - scribe.session-pass-fail
