@@ -27,7 +27,16 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
-- **Crate-root re-exports (`lib.rs`):** The public surface is what the binary names: `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `repository`. Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item. The facades `capture`, `control`, `models` and `text`, the `testing` module and the `*Verbs` traits are public only under `test-support`, for the binary's tests. The other facades and re-exports (`consistency`, `instruction`, `pass`, `origin`, `trigger`, `verbatim`, `transcript`, `codex`, …) are crate-private. Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
+
+### Crate-root re-exports
+
+The public surface in `lib.rs` includes `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `repository`. Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item.
+
+`#[cfg(any(test, feature = "test-support"))]` gates the public facades `capture`, `control`, `models` and `text`, the `brief` re-exports `DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and `search`, the `testing` module and the `*Verbs` traits. Dev-dependencies enable `test-support` for the binary's tests and `scribe-core`'s integration tests. The [paraphrase evaluation](../../crates/scribe-core/tests/paraphrase_eval.rs) uses `search::Corpus` and `search::search`.
+
+`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction` and `pass`, which compile only in `scribe-core`'s unit-test build. The re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are unconditional `pub(crate) use` declarations.
+
+Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
 
 ## Main modules
 
@@ -59,7 +68,7 @@ Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx
 
 - **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. The `consistency` app writes while scanning: it reapplies approved proposals, closes retired candidates, opens proposals for stale entries, and deactivates aged sessions. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
-- **`*Verbs` traits:** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` stay private to their apps and are re-exported at the crate root under `test-support` only.
+- **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
 
 ### Audit declarations
 

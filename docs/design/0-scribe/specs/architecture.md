@@ -72,11 +72,20 @@ The binary names only `scribe-core`. The core re-exports the record shapes
 it returns at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …),
 and keeps the moved modules the binary names at the paths they had in it
 (`scribe_core::handoff`, `scribe_core::memory`, …). Rendering needs no
-second dependency. The core's public surface is what the binary names
-(ORB-38705): each app's `rule` module is crate-private, the facades only
-the binary's tests name (`capture`, `control`, `models`, `text`) are public
-only under `test-support`, and the rest (`consistency`, `instruction`,
-`pass`, `origin`, `transcript`, …) are crate-private.
+second dependency. The core's production public surface is what the binary
+names (ORB-38705). Each app's `rule` module is crate-private.
+
+`#[cfg(any(test, feature = "test-support"))]` gates the public facades
+`capture`, `control`, `models` and `text`, the `brief` re-exports
+`DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and
+`search`, the `testing` module and the `*Verbs` traits. Dev-dependencies
+enable `test-support` for the binary's tests and for `scribe-core`'s
+integration tests.
+
+`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction`
+and `pass`, which compile only in `scribe-core`'s unit-test build. The
+re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are
+unconditional `pub(crate) use` declarations.
 
 ## `scribe` (binary)
 
