@@ -115,13 +115,22 @@ fn provider(crew: &str) -> &'static str {
 }
 
 /// One activity worker and its skipped twin: the fan-in output and errors.
+/// `required` is the activity's `required_provider`: like Orbit 0.61.0 and
+/// later, the stand-in refuses a crew on another provider before launch.
 fn activity(
     model: &mut impl FnMut(&str, &Value) -> Reply,
     calls: &mut Vec<(String, &'static str)>,
-    crew: &str,
+    (crew, required): (&str, &Value),
     request: &Value,
     stage: &'static str,
 ) -> (Value, Value) {
+    if let Some(required) = required.as_str() {
+        assert_eq!(
+            provider(crew),
+            required,
+            "Orbit refuses {stage} on crew {crew}: it requires provider {required}"
+        );
+    }
     calls.push((crew.to_owned(), stage));
     match model(crew, request) {
         Reply::Answer(answer, ms) => {
@@ -170,11 +179,12 @@ fn job_with_draw(
         let needs_model = prepare["needs_model"] == true;
         let mut calls = Vec::new();
         let crew = prepare["session_distill_crew"].as_str().unwrap().to_owned();
+        let required = prepare["session_required_provider"].clone();
         let (distill, distill_errors) = if needs_model {
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &prepare["window_request"],
                 "first",
             )
@@ -191,7 +201,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                failover["crew"].as_str().unwrap(),
+                (failover["crew"].as_str().unwrap(), &required),
                 &prepare["window_request"],
                 "alternate",
             )
@@ -221,7 +231,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &apply["header_request"],
                 "header",
             )
@@ -233,7 +243,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &apply["window_request"],
                 "correction",
             )
@@ -1099,6 +1109,7 @@ fn a_bound_window_keeps_its_provider_crew_through_timeout_and_correction() {
     assert_eq!(stalled.len(), 1);
     assert_eq!(stalled[0].prepare["session_distill_crew"], "luna");
     assert_eq!(stalled[0].prepare["session_header_crew"], "luna");
+    assert_eq!(stalled[0].prepare["session_required_provider"], "codex");
     assert_eq!(
         stalled[0].prepare["session_distill_alternate_crew"],
         Value::Null
@@ -1162,12 +1173,20 @@ fn a_mixed_queue_sends_each_window_to_its_own_transcript_provider() {
         seen,
         BTreeSet::from(["haiku".to_owned(), "luna".to_owned()])
     );
+    // Each window names its transcript's provider for Orbit to check the
+    // crew against (ORB-37945).
+    let mut required = BTreeSet::new();
     for iteration in &run {
+        let prepare = &iteration.prepare;
         assert_eq!(
-            iteration.prepare["session_header_crew"],
-            iteration.prepare["session_distill_crew"]
+            prepare["session_header_crew"],
+            prepare["session_distill_crew"]
         );
+        let crew = prepare["session_distill_crew"].as_str().unwrap();
+        assert_eq!(prepare["session_required_provider"], provider(crew));
+        required.insert(provider(crew));
     }
+    assert_eq!(required, BTreeSet::from(["claude", "codex"]));
 }
 
 #[test]
@@ -1249,6 +1268,8 @@ fn an_unbound_provider_or_misbound_crews_stop_before_any_model_call() {
     let prepare = tool(&fixture, &off, "session-pass-prepare", json!({}));
     assert_eq!(prepare["needs_model"], true);
     assert_eq!(prepare["session_header_crew"], "sonnet");
+    // No provider is required of Orbit: the crew settings may name any.
+    assert_eq!(prepare["session_required_provider"], Value::Null);
     assert!(["haiku", "sonnet"].contains(&prepare["session_distill_crew"].as_str().unwrap()));
 }
 

@@ -104,7 +104,9 @@ uses the crew for its stored transcript provider for distillation, header and
 correction, with no alternate: `session_claude_code_crew` defaults to `haiku`,
 `session_codex_crew` to `luna`, and `session_antigravity_crew` is empty.
 
-Keep each crew on its own provider. An Antigravity window needing a model is
+Keep each crew on its own provider: Orbit 0.61.0 and later refuse a window's
+model call when its crew runs on another provider than the transcript's. An
+Antigravity window needing a model is
 refused until its crew is configured; automatic passes leave it waiting.
 
 With provider binding, `session_distill_crew`, the optional

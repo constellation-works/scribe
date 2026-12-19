@@ -196,6 +196,18 @@ impl ProviderBinding {
         }
     }
 
+    /// The Orbit provider `provider`'s windows must run on: the value of the
+    /// `required_provider` activity input, which Orbit 0.61.0 and later check
+    /// against the resolved crew's provider before launch ([ORB-37945]), so a
+    /// crew remapped to another provider is refused rather than run.
+    fn orbit_provider(provider: scribe_core::Provider) -> &'static str {
+        match provider {
+            scribe_core::Provider::ClaudeCode => "claude",
+            scribe_core::Provider::Codex => "codex",
+            scribe_core::Provider::Antigravity => "antigravity",
+        }
+    }
+
     /// The crew for `provider`'s windows, or the reply refusing a window
     /// whose provider has no crew.
     fn crew(&self, provider: scribe_core::Provider) -> Result<&str, PluginReply> {
@@ -621,11 +633,16 @@ fn session_pass(
                 // needing a model with no provider, or one whose provider has
                 // no crew, is refused before any model call. An empty crew
                 // would let Orbit fall back to the run's crew, so it is
-                // written only when no model runs.
-                let crew = match (value["needs_model"] == true, provider) {
-                    (false, _) => "",
+                // written only when no model runs. The provider goes with
+                // the crew, so Orbit refuses a crew renamed or remapped to
+                // another provider.
+                let (crew, required) = match (value["needs_model"] == true, provider) {
+                    (false, _) => ("", Value::Null),
                     (true, Some(provider)) => match binding.crew(provider) {
-                        Ok(crew) => crew,
+                        Ok(crew) => (
+                            crew,
+                            Value::String(ProviderBinding::orbit_provider(provider).to_owned()),
+                        ),
                         Err(reply) => return reply,
                     },
                     (true, None) => {
@@ -638,9 +655,8 @@ fn session_pass(
                 };
                 value["session_distill_crew"] = Value::String(crew.to_owned());
                 value["session_header_crew"] = Value::String(crew.to_owned());
-                if verb == "session-pass-prepare" {
-                    value["session_distill_alternate_crew"] = Value::Null;
-                }
+                value["session_distill_alternate_crew"] = Value::Null;
+                value["session_required_provider"] = required;
             } else if prepare {
                 // Each window draws from the pool on its own sealed basis, so
                 // a replayed prepare draws the same crews.
@@ -654,9 +670,10 @@ fn session_pass(
                 value["session_distill_crew"] = Value::String(draw.first);
                 value["session_header_crew"] =
                     Value::String(crew_setting(config, "session_header_crew").to_owned());
-                if verb == "session-pass-prepare" {
-                    value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
-                }
+                value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
+                // Unbound, no provider is required; Orbit reads `null` as
+                // no restriction, and the job's templates need the key.
+                value["session_required_provider"] = Value::Null;
             }
             PluginReply::Data(value)
         }

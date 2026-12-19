@@ -1544,7 +1544,9 @@ window from `session_distill_crews` when that pool is set, and
 `session_header_crew`) and `session_distill_alternate_crew` (another crew with
 a positive weight from the pool, or `null` when the pool leaves a single
 eligible crew, as with `["haiku:1", "luna:0"]` whose zero weight is never
-drawn). A `session_distill_crews` value that is not
+drawn), and `session_required_provider` (the Orbit provider the window's
+crew must run on, `claude`, `codex` or `antigravity`, under provider-bound
+crews below; otherwise `null`). A `session_distill_crews` value that is not
 an array of strings or not a valid pool is refused as `not_configured`.
 `scribe.session-pass-failover` takes `errors` (the first attempt's fan-in
 errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
@@ -1696,9 +1698,16 @@ true:
 
 - `scribe.session-pass-prepare` returns
   that crew as `session_distill_crew` and `session_header_crew` (the empty
-  string when `needs_model` is `false`), and
-  `session_distill_alternate_crew` `null`. `session_distill_crew`,
-  `session_distill_crews` and `session_header_crew` are not read.
+  string when `needs_model` is `false`),
+  `session_distill_alternate_crew` `null`, and `session_required_provider`
+  the Orbit provider of the window's transcript: `claude` for Claude Code,
+  `codex` for Codex, `antigravity` for Antigravity (`null` when `needs_model`
+  is `false`). `session_distill_crew`, `session_distill_crews` and
+  `session_header_crew` are not read. The session pass and catalog jobs pass
+  it as `required_provider` to every distillation, header and correction
+  activity; Orbit 0.61.0 and later refuse, before launch, a crew that
+  resolves to another provider ([ORB-37945], [ORB-37997]). Earlier Orbit
+  releases ignore the key.
 - The automatic pass prepare skips sessions whose provider has no crew and
   counts the due ones (a switch marked due, or an unscribed transcript tail)
   in the cursor's `remaining`; one that is caught up is not counted. A named or catalog window

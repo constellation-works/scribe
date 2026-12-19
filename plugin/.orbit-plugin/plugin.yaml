@@ -47,9 +47,10 @@ spec:
       # Bind each session window's model calls (distill, header,
       # correction) to the crew set below for the provider that wrote its
       # transcript, as the store records it: no alternate crew. Memory
-      # refresh runs as when it is false. Orbit resolves the crew name;
-      # keep each crew on its provider. false uses the crew settings after
-      # these.
+      # refresh runs as when it is false. Each call names the transcript's
+      # provider as required_provider: Orbit 0.61.0 and later refuse a crew
+      # on another provider; earlier Orbit runs the crew by name, so keep
+      # each crew on its provider. false uses the crew settings after these.
       session_provider_only: true
       session_claude_code_crew: haiku
       session_codex_crew: luna

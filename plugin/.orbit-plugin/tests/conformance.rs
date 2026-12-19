@@ -1430,7 +1430,8 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
 // Both packages ship transcripts bound to their provider (ORB-37507): an
 // upgrade that sets nothing turns the binding on, with a crew for Claude
 // Code and Codex and none for Antigravity, and each setting is in the
-// package's config schema.
+// package's config schema; and every window model call carries the provider
+// Orbit holds its crew to (ORB-37997).
 #[test]
 fn both_packages_default_to_provider_bound_session_crews() {
     for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
@@ -1470,6 +1471,48 @@ fn both_packages_default_to_provider_bound_session_crews() {
                 schema["properties"][key]["type"], "string",
                 "{package}: {key}"
             );
+        }
+        // Every model activity of a session window names the provider
+        // prepare bound it to, which Orbit checks the resolved crew against
+        // before launch (ORB-37945), and each activity declares the key.
+        let read = |relative: &str| -> Value {
+            yaml_serde::from_str(&std::fs::read_to_string(dir.join(relative)).unwrap()).unwrap()
+        };
+        for activity in ["session_distill", "session_header_compress"] {
+            let input = &read(&format!("activities/{activity}.yaml"))["spec"]["input_schema_json"];
+            assert!(
+                input["properties"]["required_provider"].is_mapping(),
+                "{package}: {activity} does not declare required_provider"
+            );
+        }
+        for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
+            let definition = read(job);
+            let windows = definition["spec"]["steps"]
+                .as_sequence()
+                .expect("steps")
+                .iter()
+                .find(|step| step["id"].as_str() == Some("windows"))
+                .expect("the windows loop");
+            let mut model = 0;
+            for step in windows["loop"]["steps"].as_sequence().expect("loop steps") {
+                let worker = &step["fan_out"]["worker"];
+                let runs = if worker.is_mapping() { worker } else { step };
+                if !matches!(
+                    runs["target"].as_str(),
+                    Some("activity:scribe_session_distill")
+                        | Some("activity:scribe_session_header_compress")
+                ) {
+                    continue;
+                }
+                model += 1;
+                assert_eq!(
+                    runs["default_input"]["required_provider"].as_str(),
+                    Some("{{ steps.prepare.output.session_required_provider }}"),
+                    "{package} {job}: {:?}",
+                    step["id"]
+                );
+            }
+            assert_eq!(model, 4, "{package} {job}: model steps");
         }
     }
 }

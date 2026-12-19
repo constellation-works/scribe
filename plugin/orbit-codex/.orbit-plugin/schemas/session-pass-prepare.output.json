@@ -40,6 +40,18 @@
         "string",
         "null"
       ]
+    },
+    "session_required_provider": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "claude",
+        "codex",
+        "antigravity",
+        null
+      ]
     }
   },
   "required": [
@@ -51,7 +63,8 @@
     "window_request",
     "session_distill_crew",
     "session_header_crew",
-    "session_distill_alternate_crew"
+    "session_distill_alternate_crew",
+    "session_required_provider"
   ],
   "additionalProperties": false
 }

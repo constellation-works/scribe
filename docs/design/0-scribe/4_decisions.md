@@ -7624,7 +7624,7 @@ timed-out window once on the other model before backing off.
 
 **Recorded:** 2026-12-17 · [ORB-37507] · **Overridable by Daniel**
 **Amends:** [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry): while bound, a window has one crew and no alternate retry.
-**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `crates/scribe-core/src/app/session/rebuild.rs::RebuildPrepared`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`)
+**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`); `plugin/.orbit-plugin/jobs/session_pass.yaml` (`required_provider`)
 **Principles:** a user's transcript goes to the model provider that already holds it, and nowhere else.
 
 ### Context
@@ -7645,6 +7645,10 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   store recorded for it: the switch sealed into the pass basis, or the
   record's provider for a rebuild. The first, header and correction calls use
   that crew; there is no alternate crew and the failover never retries.
+- Each of those calls also names the window's Orbit provider (`claude`,
+  `codex` or `antigravity`) as the activity input `required_provider`
+  ([ORB-37997]): Orbit 0.61.0 and later refuse, before launch, a crew that
+  resolves to another provider ([ORB-37945]).
 - Apply refuses a blank, missing or foreign first crew, a foreign header crew,
   any alternate, and a basis prepared unbound, before writing, because the
   correction runs on the crew apply reports as `answered_by` and Orbit runs a
@@ -7685,10 +7689,10 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 
 ### Consequences
 
-- Scribe binds crew names; Orbit maps a name to a provider without checking
-  it, so a crew remapped in Orbit to another provider still runs until Orbit
-  checks the provider an activity requires ([ORB-37945]). Keep each crew on
-  its own provider.
+- The provider check needs Orbit 0.61.0 or later. The plugin still admits
+  Orbit 0.40.0: earlier releases pass the unknown `required_provider` key
+  through without reading it and run the crew by name, so on them keep each
+  crew on its own provider.
 - An older `scribe` binary ignores the setting: upgrade the binary before the
   plugin. The Mac's local package must be replaced by the released one, with
   `session_antigravity_crew` set to its Gemini crew.

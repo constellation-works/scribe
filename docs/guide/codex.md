@@ -107,7 +107,7 @@ scribe session pass --session <id> --json
 
 ### Orbit jobs and crews
 
-Orbit (the job runner for scribe's model steps) runs each model step on a crew, Orbit's configured model runner. By default (`session_provider_only = true`) every model call for a Codex session's windows runs on `session_codex_crew`, `luna` unless set, with no alternate crew, and a Claude Code session's on `session_claude_code_crew`; keep each crew on its own provider in Orbit. See the [plugin README](../../plugin/.orbit-plugin/README.md).
+Orbit (the job runner for scribe's model steps) runs each model step on a crew, Orbit's configured model runner. By default (`session_provider_only = true`) every model call for a Codex session's windows runs on `session_codex_crew`, `luna` unless set, with no alternate crew, and a Claude Code session's on `session_claude_code_crew`. Orbit 0.61.0 and later refuse a window's model step when its crew runs on another provider than the transcript's (`codex` or `claude`); on earlier Orbit, keep each crew on its own provider. See the [plugin README](../../plugin/.orbit-plugin/README.md).
 
 With `session_provider_only = false`, the `session_distill_crew` and `session_header_crew` settings select the crews; both default to `haiku`. Set the optional `session_distill_crews` pool (for example `["haiku:50", "luna:50"]`) to split window distillation between crews by weight; a window whose 300-second attempt times out is tried once on another crew with a positive weight when the pool names one, before the session backs off. A pool with a single eligible crew (for example `["haiku:1", "luna:0"]`, whose zero weight is never drawn) names no alternate.
 

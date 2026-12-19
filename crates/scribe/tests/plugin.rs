@@ -338,6 +338,8 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
     assert_eq!(output["session_distill_crew"], "hydrogen");
     assert_eq!(output["session_header_crew"], "hydrogen");
     assert!(output["session_distill_alternate_crew"].is_null());
+    // Orbit checks the crew against the transcript's provider (ORB-37945).
+    assert_eq!(output["session_required_provider"], "antigravity");
 }
 
 #[test]

@@ -118,9 +118,12 @@ the switch off, on `profile_refresh_crew`, so the
 `scribe-memory-refresh` routine may run either way. Capture, the consistency
 scan and the other model-free tools are unchanged.
 
-Scribe binds crew *names*. Orbit resolves a name to a provider and does not
-yet check that the provider matches, so keep each crew on its own provider
-in Orbit's crew settings; a crew remapped to another provider still runs.
+Each of those model calls also names the transcript's provider (`claude`,
+`codex` or `antigravity`) as `required_provider`. Orbit 0.61.0 and later
+refuse the call before launch when the crew runs on another provider, so a
+crew remapped to another provider stops the window instead of running it.
+Earlier Orbit releases ignore the key and run the crew by name: on those,
+keep each crew on its own provider in Orbit's crew settings.
 Upgrade the `scribe` binary before the plugin: an older binary ignores
 `session_provider_only` and routes by the crew settings below.
 

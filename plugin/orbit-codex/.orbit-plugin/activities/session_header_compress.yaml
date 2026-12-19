@@ -12,6 +12,9 @@ spec:
     properties:
       request: {type: object}
       crew: {type: string}
+      # The provider the crew must run on, null when unbound; Orbit
+      # 0.61.0 and later refuse a crew on another one (ORB-37945).
+      required_provider: {type: [string, "null"]}
     required: [request, crew]
   output_schema_json: {"type": "object","properties": {"title": {"type": "string"},"summary": {"type": "string","description": "shortened summary; aim for at most 900 characters, hard limit 1200"},"goals": {"type": "string"},"next": {"type": "array","items": {"type": "string"},"description": "shortened next steps; aim for at most 750 characters in all, hard limit 1000"}},"required": ["title","summary","goals","next"],"additionalProperties": false}
   instruction: |
