@@ -3,8 +3,7 @@
 use clap::Args;
 use scribe_core::app::session::{
     ActivityAnswer, ApplyInput, Basis, CatalogBeginInput, Command, FailInput, Outcome,
-    PrepareInput, RebuildApplyInput, RebuildFinishInput, RebuildPrepareInput, SessionPassInput,
-    exec,
+    PrepareInput, SessionPassInput, exec,
 };
 use scribe_core::composition::Context;
 use scribe_core::{Provider, SessionId};
@@ -44,15 +43,12 @@ pub(crate) struct PassArgs {
 }
 
 /// Parsed by both the CLI and the plugin backend before accessing a store:
-/// the session-pass, session-catalog and session-rebuild job steps.
+/// the session-pass and session-catalog job steps.
 pub(in crate::command) enum Step {
     Prepare(PrepareInput),
     Apply(Box<ApplyInput>),
     Fail(Box<FailInput>),
     CatalogBegin(CatalogBeginInput),
-    RebuildPrepare(RebuildPrepareInput),
-    RebuildApply(Box<RebuildApplyInput>),
-    RebuildFinish(Box<RebuildFinishInput>),
 }
 
 impl Step {
@@ -71,15 +67,6 @@ impl Step {
             "session-catalog-begin" => Ok(Self::CatalogBegin(
                 serde_json::from_value(input).map_err(invalid)?,
             )),
-            "session-rebuild-prepare" => Ok(Self::RebuildPrepare(
-                serde_json::from_value(input).map_err(invalid)?,
-            )),
-            "session-rebuild-apply" => Ok(Self::RebuildApply(Box::new(
-                serde_json::from_value(input).map_err(invalid)?,
-            ))),
-            "session-rebuild-finish" => Ok(Self::RebuildFinish(Box::new(
-                serde_json::from_value(input).map_err(invalid)?,
-            ))),
             _ => Err(CliError::Usage(format!("unknown session step {name}"))),
         }
     }
@@ -127,19 +114,13 @@ impl Step {
             Self::Apply(input) => Command::PassApply(input, host),
             Self::Fail(input) => Command::PassFail(input, host),
             Self::CatalogBegin(input) => Command::CatalogBegin(input, ctx.provider()),
-            Self::RebuildPrepare(input) => Command::RebuildPrepare(input),
-            Self::RebuildApply(input) => Command::RebuildApply(input),
-            Self::RebuildFinish(input) => Command::RebuildFinish(input),
         };
         let outcome = exec(ctx, command)?;
         let provider = match &outcome {
             Outcome::PassPrepared(prepared) => prepared.basis.as_ref().map(Basis::provider),
-            Outcome::RebuildPrepared(prepared) => Some(prepared.provider),
             Outcome::PassApplied(_)
             | Outcome::PassFailed(_)
             | Outcome::CatalogBegun(_)
-            | Outcome::RebuildApplied(_)
-            | Outcome::RebuildFinished(_)
             | Outcome::Listed(_)
             | Outcome::Shown(_)
             | Outcome::Passed(_)
@@ -150,9 +131,6 @@ impl Step {
             Outcome::PassApplied(applied) => serde_json::to_value(applied),
             Outcome::PassFailed(report) => Ok(serde_json::json!(report)),
             Outcome::CatalogBegun(begun) => serde_json::to_value(begun),
-            Outcome::RebuildPrepared(prepared) => serde_json::to_value(prepared),
-            Outcome::RebuildApplied(applied) => serde_json::to_value(applied),
-            Outcome::RebuildFinished(finished) => serde_json::to_value(finished),
             Outcome::Listed(_) | Outcome::Shown(_) | Outcome::Passed(_) | Outcome::Activity(_) => {
                 unreachable!("a job step returns its corresponding outcome")
             }

@@ -24,10 +24,7 @@ pub use workflow::{
     CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
     PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput, failover,
 };
-pub(crate) use workflow::{
-    RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
-    retry_request, seal, settle_only,
-};
+pub(crate) use workflow::{apply, fail, prepare, settle_only};
 
 /// `session pass`'s audit command name.
 pub const PASS_COMMAND: &str = "session pass";
@@ -170,7 +167,7 @@ impl PassPayload {
     }
 }
 
-/// Report for CLI settlements, session catalog and session rebuild.
+/// Report for CLI settlements and session catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PassReport {
     /// One per session passed, in id order.

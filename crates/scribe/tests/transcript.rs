@@ -488,7 +488,6 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         ANTIGRAVITY_REFUSAL_MARKER,
         "scribe-session-pass",
         "scribe-session-catalog",
-        "scribe-session-rebuild",
         "scribe-memory-refresh",
     ];
     let catalog = require_refusal(
@@ -504,27 +503,12 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         2,
         &routing,
     );
-    let rebuild = require_refusal(
-        &[
-            "--provider",
-            "antigravity",
-            "session",
-            "rebuild",
-            id,
-            "--author",
-            "aide",
-            "--confirm",
-        ],
-        2,
-        &routing,
-    );
     let refresh = require_refusal(
         &["--provider", "antigravity", "memory", "refresh"],
         2,
         &routing,
     );
     let runtime = reported_antigravity_refusal(&catalog);
-    assert_eq!(reported_antigravity_refusal(&rebuild), runtime);
     assert_eq!(reported_antigravity_refusal(&refresh), runtime);
     assert_capture_controls_quote_runtime(&runtime);
     let _init = require_refusal(

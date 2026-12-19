@@ -104,14 +104,12 @@ scribe session show <id> --json
 
 `scribe session list` shows the newest session first, by when it was last updated (ties broken by id), in the table, piped output, and `--json`. Passing `--limit N` keeps the `N` most recently updated sessions.
 
-Run a [session pass](sessions.md), rebuild a session, or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
+Run a [session pass](sessions.md) or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
 
 ```sh
 scribe session pass --json
 scribe session pass --session <id> --json
 orbit run job scribe-session-pass --input 'sessions=["<id>"]'
-scribe session rebuild <id> --author <name> --confirm
-orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
@@ -206,7 +204,7 @@ Each command handles an unmatched id as follows:
 
 | Command | Behavior for an unmatched id |
 | --- | --- |
-| `session show`, `session activate`, `session deactivate`, `session rebuild`, `#scribe forget` | Refused with `session_not_found`; nothing changes. |
+| `session show`, `session activate`, `session deactivate`, `#scribe forget` | Refused with `session_not_found`; nothing changes. |
 | `session pass --session <id>` | Refused as not switched on (`session_not_on`). |
 | `/scribe link <id>`, `/scribe on --from <id>` | Keeps the id during resolution, then refuses with `link_unknown_session` unless a session record or switch knows it. |
 | `/scribe group add <slug> <id>...` | Keeps unmatched member ids as typed; members need not have been cataloged. |

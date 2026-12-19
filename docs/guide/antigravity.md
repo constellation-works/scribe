@@ -81,7 +81,7 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 ### Orbit jobs and settings
 
-Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
+Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass` and `scribe-session-catalog`.
 
 A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity and prints no job command.
 

@@ -11,8 +11,8 @@ use crate::SessionId;
 
 /// Guidance for an Antigravity CLI request that would need an Orbit activity.
 pub(crate) const ANTIGRAVITY_ORBIT_JOBS: &str = "antigravity is a transcript-only provider; run \
-    model work through the Orbit jobs scribe-session-pass, scribe-session-catalog, \
-    scribe-session-rebuild or scribe-memory-refresh";
+    model work through the Orbit jobs scribe-session-pass, scribe-session-catalog \
+    or scribe-memory-refresh";
 
 /// Why a read did not run.
 #[derive(Debug)]
@@ -159,27 +159,12 @@ pub enum CommandError {
         /// How many segments the log has.
         count: usize,
     },
-    /// Rebuilding replaces the visible record and requires explicit confirmation.
-    #[error(
-        "session {id} has {segments} segment(s) and {passes} pass(es) to replace; pass --confirm to rebuild it"
-    )]
-    ConfirmRequired {
-        /// The session.
-        id: crate::SessionId,
-        /// Its segments.
-        segments: usize,
-        /// Its passes.
-        passes: u32,
-    },
     /// `entry forget` cannot be undone and requires explicit confirmation.
     #[error(
         "forgetting {0} blanks its text for good and cannot be undone; pass --confirm to forget it"
     )]
     ForgetConfirmRequired(String),
-    /// No transcript is available for rebuilding this record.
-    #[error("no transcript for session {0}; its record is unchanged")]
-    TranscriptMissing(crate::SessionId),
-    /// A rebuild's transcript failed the same provenance check as a pass.
+    /// A transcript failed the same provenance check as a pass.
     #[error("transcript for session {id} refused: {reason}")]
     TranscriptRefused {
         /// The session.
@@ -190,7 +175,7 @@ pub enum CommandError {
     /// `session catalog` found a record without a resumable catalog switch,
     /// or a switch that is not still on and due with `cataloged_by` set.
     #[error(
-        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session, or 'scribe session rebuild {0} --author <name> --confirm'"
+        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session"
     )]
     SessionCataloged(crate::SessionId),
     /// No Claude Code transcript has this id.
@@ -219,8 +204,7 @@ impl CommandError {
             Self::Update { code, .. } => code,
             Self::SessionNotOn(_) => "session_not_on",
             Self::SegmentNotFound { .. } => "segment_not_found",
-            Self::ConfirmRequired { .. } | Self::ForgetConfirmRequired(_) => "confirm_required",
-            Self::TranscriptMissing(_) => "transcript_missing",
+            Self::ForgetConfirmRequired(_) => "confirm_required",
             Self::TranscriptRefused { .. } => "provenance_failed",
             Self::SessionCataloged(_) => "session_cataloged",
             Self::TranscriptNotFound { .. } => "transcript_not_found",

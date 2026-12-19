@@ -7,6 +7,13 @@ updated_date: 2026-12-09
 
 # Session rebuild replay fixtures
 
+> *Removed in [ORB-38973].* The `session rebuild` command, the
+> `scribe-session-rebuild` job, the `synthetic-rebuild` fixture, the replay
+> harness (`crates/scribe/tests/session_replay.rs`,
+> `crates/scribe/tests/support/replay*`), and `scripts/redact-recording.sh`
+> were removed in maintenance mode. This document is kept as a historical
+> record of the format.
+
 Three rebuild fixes in a row passed their own tests and then failed on a
 real long session: the tests never held the inputs that fail. A replay
 fixture is a recording of one session rebuild, its transcript and every

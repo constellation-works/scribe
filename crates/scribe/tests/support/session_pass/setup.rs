@@ -253,30 +253,10 @@ impl Setup {
         }
     }
 
-    /// Run the `scribe-session-rebuild` job's plugin steps with fixed
-    /// activity responses, for `session rebuild <id> --author <a> --confirm`.
-    pub(crate) fn run_rebuild(&self, args: &[&str]) -> Output {
-        let author = args
-            .windows(2)
-            .find(|pair| pair[0] == "--author")
-            .map(|pair| pair[1])
-            .unwrap();
-        let config = pass::claude_config(&self.fx);
-        pass::rebuild(
-            |step, input| {
-                pass::plugin_tool(&self.fx, &[], &format!("session-{step}"), input, &config)
-            },
-            &json!({"session": args[2], "author": author, "confirm": args.contains(&"--confirm")}),
-            |request, header| self.fixed_response(request, header),
-        )
-    }
-
     #[track_caller]
     pub(crate) fn run(&self, args: &[&str], input: &[u8]) -> Output {
         let out = if args.starts_with(&["session", "pass"]) {
             self.run_pass(args, &[])
-        } else if args.starts_with(&["session", "rebuild"]) {
-            self.run_rebuild(args)
         } else {
             self.run_any(args, input)
         };

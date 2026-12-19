@@ -24,13 +24,10 @@ use crate::{
 pub use run::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
-    ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
-    PassRunError, PrepareInput, Prepared, SessionPassInput, failover, short_reason,
+    ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
+    PrepareInput, Prepared, SessionPassInput, failover, short_reason,
 };
-pub(crate) use run::{
-    RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
-    retry_request, seal, settle_only, window_warnings,
-};
+pub(crate) use run::{apply, fail, prepare, settle_only};
 
 /// What the candidate write path changed under the store lock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,8 +50,7 @@ pub trait PassVerbs {
     /// loaded no record). Under the lock it is compared with the record on
     /// disk before anything is written; a mismatch refuses the write with
     /// [`Error::RecordChanged`], leaving the record on disk unchanged and
-    /// the session due, so the next run starts from that record. This
-    /// mirrors [`crate::RebuildVerbs::finish_rebuild`].
+    /// the session due, so the next run starts from that record.
     fn settle_pass(
         &self,
         session: &SessionId,

@@ -123,9 +123,7 @@ impl From<CommandError> for CliError {
             | CommandError::Update { .. }
             | CommandError::SessionNotOn(_)
             | CommandError::SegmentNotFound { .. }
-            | CommandError::ConfirmRequired { .. }
             | CommandError::ForgetConfirmRequired(_)
-            | CommandError::TranscriptMissing(_)
             | CommandError::TranscriptRefused { .. }
             | CommandError::SessionCataloged(_)
             | CommandError::TranscriptNotFound { .. }) => Self::Command(other),

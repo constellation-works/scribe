@@ -244,14 +244,6 @@ pub(super) fn plugin_pass_refusal(setup: &Setup, name: &str, input: Value) -> (S
     )
 }
 
-pub(super) fn rebuild_args(confirm: bool) -> Vec<&'static str> {
-    let mut args = vec!["session", "rebuild", ON, "--author", "test-agent", "--json"];
-    if confirm {
-        args.push("--confirm");
-    }
-    args
-}
-
 pub(super) fn candidate_answer(quote: &str, message: &str, tag: &str) -> Value {
     let mut body = answer();
     body["candidates"] = json!([{"quote": quote, "message": message, "tag": tag}]);

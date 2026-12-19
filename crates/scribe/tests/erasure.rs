@@ -11,9 +11,7 @@ mod subject;
 mod support;
 
 use rusqlite::Connection;
-use scribe_core::RebuildVerbs;
-use scribe_core::testing::ViewTestReads;
-use scribe_core::{Redactor, Store};
+use scribe_core::Store;
 use serde_json::json;
 use time::format_description::well_known::Rfc3339;
 
@@ -122,14 +120,21 @@ fn stage_session_route(fx: &Fixture, extra_records: &[&str]) -> [&'static str; 4
     for marker in [RECORD, CHECKPOINT, CLAIM] {
         assert!(archived_has(fx, marker), "{marker} archived");
     }
-    let mut checkpoint = store.session(&SOURCE.parse().unwrap()).unwrap().record;
-    CHECKPOINT.clone_into(&mut checkpoint.summary);
-    store
-        .checkpoint_rebuild(checkpoint, None, &Redactor::default())
-        .unwrap();
-    for marker in [TURN, CHECKPOINT] {
-        assert!(contains(&fx.root().join("scribe.db-wal"), marker));
-    }
+    let legacy_checkpoint = legacy.replace(RECORD, CHECKPOINT);
+    let conn = Connection::open(fx.root().join("scribe.db")).unwrap();
+    conn.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+        true,
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO rebuild_checkpoints (session, record, created)
+         SELECT id, ?2, '2026-11-01T00:00:00Z' FROM sessions WHERE provider_session = ?1",
+        (SOURCE, &legacy_checkpoint),
+    )
+    .unwrap();
+    assert!(contains(&fx.root().join("scribe.db-wal"), TURN));
+    assert!(contains(&fx.root().join("scribe.db-wal"), CHECKPOINT));
     [RECORD, CHECKPOINT, TURN, CLAIM]
 }
 

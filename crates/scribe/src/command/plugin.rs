@@ -56,15 +56,12 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 15] = [
+const SERVED_VERBS: [&str; 12] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
     "session-pass-failover",
     "session-catalog-begin",
-    "session-rebuild-prepare",
-    "session-rebuild-apply",
-    "session-rebuild-finish",
     "consistency-scan",
     "memory-refresh-prepare",
     "memory-refresh-apply",
@@ -381,10 +378,7 @@ fn call(raw: &[u8]) -> PluginReply {
         "session-pass-prepare"
         | "session-pass-apply"
         | "session-pass-fail"
-        | "session-catalog-begin"
-        | "session-rebuild-prepare"
-        | "session-rebuild-apply"
-        | "session-rebuild-finish" => session_pass(
+        | "session-catalog-begin" => session_pass(
             verb,
             envelope.input,
             &envelope.context.config,
@@ -610,7 +604,7 @@ fn session_pass(
     config: &Value,
     binding: Option<&ProviderBinding>,
 ) -> PluginReply {
-    let prepare = verb == "session-pass-prepare" || verb == "session-rebuild-prepare";
+    let prepare = verb == "session-pass-prepare";
     let pool = if prepare && binding.is_none() {
         match distill_pool(config) {
             Ok(pool) => pool,

@@ -8,7 +8,6 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 |---|---|---|
 | `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover` | Every five minutes, disabled |
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
-| `scribe-session-rebuild` | `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish` | None |
 | `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
 | `scribe-group-close` | `scribe.group-close-prepare`, `scribe.group-close-apply` | None |
@@ -137,8 +136,7 @@ attempt times out (300 s) is tried once on another crew with a positive weight
 when the pool names one. A pool with a single eligible crew (for example
 `["haiku:1", "luna:0"]`, whose zero weight is never drawn) names no alternate
 and the window backs off. The alternate retry runs in the `scribe-session-pass`
-and `scribe-session-catalog` jobs; `scribe-session-rebuild` draws its crew from
-the pool but has no failover step. The `session list` JSON and the `session
+and `scribe-session-catalog` jobs. The `session list` JSON and the `session
 show` detail report a failing session's last error and retry time; the human
 `session list` table does not carry those fields.
 
@@ -165,17 +163,13 @@ override activity guidance before the fixed answer contract.
 
 ```sh
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
-orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 ```
 
 The catalog job writes or resumes a past session's catalog switch, then runs
-its windows to the end with no five-session cap and no 50-second cutoff. The
-rebuild job writes each window to a private checkpoint and replaces the
-record only when every message is in it; a record that moved meanwhile is
-folded in on the next iteration. Each keeps one active run at a time, and a
-failed run keeps what it wrote: running the job again resumes it.
-`scribe session catalog` and `scribe session rebuild` make the same checks,
-write only the switch (catalog), and print these commands.
+its windows to the end with no five-session cap and no 50-second cutoff.
+It keeps one active run at a time, and a failed run keeps what it wrote:
+running the job again resumes it. `scribe session catalog` makes the same
+checks, writes only the switch, and prints this command.
 
 ```sh
 orbit run job scribe-portrait

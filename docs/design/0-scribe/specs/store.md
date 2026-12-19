@@ -755,8 +755,7 @@ version 20) and removes the files
 - **`scribe store migrate`** imports pending archives on request and
   runs the format-33 memory upgrade. With archives pending, it refuses
   while any session is switched on or any rebuild checkpoint file
-  `sessions/<yyyy>/<mm>/.<id>.rebuild.md` exists (resume the rebuild with
-  `session rebuild` or delete the file). Without archive or memory work,
+  `sessions/<yyyy>/<mm>/.<id>.rebuild.md` exists (delete the file first). Without archive or memory work,
   it returns `migrate_blocked` and writes nothing.
 - **A store that never moved.** A root holding those file-store records
   with no `record_kinds` rows for them is refused `store_corrupt` by every
@@ -902,7 +901,7 @@ span of his turn that does so, and that message's uuid), `provider`, `host`, `cr
 of any kind, `route` `age`, `removed` or `manual`, `reason` at most 300
 characters, `cite` a reference or `null`), `cataloged_by` (`null` or `{at,
 by}`), `rebuilt_by` (`null` or `{kind, name}`: the agent whose `--author` ran
-the `session rebuild` that wrote the record; from format 6) and `log`, a list
+the former `session rebuild` that wrote the record; from format 6, command removed in ORB-38973) and `log`, a list
 of segments `{n, heading, first_message,
 last_message, from, to, state, windows, origin, topics, related}`: `n`
 counts from 1 without gaps; `heading` at most 80 characters with no line

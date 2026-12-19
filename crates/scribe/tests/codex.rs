@@ -470,7 +470,7 @@ fn controls_links_settlements_and_invalid_instructions_do_not_block_later_off() 
 }
 
 #[test]
-fn codex_windows_seal_resume_and_rebuild() {
+fn codex_windows_seal_and_resume() {
     let fixture = Fixture::new();
     let mut codex = Codex::new(&fixture);
     codex.typed("on", "t", "/scribe on");
@@ -491,32 +491,6 @@ fn codex_windows_seal_resume_and_rebuild() {
     let again = cli_pass(&fixture);
     assert_eq!(again["passes"][0]["result"], "unchanged");
     assert_eq!(model_calls(&fixture), 0);
-    // The rebuild runs as the scribe-session-rebuild job: its plugin steps
-    // read the Codex rollout, and fixed answers stand in for the activity.
-    let config = json!({
-        "root": fixture.root(),
-        "codex_home": fixture.home().join(".codex"),
-        "transcripts": "",
-    });
-    let rebuilt = support::pass::rebuild(
-        |step, input| {
-            support::pass::plugin_tool(&fixture, &[], &format!("session-{step}"), input, &config)
-        },
-        &json!({"session": ID, "author": "sol", "confirm": true}),
-        widget_answer,
-    );
-    assert!(
-        rebuilt.status.success(),
-        "{} {}",
-        text(&rebuilt.stdout),
-        text(&rebuilt.stderr)
-    );
-    let report: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
-    assert_eq!(report["passes"][0]["windows"], 3, "{report}");
-    let record: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
-    assert_eq!(record["provider"], "codex");
-    assert_eq!(record["rebuilt_by"]["name"], "sol");
-    assert_eq!(model_calls(&fixture), 0, "no flow spawns codex");
 }
 
 #[test]

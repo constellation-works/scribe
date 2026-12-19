@@ -455,10 +455,6 @@ impl<T> ActivityAnswer<T> {
             .collect()
     }
 
-    pub(crate) fn first(self) -> Option<T> {
-        self.answered().map(|(answer, _)| answer)
-    }
-
     /// The first result with Orbit's record of its invocation.
     pub(crate) fn answered(self) -> Option<(T, Invocation)> {
         self.results.into_iter().next().flatten()

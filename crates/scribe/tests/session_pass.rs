@@ -18,10 +18,7 @@
 mod subject;
 mod support;
 
-use scribe_core::PassVerbs;
-use scribe_core::testing::ViewTestReads;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::PathBuf;
 use std::process::Output;
 

@@ -11,7 +11,6 @@
 
 pub mod command;
 pub mod pass;
-pub mod replay;
 pub mod schema;
 
 use scribe_core::testing::StoreTestReads;
