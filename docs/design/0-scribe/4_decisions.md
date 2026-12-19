@@ -7695,7 +7695,7 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   crew on its own provider.
 - An older `scribe` binary ignores the setting: upgrade the binary before the
   plugin. The Mac's local package must be replaced by the released one, with
-  `session_antigravity_crew` set to its Gemini crew.
+  `session_antigravity_crew` set to its Antigravity crew.
 - Group summaries, the portrait and the weekly memory refresh do not run while
   bound; keep the `scribe-memory-refresh` routine disabled. (Superseded for
   memory refresh by the 2026-12-19 amendment below.)
