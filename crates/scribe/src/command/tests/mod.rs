@@ -7,5 +7,6 @@
 
 mod command;
 mod entry;
+pub(crate) mod fixture;
 mod search;
 mod transcript;

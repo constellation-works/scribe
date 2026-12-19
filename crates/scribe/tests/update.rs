@@ -21,7 +21,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use support::{BIN, Fixture, text};
+use support::{BIN, Fixture, make_private, private_dir_all, text};
 
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
@@ -95,7 +95,7 @@ fn sha256(bytes: &[u8]) -> String {
 /// newest-release lookup.
 fn fake_github(fx: &Fixture) -> OsString {
     let assets = fx.elsewhere("assets");
-    std::fs::create_dir_all(&assets).unwrap();
+    private_dir_all(&assets);
     std::fs::write(fx.elsewhere("signing-public.pem"), TEST_SIGNING_PUB).unwrap();
     std::fs::write(fx.elsewhere("signing-private.pem"), TEST_SIGNING_KEY).unwrap();
     std::fs::write(
@@ -172,7 +172,7 @@ fn publish_release(fx: &Fixture, version: &str, binary: &[u8], digest: Option<&s
 /// A copy of the built binary at `path`, so an update replaces the copy;
 /// with `receipt`, the install receipt `install.sh` writes beside it.
 fn install_copy(path: &Path, receipt: bool) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    private_dir_all(path.parent().unwrap());
     std::fs::copy(BIN, path).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     if receipt {
@@ -190,8 +190,16 @@ fn install_copy(path: &Path, receipt: bool) -> PathBuf {
 fn project(fx: &Fixture) -> PathBuf {
     let project = fx.elsewhere("project");
     fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    write_receipt(&project);
     project
+}
+
+/// Write the `init` receipt of `project`, owner-only: `init` refuses a receipt
+/// that another user or group can write, so the umask must not decide it.
+fn write_receipt(project: &Path) {
+    let receipt = project.join(".claude/scribe-init.json");
+    std::fs::write(&receipt, "{}").unwrap();
+    make_private(&receipt);
 }
 
 /// Run `exe` with `args` in the fixture's hermetic environment, plus a
@@ -628,7 +636,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     )
     .unwrap();
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     let log = fx.elsewhere("npm.log");
     // npm upgrades this package, as its postinstall would: a new manifest
     // version and a new binary renamed over the old one, never written into
@@ -686,7 +694,7 @@ fn a_current_installer_ignores_an_unused_bad_override() {
     let fx = Fixture::new();
     let exe = install_copy(&fx.elsewhere("install/scribe"), true);
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     let path = empty.clone().into_os_string();
     let report = json(&run_with_bad_override(
         &fx,
@@ -718,7 +726,7 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
     )
     .unwrap();
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     // npm 12 replaces the package and blocks its postinstall: the new
     // manifest is there and the binary is not.
     let path = fx.fake_program(
@@ -793,7 +801,7 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     )
     .unwrap();
     let empty = fx.elsewhere("empty-bin");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
 
     for name in ["curl", "env", "cat"] {
         let source = if name == "curl" {
@@ -863,7 +871,7 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
     );
     let project = fx.elsewhere(&project_name);
     fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    write_receipt(&project);
     let canonical_project = std::fs::canonicalize(&project).unwrap();
     let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
 
@@ -947,7 +955,7 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
     let exe = install_copy(&fx.elsewhere("install/scribe"), true);
     let project = fx.elsewhere("line1\nline2");
     fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    write_receipt(&project);
     let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
 
     let out = run(
