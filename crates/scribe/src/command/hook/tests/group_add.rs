@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::command::hook::group_add::{self, run_with_transcript_reader};
 use crate::command::hook::group_turn;
+use crate::command::tests::fixture::{private_dir_all, private_tempdir};
 use crate::output::Output;
 
 const SESSION_A: &str = "00000000-0000-4000-8000-000000000001";
@@ -26,7 +27,7 @@ type ReadCallback = Box<dyn FnMut(&std::path::Path)>;
 
 fn write_private(path: &std::path::Path, body: &str) {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        private_dir_all(parent);
     }
     std::fs::write(path, body).unwrap();
     #[cfg(unix)]
@@ -72,13 +73,13 @@ fn codex_rollout_body(id: &str, text: &str) -> String {
 
 #[test]
 fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_tempdir();
     let home = dir.path().join("home");
     let projects = home.join(".claude/projects");
     let regular_dir = projects.join("regular");
     let refused_dir = projects.join("refused");
-    std::fs::create_dir_all(&regular_dir).unwrap();
-    std::fs::create_dir_all(refused_dir.join(format!("{SESSION_B}.jsonl"))).unwrap();
+    private_dir_all(&regular_dir);
+    private_dir_all(&refused_dir.join(format!("{SESSION_B}.jsonl")));
     let regular = regular_dir.join(format!("{SESSION_B}.jsonl"));
     std::fs::write(
         &regular,
@@ -169,7 +170,7 @@ fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
 
 #[test]
 fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_regular() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = private_tempdir();
     let home = dir.path().join("home");
     let projects = home.join(".claude/projects");
     let regular_dir = projects.join("regular");
@@ -189,7 +190,7 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
         &codex_rollout_body(SESSION_B, "collidingcodexorchid"),
     );
     let refused_b_path = refused_dir.join(format!("{SESSION_B}.jsonl"));
-    std::fs::create_dir_all(&refused_b_path).unwrap();
+    private_dir_all(&refused_b_path);
 
     // D has a regular Claude transcript and a refused Codex entry that
     // transitions into a regular Codex rollout before open.
@@ -199,7 +200,7 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
     );
     let refused_d_path =
         codex_archived.join(format!("rollout-2090-11-19T01-00-00-{SESSION_D}.jsonl"));
-    std::fs::create_dir_all(&refused_d_path).unwrap();
+    private_dir_all(&refused_d_path);
 
     // C (Claude) and E (Codex) are unrelated and nonambiguous.
     write_private(
@@ -365,7 +366,7 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
 #[test]
 fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readable() {
     for every_path_transitions in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = private_tempdir();
         let home = dir.path().join("home");
         let projects = home.join(".claude/projects");
         let refused_a = projects
@@ -374,8 +375,8 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
         let refused_b = projects
             .join("refused-b")
             .join(format!("{SESSION_B}.jsonl"));
-        std::fs::create_dir_all(&refused_a).unwrap();
-        std::fs::create_dir_all(&refused_b).unwrap();
+        private_dir_all(&refused_a);
+        private_dir_all(&refused_b);
 
         let root = dir.path().join("root");
         std::fs::create_dir(&root).unwrap();
@@ -548,7 +549,7 @@ fn transcript_enrollment_state_matrix() {
                         continue;
                     }
                     let row = format!("{state:?}/{source:?}/{form:?}/{timing:?}");
-                    let dir = tempfile::tempdir().unwrap();
+                    let dir = private_tempdir();
                     let projects = dir.path().join("home/.claude/projects");
                     let codex_home = dir.path().join("home/.codex");
                     let target = if form == IdForm::ShortExact {
@@ -620,14 +621,14 @@ fn transcript_enrollment_state_matrix() {
                         }
                     }
                     if state == State::Symlink {
-                        std::fs::create_dir_all(refused.parent().unwrap()).unwrap();
+                        private_dir_all(refused.parent().unwrap());
                         std::os::unix::fs::symlink(&path, &refused).unwrap();
                     }
                     if matches!(
                         state,
                         State::Refused | State::Vanished | State::Mixed | State::MixedVanished
                     ) {
-                        std::fs::create_dir_all(&refused).unwrap();
+                        private_dir_all(&refused);
                     }
                     let root = dir.path().join("root");
                     std::fs::create_dir(&root).unwrap();
