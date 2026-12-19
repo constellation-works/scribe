@@ -656,6 +656,103 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
 }
 
 #[test]
+fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
+    const SECRET: &str = "zq7Kp4Wm9Xt2Lr8Vn3Hd";
+    const TITLE: &str = "Sister's wedding";
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let first = memory_json(&setup, &["prepare"]);
+    let request = |prepared: &Value, answer: Value| {
+        json!({
+            "basis": prepared["basis"], "cursor_to": prepared["cursor_to"],
+            "session_ids": prepared["session_ids"], "backlog": prepared["backlog"],
+            "passed_stems": prepared["passed_stems"], "answer": answer,
+        })
+        .to_string()
+    };
+    setup.run(
+        &["memory", "apply", "--json"],
+        request(&first, profile_answer("scribe.")).as_bytes(),
+    );
+    // A hand edit puts the value in a generated section and in Pinned.
+    let path = setup.fx.root().join("memory/profile.md");
+    let profile = std::fs::read_to_string(&path).unwrap();
+    let pinned = format!("- Deploy key {SECRET}");
+    let edited = profile
+        .replacen("- scribe.", &format!("- scribe, key {SECRET}."), 1)
+        .replacen("## Pinned\n", &format!("## Pinned\n{pinned}\n"), 1);
+    std::fs::write(&path, &edited).unwrap();
+    setup.config("[redact]\nenv = [\"TEST_SECRET\", \"TITLE_SECRET\"]\n");
+    let run = |args: &[&str], env: &[(&str, &str)], input: &str| {
+        let mut cmd = setup.fx.cmd(args);
+        cmd.env("PATH", &setup.path).envs(env.iter().copied());
+        setup.fx.check(&mut cmd, Capture.stdin(input.as_bytes()))
+    };
+    let both = [("TEST_SECRET", SECRET), ("TITLE_SECRET", TITLE)];
+
+    // An unset name refuses the prepare and prints no input.
+    let refused = run(
+        &["memory", "prepare", "--json"],
+        &[("TEST_SECRET", SECRET)],
+        "",
+    );
+    assert_ne!(refused.status.code(), Some(0), "{}", text(&refused.stdout));
+    assert!(
+        text(&refused.stderr).contains("redact_env_unset"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(text(&refused.stderr).contains("TITLE_SECRET"));
+    assert!(!text(&refused.stdout).contains(SECRET));
+
+    // With both set, every input is masked: the profile, its Pinned, the
+    // hand-edit diff and the `now` item's title.
+    let out = run(&["memory", "prepare", "--json"], &both, "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    assert!(!stdout.contains(SECRET), "{stdout}");
+    assert!(!stdout.contains(TITLE), "{stdout}");
+    assert!(stdout.contains("[redacted:TITLE_SECRET]"), "{stdout}");
+    let prepared: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let inputs = &prepared["inputs"];
+    let sent = inputs["profile"].as_str().unwrap();
+    assert!(
+        sent.contains("- scribe, key [redacted:TEST_SECRET]."),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("## Pinned\n- Deploy key [redacted:TEST_SECRET]\n"),
+        "{sent}"
+    );
+    let corrections = inputs["corrections"].as_str().unwrap();
+    assert!(
+        corrections.contains("[redacted:TEST_SECRET]"),
+        "{corrections}"
+    );
+
+    // A faithful copy of the masked Pinned keeps the user's own Pinned.
+    let mut answer = profile_answer("orbit.");
+    let masked_pinned = &sent[sent.find("## Pinned\n").unwrap()..];
+    let rebuilt = answer["profile"]
+        .as_str()
+        .unwrap()
+        .replace("## Pinned\n\n", masked_pinned);
+    answer["profile"] = json!(rebuilt);
+    let applied = run(
+        &["memory", "apply", "--json"],
+        &both,
+        &request(&prepared, answer),
+    );
+    assert_eq!(applied.status.code(), Some(0), "{}", text(&applied.stderr));
+    let written: Value = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(written["result"], "written", "{written}");
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains(&format!("## Pinned\n{pinned}\n")), "{kept}");
+    assert!(kept.contains("- orbit."), "{kept}");
+}
+
+#[test]
 fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_it() {
     let setup = Setup::new();
     // Without a scribe.db the leftover would make the root a refused file store.

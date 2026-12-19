@@ -827,6 +827,33 @@ fn character_windows_and_each_windows_field_limits_are_enforced() {
 }
 
 #[test]
+fn a_cut_message_is_masked_before_the_window_bound_cuts_it() {
+    // A configured value that a 100-character bound would cut through: the
+    // window carries the redaction marker's start, never the value's.
+    const SECRET: &str = "zq7Kp4Wm9Xt2Lr8Vn3Hd";
+    let setup = Setup::new();
+    setup.config("[redact]\nenv = [\"TEST_SECRET\"]\n[catalog]\nwindow_chars = 100\n");
+    let turn = format!("{}{SECRET}{}", "a".repeat(83), "b".repeat(100));
+    setup.write(ON, &[line("user", "u-1", &turn)]);
+    setup.scribe("/scribe on");
+    let prepared = pass::cli_step(
+        &setup.fx,
+        &[("TEST_SECRET", SECRET)],
+        "prepare",
+        json!({"sessions": [ON]}),
+    )
+    .unwrap();
+    let sent = prepared["window_request"]["messages"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{prepared}"));
+    assert_eq!(sent.chars().count(), 100, "{sent}");
+    assert!(sent.ends_with("[… cut]"), "{sent}");
+    assert!(sent.contains("[redacted"), "{sent}");
+    let request = prepared["window_request"].to_string();
+    assert!(!request.contains(&SECRET[..8]), "{request}");
+}
+
+#[test]
 fn failures_back_off_while_due_and_explicit_sessions_ignore_the_delay() {
     let setup = Setup::new();
     setup.scribe("/scribe on");

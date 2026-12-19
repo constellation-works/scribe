@@ -295,6 +295,10 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
 ///
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
+    enum Ready {
+        Prepared(refresh::PreparedRefresh),
+        Due(refresh::ProfileInputs),
+    }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
@@ -303,24 +307,31 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             ));
         }
         if matches!(command, Command::Prepare | Command::Refresh) {
-            let ((prepared, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
-                let prepared = refresh::prepare(&ctx.core())?;
+            let ((ready, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
+                // `memory refresh` only counts what is due and sends nothing,
+                // so only `memory prepare` builds the masked model inputs.
+                let ready = if matches!(command, Command::Prepare) {
+                    Ready::Prepared(refresh::prepare(&ctx.core())?)
+                } else {
+                    Ready::Due(refresh::due(&ctx.core())?)
+                };
                 let batch = if ctx.store().pending_recovery() {
                     Some(handle.admit([cw_app::Item::wrote(None)])?)
                 } else {
                     None
                 };
-                Ok::<_, CommandError>((prepared, batch))
+                Ok::<_, CommandError>((ready, batch))
             })?;
             if let Some(batch) = batch {
                 batch.committed();
             }
             cleanup?;
-            return if matches!(command, Command::Prepare) {
-                Ok(Outcome::Prepared(Box::new(prepared)))
-            } else {
-                refresh::check_deterministic(prepared)?;
-                Ok(Outcome::RefreshedNothingNew)
+            return match ready {
+                Ready::Prepared(prepared) => Ok(Outcome::Prepared(Box::new(prepared))),
+                Ready::Due(due) => {
+                    refresh::check_deterministic(&due)?;
+                    Ok(Outcome::RefreshedNothingNew)
+                }
             };
         }
         Ok(run(&ctx.core(), command)?)

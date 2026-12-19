@@ -144,12 +144,14 @@ pub trait MemoryVerbs {
     fn restore_profile(&self, count: i64, now: OffsetDateTime) -> Result<Option<i64>>;
 
     /// What `memory refresh` sends the model (§15.6), read under the lock
-    /// after any replay and migration, which it may write.
+    /// after any replay and migration, which it may write. Session summaries,
+    /// verbatim turns and preference statements pass `redactor` before they
+    /// are cut to their bounds, so a cut never keeps part of a masked value.
     ///
     /// # Errors
     ///
     /// A session or entry file that does not parse, and store failures.
-    fn profile_inputs(&self, now: OffsetDateTime) -> Result<ProfileInputs>;
+    fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs>;
 
     /// Check a prepared refresh apply request against the live store and commit
     /// it (§15.6, §19.3.5): re-checks `Basis`, forgotten sessions,
@@ -331,7 +333,7 @@ impl MemoryVerbs for Store {
         })
     }
 
-    fn profile_inputs(&self, now: OffsetDateTime) -> Result<ProfileInputs> {
+    fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs> {
         self.write(|tx| {
             let config = tx.tags().config()?;
             let (entries, skipped) = tx.entries().all()?;
@@ -420,12 +422,16 @@ impl MemoryVerbs for Store {
                         date: scribe_store::record::nullable_date::format(record.updated.date()),
                         title: record.title.clone(),
                         summary: cut(
-                            &format!("{}\nGoals: {}", record.summary.trim(), record.goals.trim()),
+                            &redactor.mask(&format!(
+                                "{}\nGoals: {}",
+                                record.summary.trim(),
+                                record.goals.trim()
+                            )),
                             REFRESH_SUMMARY_CHARS,
                         ),
                         verbatim: verbatim
                             .contains(&index)
-                            .then(|| cut(&texts[index], REFRESH_VERBATIM_CHARS)),
+                            .then(|| cut(&redactor.mask(&texts[index]), REFRESH_VERBATIM_CHARS)),
                     })
                     .collect();
                 let cursor_to = due.last().map(|record| (record.updated, record.id.clone()));
@@ -441,7 +447,10 @@ impl MemoryVerbs for Store {
                     })
                     // The statement, not `said`: an approved claim's `said`
                     // is its approval command (ORB-38133).
-                    .map(|entry| (entry.id.to_string(), cut(&one_line(&entry.content), 160)))
+                    .map(|entry| {
+                        let content = redactor.mask(&one_line(&entry.content));
+                        (entry.id.to_string(), cut(&content, 160))
+                    })
                     .collect();
                 let inputs = ProfileInputs {
                     profile: current,
@@ -524,7 +533,7 @@ impl MemoryVerbs for Store {
                 return Err(bad.error);
             }
             let records = loaded.records;
-            let masks = |text: &str| redactor.mask(text) != text;
+            let mask = |text: &str| redactor.mask(text);
             let (written, journal) = tx.memory().commit(now, |rows, files| {
                 let (latest, closed) = rows.revisions()?;
                 let basis = Basis {
@@ -572,7 +581,7 @@ impl MemoryVerbs for Store {
                         cursor_to: cursor_to.as_ref(),
                     },
                     request,
-                    &masks,
+                    &mask,
                     guard,
                     now,
                 )
@@ -700,10 +709,11 @@ fn plan_refresh_commit(
     rows: &crate::repository::MemoryRows<'_>,
     state: RefreshCommitState<'_>,
     request: &ApplyRefreshRequest,
-    masks: &dyn Fn(&str) -> bool,
+    mask: &dyn Fn(&str) -> String,
     guard: &memory::Guard,
     now: OffsetDateTime,
 ) -> Result<(MemoryCommit, RefreshWritten)> {
+    let masks = |text: &str| mask(text) != text;
     let RefreshCommitState {
         files,
         latest,
@@ -722,7 +732,10 @@ fn plan_refresh_commit(
     } else {
         format!("{}\n", answer.profile)
     };
-    profile::check(&text, pinned, tags, known, masks).map_err(|profile_refusal| {
+    // `prepare` sent Pinned masked; a faithful copy of that masked body
+    // writes the user's own Pinned back unchanged.
+    let text = profile::unmask_pinned(&text, pinned, mask);
+    profile::check(&text, pinned, tags, known, &masks).map_err(|profile_refusal| {
         let kind = match profile_refusal {
             profile::ProfileRefusal::Shape => WriteRefusal::ProfileShape,
             profile::ProfileRefusal::Pinned => WriteRefusal::ProfilePinned,

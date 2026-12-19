@@ -309,6 +309,7 @@ impl<E: PortError> Job<'_, E> {
             &conversation[offset..limit],
             None,
             self.config.catalog_window,
+            self.redactor,
         );
         let Some(through) = window.messages.last().map(|message| message.uuid.clone()) else {
             return Ok(None);

@@ -1306,8 +1306,10 @@ and the session data lives in SQLite as described in the
 2. Split messages after `scribed_through` into consecutive windows, oldest
    first: at most `[catalog] window_messages = 40` messages or
    `window_chars = 15000` Unicode characters of content, whichever binds
-   first. An individually oversized message is cut with a marker inside
-   the character limit. No older messages are discarded to fit later ones.
+   first. Each message's text and pasted blocks pass the redactor before
+   the limits weigh them, so an individually oversized message, cut with a
+   marker inside the character limit, never keeps part of a masked value.
+   No older messages are discarded to fit later ones.
 3. Send each window and the record so far to the `session` model (Haiku)
    for the whole updated `{title, summary, goals, outcome, next, topics,
    related, terms, candidates}` record. A session with links also sends the
@@ -1374,7 +1376,8 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   `<pasted_content>` block is kept apart as pasted text, offered to the
   model marked as pasted and never accepted as a term's `said`.
 - Consecutive windows start after `scribed_through` and stop at either
-  configured bound. A single oversized message is cut with a marker;
+  configured bound. Messages pass the redactor first; a single oversized
+  message is then cut with a marker;
   the character count includes pasted content and the marker, but excludes
   prompt headers, instructions and the previous record. Nothing after
   `scribed_through` clears `due` without a model call; at session end it
@@ -6375,6 +6378,16 @@ idempotent: a second run with nothing new writes nothing.
 - the preference entries' ids and subjects, so "How they work" can link
   them.
 
+Every free-text input (the profile, its Pinned section and the diff, the
+hints, the session titles, summaries and verbatim turns, the `now`,
+passed and milestone titles, the preferences and the `[instructions]`
+text) passes the redactor before any bound cuts it, so no configured
+secret value or credential shape reaches the model or Orbit's run record.
+Ids, stems and dates are not free text and are sent as they are. Like the
+other commands that write or send free text, `prepare` refuses with
+`redact_env_unset` when a `[redact] env` name has no value, before it reads
+anything.
+
 **Model.** The job's steps are:
 
 1. `prepare` (`scribe.memory-refresh-prepare`, 60 s) builds the bounded input
@@ -6426,7 +6439,9 @@ user". Pinned is exempt (§15.5 item 7): the test does not read it, and the
 
 - whole-document shape: the seven headings, exactly, in order;
 - Pinned body unchanged apart from trailing whitespace (newline, carriage
-  return, space, tab) at the end;
+  return, space, tab) at the end. The model saw Pinned masked, so a body
+  equal to the stored Pinned as the redactor masks it counts as unchanged,
+  and the stored Pinned is what is written;
 - whole-document size: at most 6,000 characters, Pinned included;
 - generated-section checks (Pinned exempt; they run on the six generated
   sections only): every linked entry id exists; the redactor leaves the
@@ -8146,16 +8161,16 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
    - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
-   - Otherwise returns `{nothing_new: false, basis, cursor_to, session_ids, inputs}` (current `profile.md` bounded to 6,000 characters, `corrections` diff, `hints` each bounded to 8,000 characters, up to 40 session summaries + 3 highest-signal verbatim turn sets, `now`, `passed`, `milestones`, `preferences`, `user_noun`).
+   - Otherwise returns `{nothing_new: false, basis, cursor_to, session_ids, inputs}` (current `profile.md` bounded to 6,000 characters, `corrections` diff, `hints` each bounded to 8,000 characters, up to 40 session summaries + 3 highest-signal verbatim turn sets, `now`, `passed`, `milestones`, `preferences`, `user_noun`). Every free-text input passes the store's redactor before it is bounded; an unset `[redact] env` name refuses `redact_env_unset` before the inputs are read (§15.6).
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
-     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace, a copy of the masked Pinned `prepare` sent counting as unchanged and keeping the stored body; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
    - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`; `prepare` and the apply steps have 60.
    - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
-`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
+`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
 
 #### 19.3.6 `group close` summary (`--summary` flag and `group evidence`)
 

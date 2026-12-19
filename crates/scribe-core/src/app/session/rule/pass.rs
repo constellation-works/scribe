@@ -10,8 +10,9 @@
 //!    (`<task-notification>`, command echoes, `/scribe` itself) dropped and
 //!    pasted blocks set apart from Daniel's own words;
 //! 2. [`window_with_limits`](scribe_tools::window::window_with_limits): the
-//!    next consecutive messages after the record's `scribed_through`, within
-//!    the configured message and character limits;
+//!    next consecutive messages after the record's `scribed_through`, masked
+//!    by the store's redactor and then held within the configured message
+//!    and character limits;
 //! 3. [`request`]: the model request, with the previous record, the
 //!    latest records of the sessions this one links to ([`linked_context`]:
 //!    context only, the prompt says not to retell them) and the store's

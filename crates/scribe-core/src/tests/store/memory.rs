@@ -521,7 +521,7 @@ fn a_refresh_resumes_from_its_cursor_keeps_pinned_and_is_idempotent() {
     // Nothing new now; prepare returns nothing_new and the same answer writes no revision.
     let third = prepare_at(&store, now);
     assert!(third.nothing_new);
-    let third_inputs = store.profile_inputs(now).unwrap();
+    let third_inputs = store.profile_inputs(now, &Redactor::default()).unwrap();
     assert!(third_inputs.nothing_new());
     let again = store
         .write_refresh_prepared(
@@ -602,7 +602,7 @@ fn a_refresh_refuses_when_memory_changed_since_its_inputs() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let inputs = store.profile_inputs(T0).unwrap();
+    let inputs = store.profile_inputs(T0, &Redactor::default()).unwrap();
     let session_record = record(1, T0);
     store
         .write_pass_memory(
