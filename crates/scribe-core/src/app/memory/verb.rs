@@ -51,7 +51,9 @@ pub struct ProfileInputs {
     pub passed: Vec<NowItem>,
     /// Every milestone.
     pub milestones: Vec<Milestone>,
-    /// Active preference entries: id and what they say.
+    /// Active user-backed preference entries
+    /// ([`Entry::is_user_backed`](crate::entry::Entry::is_user_backed)):
+    /// id and what they say.
     pub preferences: Vec<(String, String)>,
     /// Every tag name in the table, which the profile may cite.
     pub tags: Vec<String>,
@@ -452,8 +454,12 @@ impl MemoryVerbs for Store {
                     .partition(|item| memory::settles(item, today));
                 let preferences = entries
                     .iter()
+                    // Only preferences the user backs (`entry list --user-backed`,
+                    // §16.6): an agent note never reaches the profile or `brief`.
                     .filter(|entry| {
-                        entry.status == EntryStatus::Active && entry.tag.as_str() == "preferences"
+                        entry.status == EntryStatus::Active
+                            && entry.tag.as_str() == "preferences"
+                            && entry.is_user_backed()
                     })
                     // The statement, not `said`: an approved claim's `said`
                     // is its approval command (ORB-38133).

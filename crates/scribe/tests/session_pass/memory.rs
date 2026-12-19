@@ -656,6 +656,49 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
 }
 
 #[test]
+fn memory_prepare_reads_only_user_backed_preferences() {
+    // The profile model reads the preferences the user backs, the same set
+    // `entry list --user-backed` keeps (2_design.md §16.6): a preference
+    // with the user's verified words reaches it; an agent note does not.
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let backed = mark(
+        &setup,
+        "u-pref",
+        "Keep pull requests small. #scribe preferences",
+        "preferences",
+        "Keep pull requests small.",
+        "Keep pull requests small.",
+    );
+    let note = "Progress updates go in every message.";
+    let added: Value = setup.fx.check(
+        Cli(&[
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            note,
+            "--json",
+        ]),
+        Json,
+    );
+    assert_eq!(added["quote"], Value::Null, "{added}");
+
+    let prepared = memory_json(&setup, &["prepare"]);
+    let ids: Vec<&str> = prepared["inputs"]["preferences"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{prepared}"))
+        .iter()
+        .map(|row| row[0].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [backed.as_str()], "{prepared}");
+    assert!(!prepared.to_string().contains(note), "{prepared}");
+}
+
+#[test]
 fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
     const SECRET: &str = "zq7Kp4Wm9Xt2Lr8Vn3Hd";
     const TITLE: &str = "Sister's wedding";

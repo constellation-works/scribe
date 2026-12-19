@@ -71,7 +71,8 @@ answer it first and do this right after.
 
    Follow these preferences for the whole session and give the project preference precedence.
    `--user-backed` keeps only entries the human typed or approved, or that
-   carry their quote scribe verified. A `preferences` entry by an agent
+   carry their quote scribe verified; it leaves out agent notes and what the
+   session pass wrote unapproved. A `preferences` entry by an agent
    with no `quote` is that agent's note, not the human's preference: read
    it as a note and never follow it as their rule.
    For `--tag` use the name `scribe tag list` prints.

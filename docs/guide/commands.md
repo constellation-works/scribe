@@ -35,7 +35,7 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
-`--user-backed` keeps only entries you typed or approved, or that carry your words as a quote scribe verified: it leaves out agent notes, the entries an agent wrote under its own name with no quote. Agents read preferences with it, so an agent note filed under `preferences` is never followed as your preference.
+`--user-backed` keeps only entries you typed or approved, or that carry your words as a quote scribe verified: it leaves out agent notes, the entries an agent wrote under its own name with no quote, and the entries scribe's session pass wrote itself without your approval. Agents read preferences with it, so an agent note filed under `preferences` is never followed as your preference; the memory refresh reads preferences the same way, so such a note never shapes your profile or brief.
 
 `entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field; when the label leaves at least eight columns for the value, later turns continue on indented lines, while narrower terminals put the label on its own line and wrap values from the left edge. An entry with no window (no new entry keeps one: a typed `#scribe` line under an action tag is handed to the agent at Stop and recorded with `entry add`, which stores none; only already-stored entries still show one) shows `none (no new entry keeps a transcript window)` for the `window` field, on a separate value line at narrow table widths, so the flag never looks ignored.
 

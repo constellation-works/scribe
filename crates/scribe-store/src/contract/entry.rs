@@ -508,15 +508,18 @@ impl Entry {
 
     /// Whether the user stands behind this entry's words: they typed or
     /// approved it, or an agent wrote it with a quote of their typed turn
-    /// that `entry add` verified. An agent note (an agent's own words
-    /// through `entry add`, with no quote) is the one entry they do not
-    /// back, so agents never follow it as the user's preference
-    /// (2_design.md §16.6).
+    /// that `entry add` verified. They do not back an agent note (an
+    /// agent's own words through `entry add`, with no quote) or an entry
+    /// the session pass wrote itself and nobody approved, so agents never
+    /// follow either as the user's preference and memory refresh never
+    /// reads either as one (2_design.md §16.6).
     #[must_use]
     pub fn is_user_backed(&self) -> bool {
-        !(self.author.kind == AuthorKind::Agent
-            && self.content_from == ContentFrom::Agent
-            && self.quote.is_none())
+        match self.author.kind {
+            AuthorKind::User => true,
+            AuthorKind::Agent => self.content_from != ContentFrom::Agent || self.quote.is_some(),
+            AuthorKind::Scribe => false,
+        }
     }
 
     /// The session this entry names, for the per-session finding cap: a
@@ -671,7 +674,7 @@ pub struct EntryFilter {
     /// Only entries written through this channel.
     pub author_kind: Option<AuthorKind>,
     /// Only entries the user backs ([`Entry::is_user_backed`]): agent
-    /// notes are left out.
+    /// notes and the session pass's unapproved entries are left out.
     pub user_backed: bool,
     /// Only open items in one of these derived states (none set: any entry).
     pub states: Vec<ItemState>,

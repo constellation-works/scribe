@@ -92,6 +92,10 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
             assert_eq!(entry["author"]["name"], "session-pass", "{entry}");
         }
     }
+    // Nobody approved what the pass wrote itself, from either speaker:
+    // `--user-backed` keeps none of it (2_design.md §16.6).
+    let backed = entries_json(&setup, &["--user-backed"]);
+    assert_eq!(backed["total"], 0, "{backed}");
     // Readers never give the assistant's words to the user.
     let found: Value = setup.fx.check(
         Cli(&[
@@ -236,6 +240,12 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
         shown["stated_by"],
         json!({"kind": "scribe", "name": "session-pass"})
     );
+
+    // The user approved the claim, so it is user-backed though the words
+    // are the assistant's.
+    let backed = entries_json(&setup, &["--user-backed"]);
+    assert_eq!(backed["total"], 1, "{backed}");
+    assert_eq!(backed["entries"][0]["id"], "notes-1", "{backed}");
 
     let table = setup.fx.check(
         Cli(&["entry", "show", "notes-1", "--format", "table"]),

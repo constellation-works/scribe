@@ -87,7 +87,7 @@ pub(crate) struct ListArgs {
     pub(in crate::command) author_kind: Option<AuthorKindArg>,
 
     /// Only entries the user backs: typed or approved by them, or carrying their words as a quote
-    /// scribe verified; leaves out agent notes [default: any]
+    /// scribe verified; leaves out agent notes and unapproved session-pass entries [default: any]
     #[arg(long)]
     pub(crate) user_backed: bool,
 

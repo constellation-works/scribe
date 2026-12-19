@@ -7708,7 +7708,7 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 ## Agents follow only user-backed preferences, checked at the read
 
 **Recorded:** 2026-12-18 · [ORB-37959]
-**Code anchors:** `crates/scribe-store/src/contract/entry.rs::Entry::is_user_backed`; `crates/scribe-store/src/contract/entry.rs::EntryFilter::user_backed`; `skills/scribe/SKILL.md` ("Start of a session")
+**Code anchors:** `crates/scribe-store/src/contract/entry.rs::Entry::is_user_backed`; `crates/scribe-store/src/contract/entry.rs::EntryFilter::user_backed`; `crates/scribe-core/src/app/memory/verb.rs::profile_inputs`; `skills/scribe/SKILL.md` ("Start of a session")
 **Principles:** CP-1 over CP-4: the user's standing rules are a trust boundary, so the followed set is fixed in code, not left to skill prose.
 
 ### Context
@@ -7723,8 +7723,15 @@ therefore write a standing rule that later sessions followed as the user's.
 - `entry list --user-backed` keeps only entries the user backs: typed or
   approved by them, or carrying a quote of their typed turn that `entry add`
   verified ([2_design.md §16.6](./2_design.md#166-entries-on-a-spoken-instruction)).
-  It leaves out agent notes: `content_from: agent` with no
-  `quote`.
+  It leaves out agent notes (`author.kind: agent`, `content_from: agent`,
+  no `quote`) and the entries the session pass wrote itself under a
+  write-route catcher (`author.kind: scribe`): nobody approved those,
+  whichever speaker's turn they quote. An approved claim stays in, the
+  assistant's words included, since the user approved it.
+- Memory refresh reads preferences through the same check: `memory
+  prepare` and `memory refresh` give the profile model only the active
+  `preferences` entries the user backs, so an agent note never reaches
+  `memory/profile.md` or `scribe brief`.
 - The skill's startup read of preferences passes `--user-backed`; a
   quote-less agent entry under `preferences` is that agent's note, never the
   user's preference.
