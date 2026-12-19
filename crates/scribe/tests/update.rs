@@ -545,6 +545,17 @@ fn an_older_newest_release_is_refused_without_version_and_reported_by_check() {
         let out = run(&fx, &exe, &args, &path);
 
         let case = format!("receipt={receipt} check={check}");
+        // The remedy keeps this project, and an unowned binary is installed
+        // by hand before that rerun.
+        let canonical_project = project.canonicalize().unwrap();
+        let rerun = format!(
+            "scribe update --version {OLDER} --target {}",
+            canonical_project.display()
+        );
+        let remedy_ok = |remedy: &str| {
+            remedy.contains(&rerun)
+                && remedy.contains(&format!("sh install.sh v{OLDER}")) != receipt
+        };
         if check {
             let report = json(&out);
             assert_eq!(report["release"], OLDER, "{case}");
@@ -552,18 +563,13 @@ fn an_older_newest_release_is_refused_without_version_and_reported_by_check() {
             assert_eq!(report["changed"], false, "{case}");
             assert_eq!(report["projects"][0]["status"], "found", "{case}");
             let next = report["next"][0].as_str().unwrap();
-            assert!(
-                next.contains(&format!("scribe update --version {OLDER}")),
-                "{case}: {next}"
-            );
+            assert!(remedy_ok(next), "{case}: {next}");
         } else {
             assert_eq!(out.status.code(), Some(1), "{case}: {}", text(&out.stderr));
             let error: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(error["code"], "update_downgrade_refused", "{case}");
-            assert!(
-                text(&out.stderr).contains(&format!("scribe update --version {OLDER}")),
-                "{case}: {error}"
-            );
+            let message = error["error"].as_str().unwrap();
+            assert!(remedy_ok(message), "{case}: {message}");
         }
         assert_eq!(
             std::fs::read(&exe).unwrap(),

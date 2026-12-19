@@ -28,7 +28,7 @@ To upgrade on the human's request, run `scribe update --check` first, then
 (through npm when npm owns the binary) and reruns `init` for that project.
 If the newest release is older than the running binary, `update` refuses with
 `update_downgrade_refused` and `--check` reports the binary as `newer`; relay
-that to the human, and install the older release with `--version <release>`
+that to the human, and run the step it names (`--version <release> --target <dir>`)
 only if they ask for it.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its

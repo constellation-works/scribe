@@ -192,7 +192,8 @@ pub(super) fn update(
     if request.check {
         if older {
             report.next.push(format!(
-                "The newest published release, {release}, is older than the running scribe {running}, so scribe update keeps {running}. Run scribe update --version {release} to install {release} anyway."
+                "The newest published release, {release}, is older than the running scribe {running}, so scribe update keeps {running}. {}",
+                install_older(release, &owner, &executable.resolved, &target)
             ));
         } else if !current {
             report.next.push(match &owner {
@@ -216,7 +217,8 @@ pub(super) fn update(
         return Err(CommandError::Update {
             code: "update_downgrade_refused",
             message: format!(
-                "the newest published release, {release}, is older than the running scribe {running}, so scribe update does not install it; nothing changed. To install {release} anyway, run scribe update --version {release}."
+                "the newest published release, {release}, is older than the running scribe {running}, so scribe update does not install it; nothing changed. {}",
+                install_older(release, &owner, &executable.resolved, &target)
             ),
         });
     }
@@ -593,6 +595,27 @@ pub(super) fn shell_word(path: &Path) -> Option<String> {
 /// The follow-up `scribe update` step for `target`: a copy-pasteable command
 /// when `target` can be quoted portably in POSIX `sh`, or directory-relative
 /// guidance otherwise.
+/// How to install an older `release` the user did not name: an owned binary
+/// reruns `update` with that `--version` for the same project, and an unowned
+/// one is installed by hand, as for any release.
+fn install_older(release: Version, owner: &Owner, executable: &Path, target: &Path) -> String {
+    match owner {
+        Owner::Unowned => format!(
+            "Neither install.sh nor npm installed {}, so scribe update does not replace it. {}",
+            executable.display(),
+            by_hand(release, executable, target)
+        ),
+        Owner::Npm { .. } | Owner::Installer { .. } => {
+            let step = rerun_update_step(release, target);
+            if step.starts_with('`') {
+                format!("To install {release} anyway, run {step}.")
+            } else {
+                format!("To install {release} anyway, {step}.")
+            }
+        }
+    }
+}
+
 fn rerun_update_step(release: Version, target: &Path) -> String {
     match shell_word(target) {
         Some(target_word) => code_span(&format!(

@@ -6722,6 +6722,7 @@ remain subject to forget.
 
 **Recorded:** 2026-12-05 · ORB-32355 · formation request req-g-11-6440a92a (Daniel chose option A); the advisor's eight conditions on ORB-32355
 **Code anchors:** `crates/scribe-core/src/app/update/flow.rs` (the `Children` port), `crates/scribe-core/src/app/update/child.rs` (its adapter), `crates/scribe-tools/src/fs.rs` (`replace_file`, `read_no_follow`), `install.sh` (the receipt), `clippy.toml`
+**Principles:** CP-1 over CP-4: a release is verified and installed only when the user's request covers it, and anything else is refused with the command to run, never replaced silently.
 
 ### Context
 
@@ -6766,10 +6767,14 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **Forward only without `--version`** (ORB-37963). When the newest release
   resolved that way is older than the running binary, `update` refuses with
   `update_downgrade_refused` before any download, replacement or convergence,
-  and names `--version <release>` as the way to install it anyway; `--check`
-  reports the binary as `newer` (an added `binary` value) with that command.
-  An equal release is current as before, and an explicit `--version` installs
-  the named release whether it is older or not.
+  and names the way to install it anyway: `update --version <release>
+  --target <dir>` for the same project, after the by-hand install for an
+  unowned binary. `--check` reports the binary as `newer` (an added `binary`
+  value) with that step. An equal release is current as before, and an
+  explicit `--version` installs the named release whether it is older or not.
+  The alternative, installing whatever release is marked newest, lets one
+  mis-marked or older signed release replace a newer binary unasked. Cost: a
+  user who does want the older release names it with `--version`.
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
 - **Signed list decides trust.** Every release publishes `scribe-checksums.txt`
