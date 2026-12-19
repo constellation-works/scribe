@@ -397,6 +397,23 @@ fn the_provider_binding_refuses_only_the_portrait_prepare() {
             "{package}: {failover}"
         );
     }
+    // The prepare the binding now lets through still masks a configured
+    // secret: here the user's name is the fixture's redacted token.
+    let token = "ghp_testtoken1234567890";
+    let seeded = std::fs::read_to_string(root.join("config.toml")).unwrap();
+    setup
+        .fx
+        .config(&format!("{seeded}\n[user]\nname = \"{token}\"\n"));
+    for (package, mut config) in conformance::shipped_config_defaults() {
+        config["root"] = json!(root.to_str().unwrap());
+        let reply = setup.reply("scribe.memory-refresh-prepare", json!({}), config);
+        assert_eq!(reply["ok"], true, "{package}: {reply}");
+        assert_eq!(
+            reply["output"]["inputs"]["user_noun"], "[redacted:GITHUB_TOKEN]",
+            "{package}: {reply}"
+        );
+        assert!(!reply.to_string().contains(token), "{package}: {reply}");
+    }
 }
 
 #[test]
