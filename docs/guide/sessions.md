@@ -45,7 +45,7 @@ If the session ancestry is missing, type `/scribe continue <handoff-id>` to appl
 
 ## Deactivate and activate
 
-`scribe consistency scan` (the review check for stale records) automatically deactivates sessions with no messages for `[sessions] inactive_after_days` (the default is named in `scribe consistency scan --help`). To change a session's active state by hand:
+To change a session's active state by hand:
 
 ```sh
 scribe session deactivate <id> --author opus --reason 'the feature was removed'

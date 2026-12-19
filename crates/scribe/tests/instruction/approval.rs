@@ -188,7 +188,7 @@ fn an_instruction_does_not_settle_a_proposal_about_daniels_entry() {
 }
 
 #[test]
-fn a_scan_replays_an_interrupted_instructed_approval_with_its_attribution() {
+fn reapply_replays_an_interrupted_instructed_approval_with_its_attribution() {
     let fx = store_with_candidates();
     let words = "approve p-1";
     claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);
@@ -197,9 +197,10 @@ fn a_scan_replays_an_interrupted_instructed_approval_with_its_attribution() {
     let written = support::exported(&fx.root(), entry).unwrap();
     // A crash between the claim and the entry leaves the approval.
     support::sql(&fx.root(), "DELETE FROM entries WHERE id = 'preferences-1'");
-    let out = fx.check(&["consistency", "scan", "--json"], Success);
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["reapplied"][0]["entry"], "preferences-1", "{report}");
+    let store = scribe_core::Store::open(fx.root());
+    let report =
+        scribe_core::ProposalVerbs::reapply_approved(&store, OffsetDateTime::now_utc()).unwrap();
+    assert_eq!(report.applied[0].entry.to_string(), "preferences-1");
     let value = show(&fx, "entry", "preferences-1");
     assert_eq!(value["approved_by"]["name"], "opus");
     assert_eq!(value["instruction"]["message"], "u-1");
@@ -221,7 +222,7 @@ fn a_scan_replays_an_interrupted_instructed_approval_with_its_attribution() {
 }
 
 #[test]
-fn a_scan_closes_an_instructed_approval_covered_since_as_covered_not_rejected() {
+fn reapply_closes_an_instructed_approval_covered_since_as_covered_not_rejected() {
     let fx = store_with_candidates();
     let words = "approve p-1";
     claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);
@@ -247,10 +248,14 @@ fn a_scan_closes_an_instructed_approval_covered_since_as_covered_not_rejected() 
         .stdout,
     )
     .unwrap();
-    let out = fx.check(&["consistency", "scan", "--json"], Success);
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["covered"][0]["proposal"], "p-1", "{report}");
-    assert_eq!(report["covered"][0]["by"], added["id"], "{report}");
+    let store = scribe_core::Store::open(fx.root());
+    let report =
+        scribe_core::ProposalVerbs::reapply_approved(&store, OffsetDateTime::now_utc()).unwrap();
+    assert_eq!(report.covered[0].proposal.to_string(), "p-1");
+    assert_eq!(
+        report.covered[0].by.to_string(),
+        added["id"].as_str().unwrap()
+    );
     // The store still reads, and the approval and instruction are kept.
     let payload = show(&fx, "proposal", "p-1");
     assert_eq!(payload["state"], "rejected");

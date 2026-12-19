@@ -30,8 +30,8 @@ pub enum Mode {
 
 /// How a command appears in the audit log, and how it commits. Declared by
 /// each app's `Command::audit` for the commands that write: the hooks,
-/// `session pass` and `consistency scan` (also when the plugin's routine
-/// tools run them), and the direct write verbs.
+/// `session pass` (also when the plugin's routine tools run it), and the
+/// direct write verbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuditMeta {
     /// The command path, such as `hook user-prompt-submit`.

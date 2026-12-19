@@ -314,8 +314,15 @@ fn interrupted_candidate_approval_is_replayed_once_from_the_durable_proposal() {
     setup.run(&["session", "pass", "--session", ON], b"");
     // Approved journal durable; entry file not yet written at the crash point.
     approve_claim_in_db(&setup.fx.root(), 1);
-    setup.run(&["consistency", "scan", "--json"], b"");
-    setup.run(&["consistency", "scan", "--json"], b"");
+    let store = scribe_core::Store::open(setup.fx.root());
+    let first =
+        scribe_core::ProposalVerbs::reapply_approved(&store, time::OffsetDateTime::now_utc())
+            .unwrap();
+    assert_eq!(first.applied.len(), 1);
+    let second =
+        scribe_core::ProposalVerbs::reapply_approved(&store, time::OffsetDateTime::now_utc())
+            .unwrap();
+    assert!(second.applied.is_empty());
     let es: Value = setup.fx.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(es["total"], 1);
     let entry: Value = setup.entry_json("preferences-1");
@@ -398,7 +405,7 @@ fn a_longer_refinement_of_a_rejected_candidate_still_opens() {
 }
 
 #[test]
-fn consistency_scan_reports_an_approved_candidate_closed_as_covered() {
+fn reapply_approved_reports_an_approved_candidate_closed_as_covered() {
     let setup = Setup::new();
     let quote = "I prefer short explanations beside each changed behavior.";
     setup.write(ON, &[line("user", "u-1", quote)]);
@@ -422,38 +429,24 @@ fn consistency_scan_reports_an_approved_candidate_closed_as_covered() {
     );
     assert_eq!(added["id"], "preferences-2");
     approve_claim_in_db(&setup.fx.root(), 1);
-    let first = setup.run(&["consistency", "scan", "--json"], b"");
-    let report: Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(report["covered"][0]["proposal"], "p-1");
-    assert_eq!(report["covered"][0]["by"], "preferences-2");
-    assert!(report["reapplied"].as_array().unwrap().is_empty());
+    let store = scribe_core::Store::open(setup.fx.root());
+    let first =
+        scribe_core::ProposalVerbs::reapply_approved(&store, time::OffsetDateTime::now_utc())
+            .unwrap();
+    assert_eq!(first.covered[0].proposal.to_string(), "p-1");
+    assert_eq!(first.covered[0].by.to_string(), "preferences-2");
+    assert!(first.applied.is_empty());
     assert!(support::exported(&setup.fx.root(), "entries/preferences/preferences-1.md").is_none());
     let settled = &proposals(&setup)["proposals"][0];
     assert_eq!(settled["state"], "rejected");
     assert!(settled["newer"].is_null());
     let listed: Value = setup.fx.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(listed["total"], 1);
-    let audit = support::audit_text(&setup.fx.root());
-    let covered_lines = audit
-        .lines()
-        .filter(|line| {
-            line.contains("\"command\":\"consistency scan\"")
-                && line.contains("\"target\":\"p-1\"")
-                && line.contains("\"status\":\"success\"")
-        })
-        .count();
-    assert_eq!(covered_lines, 1, "{audit}");
-    setup.run(&["consistency", "scan", "--json"], b"");
-    let again = support::audit_text(&setup.fx.root());
-    let covered_again = again
-        .lines()
-        .filter(|line| {
-            line.contains("\"command\":\"consistency scan\"")
-                && line.contains("\"target\":\"p-1\"")
-                && line.contains("\"status\":\"success\"")
-        })
-        .count();
-    assert_eq!(covered_again, 1, "{again}");
+    let second =
+        scribe_core::ProposalVerbs::reapply_approved(&store, time::OffsetDateTime::now_utc())
+            .unwrap();
+    assert!(second.covered.is_empty());
+    assert!(second.applied.is_empty());
     assert_eq!(
         setup.fx.check(Cli(&["entry", "list", "--json"]), Json)["total"],
         1

@@ -453,7 +453,7 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
     }
     assert!(saw_memory_refresh, "scribe-memory-refresh routine exists");
     single_step_tools.sort();
-    assert_eq!(single_step_tools, ["scribe.consistency-scan"]);
+    assert_eq!(single_step_tools, Vec::<String>::new());
 }
 
 #[test]
@@ -474,7 +474,6 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "session-pass-fail",
             "session-pass-failover",
             "session-catalog-begin",
-            "consistency-scan",
             "memory-refresh-prepare",
             "memory-refresh-apply",
         ]
@@ -1066,7 +1065,7 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     assert!(drifted(&mut |manifest, _| {
         declared_tool(manifest, "session-pass-prepare")["output_schema"]["$ref"] =
-            "schemas/routine.output.json".into();
+            "schemas/session-pass-failover.output.json".into();
         None
     }));
     // The same reference, another document behind it.
@@ -1076,7 +1075,7 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     ))));
     // An inline schema in place of the reference.
     assert!(drifted(&mut |manifest, _| {
-        declared_tool(manifest, "consistency-scan")["input_schema"] =
+        declared_tool(manifest, "memory-refresh-prepare")["input_schema"] =
             yaml_serde::from_str("{ type: object }").unwrap();
         None
     }));
@@ -1091,7 +1090,8 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     // The tool set and the names the definitions call.
     assert!(drifted(&mut |manifest, _| {
-        declared_tool(manifest, "consistency-scan")["name"] = "consistency-scan-v2".into();
+        declared_tool(manifest, "memory-refresh-prepare")["name"] =
+            "memory-refresh-prepare-v2".into();
         None
     }));
     assert!(drifted(&mut |manifest, _| {
@@ -1099,9 +1099,9 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         None
     }));
     assert!(drifted(&mut |manifest, _| {
-        let added = declared_tool(manifest, "consistency-scan").clone();
+        let added = declared_tool(manifest, "memory-refresh-prepare").clone();
         let mut added = added;
-        added["name"] = "consistency-extra".into();
+        added["name"] = "memory-refresh-extra".into();
         manifest["spec"]["tools"]
             .as_sequence_mut()
             .unwrap()
@@ -1110,13 +1110,13 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     assert!(drifted(&mut |_, calls| {
         calls
-            .get_mut("jobs/consistency.yaml")
-            .expect("the consistency job calls a tool")
-            .push("scribe.consistency-extra".to_owned());
+            .get_mut("jobs/memory_refresh.yaml")
+            .expect("the memory refresh job calls a tool")
+            .push("scribe.memory-refresh-extra".to_owned());
         None
     }));
     assert!(drifted(&mut |_, calls| {
-        calls.remove("jobs/consistency.yaml");
+        calls.remove("jobs/memory_refresh.yaml");
         None
     }));
     // What the record leaves out does not move it: the description is prose.

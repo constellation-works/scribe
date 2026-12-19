@@ -21,7 +21,6 @@ Examples:
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list
-  scribe consistency scan --json
   scribe tag list
   scribe search \"merge policy\" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6

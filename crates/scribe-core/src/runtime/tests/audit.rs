@@ -81,7 +81,6 @@ fn only_the_hook_commands_are_audited_because_every_other_command_reads() {
 
 #[test]
 fn both_hook_commands_are_audited_under_their_command_path() {
-    use crate::app::consistency;
     use crate::app::hook::{Event, HookEvent};
     use crate::app::session;
     use crate::{AuthorName, Provider, SessionId};
@@ -94,7 +93,6 @@ fn both_hook_commands_are_audited_under_their_command_path() {
         project: None,
         provider: Provider::ClaudeCode,
     });
-    let scan = consistency::Command::Scan;
     use crate::runtime::audit::Mode;
     for (audit, path, mode) in [
         (
@@ -117,7 +115,6 @@ fn both_hook_commands_are_audited_under_their_command_path() {
             "hook stop",
             Mode::Hook,
         ),
-        (scan.audit(), "consistency scan", Mode::Items),
         (catalog.audit(), "session catalog", Mode::SessionStep),
     ] {
         assert_eq!(

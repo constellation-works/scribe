@@ -21,7 +21,7 @@ use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
-use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
+use crate::{AuthorName, Cite, Proposal, ProposalFilter, Store};
 use rule::Settle;
 
 pub use list::ListInput;
@@ -32,7 +32,6 @@ pub use rule::candidate::{
     capture_request, write_exclusions,
 };
 pub(crate) use rule::proposal::close_retired_tag_candidates;
-pub(crate) use rule::{Draft, ReapplyReport};
 pub use rule::{checked_outcome, has_context_and_subject, open_under, pass_entry, written_from};
 pub use settle::ProposalSettleInput;
 pub use verb::ProposalAddInput;
@@ -254,45 +253,4 @@ pub(crate) fn settle(
     now: time::OffsetDateTime,
 ) -> crate::Result<Settled> {
     verb::ProposalVerbs::settle(store, action, cite, now)
-}
-
-/// Open one proposal per draft not already settled or gone, under the
-/// store lock, for the consistency scan. The proposals opened.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn open_proposals(
-    store: &Store,
-    drafts: Vec<Draft>,
-    now: time::OffsetDateTime,
-    redactor: &Redactor,
-) -> crate::Result<Vec<Proposal>> {
-    verb::ProposalVerbs::open_proposals(store, drafts, now, redactor)
-}
-
-/// Re-apply every approved proposal whose older entry is still `active`,
-/// for the consistency scan.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn reapply_approved(
-    store: &Store,
-    now: time::OffsetDateTime,
-) -> crate::Result<ReapplyReport> {
-    verb::ProposalVerbs::reapply_approved(store, now)
-}
-
-/// Close every open candidate proposal whose tag is gone, for the
-/// consistency scan. The proposals closed, in id order.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn close_retired_candidates(
-    store: &Store,
-    now: time::OffsetDateTime,
-) -> crate::Result<Vec<Proposal>> {
-    verb::ProposalVerbs::close_retired_candidates(store, now)
 }

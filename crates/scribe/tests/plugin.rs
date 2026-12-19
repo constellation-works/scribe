@@ -189,7 +189,7 @@ fn every_tool_a_job_calls_is_a_tool_the_binary_serves() {
     let served = served_tools(&setup);
     let calls = conformance::definition_tool_calls();
     assert!(
-        calls.len() >= 5,
+        calls.len() >= 4,
         "the jobs and activities were not scanned: {calls:?}"
     );
     for (path, tools) in &calls {
@@ -211,7 +211,6 @@ fn every_tool_a_job_calls_is_a_tool_the_binary_serves() {
 fn the_routine_tools_refuse_any_input_key() {
     let setup = Setup::new();
     for tool in [
-        "scribe.consistency-scan",
         "scribe.memory-refresh-prepare",
         "scribe.memory-refresh-apply",
     ] {
@@ -366,8 +365,6 @@ fn memory_refresh_prepares_under_the_provider_binding() {
         // A malformed input is still invalid input.
         let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
         assert_eq!(error_code(&reply), "invalid_input", "{package}: {reply}");
-        let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
-        assert_eq!(scan["ok"], true, "{package}: {scan}");
         let timeout = "cli subprocess exceeded 300s wall-clock timeout";
         let failover = setup.reply(
             "scribe.session-pass-failover",

@@ -94,15 +94,14 @@ pub mod capture {
 
 pub(crate) mod config;
 
-/// The consistency rules and the settling verbs, at the path they had in
-/// the domain: the stale step (`app/consistency`), settling and approval
-/// (`app/proposal`) and the outcome every verb reports (`app/entry`).
+/// The settling and approval rules, at the path they had in the domain:
+/// settling and approval (`app/proposal`) and the outcome every verb reports
+/// (`app/entry`).
 ///
 /// Compiled for this crate's own tests only; nothing in production names
 /// this path.
 #[cfg(test)]
 pub(crate) mod consistency {
-    pub use crate::app::consistency::rule::*;
     pub use crate::app::entry::rule::{SettleRefusal, Settled};
     pub use crate::app::proposal::rule::*;
 }

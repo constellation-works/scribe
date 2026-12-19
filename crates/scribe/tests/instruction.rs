@@ -658,6 +658,8 @@ fn an_instruction_does_not_let_entry_update_change_daniels_content() {
 
 include!("instruction/approval.rs");
 
+include!("instruction/forget_selectors.rs");
+
 include!("instruction/session_resolution.rs");
 
 #[test]

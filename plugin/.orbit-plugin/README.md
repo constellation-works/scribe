@@ -8,7 +8,6 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 |---|---|---|
 | `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover` | Every five minutes, disabled |
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
-| `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
@@ -42,7 +41,7 @@ orbit plugin enable scribe --grant fs
 `.orbit/routines/`, even when `HOME` is a scratch directory.
 
 **Host the routines in one workspace per host.** The seeds have fixed names
-(`scribe-session-pass`, `scribe-consistency`, `scribe-memory-refresh`), and
+(`scribe-session-pass`, `scribe-memory-refresh`), and
 `orbit plugin enable` seeds them into the workspace running the command. An
 upgrade seeds them there if the resulting plugin is enabled; an upgrade that
 leaves it disabled does not seed routines. If another workspace on the same
@@ -115,8 +114,8 @@ window naming no provider, and one crew named for two providers are refused
 before any model call. The
 switch does not affect memory refresh, which prepares exactly as it does with
 the switch off, on `profile_refresh_crew`, so the
-`scribe-memory-refresh` routine may run either way. Capture, the consistency
-scan and the other model-free tools are unchanged.
+`scribe-memory-refresh` routine may run either way. Capture and the other
+model-free tools are unchanged.
 
 Each of those model calls also names the transcript's provider (`claude`,
 `codex` or `antigravity`) as `required_provider`. Orbit 0.61.0 and later

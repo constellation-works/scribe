@@ -4,15 +4,14 @@
 //! [`run`] is where cross-cutting behaviour attaches, once, for every command
 //! (STD-02 R24): today the audit declaration each app's `exec` audits under.
 //! Each noun lives in its own module with its subcommands, flags, help and
-//! handlers (`consistency.rs`, `brief.rs`, `store.rs`, `export.rs`,
-//! `plugin.rs`). Nouns with four or more verbs use a directory with
+//! handlers (`brief.rs`, `store.rs`, `export.rs`, `plugin.rs`). Nouns with four
+//! or more verbs use a directory with
 //! `<noun>/mod.rs` and one file per verb, as `entry/`, `group/`, `memory/`,
 //! `proposal/` and `tag/` do. `hook/` is different: `hook/mod.rs` declares
 //! and dispatches all four event verbs; its sibling files provide helpers
 //! rather than one file per verb (STD-02 R18, R49).
 
 pub(in crate::command) mod brief;
-mod consistency;
 mod context;
 mod entry;
 mod export;
@@ -41,7 +40,6 @@ use time::Date;
 use crate::error::CliError;
 use crate::output::{Output, Records, WarningPayload};
 
-pub(crate) use consistency::ConsistencyCommand;
 pub(crate) use entry::EntryCommand;
 pub(crate) use hook::HookCommand;
 pub(crate) use memory::MemoryCommand;
@@ -113,12 +111,6 @@ pub(crate) enum Command {
     /// Ranks entries, session headers and segments for words, best first, with no model call.
     #[command(after_help = search::SEARCH_EXAMPLES)]
     Search(search::SearchArgs),
-    /// Propose retiring entries due for review and deactivate stale sessions
-    ///
-    /// Proposes retiring entries due for review and deactivates sessions past the age limit, with
-    /// no model call.
-    #[command(subcommand, after_help = consistency::CONSISTENCY_EXAMPLES)]
-    Consistency(ConsistencyCommand),
     /// Import the file store's archives into scribe.db
     ///
     /// Imports the pre-sqlite-<date>/ and pre-issue-<date>/ archives into scribe.db's archive
@@ -262,7 +254,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                 | Records::Hits(_)
                 | Records::Proposals(_)
         ),
-        Output::Pass(_) | Output::Scan(_) => true,
+        Output::Pass(_) => true,
         Output::Show { record } | Output::Written { record, .. } => {
             matches!(
                 record,
@@ -330,7 +322,6 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Message(args) => message::run(args, ctx),
         Command::Context(args) => context::run(args, ctx),
         Command::Search(args) => search::run(args, ctx),
-        Command::Consistency(command) => consistency::run(command, ctx),
         Command::Store(command) => store::run(command, ctx),
         Command::Export(args) => export::run(&args, ctx),
         Command::Tag(command) => tag::run(command, ctx),

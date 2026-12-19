@@ -39,7 +39,7 @@ pub(crate) const ROOT_GROUPS: &[Group] = &[
     },
     Group {
         heading: "Upkeep",
-        commands: &["consistency", "mark", "store", "export"],
+        commands: &["mark", "store", "export"],
     },
     Group {
         heading: "Integration",
