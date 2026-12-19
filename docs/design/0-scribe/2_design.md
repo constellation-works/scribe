@@ -101,7 +101,6 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-pass-fail` | `mutating` | `false` | `none` | activity failure backoff |
 | `scribe.session-pass-failover` | `read_only` | `false` | `none` | alternate-crew decision: `retry`, `crew`, `error_code` |
 | `scribe.session-catalog-begin` | `mutating` | `false` | `none` | catalog switch write or resume plus catalog selection |
-| `scribe.consistency-scan` | `mutating` | `false` | `none` | consistency scan report |
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
 
 The Codex-enabled package declares the same tools, routines and jobs and the
@@ -723,7 +722,8 @@ name
 `every_minutes` (20), `every_turns` (10), `window_messages` (40) and
 `window_chars` (15000), all positive integers, and from S9 `segment_windows`
 (3, [§5.5](#55-the-log-segments-and-sealing)); from S10 `[sessions]` with
-`inactive_after_days` (120, a positive integer;
+`inactive_after_days` (120, a positive integer; accepted, checked and
+ignored since 0.8.0, when the age route was removed;
 [§5.7](#57-active-and-inactive-sessions)); from S14 `[projects.<slug>]`
 with `paths`, the path fragments whose mentions attribute a transcript to
 that project ([§5.8](#58-cataloging-a-past-session); none by default);
@@ -1750,7 +1750,8 @@ The goal is context for features that still exist, and such a session can
 be old. So removal of the feature is the main route, the age limit is
 generous, and there is an exemption: `keep_active: true`, set with
 `session activate <id> --pin` and cleared with `--unpin`, exempts a
-session from both automatic routes. A manual `deactivate` of a pinned
+session from both automatic routes. Since 0.8.0 neither automatic route
+runs ([§7](#7-consistency-routine)), so a pin records intent only. A manual `deactivate` of a pinned
 session also unpins it, and says so. Age is measured from the last message,
 not `updated`, because a link or a catalog rewrites `updated`
 without new conversation
@@ -2034,6 +2035,13 @@ bounds. Memory carries no tag, project, topic or group, so the command
 refuses those filters in this mode.
 
 ## 7. Consistency routine
+
+Removed in 0.8.0 with `scribe consistency`, `scribe.consistency-scan` and
+the `scribe-consistency` job and routine (ORB-38979). Nothing now reapplies
+approvals, opens stale-entry proposals, closes candidates for retired tags or
+deactivates sessions on its own; `scribe proposal add` opens a proposal, and
+only the `manual` route of [§5.7](#57-active-and-inactive-sessions) changes
+`active`. The rest of this section records how the routine worked.
 
 The current scan is model-free. It reapplies approvals, closes candidates
 whose tags have retired, opens stale-entry proposals and deactivates aged

@@ -48,7 +48,7 @@
 //! segment_windows = 3
 //!
 //! [sessions]
-//! inactive_after_days = 120
+//! inactive_after_days = 120  # accepted, checked and ignored since 0.8.0
 //!
 //! [redact]
 //! env = ["GITHUB_TOKEN"]
@@ -147,31 +147,6 @@ pub struct ConfigError {
     pub message: String,
 }
 
-/// `[sessions]`: when the consistency routine deactivates a session by
-/// age (docs/design/0-scribe/2_design.md §5.7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionsConfig {
-    /// Days since a session's last message after which the routine
-    /// deactivates it (route `age`), unless it is pinned.
-    pub inactive_after_days: NonZeroU32,
-}
-
-impl SessionsConfig {
-    /// The default age limit, in days.
-    pub const DEFAULT_INACTIVE_AFTER_DAYS: NonZeroU32 = match NonZeroU32::new(120) {
-        Some(count) => count,
-        None => NonZeroU32::MIN,
-    };
-}
-
-impl Default for SessionsConfig {
-    fn default() -> Self {
-        Self {
-            inactive_after_days: Self::DEFAULT_INACTIVE_AFTER_DAYS,
-        }
-    }
-}
-
 /// The parsed configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -189,8 +164,6 @@ pub struct Config {
     pub catalog_window: WindowLimits,
     /// Windows before scribe seals an open segment (default 3).
     pub segment_windows: NonZeroU32,
-    /// When sessions are deactivated by age.
-    pub sessions: SessionsConfig,
     /// Explicit `[redact] env` names, required to be set for writes.
     pub redact_env: Vec<String>,
     /// Path fragments per project slug, for transcript attribution. None
@@ -237,12 +210,6 @@ impl Config {
                 chars: raw.catalog.window_chars.unwrap_or(window.chars),
             },
             segment_windows: raw.catalog.segment_windows.unwrap_or(SEGMENT_WINDOWS),
-            sessions: SessionsConfig {
-                inactive_after_days: raw
-                    .sessions
-                    .inactive_after_days
-                    .unwrap_or(SessionsConfig::DEFAULT_INACTIVE_AFTER_DAYS),
-            },
             redact_env: raw.redact.env,
             projects: projects_from(text, raw.projects)?,
             user: match raw.user.name {
@@ -297,7 +264,6 @@ impl Default for Config {
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
             segment_windows: SEGMENT_WINDOWS,
-            sessions: SessionsConfig::default(),
             redact_env: Vec::new(),
             projects: BTreeMap::new(),
             user: crate::voice::UserName::default(),
@@ -314,6 +280,7 @@ struct RawConfig {
     #[serde(default)]
     catalog: RawCatalog,
     #[serde(default)]
+    #[expect(dead_code, reason = "parsed only to keep checking [sessions]")]
     sessions: RawSessions,
     #[serde(default)]
     redact: RawRedact,
@@ -391,6 +358,10 @@ struct RawCatalog {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSessions {
+    /// Accepted, checked and ignored since 0.8.0: nothing deactivates a
+    /// session by age once the consistency routine was removed (ORB-38979),
+    /// and refusing the key would break configs that still set it.
+    #[expect(dead_code, reason = "parsed only to keep checking the key")]
     inactive_after_days: Option<NonZeroU32>,
 }
 

@@ -152,17 +152,11 @@ paths = ["codebases/orbit"]
 }
 
 #[test]
-fn sessions_inactive_after_days_defaults_to_120_and_must_be_a_positive_integer() {
-    assert_eq!(
-        Config::parse("")
-            .unwrap()
-            .sessions
-            .inactive_after_days
-            .get(),
-        120
+fn sessions_inactive_after_days_is_accepted_checked_and_ignored() {
+    assert!(
+        Config::parse("[sessions]\ninactive_after_days = 30\n").unwrap()
+            == Config::parse("").unwrap()
     );
-    let config = Config::parse("[sessions]\ninactive_after_days = 30\n").unwrap();
-    assert_eq!(config.sessions.inactive_after_days.get(), 30);
 
     for bad in ["0", "-5", "1.5", "\"ninety\""] {
         let err =

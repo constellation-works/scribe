@@ -1286,7 +1286,7 @@ segment_windows = 3               # windows before scribe seals an open segment
 env = []                         # more variables whose values are masked
 
 [sessions]
-inactive_after_days = 120        # days since a session's last message
+inactive_after_days = 120        # accepted, checked and ignored since 0.8.0
 
 # [memory] has no keys (2_design.md §15.5): memory has one fixed shape, and
 # `scribe memory rules` prints the fixed rules. Any `[memory]` table or key is

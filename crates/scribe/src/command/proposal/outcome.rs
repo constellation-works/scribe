@@ -28,7 +28,7 @@ fn list(
     ctx: &Context,
 ) -> Output {
     let empty = format!(
-        "no proposals in {}; the consistency routine opens them",
+        "no proposals in {}; scribe proposal add opens one",
         ctx.root().display()
     );
     let mut criteria = Vec::new();

@@ -339,3 +339,36 @@ fn a_session_reference_is_kept_as_typed_and_a_lookup_of_a_session_is_not_found()
         assert_eq!(json(&out.stderr)["code"], code, "{args:?}");
     }
 }
+
+#[test]
+fn the_retired_age_limit_is_checked_and_deactivates_nothing() {
+    // Since 0.8.0 nothing deactivates a session by age: `[sessions]
+    // inactive_after_days` still parses, so configs that set it keep loading,
+    // but even a one-day limit leaves the long-idle seeded session active.
+    let fx = Fixture::seeded();
+    fx.config("[sessions]\ninactive_after_days = 1\n");
+    for args in [
+        &[
+            "session", "activate", SESSION, "--author", "opus", "--pin", "--json",
+        ][..],
+        &[
+            "session", "activate", SESSION, "--author", "opus", "--unpin", "--json",
+        ][..],
+        &["session", "show", SESSION, "--json"][..],
+    ] {
+        let doc = json(&fx.check(args, Success).stdout);
+        assert_eq!(doc["active"], true, "{args:?}: {doc}");
+    }
+
+    fx.config("[sessions]\ninactive_after_days = 0\n");
+    let out = fx.check(
+        &[
+            "session", "activate", SESSION, "--author", "opus", "--pin", "--json",
+        ][..],
+        Capture,
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
+    let err = json(&out.stderr);
+    assert_eq!(err["code"], "config_invalid", "{err}");
+    assert!(err["error"].as_str().unwrap().contains("line 2"), "{err}");
+}
