@@ -1297,6 +1297,11 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
     const TOPIC: &str = "monthly-shards";
     const TERM: &str = "sharded";
     const NOW: &str = "Shard widget storage by month";
+    // The Codex session's plan for the same date, under a title of the same
+    // stem, and its own words.
+    const CODEX_NOW: &str = "SHARD widget storage, by month";
+    const CODEX_TEXT: &str = "The user plans monthly shards on disk-7.";
+    const CODEX_SAID: &str = "I will shard widget-0 storage by month from 2027-01-04 on disk-7.";
     let fixture = Fixture::new();
     small_windows(&fixture);
     let path = fixture.root().join("config.toml");
@@ -1384,6 +1389,99 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
                 bound,
                 "{field}: {request}"
             );
+        }
+    }
+    // The Codex session states the plan too: the store keeps one item, its
+    // sources both sessions and its words the last writer's, Codex's.
+    codex.typed("s-u01", "t2", CODEX_SAID);
+    codex.reply("s-a01", "Noted.");
+    codex.write();
+    let mut stop = codex.payload("Stop", "t2", "");
+    stop["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(stop.to_string().as_bytes()),
+    );
+    job(
+        &fixture,
+        &config,
+        json!({"sessions": [ID]}),
+        |crew, request| {
+            assert_eq!(crew, "luna");
+            let mut answer = reference(request);
+            if user_turns(request).iter().any(|(id, _)| id == "s-u01") {
+                answer["memory"] = json!([{"kind": "now", "title": CODEX_NOW,
+                "text": CODEX_TEXT, "quote": CODEX_SAID, "message": "s-u01",
+                "date": "2027-01-04", "now_kind": "plan", "update": null,
+                "completes": null, "owner": "user"}]);
+            }
+            Reply::Answer(answer, 4_000)
+        },
+    );
+    let item = "now/2027-01-04-shard-widget-storage-by-month";
+    let shared = fixture.check(Cli(&["memory", "show", item, "--json"]), Json);
+    assert_eq!(shared["title"], CODEX_NOW, "{shared}");
+    assert_eq!(shared["sources"], json!([CLAUDE, ID]), "{shared}");
+    // A later Claude Code window, bound: the shared item, whose sources span
+    // providers, is not listed; once the Codex session is forgotten, none of
+    // its words are left anywhere in the store to list.
+    let claude = fixture
+        .home()
+        .join(format!(".claude/projects/-synthetic/{CLAUDE}.jsonl"));
+    let mut rows = std::fs::read_to_string(&claude).unwrap();
+    rows.push_str(
+        &json!({"type": "user", "uuid": "c-u01", "timestamp": "2026-11-12T00:01:00Z",
+            "cwd": "/synthetic", "sessionId": CLAUDE,
+            "message": {"role": "user", "content": "Decision 1: keep widget-0 compact."}})
+        .to_string(),
+    );
+    rows.push('\n');
+    std::fs::write(&claude, rows).unwrap();
+    let claude_window = || {
+        let prepare = tool(
+            &fixture,
+            &config,
+            "session-pass-prepare",
+            json!({"sessions": [CLAUDE]}),
+        );
+        assert_eq!(prepare["needs_model"], true, "{prepare}");
+        prepare["window_request"].to_string()
+    };
+    assert!(!claude_window().contains(CODEX_NOW));
+    let short: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
+    let forget = format!("#scribe forget {}", short["short_id"].as_str().unwrap());
+    codex.typed("s-u02", "t3", &forget);
+    codex.write();
+    let mut stop = codex.payload("Stop", "t3", "");
+    stop["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(stop.to_string().as_bytes()),
+    );
+    let forgotten: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
+    assert!(forgotten["forgotten"].is_string(), "{forgotten}");
+    let request = claude_window();
+    for words in [CODEX_NOW, CODEX_TEXT, "disk-7"] {
+        assert!(!request.contains(words), "{words}: {request}");
+    }
+    let mut stack = vec![fixture.root()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            for words in [CODEX_NOW, CODEX_TEXT, CODEX_SAID, "disk-7"] {
+                assert!(
+                    !bytes
+                        .windows(words.len())
+                        .any(|window| window == words.as_bytes()),
+                    "{words} left in {}",
+                    path.display()
+                );
+            }
         }
     }
 }

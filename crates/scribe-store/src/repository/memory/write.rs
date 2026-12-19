@@ -98,7 +98,10 @@ impl Memory<'_, ReadWrite> {
         Ok(journal.is_some())
     }
 
-    /// Remove session occurrences and retire items without any other source.
+    /// Remove every item `session` is a source of, and its raised and closed
+    /// marks from the rest. An item keeps only its last writer's title, text
+    /// and quote, and no field says which source that was, so an item the
+    /// session shared with others goes too: none of its words can stay.
     /// The existing journal keeps the file changes in step with the audit.
     pub(crate) fn erase_session(&self, session: &SessionId, now: OffsetDateTime) -> Result<bool> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
@@ -124,22 +127,16 @@ impl Memory<'_, ReadWrite> {
                     item.closed = None;
                 }
                 let path = dir.join(NOW_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if had_source && item.sources.is_empty() {
+                commit.ops.push(if had_source {
                     remove_op(NOW_DIR, &item.stem)
                 } else {
                     now_op(&path, item)?
                 });
             }
         }
-        for item in &mut files.milestones {
+        for item in &files.milestones {
             if item.sources.contains(session) {
-                item.sources.retain(|id| id != session);
-                let path = dir.join(MILESTONES_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if item.sources.is_empty() {
-                    remove_op(MILESTONES_DIR, &item.stem)
-                } else {
-                    milestone_op(&path, item)?
-                });
+                commit.ops.push(remove_op(MILESTONES_DIR, &item.stem));
             }
         }
         let changed = writer.forget_session(session)?;

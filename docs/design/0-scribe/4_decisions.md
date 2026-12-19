@@ -7697,8 +7697,15 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   memory refresh by the 2026-12-19 amendment below.)
 - A window's request still carries linked sessions' titles and summaries,
   which are model-derived and may come from another provider's sessions.
-- A bound window does not list another provider's `now` items, so its model
-  cannot close them and may add a second item for the same plan.
+- A bound window does not list another provider's `now` items, or an item
+  whose sources span providers, so its model cannot close them and may add a
+  second item for the same plan.
+- Two plans of one date and title merge into one item that keeps only the
+  last writer's words, and no field records which source that was. So a
+  session forget removes every memory item and past version the session is a
+  source of, shared or not ([ORB-38052]), rather than leaving its words under
+  the remaining sources. Cost: forgetting one session also drops an item
+  another session shares; that session's next mention writes it again.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.

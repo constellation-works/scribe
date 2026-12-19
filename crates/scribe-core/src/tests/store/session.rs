@@ -451,7 +451,7 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
 }
 
 #[test]
-fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
+fn session_forget_removes_every_memory_item_it_is_a_source_of_shared_or_not() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
@@ -507,17 +507,15 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
         refuse_forgotten(&store, &first.id).unwrap_err().code(),
         "session_forgotten"
     );
-    assert_eq!(
-        store.memory_view().unwrap().now[0].sources,
-        vec![second.id.clone()]
-    );
+    // The shared item keeps only its last writer's words, and nothing says
+    // which session that was: it goes with the forgotten one.
+    let after = store.memory_view().unwrap().now;
+    assert!(after.is_empty(), "{after:?}");
     store
         .settle(&Settle::ForgetSession(first.id.clone()), &cite, T0)
         .unwrap();
     let items = store.memory_view().unwrap().now;
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].title, "Shared event");
-    assert_eq!(items[0].sources, vec![second.id.clone()]);
+    assert!(items.is_empty(), "{items:?}");
     let conn = rusqlite::Connection::open(store.root().join(db::DB_FILE)).unwrap();
     let count: u32 = conn
         .query_row(
@@ -528,6 +526,7 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
         .unwrap();
     assert_eq!(count, 0);
     assert!(!on_disk(store.root(), sole));
+    assert!(!on_disk(store.root(), "Shared event"));
 }
 
 /// Two moved sessions: `s-1` forgotten, `s-2` with a real rebuild checkpoint.

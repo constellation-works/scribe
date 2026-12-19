@@ -91,11 +91,12 @@ impl<'s, A: Access> Memory<'s, A> {
         let (mut milestones, more) = files.read_items(MILESTONES_DIR, codec::decode_milestone)?;
         skipped.extend(more);
         let legacy = files.legacy_count()?;
+        // Before an interrupted session forget's files are laid, read them
+        // as it leaves them: an item with a forgotten source is gone whole
+        // (its words may be that session's), and a forgotten raise cleared.
         if let Some(forgotten) = tombstone::read_forgotten(read.root)? {
             let live = |id: &SessionId| !forgotten.contains_key(id);
             now.retain_mut(|item| {
-                let sourced = !item.sources.is_empty();
-                item.sources.retain(live);
                 if item
                     .raised
                     .as_ref()
@@ -103,13 +104,9 @@ impl<'s, A: Access> Memory<'s, A> {
                 {
                     item.raised = None;
                 }
-                !sourced || !item.sources.is_empty()
+                item.sources.iter().all(live)
             });
-            milestones.retain_mut(|item| {
-                let sourced = !item.sources.is_empty();
-                item.sources.retain(live);
-                !sourced || !item.sources.is_empty()
-            });
+            milestones.retain(|item| item.sources.iter().all(live));
         }
         let dbv = row::memory_view(read.root)?;
         let file = files.profile_text()?;
@@ -247,8 +244,7 @@ impl<'s, A: Access> Memory<'s, A> {
             now.iter()
                 .filter(|item| {
                     item.closed.is_none()
-                        && (item.sources.is_empty()
-                            || item.sources.iter().any(|id| !forgotten.contains_key(id)))
+                        && item.sources.iter().all(|id| !forgotten.contains_key(id))
                         && sources(&item.sources)
                 })
                 .map(|item| MemoryContext {

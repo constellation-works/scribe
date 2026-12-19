@@ -139,8 +139,31 @@ fn stage_session_route(fx: &Fixture, extra_records: &[&str]) -> [&'static str; 4
 }
 
 fn session_route() {
+    // A memory item and a past version the session shares with another: it
+    // may have written their words last, so both go whole.
+    const SHARED: &str = "erase-shared-now-body-6e1f2";
+    const SHARED_HISTORY: &str = "erase-shared-history-3c9b8";
+    const OTHER: &str = "11111111-2222-4333-8444-555555555555";
     let fx = Fixture::new();
-    let markers = stage_session_route(&fx, &[]);
+    let staged = stage_session_route(&fx, &[]);
+    put(
+        &fx,
+        &fx.root().join("memory/now/2026-12-01-release-ships.md"),
+        &format!(
+            "---\ndate: 2026-12-01\nkind: deadline\nsources: [{OTHER}, {SOURCE}]\nupdated: 2026-11-02T20:00:00Z\n---\n# Release ships\n\n{SHARED}\n",
+        ),
+    );
+    let writer = Connection::open(fx.root().join("scribe.db")).unwrap();
+    writer.execute(
+        "INSERT INTO memory_history (item, kind, text, sources, removed_at) VALUES ('2026-11-01-old', 'now', ?1, ?2, ?3)",
+        (SHARED_HISTORY, json!([SOURCE, OTHER]).to_string(), "2026-11-02T20:00:00Z"),
+    ).unwrap();
+    drop(writer);
+    let mut markers = staged.to_vec();
+    markers.extend([SHARED, SHARED_HISTORY]);
+    for marker in [SHARED, SHARED_HISTORY] {
+        assert!(!copies(&fx.root(), marker).is_empty(), "{marker} staged");
+    }
     let prompt = "#scribe forget s-1";
     let reply = submit(&fx, prompt);
     assert!(reply.contains("forgot s-1"), "{reply}");

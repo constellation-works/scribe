@@ -107,8 +107,10 @@ entry naming no session, or any session of another provider (including an
 unknown or unparseable session id), stays out. The topics and terms a bound
 window offers for reuse come only from that provider's session records, and
 the open `now` memory items it lists only from items whose every source
-session is that provider's; linked sessions' titles and summaries are still
-sent. The automatic pass skips sessions whose provider
+session is that provider's, so an item two providers' sessions share is
+listed in neither's window. Forgetting a session removes every memory item it
+is a source of, shared or not, so none of its words stay behind. Linked
+sessions' titles and summaries are still sent. The automatic pass skips sessions whose provider
 has no crew until one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The

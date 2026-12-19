@@ -2223,7 +2223,10 @@ window apart. While it is on:
 - the topics and terms the window offers for reuse come only from that
   provider's session records, and the open `now` memory items it lists only
   from items whose every source session is that provider's ([ORB-38052]), so
-  a bound window's model cannot close another provider's `now` item;
+  an item whose sources span providers is listed in neither provider's bound
+  window, and a bound window's model cannot close another provider's `now`
+  item. Forgetting any source session removes the whole item, so no
+  forgotten session's words stay behind under the remaining sources;
 - the automatic pass skips the sessions of a provider with no crew: they stay
   due, count as `remaining` once due (not while caught up), record no failure
   and hold back no other session, and run once the crew is set. A named session or a catalog of such
@@ -6609,8 +6612,11 @@ with phase 4):
   cleared. Open claims sourced from the session close as `withdrawn` with
   their quotes cleared. Daniel's approved entries retain their text with
   `session:deleted` as the source. He can erase an entry with `#scribe
-  forget <entry-id>`. Memory loses the session's occurrences. Items with
-  no remaining occurrence retire.
+  forget <entry-id>`. Memory loses the session's occurrences, and every
+  `now` item, milestone and past version the session is a source of is
+  removed, even one other sessions share ([ORB-38052]): an item keeps only
+  its last writer's title, text and quote, and nothing records which source
+  that was. A raised or closed mark the session set is cleared.
 - In the same transaction, scribe erases the session from the archive
   tables (phase 8): its archived record and checkpoint go; archived
   switches, cursors and marks drop it; archived entries and claims that

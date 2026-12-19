@@ -210,8 +210,8 @@ impl<'a> Writer<'a> {
         Ok(out)
     }
 
-    /// Remove the session's memory links and history sources. History with
-    /// no source left must not supply text or a migration hint.
+    /// Remove the session's memory links and every history row it is a
+    /// source of. Such a row must not supply text or a migration hint.
     pub(crate) fn forget_session(&self, session: &SessionId) -> Result<bool> {
         let fail = |error| self.err(error);
         let id = session.as_str();
@@ -219,21 +219,13 @@ impl<'a> Writer<'a> {
             .conn
             .execute("DELETE FROM memory_messages WHERE session = ?1", [id])
             .map_err(fail)?;
+        // A past version holds its last writer's text, which may be this
+        // session's whatever other sources it lists: it goes whole.
         changed += self
             .conn
             .execute(
                 "DELETE FROM memory_history WHERE EXISTS \
-             (SELECT 1 FROM json_each(sources) WHERE value = ?1)
-             AND NOT EXISTS (SELECT 1 FROM json_each(sources) WHERE value <> ?1)",
-                [id],
-            )
-            .map_err(fail)?;
-        changed += self
-            .conn
-            .execute(
-                "UPDATE memory_history SET sources = (SELECT json_group_array(value)
-                FROM json_each(sources) WHERE value <> ?1)
-             WHERE EXISTS (SELECT 1 FROM json_each(sources) WHERE value = ?1)",
+             (SELECT 1 FROM json_each(sources) WHERE value = ?1)",
                 [id],
             )
             .map_err(fail)?;
