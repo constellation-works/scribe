@@ -6,7 +6,7 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 
 | Job | Deterministic tools | Seeded routine |
 |---|---|---|
-| `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail` | Every five minutes, disabled |
+| `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover` | Every five minutes, disabled |
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
 | `scribe-session-rebuild` | `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish` | None |
 | `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
