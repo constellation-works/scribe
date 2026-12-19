@@ -2,8 +2,8 @@
 type: architecture
 summary: End-to-end data flow across scribe's four crates, test-support layout, and links to each component page.
 created_date: 2026-12-09
-updated_date: 2026-12-10
-last_validated: 2026-12-13
+updated_date: 2026-12-18
+last_validated: 2026-12-18
 ---
 
 # Architecture overview
@@ -12,7 +12,7 @@ This page traces how a CLI command, provider hook, or Orbit plugin call flows th
 
 ## End-to-end data flow
 
-Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit crates (`cw-app`, `cw-cli`, `cw-fs`, `cw-sqlite`, `cw-supervise`) supply process snapshots, terminal sinks, audit execution, private files, SQLite setup, and supervised child runs.
+Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit crates (`cw-app`, `cw-base`, `cw-cli`, `cw-fs`, `cw-sqlite`, `cw-supervise`) supply process snapshots, terminal sinks, audit execution, the shared command error type, private files, SQLite setup, and supervised child runs.
 
 | Step | Layer | What happens |
 |---|---|---|

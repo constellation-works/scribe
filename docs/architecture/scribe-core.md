@@ -135,7 +135,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 |---|---|---|
 | Composition isolation | `composition.rs` imports no app. | Keeps host wiring below all subject apps so apps can depend on `Context`. |
 | Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
-| Sockets and subprocesses | `clippy.toml` bans `std::net` sockets and `std::process::Command`; `scripts/tests/check-gate.sh` proves boundary leaks fail. | Prevents unapproved network calls or unsupervised subprocesses. |
+| Sockets and subprocesses | `clippy.toml` bans `std::net` sockets and the `std::process::Command` run methods (`spawn`, `status`, `output`); `scripts/tests/check-gate.sh` proves boundary leaks fail. | Prevents unapproved network calls or unsupervised subprocesses. |
 | No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps library diagnostics on `tracing` and output in `scribe`. |
 
 ### Test support
