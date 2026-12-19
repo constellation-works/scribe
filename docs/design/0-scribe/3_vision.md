@@ -2,7 +2,7 @@
 title: scribe — Vision
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-06
+updated_date: 2026-12-19
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -54,7 +54,9 @@ Formation's.
 ## 2. Open Questions
 
 1. **Other providers.** Claude Code and Codex use provider hooks.
-   Antigravity supports local transcript reads. Any further provider would
+   Antigravity is a supported, transcript-only provider
+   ([4_decisions.md](./4_decisions.md#antigravity-is-a-transcript-only-provider)).
+   Any further provider would
    need a hook or transcript contract that preserves typed provenance.
 2. **Two hosts.** Sessions run on the Mac and on dk-server-1, each with its
    own `~/.scribe`. Should one host own the store and the other forward
@@ -85,7 +87,10 @@ Formation's.
    cross-host store (question 2), or does the skill learn to reach the Mac
    over SSH?
 9. **Memory for a user who lives elsewhere.** Answered 2026-11-21: scribe
-   then read Claude Code and Codex sessions only. Daniel, of a regular user
+   then read Claude Code and Codex sessions; Antigravity has since joined
+   them as a supported, transcript-only provider
+   ([4_decisions.md](./4_decisions.md#antigravity-is-a-transcript-only-provider)).
+   Daniel, of a regular user
    ("She is bounded to chatGPT and resistant to change because of
    memory"), then: "no hosted server - I am not managing other's memory.
    claude code and codex support only then. so be it". There is no
