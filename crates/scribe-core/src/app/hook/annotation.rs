@@ -26,7 +26,7 @@
 //! line that already has an entry is left alone, so an older transcript
 //! is not handed over twice.
 //!
-//! Under Codex the Stop reads Codex's own rollout (`scribe_core::codex`):
+//! Under Codex the Stop reads Codex's own rollout (`scribe_tools::transcript::codex`):
 //! its user messages are the host-attributed typed inputs, its cwd the
 //! session's, and a `$scribe` skill control is skipped as a `/scribe` one is.
 
