@@ -121,7 +121,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 |---|---|---|
 | Scaffold and updater locks | `app/init/install.rs`, `app/update/flow.rs` | Use `cw-fs` for project scaffold writes, init locking, and the updater installation lock. |
 | Supervised child runs | `app/update/child.rs` | Sole child-process spawner (`curl`, `npm`, new-binary `init`), running each through `cw-supervise`. |
-| Orbit activities | `session`, `group`, `memory`, `scribe-tools` | Session pass, catalog, group close, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close checks `--if-evidence` when supplied (always required by the plugin). |
+| Orbit activities | `session`, `memory`, `scribe-tools` | Session pass, catalog, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close is a CLI command; its optional `--if-evidence` flag checks the evidence digest only when supplied. |
 
 ## Dependencies
 
