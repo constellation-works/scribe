@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-13
+updated_date: 2026-12-19
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -4030,6 +4030,8 @@ recent-sessions list prefers sessions switched on in the last 14 days.
   about a conversation he never chose to record.
 
 ## scribe reads Claude Code and Codex sessions only
+
+**Superseded by:** [Antigravity is a transcript-only provider](#antigravity-is-a-transcript-only-provider) (in part, the two-provider list)
 
 **Recorded:** 2026-11-21 · [ORB-26256] · **Overridable by Daniel**
 **Supersedes in part:** [3_vision.md §2](./3_vision.md#2-open-questions) question 9's three routes (a ChatGPT export import, an app connector, always-on capture), and the "importing a ChatGPT export, an app connector" lines of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval) and of design §13.11
