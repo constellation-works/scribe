@@ -45,7 +45,8 @@ pub enum ApplyRefreshOutcome {
 /// Every free-text input passes the store's redactor before it is bounded,
 /// so a configured secret value or credential shape never reaches the model
 /// or the run record, even where a bound cuts through it (STD-05 R13, R14).
-/// Identifiers, stems and dates are not free text and are left alone. The
+/// The project label and the user noun are masked too; identifiers, stems
+/// and dates are not free text and are left alone. The
 /// redactor fails closed: an unset `[redact] env` name refuses the prepare
 /// before it reads anything.
 ///
@@ -79,7 +80,8 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         // Mask, then bound the profile and hints sent to the activity
         // (STD-08 R1), so no cut splits a value the redactor would mask.
         profile: bounded(&mask(&inputs.profile), PROFILE_CHARS),
-        corrections: inputs.corrections.as_deref().map(mask),
+        // The store diffed the masked documents.
+        corrections: inputs.corrections,
         hints: inputs
             .hints
             .iter()
@@ -92,6 +94,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
             .into_iter()
             .map(|session| ProfileSession {
                 title: mask(&session.title),
+                project: mask(&session.project),
                 ..session
             })
             .collect(),
@@ -116,7 +119,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
             .map(|milestone| item_ctx(&milestone.stem, milestone.date, &milestone.title))
             .collect(),
         preferences: inputs.preferences,
-        user_noun: config.user.noun().to_owned(),
+        user_noun: mask(config.user.noun()),
         instructions: config
             .instructions
             .get(crate::config::voice::ModelUse::Profile)

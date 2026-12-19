@@ -144,9 +144,11 @@ pub trait MemoryVerbs {
     fn restore_profile(&self, count: i64, now: OffsetDateTime) -> Result<Option<i64>>;
 
     /// What `memory refresh` sends the model (§15.6), read under the lock
-    /// after any replay and migration, which it may write. Session summaries,
-    /// verbatim turns and preference statements pass `redactor` before they
-    /// are cut to their bounds, so a cut never keeps part of a masked value.
+    /// after any replay and migration, which it may write. The hand-edit
+    /// diff (taken between the masked documents), hints, session summaries,
+    /// verbatim turns and preference statements pass `redactor` as whole
+    /// texts before they are split, prefixed or cut to their bounds, so no
+    /// such step keeps part of a masked value.
     ///
     /// # Errors
     ///
@@ -355,12 +357,19 @@ impl MemoryVerbs for Store {
                     .clone()
                     .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
                     .unwrap_or_else(profile::template);
+                // Whether the user edited is read from the raw text, so an edit
+                // only to masked text still counts; the diff the model reads is
+                // taken between the masked documents, before its prefixes and
+                // bound can split a value the redactor would mask.
                 let corrections = match (&files.profile, &closed) {
                     (Some(file), Some(closed))
-                        if closed.file_sha256.as_deref() != file_sha.as_deref() =>
+                        if closed.file_sha256.as_deref() != file_sha.as_deref()
+                            && !profile::diff(&closed.content, file).is_empty() =>
                     {
-                        let day = profile::diff(&closed.content, file);
-                        (!day.is_empty()).then_some(day)
+                        Some(profile::diff(
+                            &redactor.mask(&closed.content),
+                            &redactor.mask(file),
+                        ))
                     }
                     _ => None,
                 };
@@ -376,7 +385,8 @@ impl MemoryVerbs for Store {
                     rows.history(&["profile", "projects"])?
                         .into_iter()
                         .map(|row| {
-                            let first = row.text.lines().next().unwrap_or_default().to_owned();
+                            let text = redactor.mask(&row.text);
+                            let first = text.lines().next().unwrap_or_default();
                             format!("{} ({}): {first}", row.kind, row.item)
                         })
                         .collect()
@@ -448,7 +458,7 @@ impl MemoryVerbs for Store {
                     // The statement, not `said`: an approved claim's `said`
                     // is its approval command (ORB-38133).
                     .map(|entry| {
-                        let content = redactor.mask(&one_line(&entry.content));
+                        let content = one_line(&redactor.mask(&entry.content));
                         (entry.id.to_string(), cut(&content, 160))
                     })
                     .collect();

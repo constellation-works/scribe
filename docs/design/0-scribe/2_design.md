@@ -6378,11 +6378,14 @@ idempotent: a second run with nothing new writes nothing.
 - the preference entries' ids and subjects, so "How they work" can link
   them.
 
-Every free-text input (the profile, its Pinned section and the diff, the
-hints, the session titles, summaries and verbatim turns, the `now`,
-passed and milestone titles, the preferences and the `[instructions]`
-text) passes the redactor before any bound cuts it, so no configured
-secret value or credential shape reaches the model or Orbit's run record.
+Every free-text input (the profile and its Pinned section, the hints, the
+session titles, project labels, summaries and verbatim turns, the `now`,
+passed and milestone titles, the preferences, the user noun and the
+`[instructions]` text) passes the redactor as a whole text before any step
+splits, prefixes or cuts it, so no configured secret value or credential
+shape reaches the model or Orbit's run record. The diff is taken between
+the masked revision and the masked file; whether the user edited at all
+is read from the raw text, so an edit only to masked text still counts.
 Ids, stems and dates are not free text and are sent as they are. Like the
 other commands that write or send free text, `prepare` refuses with
 `redact_env_unset` when a `[redact] env` name has no value, before it reads

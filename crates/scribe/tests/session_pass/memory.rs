@@ -659,10 +659,55 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
 fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
     const SECRET: &str = "zq7Kp4Wm9Xt2Lr8Vn3Hd";
     const TITLE: &str = "Sister's wedding";
+    // A value that spans two lines of a hand edit.
+    const MULTI: &str = "Kq3vZx9Pw2\nLm7Rt4Yh8N";
+    const NAME: &str = "Quillon Dravesh";
     let setup = memory_setup();
+    // A project label long enough to be a configured value.
+    let transcript = setup.transcript(ON);
+    let lines = std::fs::read_to_string(&transcript).unwrap();
+    std::fs::write(
+        &transcript,
+        lines.replace("/work/scribe\"", "/work/orchard-ledger\""),
+    )
+    .unwrap();
     setup.scribe("/scribe on");
     pass_on(&setup);
-    let first = memory_json(&setup, &["prepare"]);
+    let run = |args: &[&str], env: &[(&str, &str)], input: &str| {
+        let mut cmd = setup.fx.cmd(args);
+        cmd.env("PATH", &setup.path).envs(env.iter().copied());
+        setup.fx.check(&mut cmd, Capture.stdin(input.as_bytes()))
+    };
+    let prepare = |env: &[(&str, &str)]| -> Value {
+        let out = run(&["memory", "prepare", "--json"], env, "");
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+
+    // An ordinary user name and project label pass through unmasked.
+    setup.config("[user]\nname = \"Sam\"\n");
+    let first = prepare(&[]);
+    assert_eq!(first["inputs"]["user_noun"], "Sam", "{first}");
+    let project = first["inputs"]["sessions"][0]["project"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{first}"))
+        .to_owned();
+    assert!(project.chars().count() >= 8, "{project}");
+    // The same name and label, configured as values, are masked.
+    setup.config(&format!(
+        "[user]\nname = \"{NAME}\"\n[redact]\nenv = [\"NAME_SECRET\", \"PROJECT_SECRET\"]\n"
+    ));
+    let named = prepare(&[("NAME_SECRET", NAME), ("PROJECT_SECRET", &project)]);
+    assert_eq!(
+        named["inputs"]["user_noun"], "[redacted:NAME_SECRET]",
+        "{named}"
+    );
+    assert_eq!(
+        named["inputs"]["sessions"][0]["project"], "[redacted:PROJECT_SECRET]",
+        "{named}"
+    );
+    setup.config("[user]\nname = \"Sam\"\n");
+
     let request = |prepared: &Value, answer: Value| {
         json!({
             "basis": prepared["basis"], "cursor_to": prepared["cursor_to"],
@@ -675,26 +720,33 @@ fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
         &["memory", "apply", "--json"],
         request(&first, profile_answer("scribe.")).as_bytes(),
     );
-    // A hand edit puts the value in a generated section and in Pinned.
+    // A hand edit puts the value in a generated section and in Pinned, and
+    // the two-line value across two lines of Goals.
     let path = setup.fx.root().join("memory/profile.md");
     let profile = std::fs::read_to_string(&path).unwrap();
     let pinned = format!("- Deploy key {SECRET}");
     let edited = profile
         .replacen("- scribe.", &format!("- scribe, key {SECRET}."), 1)
+        .replacen(
+            "## Goals\n",
+            &format!("## Goals\n- Rotate {MULTI} soon\n"),
+            1,
+        )
         .replacen("## Pinned\n", &format!("## Pinned\n{pinned}\n"), 1);
     std::fs::write(&path, &edited).unwrap();
-    setup.config("[redact]\nenv = [\"TEST_SECRET\", \"TITLE_SECRET\"]\n");
-    let run = |args: &[&str], env: &[(&str, &str)], input: &str| {
-        let mut cmd = setup.fx.cmd(args);
-        cmd.env("PATH", &setup.path).envs(env.iter().copied());
-        setup.fx.check(&mut cmd, Capture.stdin(input.as_bytes()))
-    };
-    let both = [("TEST_SECRET", SECRET), ("TITLE_SECRET", TITLE)];
+    setup.config(
+        "[user]\nname = \"Sam\"\n[redact]\nenv = [\"TEST_SECRET\", \"TITLE_SECRET\", \"MULTI_SECRET\"]\n",
+    );
+    let both = [
+        ("TEST_SECRET", SECRET),
+        ("TITLE_SECRET", TITLE),
+        ("MULTI_SECRET", MULTI),
+    ];
 
     // An unset name refuses the prepare and prints no input.
     let refused = run(
         &["memory", "prepare", "--json"],
-        &[("TEST_SECRET", SECRET)],
+        &[("TEST_SECRET", SECRET), ("MULTI_SECRET", MULTI)],
         "",
     );
     assert_ne!(refused.status.code(), Some(0), "{}", text(&refused.stdout));
@@ -730,6 +782,15 @@ fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
         corrections.contains("[redacted:TEST_SECRET]"),
         "{corrections}"
     );
+    // The diff is taken after masking, so neither line of the two-line
+    // value reaches it.
+    assert!(
+        corrections.contains("[redacted:MULTI_SECRET]"),
+        "{corrections}"
+    );
+    for half in MULTI.lines() {
+        assert!(!stdout.contains(half), "{stdout}");
+    }
 
     // A faithful copy of the masked Pinned keeps the user's own Pinned.
     let mut answer = profile_answer("orbit.");
