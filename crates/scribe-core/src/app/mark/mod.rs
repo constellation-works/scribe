@@ -3,7 +3,7 @@
 //! for the hooks.
 
 mod list;
-pub mod rule;
+pub(crate) mod rule;
 mod verb;
 
 use time::OffsetDateTime;

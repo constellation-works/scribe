@@ -76,7 +76,7 @@ use crate::record::{Label, Project, is_kebab};
 use crate::tag::TagTable;
 use tag::RawTag;
 
-pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
+pub use scribe_tools::window::WindowLimits;
 
 /// Default windows before sealing an open segment.
 pub const SEGMENT_WINDOWS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(3) {

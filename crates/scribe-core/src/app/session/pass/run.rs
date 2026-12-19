@@ -3,6 +3,8 @@
 
 mod workflow;
 
+use scribe_tools::session_distill::PassMessage;
+use scribe_tools::session_distill::SessionWindowInput;
 use scribe_tools::window;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -10,8 +12,6 @@ use std::path::Path;
 
 use crate::app::memory;
 use crate::app::session::rule::{control, pass};
-use crate::models::PassMessage;
-use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
@@ -651,7 +651,7 @@ impl<E: PortError> Job<'_, E> {
             messages,
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
-            source_revision: crate::text::bytes_sha256(&bytes),
+            source_revision: scribe_store::digest::bytes_sha256(&bytes),
         }))
     }
 

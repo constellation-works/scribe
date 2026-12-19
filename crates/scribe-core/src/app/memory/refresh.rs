@@ -4,6 +4,7 @@
 
 use scribe_tools::memory_refresh::PassedItem;
 use scribe_tools::memory_refresh::{PROFILE_CHARS, bounded};
+use scribe_tools::session_distill::MemoryContext;
 use scribe_tools::window::PROMPT_MESSAGE_CHARS;
 use time::Date;
 
@@ -11,7 +12,6 @@ use super::Error;
 use super::verb::MemoryVerbs;
 use crate::WriteRefusal;
 use crate::app::tag::ConfigReads;
-use crate::models::MemoryContext;
 use crate::runtime::{Ctx, PortError};
 use crate::store::Stem;
 
@@ -209,14 +209,14 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
     let correction = match kind {
         WriteRefusal::ProfileShape => format!(
             "Your previous answer was refused (profile_shape): the whole profile must have exactly the seven '## ' headings in order ({}) with nothing before the first heading.",
-            crate::models::HEADINGS.join(", ")
+            scribe_tools::memory_refresh::HEADINGS.join(", ")
         ),
         WriteRefusal::ProfilePinned => String::from(
             "Your previous answer was refused (profile_pinned): copy the Pinned section byte for byte from the input profile without adding, removing or editing any line.",
         ),
         WriteRefusal::ProfileTooLong => format!(
             "Your previous answer was refused (profile_too_long): shorten the profile to at most {} characters in all while keeping all seven headings and Pinned intact.",
-            crate::models::PROFILE_CHARS
+            scribe_tools::memory_refresh::PROFILE_CHARS
         ),
         WriteRefusal::ProfileUnknownLink => String::from(
             "Your previous answer was refused (profile_unknown_link): remove or fix any <tag>-<n> reference that is not an existing entry id in the supplied preferences list.",

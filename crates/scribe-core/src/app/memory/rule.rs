@@ -34,20 +34,20 @@
 pub mod profile;
 mod when;
 
+use scribe_tools::session_distill::{MemoryAnswer, PassMessage};
+use scribe_tools::text::has_phrase;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::Redactor;
 use crate::SessionId;
 use crate::entry::Speaker;
-use crate::models::{MemoryAnswer, PassMessage};
 use crate::store::{
     CloseOutcome, Milestone, NowClosed, NowItem, NowKind, Pending, ProfileView, Refusal, Stem,
     TEXT_CHARS, TITLE_CHARS,
 };
-use crate::text::has_phrase;
 use crate::transcript;
 
-pub use crate::text::{
+pub use scribe_tools::text::{
     FINANCE_WORDS, SENSITIVE_WORDS, SensitiveKind, finance_word, sensitive_word,
 };
 pub use when::when;

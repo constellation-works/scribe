@@ -15,7 +15,7 @@ mod continuation;
 mod group_add;
 mod proposal_command;
 mod reply;
-pub mod rule;
+pub(crate) mod rule;
 mod scribe_command;
 mod session_end;
 mod session_start;

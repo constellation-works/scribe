@@ -2,12 +2,12 @@
 //! §11.2). No I/O; the store repeats the trigger match and the duplicate
 //! checks under its lock before reserving an entry id.
 
+use scribe_tools::session_distill::{
+    EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
+};
 use std::collections::BTreeSet;
 
 use crate::claim::{PassClaim, claim_covers, own_lines, own_span, statement_tokens};
-use crate::models::{
-    EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
-};
 use crate::{
     Admitted, Cite, Entry, EntryCandidate, EntryStatus, Outcome, OutcomeState, Project, Proposal,
     SUBJECT_CHARS, SessionRecord, Speaker, TagName, transcript, trigger,

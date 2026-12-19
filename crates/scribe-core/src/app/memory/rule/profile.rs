@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use super::{finance_word, sensitive_word};
 
-pub use crate::models::{HEADINGS, PROFILE_CHARS};
+pub use scribe_tools::memory_refresh::{HEADINGS, PROFILE_CHARS};
 
 /// The longest hand-edit diff the job reads, in characters.
 pub const DIFF_CHARS: usize = 4000;

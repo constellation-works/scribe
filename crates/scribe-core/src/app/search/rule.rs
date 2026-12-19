@@ -3,7 +3,7 @@
 //!
 //! [`search`] ranks the records the caller loaded: the units (each entry,
 //! each session header and each segment, §6.7), the tokenizer
-//! ([`crate::text::tokens`]), the weights and the BM25 ranking below. The
+//! ([`scribe_tools::text::tokens`]), the weights and the BM25 ranking below. The
 //! filters narrow the units before ranking; hidden entries and inactive
 //! sessions are ranked either way and kept only when asked for, so the
 //! caller can say how many it left out. Forgotten entries never match.
@@ -18,6 +18,7 @@
 
 mod memory;
 
+use scribe_tools::text::tokens;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use time::OffsetDateTime;
@@ -30,7 +31,6 @@ use crate::app::entry::{
 use crate::config::voice::UserName;
 use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
 use crate::store::MessageSearch;
-use crate::text::tokens;
 use crate::{Author, DateRange, Project, Topic};
 use crate::{Segment, SessionRecord};
 

@@ -70,8 +70,13 @@ scribe  ->  scribe-core  ->  scribe-store
 
 The binary names only `scribe-core`. The core re-exports the record shapes
 it returns at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …),
-and the moved modules at the paths they had in it (`scribe_core::handoff`,
-`scribe_core::capture`, …). Rendering needs no second dependency.
+and keeps the moved modules the binary names at the paths they had in it
+(`scribe_core::handoff`, `scribe_core::memory`, …). Rendering needs no
+second dependency. The core's public surface is what the binary names
+(ORB-38705): each app's `rule` module is crate-private, the facades only
+the binary's tests name (`capture`, `control`, `models`, `text`) are public
+only under `test-support`, and the rest (`consistency`, `instruction`,
+`pass`, `origin`, `transcript`, …) are crate-private.
 
 ## `scribe` (binary)
 
@@ -688,10 +693,13 @@ invariants.
   from #440, #444, #468 and #470 and the
   [entry provenance and journal checks](../4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
 - **`origin` and project lookup are tools** (`tools/origin.rs`, #451;
-  `tools/project.rs`, #431, #433). The core re-exports `origin`.
+  `tools/project.rs`, #431, #433). The core re-exports `origin`
+  crate-privately (ORB-38705: the binary does not name it).
 - **The core re-exports the store's shapes at its root and in modules at
   their old paths**, not as `scribe_core::contracts` (#439–#469). Test
-  bodies moved unchanged against those paths.
+  bodies moved unchanged against those paths. ORB-38705 narrowed the
+  public paths to those the binary names; the rest are crate-private or
+  `test-support` only.
 - **The plugin's routine tools are dispatched by the binary's handler**, not
   by `admin` (#430, #434). It resolves the envelope's root with
   `Context::at` and calls the owning command's handler.

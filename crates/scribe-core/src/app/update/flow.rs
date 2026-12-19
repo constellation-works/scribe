@@ -305,7 +305,7 @@ fn owner(executable: &Path) -> Owner {
 fn digest_of(path: &Path) -> Option<String> {
     scribe_tools::fs::read_no_follow(path, BINARY_CAP as u64)
         .ok()
-        .map(|bytes| crate::text::bytes_sha256(&bytes))
+        .map(|bytes| scribe_store::digest::bytes_sha256(&bytes))
 }
 
 /// The project directory: `--target`, or the working directory, resolved.
@@ -442,7 +442,7 @@ fn verified_asset(
     let asset = format!("scribe-{platform}");
     let expected = release::checksum_for_asset(&manifest, &asset).map_err(failed)?;
     let binary = fetch(&binary_url, BINARY_CAP)?;
-    if crate::text::bytes_sha256(&binary) != expected {
+    if scribe_store::digest::bytes_sha256(&binary) != expected {
         return Err(CommandError::Update {
             code: "checksum_mismatch",
             message: format!(
@@ -542,7 +542,7 @@ pub(super) fn replace_after_check(
             executable.display()
         ))
     })?;
-    let digest = format!("{}\n", crate::text::bytes_sha256(binary));
+    let digest = format!("{}\n", scribe_store::digest::bytes_sha256(binary));
     scribe_tools::fs::replace_file(receipt, digest.as_bytes(), 0o644).map_err(|source| {
         failed(format!(
             "{} was replaced, but its install receipt {} was not: {source}; reinstall with install.sh",

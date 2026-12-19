@@ -8,7 +8,7 @@
 
 mod add;
 mod list;
-pub mod rule;
+pub(crate) mod rule;
 mod settle;
 mod supersede;
 #[cfg(test)]

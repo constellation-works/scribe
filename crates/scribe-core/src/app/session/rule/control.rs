@@ -36,6 +36,7 @@ pub enum Change {
 
 impl Change {
     /// Whether the state was changed and must be written.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn changed(&self) -> bool {
         match self {
@@ -45,7 +46,7 @@ impl Change {
     }
 }
 
-/// What [`link`] did.
+/// What adding a link ([`apply_link`]) did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Linked {
     /// Whether the link is new; `false` when the session already had it.
@@ -106,6 +107,7 @@ pub enum LinkSwitch {
 /// # Errors
 ///
 /// The [`LinkError`] that refused it.
+#[cfg(any(test, feature = "test-support"))]
 pub fn link(
     state: &mut ControlState,
     records: &BTreeMap<SessionId, Vec<SessionLink>>,
@@ -382,6 +384,7 @@ pub(crate) fn back_off(control: &mut SessionControl, now: OffsetDateTime) {
 
 /// The sessions a pass should run for, oldest id first: on and due. A
 /// session that is off is never passed, whatever its flags say.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn due(state: &ControlState) -> Vec<(SessionId, SessionControl)> {
     state

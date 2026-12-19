@@ -11,7 +11,7 @@ mod forget;
 pub mod portrait;
 mod refresh;
 mod restore;
-pub mod rule;
+pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;

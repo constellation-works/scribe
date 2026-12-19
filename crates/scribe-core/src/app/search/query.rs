@@ -74,7 +74,7 @@ pub fn run<E>(
     // The stored messages `query` keeps, and whether the store was opened as
     // a read-only copy.
     let stored_messages = |query: &SearchQuery| -> Result<(Found, bool), ReadError<E>> {
-        let tokens = crate::text::tokens(&query.terms);
+        let tokens = scribe_tools::text::tokens(&query.terms);
         let stored = match &group {
             Some(group) => store.read().groups().search_messages(&group.id, &tokens)?,
             None => store.read().messages().search(&tokens)?,

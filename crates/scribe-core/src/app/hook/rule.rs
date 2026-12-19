@@ -2,11 +2,11 @@
 //! ([`Turn`], an entry's cite) and the hashes the `Stop` hook matches a
 //! transcript turn to the typed prompt by ([`prompt_hashes`]).
 
+use scribe_store::digest::prompt_sha256;
 use time::OffsetDateTime;
 
 use crate::SessionId;
 use crate::entry::Cite;
-use crate::text::prompt_sha256;
 use crate::{Label, Project};
 
 /// Where and when a prompt was typed: everything an entry records about its

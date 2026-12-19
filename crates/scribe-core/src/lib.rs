@@ -1,31 +1,30 @@
-//! The scribe store as a library.
+//! The scribe store as a library: the use cases behind every `scribe`
+//! command, over the `scribe-store` crate.
 //!
-//! This crate is the domain, split by responsibility so it can grow:
+//! The binary (`crates/scribe`) is this crate's only consumer, and the
+//! public surface is what it names:
 //!
-//! - business logic with no I/O: entries ([`Entry`], [`EntryId`],
-//!   [`TagName`], [`Cite`]) in `entry`; the tag table ([`TagTable`]) in
-//!   `tag`; session records, the on/off state and the due rule
-//!   ([`SessionRecord`], its log of [`Segment`]s, [`ControlState`],
-//!   [`Cadence`]) in `session`; whether a session is still current and who
-//!   cataloged it in [`activity`];
-//!   proposals ([`Proposal`]) in `proposal`; the session brief, the last
-//!   sessions, the open items and their claim review cues, in [`brief`]; the shared metadata
-//!   ([`Project`], [`Topic`], [`Related`], [`Author`]) in `record`; `config.toml`
-//!   ([`Config`]) in `config`; parsing a typed turn into `#scribe`
-//!   instructions and an action entry's transcript window in [`capture`];
-//!   action entries' cancel window, pickups and stuck count in [`action`];
-//!   `/scribe on|off|status` and the switch
-//!   transitions in [`control`]; a session pass, from transcript to record,
-//!   in [`pass`]; the consistency routine's candidates and checks and the
-//!   settling verbs (`approve`, `reject`, `retire`, `forget`) in
-//!   [`consistency`]; reading a Claude Code transcript in [`transcript`]; the
-//!   quote check in [`verbatim`]; the check of an instruction Daniel typed
-//!   for an agent's write (word lists, freshness, interactive entry points)
-//!   in [`instruction`]; and the Orbit activity shapes in [`models`];
-//! - persistence in `store`, the `scribe-store` crate: the file-backed
-//!   [`Store`], its formats, the audit log (cw-app) and the
-//!   filesystem mechanisms, and nothing else;
-//! - the crate's typed [`Error`].
+//! - [`app`]: one module per command family (`entry`, `session`, `group`,
+//!   `memory`, …), each with its commands, inputs and outcomes. An app's
+//!   rules (its `rule` module) are crate-private; the binary reaches the
+//!   ones it renders through the app's `mod.rs` or a root facade.
+//! - [`composition`]: running a command through the audit guard and settling
+//!   its outcome after output ([`after_output`]).
+//! - The root facades [`action`], [`annotation`], [`brief`], [`group`],
+//!   [`handoff`], [`memory`], [`message`], [`search`] and [`voice`], and the
+//!   re-exports [`activity`] and [`repository`]. They keep the paths the
+//!   binary names, each gathering the store's contracts and the owning app's
+//!   rules for one concern, so the binary does not depend on which app or
+//!   crate defines an item.
+//! - The root record and store shapes ([`Entry`], [`SessionRecord`],
+//!   [`Proposal`], [`Project`], [`Store`], [`Config`], …) and the crate's
+//!   typed [`Error`].
+//!
+//! The facades `capture`, `control`, `models` and `text`, a few items of
+//! `brief` and `search`, the `testing` module and the `*Verbs` traits are
+//! public only with the `test-support` feature, for tests. Everything else
+//! (the consistency, instruction and pass rules, the transcript readers, the
+//! quote check, the configuration and the runtime) is crate-private.
 //!
 //! It never parses arguments, never touches the terminal and never decides
 //! where data lives: the caller resolves the data directory and hands it to
@@ -65,9 +64,25 @@ pub mod annotation {
 pub mod app;
 pub mod composition;
 
+/// The session-start page the binary renders (`scribe brief` and the
+/// session-start hook): its shapes, its limits and the claim review cues
+/// (`app/brief`). With `test-support`, also the page builder and the
+/// derived-data notice the binary's tests check.
+pub mod brief {
+    pub use crate::app::brief::rule::{
+        Brief, DEFAULT_SESSIONS, LastGroup, MAX_SESSIONS, OpenItem, review_cue, review_proposals,
+    };
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::app::brief::rule::{DERIVED_DATA_NOTICE, build};
+}
+
 /// `capture` at its old path: the marker scanning and the settling-line
 /// parser (`scribe_tools::marker`), a typed turn and its prompt hashes
 /// (`app/hook`), and the origin guard and hashes it re-exported.
+///
+/// Public only with `test-support`, for the binary's tests.
+#[cfg(any(test, feature = "test-support"))]
 pub mod capture {
     pub use crate::app::hook::rule::{Turn, prompt_hashes};
     pub use scribe_store::digest::{bytes_sha256, prompt_sha256};
@@ -81,17 +96,23 @@ pub(crate) mod config;
 
 /// The consistency rules and the settling verbs, at the path they had in
 /// the domain: the stale step (`app/consistency`), settling and approval
-/// (`app/proposal`) and `forget` with the outcome every verb reports
-/// (`app/entry`).
-pub mod consistency {
+/// (`app/proposal`) and the outcome every verb reports (`app/entry`).
+///
+/// Compiled for this crate's own tests only; nothing in production names
+/// this path.
+#[cfg(test)]
+pub(crate) mod consistency {
     pub use crate::app::consistency::rule::*;
-    pub use crate::app::entry::rule::{SettleRefusal, Settled, forget};
+    pub use crate::app::entry::rule::{SettleRefusal, Settled};
     pub use crate::app::proposal::rule::*;
 }
 
 /// `control` at its old path: the `/scribe` line's parser
 /// (`scribe_tools::marker::control`) and the switch transitions
 /// (`app/session`).
+///
+/// Public only with `test-support`, for the binary's tests.
+#[cfg(any(test, feature = "test-support"))]
 pub mod control {
     pub use crate::app::session::rule::control::*;
     pub use scribe_tools::marker::control::*;
@@ -106,8 +127,8 @@ pub mod group {
         Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, OpenedGroup,
         SeatStart, automatic_seat,
     };
-    pub use crate::models::CloseEvidence;
     pub use scribe_store::{Group, NewGroup, Seat, SeatHold};
+    pub use scribe_tools::group_close::CloseEvidence;
 }
 
 /// `handoff` at its old path: the handoff record's shape (the store's
@@ -119,7 +140,11 @@ pub mod handoff {
 
 /// `instruction` at its old path: the instruction check (`app/entry`) and
 /// what a member's Claude capture has seen (the store's contracts).
-pub mod instruction {
+///
+/// Compiled for this crate's own tests only; nothing in production names
+/// this path.
+#[cfg(test)]
+pub(crate) mod instruction {
     pub use crate::app::entry::rule::instruction::*;
     pub use scribe_store::ClaudeSeen;
 }
@@ -144,6 +169,9 @@ pub mod message {
 }
 
 /// Pure request and answer shapes used by Orbit activities.
+///
+/// Public only with `test-support`, for the binary's tests.
+#[cfg(any(test, feature = "test-support"))]
 pub mod models {
     pub use scribe_tools::group_close::CloseEvidence;
     pub use scribe_tools::memory_refresh::{
@@ -155,8 +183,14 @@ pub mod models {
 /// `pass` at its old path: the session pass (`app/session`), its claim
 /// checks (`app/proposal`, re-exported by the pass) and its window
 /// (`scribe_tools::window`).
-pub mod pass {
+///
+/// Compiled for this crate's own tests only; nothing in production names
+/// this path.
+#[cfg(test)]
+pub(crate) mod pass {
     pub use crate::app::session::rule::pass::*;
+    pub use crate::config::SEGMENT_WINDOWS;
+    pub use scribe_tools::session_distill::SEGMENT_CHARS;
     pub use scribe_tools::window::*;
 }
 
@@ -179,6 +213,16 @@ pub(crate) mod record {
 
 pub(crate) mod runtime;
 
+/// The `scribe search` query and hit shapes the binary parses and renders
+/// (`app/search`). With `test-support`, also the ranking itself, for this
+/// crate's paraphrase evaluation.
+pub mod search {
+    pub use crate::app::search::rule::{DEFAULT_LIMIT, Hit, RecordKind, SearchQuery};
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::app::search::rule::{Corpus, search};
+}
+
 /// `session` at its old path: the session shapes and the store's log check
 /// (`scribe_store::session`), the cadence (`config`), and the session
 /// records' rules (`app/session`).
@@ -199,6 +243,9 @@ pub(crate) mod tag {
 
 /// `text` at its old path: the text primitives (`scribe_tools::text`) and
 /// the hashes (`scribe_store::digest`).
+///
+/// Public only with `test-support`, for the binary's tests.
+#[cfg(any(test, feature = "test-support"))]
 pub mod text {
     pub use scribe_store::digest::{bytes_sha256, prompt_sha256};
     pub use scribe_tools::text::*;
@@ -264,11 +311,9 @@ pub mod testing {
     }
 }
 
-pub use app::brief::rule as brief;
 pub use app::entry::rule::{
     check_content, check_handoff_related, check_reason, check_unsettled_item,
 };
-pub use app::search::rule as search;
 pub use app::session::rule::activity;
 pub use app::session::{SessionList, SessionView};
 pub use app::tag::TagList;
@@ -300,11 +345,11 @@ pub(crate) use scribe_store as store;
 pub(crate) use scribe_store::entry;
 pub(crate) use scribe_store::error;
 pub(crate) use scribe_store::provider;
-pub use scribe_tools::origin;
+pub(crate) use scribe_tools::origin;
 pub(crate) use scribe_tools::text::claim;
-pub use scribe_tools::text::trigger;
-pub use scribe_tools::text::verbatim;
-pub use scribe_tools::transcript;
+pub(crate) use scribe_tools::text::trigger;
+pub(crate) use scribe_tools::text::verbatim;
+pub(crate) use scribe_tools::transcript;
 pub use session::{
     Cadence, Child, ControlState, HEADER_SECTIONS, LOG_SECTION, LinkError, LinkType, LogError,
     PassFailure, SEGMENT_HEADING_CHARS, SHORT_ID_MIN, Segment, SegmentOrigin, SegmentState,
@@ -324,7 +369,7 @@ pub use tag::{
     MAX_FINDINGS_PER_SESSION, Rule, RuleOrigin, StoreTag, TagDef, TagError, TagPatch, TagSummary,
     TagTable,
 };
-pub use transcript::codex;
+pub(crate) use transcript::codex;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use app::entry::EntryVerbs;
