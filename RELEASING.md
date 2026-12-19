@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-18
+updated_date: 2026-12-19
 last_validated: 2026-12-13
 ---
 
@@ -364,9 +364,10 @@ A `v*` tag ruleset lets only Daniel create release tags and blocks moving or del
 Generating the key pair and storing the private key as a `release` environment secret is the operator's act; no task or workflow does it. The current key, `scribe-release-key-2`, was generated on 2026-12-19 and replaced `scribe-release-key-1` (generated 2026-12-13).
 
 ```sh
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-1.pem
-openssl pkey -in scribe-release-key-1.pem -pubout -out release-signing.pub
-gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe --env release < scribe-release-key-1.pem
+# N is the next unused generation; the current key is generation 2.
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-N.pem
+openssl pkey -in scribe-release-key-N.pem -pubout -out release-signing.pub
+gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe --env release < scribe-release-key-N.pem
 # Commit release-signing.pub, keep the private key in operator custody
 # offline, and delete every working copy.
 ```
@@ -375,7 +376,7 @@ gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe -
 
 Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
 
-1. Generate the successor pair offline as above (`scribe-release-key-2`, and so on) and keep its private half in custody independent from the current key.
+1. Generate the successor pair offline as above, with the next generation (`scribe-release-key-3` after the current `scribe-release-key-2`), and keep its private half in custody independent from the current key.
 2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and the packaged copy in `npm/scripts/release-signing.pub`, update `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set the `release` environment's `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. The workflow signs with the secret and verifies against the committed root key, so a mismatch fails the release instead of publishing it.
 3. Before release, check that the installer and npm copies match the root key, then run the npm package tests (including the packaged-key equality test):
 

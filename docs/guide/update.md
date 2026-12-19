@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects it finds.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-19
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -48,6 +48,8 @@ Each `init` follows the rules in [project init](project-init.md): your edits sto
 ### Checksum installer and locks
 
 `install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release's `scribe-checksums.txt` and `scribe-checksums.txt.sig`, verifies the detached RSA signature against the release-signing public key compiled into the binary (`release-signing.pub`, key `scribe-release-key-2`) before trusting any digest in the list, checks the binary against the verified list, stages it beside the old binary, renames it over, and rewrites the receipt. A signature that does not verify, or a binary that does not match the verified list, replaces nothing. `install.sh` does the same check with the public key embedded in it, so a release is trusted only when the operator's signing key produced its checksum list.
+
+When the release key is rotated, a binary or installer from before the first release signed with the new key trusts only the old key and refuses that release; nothing is replaced. Reinstall once from that release: with its `install.sh`, as in the [Quick start](../../README.md#quick-start), or, for an npm install, with `npm install -g @orbit-tools/scribe@<version>`, whose package carries the new key. Later updates then verify as before. The cutover is described in [RELEASING.md](../../RELEASING.md#rotate-or-revoke-the-key).
 
 If the binary changed since installation, including while the release downloaded, `update` leaves it untouched and prints the manual install commands.
 
