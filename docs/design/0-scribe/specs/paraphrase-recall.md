@@ -323,7 +323,7 @@ Today's median `scribe search` wall-clock latency on the live store (~2,300 unit
 
 - **Target ceiling:** Cold CLI `scribe search` (warm OS page cache, ~2,300 units) MUST stay at **`p50 ≤ 150 ms`** and **`p95 ≤ 300 ms`**.
 - **At 10× scale (~23,000 units):** Vector read + exact cosine scan adds only ~15–25 ms (still well inside budget without needing ANN indexes).
-- **If a quantized transformer exceeds `p50 = 150 ms` in Stage 0:** Do **not** silently ship a slow CLI and do **not** add a background HTTP daemon without operator approval. Either choose the smaller/static model if it meets the recall gate, optimize weight loading (`mmap` + quantized weights + single-pass vocab), or bring the exact measured recall-vs-latency table back to the operator to decide whether to relax the latency ceiling or adopt Doc2Query (Alternative C).
+- **If a quantized transformer exceeds `p50 = 150 ms` in Stage 0:** Do **not** silently ship a slow CLI and do **not** add a background HTTP daemon without operator approval. Either consider the smaller/static model using only calibration results and cold latency before the candidate freeze (§7.4), optimize weight loading (`mmap` + quantized weights + single-pass vocab), or bring the exact measured calibration recall-vs-latency table back to the operator to decide whether to relax the latency ceiling or adopt Doc2Query (Alternative C). Any held-out failure stops that candidate evaluation; before selecting or evaluating a revised candidate, fix a new independent acceptance set disjoint from all previously used calibration and acceptance inputs.
 
 ## 7. Evaluation Specification
 
