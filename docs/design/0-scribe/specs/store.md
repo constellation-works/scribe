@@ -329,7 +329,7 @@ error.
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
 | `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
-| `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | `session rebuild`; dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
+| `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | the `session rebuild` removed in ORB-38973 (no current command writes a row); dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |
 | `claims` | `n INTEGER PRIMARY KEY` (`p-<n>`); every field of a proposal as a column, objects as JSON text; `has_candidate` `0` or `1` and the candidate's fields as `c_<field>` columns | every claim write: only the claims a write changed (version 5) |
@@ -1542,32 +1542,18 @@ exits 0.
   visible and carry none. An older build refuses format 6 (`store_too_new`).
   `control.json` and `proposals.json` change no shape at format 6; a format-5
   file of either is checked against its current shape, as format 4 is.
-- **The log is append-only** (S9). Every session write except `session
-  rebuild` compares each sealed segment it writes with the one on disk;
-  any difference in metadata or text refuses the write
-  (`sealed_segment_changed`) and keeps the record. An ordinary pass first
-  compares the `updated` revision it loaded with the one on disk under
-  the lock; a mismatch refuses the write with `record_changed` before the
-  sealed-segment check, so a pass that loaded its record before a rebuild
-  finished cannot overwrite the rebuilt record. A rebuild writes its
-  windows to a checkpoint (a `rebuild_checkpoints` row since phase 6,
-  `.<id>.rebuild.md` beside the record before) and replaces the record
-  under the lock only if the record's `updated` is unchanged since the
-  rebuild began. Checkpoints use the same format-4 session shape; their
-  `updated` pins that visible revision rather than the checkpoint write time.
-  No new persisted field or store version is needed. Each rebuilt segment
-  has `origin: rebuild`. Phase 6 serialized rebuilders with a per-session
-  `locks/rebuild-<id>.lock`, without holding a write transaction over model
-  calls; the job replaced that lock with optimistic checks (ORB-28143), so no
-  lock is held across its steps. A changed visible revision
-  causes rebuild to read the transcript again and fold in newer messages
-  before retrying replacement. A successful replacement removes its
-  checkpoint in the transaction that writes the record. It records `rebuilt_by` (format 6) with the `--author` that ran it. Identity, creation time, links and activity/catalog fields
-  come from the latest visible record; the control switch stays unchanged.
-  `--confirm` is mandatory, missing transcripts refuse `transcript_missing`,
-  and on-and-due sessions refuse `session_busy`. Sealed segments are checked
-  before redaction and retained verbatim, so a later redaction setting does
-  not rewrite already sealed history.
+- **The log is append-only** (S9). Every session write compares each sealed
+  segment it writes with the one on disk; any difference in metadata or text
+  refuses the write (`sealed_segment_changed`) and keeps the record. An
+  ordinary pass first compares the `updated` revision it loaded with the one
+  on disk under the lock; a mismatch refuses the write with `record_changed`
+  before the sealed-segment check. No new persisted field or store version is
+  needed. Sealed segments are checked before redaction and retained verbatim,
+  so a later redaction setting does not rewrite already sealed history.
+  *Removed in ORB-38973:* the `session rebuild` that replaced a whole record,
+  with its checkpoint and its `--confirm` gate
+  ([§5.6](../2_design.md#56-rebuilding-a-record)). Records it wrote keep
+  `origin: rebuild` and `rebuilt_by`.
 - **Activity** *(S10)*. `Store::set_active` changes `active` or
   `keep_active` and `active_change` under the lock, and nothing else on
   the record (`updated` included); it writes only when something changed.

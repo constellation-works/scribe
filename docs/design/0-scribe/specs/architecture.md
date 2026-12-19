@@ -298,8 +298,8 @@ sees it.
 
 Scribe's deterministic commands prepare bounded inputs and apply verified
 answers. The request and answer shapes live in `scribe-tools`. Orbit owns
-model execution and crew selection for session pass, catalog, rebuild, group
-close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
+model execution and crew selection for session pass, catalog, group close
+and memory refresh. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
 ## `scribe-store`
 
@@ -496,7 +496,7 @@ request.
 |---|---|
 | `entry`, `entry_cmd`, `entry_verify`, `pickup` | `app/entry/` |
 | `group`, `group/capture`, `group/close`, `group_add`, `group_backfill`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
-| `session`, `session_activity`, `catalog`, `rebuild`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
+| `session`, `session_activity`, `catalog`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
 | `mark`, `mark_retry`, `annotation` | `app/mark/` |
 | `proposal`, `proposal_cmd`, `proposal_command` | `app/proposal/` |
 | `memory`, `memory_block`, `memory_cmd` | `app/memory/` |
@@ -533,7 +533,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 | `audit_middleware.rs` | `scribe-core/src/runtime/audit.rs` |
 | `command/hook/payload.rs` | `scribe-tools/src/payload.rs` |
 | `command/hook/project.rs`, `group_add.rs`, `group_turns*`, `codex.rs`, `stop.rs`, `session_*.rs`, `user_prompt_submit.rs` | whatever is not argument mapping goes to `app/hook/` |
-| `command/session/{pass,catalog,rebuild,activity}.rs` | whatever is not argument mapping goes to `app/session/` |
+| `command/session/{pass,catalog,activity}.rs` | whatever is not argument mapping goes to `app/session/` |
 
 ## Guards
 

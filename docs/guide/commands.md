@@ -90,7 +90,7 @@ scribe proposal settle <id> --reject --author opus --session <id> --instruction 
 
 ## Inspect and run sessions
 
-Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog or rebuild records, and toggle active state.
+Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog past sessions, and toggle active state.
 
 List and show cataloged sessions:
 
