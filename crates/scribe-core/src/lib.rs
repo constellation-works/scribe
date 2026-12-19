@@ -336,7 +336,7 @@ pub use proposal::{
 pub use provider::Provider;
 pub use record::{
     Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, RecordError, Related,
-    RelatedKind, Topic, Topics, parse_day,
+    RelatedKind, Role, Topic, Topics, parse_day,
 };
 pub use runtime::audit::{Audit, AuditMeta, AuditSubject};
 pub use runtime::error::CommandError;

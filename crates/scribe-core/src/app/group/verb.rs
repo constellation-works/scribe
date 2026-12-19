@@ -327,7 +327,7 @@ impl GroupVerbs for Store {
                     ));
                 }
 
-                let role = join.role.map(|role| redactor.mask(role));
+                let role = join.role.map(|role| redactor.mask(role.as_str()));
                 let current = rows.seat_holder(count, seat)?;
                 if let Some((stored_role, latest)) = current {
                     let is_current_holder = latest == join.session.as_str();

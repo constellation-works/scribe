@@ -7479,6 +7479,9 @@ that project on stderr.
 
 **Joining and correcting membership.** A caller supplies its own agent
 `--author`. A new seat takes `--role`, defaulting to the seat name.
+A role is one line of 1-128 characters whose only whitespace is the space
+between words; a blank role, a longer one, or one holding a tab, line break or
+other control character is refused as a usage error before the store is read.
 A project-group seat defaults to `member`. When `--role` is omitted for an
 existing seat, its role is preserved on retries and replacements. A
 replacement inherits that role. A transcript can occur in only one
@@ -7512,7 +7515,9 @@ source is `startup`, `clear`, or omitted reuses
 predecessor lookup once per start. When a single clear predecessor is the
 newest transcript of a seat in an open group, the hook appends the new session
 to that seat’s chain under the predecessor’s author, audits the write against
-the group id, and notes the held seat in `additionalContext`, without
+the group id, and notes the held seat in `additionalContext` (its seat and
+role on one line, with control characters and whitespace runs folded to single
+spaces, so a role stored before roles were bounded cannot start a line), without
 switching cataloging on or creating a session record. Repeating
 `SessionStart` keeps the existing seat with no second write. A session that a
 later member replaced on its seat holds none: its chain row stays as history,

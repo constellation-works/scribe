@@ -233,7 +233,7 @@ pub struct JoinGroup<'a> {
     /// Named seat within the group.
     pub seat: &'a crate::Label,
     /// Role for a new seat, otherwise the existing role.
-    pub role: Option<&'a str>,
+    pub role: Option<&'a crate::Role>,
     /// Provider id of the calling session.
     pub session: &'a SessionId,
     /// Agent joining the seat.
@@ -343,13 +343,10 @@ pub fn check_additions(additions: &[GroupAddition]) -> Result<()> {
     Ok(())
 }
 
-/// A join names an agent author that is not reserved, a role that is
-/// content, and the member's own user turns.
+/// A join names an agent author that is not reserved and the member's own
+/// user turns. Its [`crate::Role`] is one bounded line by construction.
 pub fn check_join(join: &JoinGroup<'_>) -> Result<()> {
     check_agent_author(join.author)?;
-    if let Some(role) = join.role {
-        check_content(role)?;
-    }
     check_own_user_turns(join.session, join.earlier_turns)
 }
 

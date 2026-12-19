@@ -298,7 +298,8 @@ fn deferral_failure(child: &SessionId, err: &crate::Error) -> SeatReply {
 }
 
 /// Seat `child` at its start: keep the seat it holds, or inherit its one
-/// cleared predecessor's, and say which.
+/// cleared predecessor's, and say which. The seat and role are stated on one
+/// line, so a role stored before roles were bounded cannot add a line.
 #[must_use]
 pub fn seat_at_start<E>(
     ctx: &Ctx<'_, E>,
@@ -314,7 +315,9 @@ pub fn seat_at_start<E>(
         Ok(SeatStart::AlreadySeated(hold)) => SeatReply {
             context: Some(format!(
                 "scribe: session {child} holds seat {} ({}) in {}",
-                hold.seat, hold.role, hold.group
+                one_line(&hold.seat),
+                one_line(&hold.role),
+                hold.group
             )),
             message: None,
             outcomes: Vec::new(),
@@ -329,7 +332,9 @@ pub fn seat_at_start<E>(
         Ok(SeatStart::Inherited { hold, from }) => SeatReply {
             context: Some(format!(
                 "scribe: session {child} holds seat {} ({}) in {} (inherited from {from})",
-                hold.seat, hold.role, hold.group
+                one_line(&hold.seat),
+                one_line(&hold.role),
+                hold.group
             )),
             message: None,
             outcomes: vec![HookOutcome {

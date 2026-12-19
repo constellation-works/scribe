@@ -6,7 +6,7 @@ use super::verb::GroupVerbs;
 use super::{Error as GroupError, earlier_turns, ended, redactor};
 use crate::app::session::{self, ClearedPredecessor};
 use crate::runtime::{Ctx, PortError};
-use crate::{AuthorName, Label, Provider, SessionId};
+use crate::{AuthorName, Label, Provider, Role, SessionId};
 
 /// What `group join` runs.
 pub struct GroupJoinInput {
@@ -21,7 +21,7 @@ pub struct GroupJoinInput {
     /// The caller's agent author name.
     pub author: AuthorName,
     /// Role; `None` keeps an existing seat's role.
-    pub role: Option<String>,
+    pub role: Option<Role>,
     /// Replace the newest holder of an occupied seat.
     pub replace: bool,
     /// The provider whose session calls.
@@ -87,7 +87,11 @@ pub fn run<E: PortError>(
         .seats
         .iter()
         .any(|other_seat| other_seat.name == seat.as_str());
-    let role = role.or_else(|| (group.slug.is_some() && !seat_exists).then(|| "member".to_owned()));
+    let role = role.or_else(|| {
+        (group.slug.is_some() && !seat_exists)
+            .then(|| "member".parse::<Role>().ok())
+            .flatten()
+    });
     let latest = group
         .seats
         .iter()
@@ -125,7 +129,7 @@ pub fn run<E: PortError>(
     let join = JoinGroup {
         group: &group.id,
         seat: &seat,
-        role: role.as_deref(),
+        role: role.as_ref(),
         session: &caller,
         author: &author,
         replace,

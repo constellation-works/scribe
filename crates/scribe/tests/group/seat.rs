@@ -632,6 +632,89 @@ fn desktop_clear_inherits_group_and_seat_without_typing_or_rerunning() {
 }
 
 #[test]
+fn join_takes_a_role_only_as_one_bounded_line() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    let too_long = "r".repeat(129);
+    for role in [
+        "",
+        "   ",
+        "reviewer\nsecond line",
+        "reviewer\r\nsecond line",
+        "copy\teditor",
+        "reviewer\u{2028}second line",
+        "reviewer\u{1b}[0m",
+        too_long.as_str(),
+    ] {
+        let error = join(&fixture, SESSION_A, "g-1", &["--role", role], 2);
+        assert_eq!(error["code"], "usage_error", "{role:?}: {error}");
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("one line"), "{role:?}: {message}");
+        assert!(!message.contains('\n'), "{role:?}: {message}");
+    }
+    assert_eq!(show_group(&fixture, SESSION_A, "g-1")["seats"], json!([]));
+    let longest = "r".repeat(128);
+    let joined = join(&fixture, SESSION_A, "g-1", &["--role", &longest], 0);
+    assert_eq!(joined["seats"][0]["role"], json!(longest));
+}
+
+#[test]
+fn session_start_states_a_stored_multi_line_role_on_one_line() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
+    // A role stored before join bounded it to one line.
+    support::sql(
+        &fixture.root(),
+        "UPDATE group_seats SET role = 'reviewer' || char(10) || 'second line' || char(13, 9) || 'third';",
+    );
+    let child = cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
+    let context = |reply: &Value| -> String {
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    // The inherited seat, then the seat the session already holds.
+    let inherited = context(&session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child),
+        "startup",
+        "claude-desktop",
+    ));
+    let held = context(&session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child),
+        "startup",
+        "claude-desktop",
+    ));
+    for (context, ending) in [
+        (&inherited, format!(" in g-1 (inherited from {SESSION_A})")),
+        (&held, String::from(" in g-1")),
+    ] {
+        let line = format!("holds seat editor (reviewer second line third){ending}");
+        assert!(
+            context.lines().any(|text| text.ends_with(&line)),
+            "{context}"
+        );
+        assert!(
+            !context
+                .lines()
+                .any(|text| text.starts_with("second line") || text.starts_with("third")),
+            "{context}"
+        );
+    }
+    assert_eq!(
+        show_group(&fixture, SESSION_B, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
+    );
+}
+
+#[test]
 fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
     let fixture = Fixture::new();
     transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);

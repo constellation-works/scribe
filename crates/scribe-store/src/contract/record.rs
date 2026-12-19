@@ -110,6 +110,13 @@ pub enum RecordError {
         max = AuthorName::MAX_CHARS
     )]
     InvalidAuthor(String),
+    /// A seat role was blank, too long, or not one line. The value is not
+    /// echoed: it may hold the line breaks being refused.
+    #[error(
+        "invalid role: use 1-{max} characters on one line, with words separated by spaces and no tabs, line breaks or other control characters",
+        max = Role::MAX_CHARS
+    )]
+    InvalidRole,
 }
 
 /// Through which channel a record was written (2_design.md §3). `kind`
@@ -413,6 +420,57 @@ impl fmt::Display for Label {
 impl From<Label> for String {
     fn from(label: Label) -> Self {
         label.0
+    }
+}
+
+/// A group seat's role (`captain`, `copy editor`): one line of at most
+/// [`Role::MAX_CHARS`] characters.
+///
+/// A SessionStart hook states the role inside a context line, so a role
+/// stays one line: its only whitespace is the ASCII space, and it has no
+/// control characters. Unlike a [`Label`] it may hold spaces between words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Role(String);
+
+impl Role {
+    /// The longest role accepted, in characters: a [`Label`]'s bound.
+    pub const MAX_CHARS: usize = Label::MAX_CHARS;
+
+    /// The role text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Role {
+    type Error = RecordError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let valid = (1..=Self::MAX_CHARS).contains(&value.chars().count())
+            && !value.trim().is_empty()
+            && value
+                .chars()
+                .all(|ch| ch == ' ' || !(ch.is_whitespace() || ch.is_control()));
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(RecordError::InvalidRole)
+        }
+    }
+}
+
+impl FromStr for Role {
+    type Err = RecordError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::try_from(s.to_owned())
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 

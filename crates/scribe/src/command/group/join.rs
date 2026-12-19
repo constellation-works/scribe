@@ -1,7 +1,7 @@
 use clap::Args;
 use scribe_core::app::group::{Command, GroupJoinInput, exec};
 use scribe_core::composition::Context;
-use scribe_core::{AuthorName, Label};
+use scribe_core::{AuthorName, Label, Role};
 
 use super::outcome::output;
 use crate::error::CliError;
@@ -22,9 +22,9 @@ pub(crate) struct JoinArgs {
     #[arg(long)]
     author: AuthorName,
     /// Role; defaults to member for a new project-group seat, otherwise the seat name.
-    /// Omission on an existing seat keeps its current role.
-    #[arg(long)]
-    role: Option<String>,
+    /// Omission on an existing seat keeps its current role. One line, up to 128 characters.
+    #[arg(long, value_parser = role_name)]
+    role: Option<Role>,
     /// Explicitly replace the newest holder of an occupied seat
     #[arg(long)]
     replace: bool,
@@ -32,6 +32,10 @@ pub(crate) struct JoinArgs {
 
 fn seat_name(value: &str) -> Result<Label, scribe_core::RecordError> {
     Label::try_from(value.to_owned())
+}
+
+fn role_name(value: &str) -> Result<Role, scribe_core::RecordError> {
+    Role::try_from(value.to_owned())
 }
 
 pub(super) fn run(args: JoinArgs, ctx: &Context) -> Result<Output, CliError> {

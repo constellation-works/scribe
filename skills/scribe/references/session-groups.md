@@ -25,6 +25,8 @@ and read its transcript for quote checks.
   in the session that joins, under its own `--author`. Join when the human names
   the group and seat, or when the brief that started the session names them. A
   new seat takes `--role`, which defaults to the seat name and then stays fixed.
+  A role is one line of at most 128 characters, such as `captain` or
+  `copy editor`; tabs and line breaks are refused.
 - **Project group seat.** For a project group, omit `--as` and `--role` to take
   the automatic seat: the 8-character short session id, then the full session
   id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
