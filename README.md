@@ -43,7 +43,7 @@ The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe 
 npm install -g @orbit-tools/scribe
 scribe init --provider claude-code --target /absolute/path/to/project
 scribe brief
-scribe entry list --tag preferences --status active
+scribe entry list --tag preferences --status active --user-backed
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).

@@ -506,6 +506,19 @@ impl Entry {
         self.evidence.is_some()
     }
 
+    /// Whether the user stands behind this entry's words: they typed or
+    /// approved it, or an agent wrote it with a quote of their typed turn
+    /// that `entry add` verified. An agent note (an agent's own words
+    /// through `entry add`, with no quote) is the one entry they do not
+    /// back, so agents never follow it as the user's preference
+    /// (2_design.md §16.6).
+    #[must_use]
+    pub fn is_user_backed(&self) -> bool {
+        !(self.author.kind == AuthorKind::Agent
+            && self.content_from == ContentFrom::Agent
+            && self.quote.is_none())
+    }
+
     /// The session this entry names, for the per-session finding cap: a
     /// `session:` reference it carries, else its cite's session.
     #[must_use]
@@ -657,6 +670,9 @@ pub struct EntryFilter {
     pub author: Option<AuthorName>,
     /// Only entries written through this channel.
     pub author_kind: Option<AuthorKind>,
+    /// Only entries the user backs ([`Entry::is_user_backed`]): agent
+    /// notes are left out.
+    pub user_backed: bool,
     /// Only open items in one of these derived states (none set: any entry).
     pub states: Vec<ItemState>,
     /// At most this many of the matching entries.
@@ -688,6 +704,7 @@ impl EntryFilter {
             && self
                 .author_kind
                 .is_none_or(|kind| entry.author.kind == kind)
+            && (!self.user_backed || entry.is_user_backed())
             && (self.states.is_empty()
                 || ItemState::of(entry).is_some_and(|state| self.states.contains(&state)))
     }

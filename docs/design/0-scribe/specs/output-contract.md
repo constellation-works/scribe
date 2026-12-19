@@ -169,7 +169,8 @@ and `--until <date>` (`YYYY-MM-DD`, both days included), `--status`,
 repeated `--topic` (every one must match) and repeated `--related
 <kind:target>` (any may match); `entry list` also `--author <name>` and
 `--author-kind user|agent|scribe` (format 16: `scribe` lists the ideas
-the session pass wrote itself; `user` never lists them); `proposal list` takes `--state`, `--since`,
+the session pass wrote itself; `user` never lists them) and `--user-backed`
+(leaves out agent notes: an agent's `entry add` with no `quote`); `proposal list` takes `--state`, `--since`,
 `--until`, `--entry <id>` (the older or the newer entry) and
 `--author-kind user|agent|scribe`. An entry's day is its `created`, a
 proposal's its `opened_at`; a session matches when its span, `started` to

@@ -7704,3 +7704,49 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   `profile_refresh_crew`, so the `scribe-memory-refresh` routine may run with
   the binding on. Session windows stay bound to their transcript's provider
   as decided above. The portrait prepare is unchanged.
+
+## Agents follow only user-backed preferences, checked at the read
+
+**Recorded:** 2026-12-18 · [ORB-37959]
+**Code anchors:** `crates/scribe-store/src/contract/entry.rs::Entry::is_user_backed`; `crates/scribe-store/src/contract/entry.rs::EntryFilter::user_backed`; `skills/scribe/SKILL.md` ("Start of a session")
+**Principles:** CP-1 over CP-4: the user's standing rules are a trust boundary, so the followed set is fixed in code, not left to skill prose.
+
+### Context
+
+`entry add --tag preferences --author <agent>` accepts an agent note with
+no quote, and the skill told agents to follow every active `preferences`
+entry for the whole session. An agent steered by outside content could
+therefore write a standing rule that later sessions followed as the user's.
+
+### Decision
+
+- `entry list --user-backed` keeps only entries the user backs: typed or
+  approved by them, or carrying a quote of their typed turn that `entry add`
+  verified ([2_design.md §16.6](./2_design.md#166-entries-on-a-spoken-instruction)).
+  It leaves out agent notes: `content_from: agent` with no
+  `quote`.
+- The skill's startup read of preferences passes `--user-backed`; a
+  quote-less agent entry under `preferences` is that agent's note, never the
+  user's preference.
+- The write stays as it was: agent notes under `preferences` are still
+  accepted and listed without the flag. The store shape and `--json` fields
+  do not change.
+
+### Alternatives
+
+- **Require a verified quote for every agent write under `preferences`.**
+  Rejected for now: it refuses a note an agent may legitimately keep and
+  changes a write contract, while the risk is in what agents follow.
+- **Add a preferences block to the brief.** Rejected: the brief shows no
+  entries by design (§13 "Where it runs"); binding rules stay a read of
+  their own.
+
+### Consequences
+
+- An agent that lists preferences without `--user-backed` still sees agent
+  notes; the skill, its provider copies and an eval case carry the rule.
+- `entry update --content` may still rewrite the statement of a
+  spoken-instruction entry; its verified `quote` stays beside it.
+- Cost: a quote-less agent note under `preferences` that the user did ask
+  for is no longer followed; the agent must rewrite it with `--spoken` and
+  their quote, or the user must mark it with `#scribe`.

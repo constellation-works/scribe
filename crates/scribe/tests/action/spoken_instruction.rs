@@ -209,6 +209,40 @@ fn spoken_instruction_entry_requires_verbatim_quote_in_named_session_and_eligibl
     assert_eq!(added["cite"], Value::Null);
     assert_eq!(added["said"], "");
 
+    // The user's verified words back it, so it stays a preference agents
+    // follow; an agent note beside it without a quote does not.
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--project",
+            "scribe",
+            "Progress updates go in every message.",
+        ],
+        Success,
+    );
+    let backed = json_of(&fx.check(
+        Cli(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--user-backed",
+            "--json",
+        ]),
+        Success,
+    ));
+    let ids: Vec<&str> = backed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["preferences-1"], "{backed}");
+
     // Does not create a session record or switch the off session on.
     let sessions = json_of(&fx.check(
         Cli(&["session", "list", "--include-inactive", "--json"]),

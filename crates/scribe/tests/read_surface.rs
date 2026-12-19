@@ -635,6 +635,24 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
     let agent = list(&["entry", "list", "--author-kind", "agent"]);
     assert_eq!(agent.len(), 1);
     assert_eq!(list(&["entry", "list", "--author", "opus"]), agent);
+    // An agent note is no user preference: --user-backed keeps the user's
+    // own preferences and leaves the note out.
+    let preferences = list(&["entry", "list", "--tag", "preferences"]);
+    let backed = list(&["entry", "list", "--tag", "preferences", "--user-backed"]);
+    assert!(preferences.contains(&agent[0]), "{preferences:?}");
+    assert!(!backed.contains(&agent[0]), "{backed:?}");
+    assert_eq!(
+        backed,
+        list(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--author-kind",
+            "user"
+        ])
+    );
+    assert!(!backed.is_empty());
     let empty = fx.check(
         &[
             "entry",

@@ -15,7 +15,7 @@ use crate::output::Output;
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:
   scribe entry list
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry list --topic ci --limit 10
   scribe entry list --since 2026-10-01 --until 2026-10-31 --author-kind user
   scribe entry list --related task:<id> --related pr:<owner>/<repo>#<n>
@@ -86,6 +86,11 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "KIND", value_enum)]
     pub(in crate::command) author_kind: Option<AuthorKindArg>,
 
+    /// Only entries the user backs: typed or approved by them, or carrying their words as a quote
+    /// scribe verified; leaves out agent notes [default: any]
+    #[arg(long)]
+    pub(crate) user_backed: bool,
+
     /// Only open items in this derived state; repeat it to accept any of them [default: any entry]
     #[arg(long, value_name = "STATE", value_parser = state_parser())]
     pub(crate) state: Vec<ItemState>,
@@ -128,6 +133,7 @@ fn list_input(args: &ListArgs, ctx: &Context, project: Option<Project>) -> entry
             after: args.after,
             author: args.author.clone().map(scribe_core::AuthorName::current),
             author_kind: args.author_kind.map(AuthorKind::from),
+            user_backed: args.user_backed,
             states: args.state.clone(),
             limit: args.limit,
         },

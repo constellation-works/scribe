@@ -134,6 +134,9 @@ fn criteria_with_related(filter: &EntryFilter, related: &[scribe_core::Related])
     if let Some(kind) = filter.author_kind {
         criteria.push(format!("--author-kind {}", kind.as_str()));
     }
+    if filter.user_backed {
+        criteria.push(String::from("--user-backed"));
+    }
     for state in &filter.states {
         criteria.push(format!("--state {state}"));
     }

@@ -185,7 +185,7 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | Want | Command | Model |
 |---|---|---|
 | Words to look for | `scribe search "<terms>" [--kind entry\|session\|message\|memory] [--group <id>] [--tag <tag>] [--project <p>] [--topic <t>]… [--since <date>] [--until <date>] [--include-hidden] [--limit <n>]` | none ([§6.8](#68-scribe-search)) |
-| Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>` and `--author-kind user\|agent\|scribe`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
+| Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>`, `--author-kind user\|agent\|scribe` and `--user-backed`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
 | One record | `entry show <id>`, `session show <id> [--log] [--segment <n>]`; `session show session:<id>#<n>` shows one segment | none |
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
 | Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>`; `scribe entry supersede <older> --by <newer> --author <name> --reason <text>` | none |
@@ -194,6 +194,8 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
 
 `entry list --current-project` filters to the working directory’s discovered project using the same discovery as SessionStart; it conflicts with `--project` and refuses when the working directory cannot be read. Startup reads global and current-project preferences before the brief, so a brief read error does not hide preferences.
+
+`entry list --user-backed` keeps only the entries the user backs: typed or approved by the user, or carrying a quote of their typed turn that `entry add` verified. It leaves out agent notes, written through `entry add` under the agent's own name with no quote. The skill reads preferences with it and follows only those, so an agent note filed under `preferences` (which `entry add` accepts without a quote) is read as that agent's note and never followed as the user's preference. Enforcement is at the read, not the write: the note stays recordable and listable without the flag.
 
 Rules every verb keeps:
 
@@ -2742,7 +2744,8 @@ As built (S10):
   and inactive sessions appear only with `--include-hidden`.
 - `entry list` and `session list` take `--since`, `--until`, `--status`,
   repeated `--topic` (all must match) and repeated `--related` (any may
-  match); `entry list` takes `--author` and `--author-kind`; `proposal
+  match); `entry list` takes `--author`, `--author-kind` and
+  `--user-backed`; `proposal
   list` takes `--state`, `--since`, `--until`, `--entry` and
   `--author-kind`. A bad date is a usage error.
 - Every command that takes an id accepts a unique prefix of at least four
@@ -5883,8 +5886,9 @@ The hook uses its session-start payload's id for the same exclusion.
   uses today), so Orbit runs and routines carry none of it.
 - The skill's start-of-session steps become two:
   1. **Read the active preferences**, global and project, as today's step 2
-     does (`SKILL.md`, "Start of a session"), and follow them for the whole
-     session. The brief shows no entries, and its layout is the one Daniel
+     does (`SKILL.md`, "Start of a session"), with `--user-backed`, and
+     follow them for the whole session (agent notes under `preferences` are
+     not followed, [§1.1](#11-the-cli-agent-surface)). The brief shows no entries, and its layout is the one Daniel
      agreed, so the binding rules are not put on the page. They stay a read
      of their own: they bind, the page describes.
   2. **Present the brief** in the first message: the last group when present,
@@ -7329,8 +7333,11 @@ scribe entry add --tag <tag> --author <name> --project <project> \
 - **How the entry differs from an agent note.** An ordinary agent note
   (`entry add` without `--spoken`, including `standard` and `handoff`)
   sets `stated_by: null`, so `ask` and `search` treat the whole entry as
-  `agent note (<author>)` and never cite `quote` as the user's words. A
-  spoken-instruction entry sets:
+  `agent note (<author>)` and never cite `quote` as the user's words.
+  Under `preferences` such a note has no quote, so `entry list
+  --user-backed`, the skill's startup read, leaves it out and agents never
+  follow it as the user's preference; a spoken-instruction entry, with the
+  user's verified words, stays in. A spoken-instruction entry sets:
   - `author`: `{kind: agent, name: <author>}` (the writing agent; CLI
     writes never mint `kind: user`),
   - `content`: the agent's one-sentence statement (redacted),

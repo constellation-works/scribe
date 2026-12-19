@@ -17,7 +17,7 @@ const GLOBAL: &str = "Global options";
 
 const ROOT_EXAMPLES: &str = "\
 Examples:
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list

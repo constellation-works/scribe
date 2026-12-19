@@ -43,7 +43,7 @@ Global options:
       --json                 Shorthand for --format json
 
 Examples:
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list
