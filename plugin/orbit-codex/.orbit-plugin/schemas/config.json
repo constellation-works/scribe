@@ -5,7 +5,7 @@
   "properties": {
     "root": {
       "type": "string",
-      "description": "The scribe data directory, an absolute path (the CLI's ~/.scribe). The sandbox grants access to it alone. The default, /var/tmp, means unset: every tool answers not_configured until it is set."
+      "description": "The scribe data directory, an absolute path (the CLI's ~/.scribe). The sandbox grants access to it alone. The default, /var/tmp, means unset: every tool except scribe.session-pass-failover, which reads no store, answers not_configured until it is set."
     },
     "transcripts": {
       "type": "string",

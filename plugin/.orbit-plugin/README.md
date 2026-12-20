@@ -82,7 +82,7 @@ Orbit config and check one call:
 
 ```toml
 [plugins.scribe]
-root = "/home/<user>/.scribe"     # absolute; every tool answers not_configured until set
+root = "/home/<user>/.scribe"     # absolute; every tool but session-pass-failover answers not_configured until set
 transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or antigravity_home is set
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
 antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only
