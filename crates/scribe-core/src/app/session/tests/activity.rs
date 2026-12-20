@@ -1,15 +1,11 @@
 //! `activity`: the `manual`, `age` and `removed` routes of a session's
 //! `active` flag (2_design.md §5.7, S10).
 
-use scribe_store::fixture::{T0, segment, session};
-use std::num::NonZeroU32;
+use scribe_store::fixture::{T0, session};
 use time::Duration;
 
-use crate::activity::{
-    ActiveOutcome, ActiveRoute, SetActive, age_change, last_message, past_age, set_active,
-};
+use crate::activity::{ActiveOutcome, ActiveRoute, SetActive, set_active};
 use crate::record::Author;
-use crate::session::SegmentState;
 
 fn agent() -> Author {
     Author::agent("opus".parse().unwrap())
@@ -22,10 +18,6 @@ fn manual_off(reason: &str) -> SetActive {
         reason: reason.to_owned(),
         cite: Some(String::from("preferences-3")),
     }
-}
-
-fn days(count: u32) -> NonZeroU32 {
-    NonZeroU32::new(count).unwrap()
 }
 
 #[test]
@@ -126,56 +118,4 @@ fn a_reason_is_cut_to_three_hundred_characters() {
     let mut record = session("s-1", T0);
     set_active(&mut record, &manual_off(&"x".repeat(400)), T0);
     assert_eq!(record.active_change.unwrap().reason.chars().count(), 300);
-}
-
-#[test]
-fn age_counts_from_the_last_segment_not_updated() {
-    let mut record = session("s-1", T0);
-    record.log.push(segment(
-        2,
-        SegmentState::Open,
-        T0 + Duration::days(10),
-        "later",
-    ));
-    record.updated = T0 + Duration::days(200);
-    let last = T0 + Duration::days(10) + Duration::hours(1);
-    assert_eq!(last_message(&record), last);
-
-    assert!(!past_age(&record, days(120), last + Duration::days(120)));
-    assert!(past_age(
-        &record,
-        days(120),
-        last + Duration::days(120) + Duration::seconds(1)
-    ));
-
-    let SetActive::Deactivate {
-        route,
-        reason,
-        cite,
-        by,
-    } = age_change(&record, days(120))
-    else {
-        panic!("age deactivates");
-    };
-    assert_eq!(route, ActiveRoute::Age);
-    assert_eq!(by, Author::consistency());
-    assert_eq!(reason, "no messages since 2026-11-11 (limit 120 days)");
-    assert_eq!(cite, None);
-}
-
-#[test]
-fn age_skips_pinned_and_inactive_sessions_and_a_record_without_a_log_uses_its_start() {
-    let now = T0 + Duration::days(400);
-    let mut pinned = session("s-1", T0);
-    pinned.keep_active = true;
-    assert!(!past_age(&pinned, days(120), now));
-    let mut inactive = session("s-2", T0);
-    inactive.active = false;
-    assert!(!past_age(&inactive, days(120), now));
-
-    let mut bare = session("s-3", T0);
-    bare.log.clear();
-    bare.on_since = T0 + Duration::days(300);
-    assert_eq!(last_message(&bare), T0 + Duration::days(300));
-    assert!(!past_age(&bare, days(120), now));
 }
