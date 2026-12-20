@@ -4327,7 +4327,9 @@ user_says = ["milestone", "big day", "remember this", "never forget", "life chan
   writes the new `profile` item, setting the old one `superseded` with
   `superseded_by`. The milestone's `promotion` records every id, so a crash
   between the files was completed by the next consistency scan, as approvals
-  were re-applied (§7; the scan was removed in 0.8.0).
+  were re-applied (§7; that promotion catch-up was removed earlier, in
+  phase 5 of §15.9 at store format 25 (ORB-26654), and the remaining scan
+  itself was removed in 0.8.0).
 - **(b) The same event recurs in three or more sessions**: model-free,
   counted over the distinct sessions of the item's occurrences after each
   write and after each merge (§13.5).
@@ -4345,9 +4347,11 @@ overrides its shipped default alone; `user_says` replaces the whole list;
 
 ### 13.5 Consolidation: the weekly consistency routine
 
-Removed in 0.8.0 with the consistency scan ([§7](#7-consistency-routine);
-ORB-38979). The steps below record how consolidation worked within that
-scan; the present tense is the original design's.
+Memory consolidation was removed in ORB-26654 (phase 5 of
+[§15.9](#159-phases), store format 25), not with the remaining consistency
+scan, which was itself removed in 0.8.0 (ORB-38979;
+[§7](#7-consistency-routine)). The steps below record how consolidation
+worked within that scan; the present tense is the original design's.
 
 §7's scan gained memory steps, after the entry steps and before the session
 steps, within the same routine, deadline and model:
