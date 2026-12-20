@@ -2,7 +2,7 @@
 type: guide
 summary: Find where scribe keeps its data, export it, and read its audit log.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-19
 reader: someone who wants to know where scribe keeps its files and how to take them out
 question: where does scribe keep my data, and how do I export it or read its audit log?
 ---
@@ -20,7 +20,7 @@ Scribe picks its data directory in this order: `--root <dir>`, else `$SCRIBE_ROO
 | `scribe.db` | SQLite database holding entries, proposals, tags, pickups, annotation marks, and session records. |
 | `audit.jsonl` | Write-ahead audit log of mutating commands, kept beside `scribe.db`. |
 | `memory/` | Memory files, kept on disk rather than in the database. |
-| `config.toml` | Configured tags, catalog cadence, session age, redaction, and activity instructions. |
+| `config.toml` | Configured tags, catalog cadence, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
 
 The full directory layout and every config key are documented in the [store spec](../design/0-scribe/specs/store.md).
 
