@@ -45,7 +45,10 @@ fn format_chain_folds_each_source_with_colon_space() {
     // varying depth. The public boundary (stderr text, a plugin reply, a
     // warning payload) cannot prove each depth economically: it would need a
     // staged multi-cause failure behind a store or transcript error.
-    // STD-01 R19: an error is reported with its cause chain folded in.
+    // Scribe folds each `source()` with ': ' as its existing behavior.
+    // STD-01 R19 governs only how the resulting message is presented
+    // (stderr, the `error: <message>` prefix, or the JSON `error`/`code`
+    // object), not this folding.
     let cases = [
         (ChainedError::leaf("outer"), "outer"),
         (
@@ -64,7 +67,7 @@ fn format_chain_folds_each_source_with_colon_space() {
         assert_eq!(
             format_chain(&error),
             expected,
-            "STD-01 R19: format_chain joins each source with ': '"
+            "format_chain joins each source with ': ' (Scribe behavior)"
         );
     }
 }

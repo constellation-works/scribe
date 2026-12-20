@@ -132,7 +132,10 @@ impl From<CommandError> for CliError {
 }
 
 /// `err` with its cause chain folded in: its Display text followed by each
-/// `source()` Display text joined with `: ` (STD-01 R19). A hint is the
+/// `source()` Display text joined with `: `. Folding the chain this way is
+/// Scribe's existing behavior; STD-01 R19 governs only how callers present
+/// the result (on stderr, as `error: <message>` or as a JSON object with
+/// `error` and `code`), not the traversal or delimiter. A hint is the
 /// caller's to append.
 pub(crate) fn format_chain(err: &dyn std::error::Error) -> String {
     let mut message = err.to_string();
