@@ -103,9 +103,12 @@ pub fn integration_hooks(provider: Provider, binary: &Path) -> BTreeMap<String, 
 }
 
 /// Scaffold `provider` in `target`. `recorded` answers whether the scribe
-/// root already records the canonical project directory; one it does not is
-/// a write too, so `admit` runs before any write, and the report asks the
-/// caller to record it.
+/// root already records the canonical project directory. A project it does
+/// not record asks the caller to insert that row after this returns; the
+/// report's `recorded` is that request until the caller replaces it with
+/// whether the insert landed. File changes admit their write before they
+/// happen. A missing record alone does not: the caller admits that write
+/// only when the insert lands, so two overlapping inits declare it once.
 pub(super) fn install(
     target: &Path,
     provider: Provider,
@@ -248,10 +251,11 @@ pub(super) fn install(
         (receipt_path, receipt_bytes, old),
     ]);
     let record = !recorded(&target)?;
-    if record
-        || plans
-            .iter()
-            .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
+    // File bytes are this function's writes. The init-target row is inserted
+    // after the project lock drops, and only the insert that lands is a write.
+    if plans
+        .iter()
+        .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
     {
         admit()?;
     }
