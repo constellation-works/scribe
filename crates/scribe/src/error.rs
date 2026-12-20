@@ -130,3 +130,17 @@ impl From<CommandError> for CliError {
         }
     }
 }
+
+/// `err` with its cause chain folded in: its Display text followed by each
+/// `source()` Display text joined with `: ` (STD-01 R19). A hint is the
+/// caller's to append.
+pub(crate) fn format_chain(err: &dyn std::error::Error) -> String {
+    let mut message = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
+}

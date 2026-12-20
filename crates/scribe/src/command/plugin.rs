@@ -29,7 +29,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 use super::{StdinError, read_stdin_bounded, session};
-use crate::error::CliError;
+use crate::error::{CliError, format_chain};
 use crate::output::{Output, PluginError, PluginReply};
 
 pub(super) const PLUGIN_EXAMPLES: &str = "\
@@ -470,7 +470,7 @@ fn routine_context(config: &Value, transcripts: Transcripts) -> Result<Context, 
 
 /// The failure reply for `err`; `retryable` is the caller's retry rule.
 fn error_reply(err: &CliError, retryable: bool) -> PluginReply {
-    failure(err.code(), message_of(err), retryable)
+    failure(err.code(), format_chain(err), retryable)
 }
 
 /// The failure reply for a routine's `err`: retryable only when the store
@@ -653,7 +653,7 @@ fn session_pass(
     };
     let mut step = match session::pass::Step::parse(verb, input) {
         Ok(step) => step,
-        Err(err) => return failure("invalid_input", message_of(&err), false),
+        Err(err) => return failure("invalid_input", format_chain(&err), false),
     };
     if let (Some(binding), Some(routing)) = (binding, step.apply_routing())
         && let Err(reply) = binding.check_apply(&routing)
@@ -687,7 +687,7 @@ fn session_pass(
 /// retryable, whether or not it is a [`CliError::Core`].
 fn session_pass_error(err: CliError) -> PluginReply {
     if err.code() == "usage_error" {
-        return failure("invalid_input", message_of(&err), false);
+        return failure("invalid_input", format_chain(&err), false);
     }
     error_reply(&err, err.code() == "store_locked")
 }
@@ -842,18 +842,6 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
         ),
         Err(err) => routine_error(&CliError::from(err)),
     }
-}
-
-/// `err` with its cause chain, as `report_error` folds it.
-fn message_of(err: &CliError) -> String {
-    let mut message = err.to_string();
-    let mut source = std::error::Error::source(err);
-    while let Some(cause) = source {
-        message.push_str(": ");
-        message.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    message
 }
 
 #[cfg(test)]

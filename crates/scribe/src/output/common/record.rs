@@ -6,6 +6,8 @@ use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 use time::OffsetDateTime;
 
+use crate::error::format_chain;
+
 /// RFC 3339 with an explicit offset (STD-01 R11).
 pub(crate) type Timestamp = OffsetDateTime;
 
@@ -125,17 +127,10 @@ pub(crate) struct WarningPayload {
 
 impl From<&Skipped> for WarningPayload {
     fn from(skipped: &Skipped) -> Self {
-        let mut error = skipped.error.to_string();
-        let mut source = std::error::Error::source(&skipped.error);
-        while let Some(cause) = source {
-            error.push_str(": ");
-            error.push_str(&cause.to_string());
-            source = cause.source();
-        }
         Self {
             path: skipped.path.display().to_string(),
             code: skipped.error.code(),
-            error,
+            error: format_chain(&skipped.error),
         }
     }
 }
