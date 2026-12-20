@@ -5377,31 +5377,60 @@ board_clean="$work/board-clean"
 board_scaffold "$board_clean" "$board_template"
 expect_board pass "$board_clean" "a feature scaffolded from the entry template"
 
-# Exercise date handling through both generator entry points.
+# Run the real entry point with a fixed calendar date for this invocation.
+generate_on_date() { # generate_on_date <date> <script> [arguments...]
+  python3 - "$@" <<'PY'
+from datetime import date
+from pathlib import Path
+import runpy
+import sys
+
+day, script, *arguments = sys.argv[1:]
+sys.path.insert(0, str(Path(script).resolve().parent))
+import generated_document
+
+
+class FixtureDate(date):
+    @classmethod
+    def today(cls):
+        return date.fromisoformat(day)
+
+
+generated_document.date = FixtureDate
+sys.argv = [script, *arguments]
+runpy.run_path(script, run_name="__main__")
+PY
+}
+
+# Exercise date handling through both generator entry points across midnight.
 check_generated_dates() { # check_generated_dates <output> <script> [root]
-  local output="$1" script="$2" today
+  local output="$1" script="$2"
+  local creation_day=2026-12-19 change_day=2026-12-20 unchanged_day=2026-12-21
   shift 2
-  today=$(python3 -c 'from datetime import date; print(date.today().isoformat())')
+  rm -f "$output"
   case_count=$((case_count + 1))
-  if ! grep -Fxq "created_date: $today" "$output" ||
-    ! grep -Fxq "updated_date: $today" "$output"; then
+  if ! generate_on_date "$creation_day" "$script" "$@" >"$work/out" 2>&1; then
+    echo "check-gate: FAIL: $script could not generate a new document" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+    return
+  fi
+  if ! grep -Fxq "created_date: $creation_day" "$output" ||
+    ! grep -Fxq "updated_date: $creation_day" "$output"; then
     echo "check-gate: FAIL: $script did not date a new document" >&2
     fail=1
   fi
-  sed -e 's/^created_date: .*/created_date: 2001-01-01/' \
-    -e 's/^updated_date: .*/updated_date: 2002-02-02/' "$output" >"$work/dates"
-  cat "$work/dates" >"$output"
-  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
-  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
-    ! grep -Fxq 'updated_date: 2002-02-02' "$output"; then
-    echo "check-gate: FAIL: $script changed dates for an unchanged body" >&2
+  printf '\nchanged\n' >>"$output"
+  generate_on_date "$change_day" "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq "created_date: $creation_day" "$output" ||
+    ! grep -Fxq "updated_date: $change_day" "$output"; then
+    echo "check-gate: FAIL: $script did not refresh the changed body's date" >&2
     fail=1
   fi
-  printf '\nchanged\n' >>"$output"
-  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
-  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
-    ! grep -Fxq "updated_date: $today" "$output"; then
-    echo "check-gate: FAIL: $script did not refresh the changed body's date" >&2
+  generate_on_date "$unchanged_day" "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq "created_date: $creation_day" "$output" ||
+    ! grep -Fxq "updated_date: $change_day" "$output"; then
+    echo "check-gate: FAIL: $script changed dates for an unchanged body" >&2
     fail=1
   fi
 }
