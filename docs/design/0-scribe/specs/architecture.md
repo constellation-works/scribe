@@ -264,9 +264,14 @@ sees it.
 `composition.rs` is the one place that resolves anything about the host.
 
 - `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT` and
-  `SCRIBE_LOG` individually for
-  host context, configuration and logging. It also captures the full process
+  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`,
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`,
+  `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE` and
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` individually for
+  host context, configuration and logging. The release-key override and its
+  acknowledgement are among them: `Context::resolve` carries both into the
+  update context, and the override is honored only when the acknowledgement
+  is `1`. It also captures the full process
   environment once as `cw_app::Env` for terminal color, width and format; this
   snapshot can include and reread those same variables, as well as configured
   redaction variables present in the process when captured. `main.rs` uses it
