@@ -2245,8 +2245,8 @@ window apart. While it is on:
   non-boolean switch, refuses every session step; a model-free step names the
   empty crew and is never refused for a missing one;
 - no prepare is refused for mixing sessions' text: capture, the catalog
-  switch, the consistency scan, memory refresh and the apply tools run as
-  before. The binding is meant to gate session distillation, so
+  switch, memory refresh and the apply tools run as before. The binding
+  is meant to gate session distillation, so
   `scribe.memory-refresh-prepare` prepares exactly as it does unbound, on
   `profile_refresh_crew` ([ORB-39042]). The portrait prepare, the last one
   refused while bound, was removed with the portrait ([ORB-38977]).
@@ -3190,12 +3190,11 @@ listed tag, yet it holds a slot of the 20-open cap. It is closed
 automatically: its state becomes `rejected`, `settled_author` is
 `{kind: scribe, name: tag-retired}`, `settled_by` is `null`, and the new
 field `closed_reason` is `tag_retired`. This runs under the store lock in
-the candidate write path before the cap is counted, so every pass frees
-the slots, and in `consistency scan`; each close is one audit line. If a
-stepwise `session pass` fails after those closures are already on disk, it
-still writes one success audit line per closed proposal, then its failure
-line; `consistency scan` runs in one transaction, so a failure rolls back its
-closures and writes only its failure line. It
+the session pass's candidate write path before the cap is counted, so
+every pass frees the slots; each close is one audit line. (Before 0.8.0
+the consistency scan also ran it.) If a stepwise `session pass` fails
+after those closures are already on disk, it still writes one success
+audit line per closed proposal, then its failure line. It
 needs no model and writes no entry. A closed candidate stays in the
 suppression set like any rejection, and `proposal list --state rejected`
 shows its reason. On 2026-11-21 it would close 16 of the 20 (7 `decisions`,
@@ -3213,8 +3212,9 @@ assistant candidates remain intact.
 **Built (step a3).** `close_retired_tag_candidates` runs under the store lock
 in the candidate write path (`open_pass_candidates`, before counting the
 20-open cap; `session pass` also filters out retired-tag candidates when
-computing `candidate_limit`) and in `consistency scan`
-(`close_retired_candidates`), closing open candidates whose tag is absent from
+computing `candidate_limit`); before 0.8.0 it also ran in
+`consistency scan` (`close_retired_candidates`). It closes open
+candidates whose tag is absent from
 the effective tag table as `rejected` with `settled_author: {kind: scribe,
 name: tag-retired}`, `settled_by: null`, and `closed_reason: tag_retired`. Each
 close writes one audit line (`target` `p-<n>`), `proposal list` displays
@@ -8235,15 +8235,14 @@ Current surfaces:
 
 - **Plugin `plugin/.orbit-plugin/`**:
   - Deterministic `exec` tools (`agent_callable: false`, `mcp_scope: none`):
-    - `scribe.consistency-scan` (unchanged)
     - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover`
     - `scribe.session-catalog-begin`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
     - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`.
+  - Jobs: `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`.
   - The portrait job, `scribe_portrait_read`, `scribe.portrait-prepare` and `scribe.portrait-apply` were removed (2026-12-19). The design history is [archived](../_archived/portrait/1_overview.md).
-  - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
+  - Routines (seeded `enabled: false`): `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
   - `group evidence --json` returns `{id, closed, evidence, related, evidence_sha256, instructions}` while open, or `{id, closed: true}` when closed. `evidence.turns` contains `[session id, provider message id, text]` tuples. `group close --json` prints the updated group record.
