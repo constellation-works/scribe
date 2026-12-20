@@ -1457,8 +1457,13 @@ exits 0.
   one transaction with the claim, each entry it changed and the command's
   audit line (phase 7), so an approved claim never leaves its older entry
   `active`. `Store::reapply_approved` repaired a store a format-26 build left
-  that way as the consistency scan's first step until 0.8.0 removed the scan;
-  a repeated approval now repairs it. A forget blanks the entry's `said` and body and, in
+  that way as the consistency scan's first step until 0.8.0 removed the scan.
+  Repeating an approval still repairs an approved candidate whose reserved
+  entry was never written, creating that entry (or closing the candidate as
+  covered when an active entry covers it). It does not repair the older
+  non-candidate case: an already-approved `supersedes` or `stale` proposal
+  reports `already approved` and leaves its older entry `active`, and no
+  current command re-applies it. A forget blanks the entry's `said` and body and, in
   `proposals.json`, the `text` of its quotes and the `reason` of every
   proposal about it, and clears `instruction.quote` and
   `removal_instruction.quote` to `null` on the entry and `instruction.quote`
