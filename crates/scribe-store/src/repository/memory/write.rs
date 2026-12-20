@@ -4,11 +4,13 @@ use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
+#[cfg(any(test, feature = "test-support"))]
+use super::PORTRAIT_FILE;
 use super::file::sha256;
 use super::row::{self, Journal, Writer};
 use super::{
     FileOp, HistoryRow, LEGACY_NOW_REASON, MILESTONES_DIR, Memory, MemoryCommit, MemoryFiles,
-    MemoryStep, MemoryWritten, NOW_DIR, PORTRAIT_FILE, PROFILE_FILE, Revision,
+    MemoryStep, MemoryWritten, NOW_DIR, PROFILE_FILE, Revision,
 };
 use crate::codec;
 use crate::driver::sqlite::{Conn, scope};
@@ -32,6 +34,7 @@ impl Memory<'_, ReadWrite> {
     /// # Errors
     ///
     /// The store's write errors.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn replace_portrait(&self, text: &str) -> Result<()> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
         let commit = MemoryCommit {
