@@ -2,8 +2,8 @@
 type: architecture
 summary: End-to-end data flow across scribe's four crates, test-support layout, and links to each component page.
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # Architecture overview
@@ -25,7 +25,7 @@ Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit cra
 Three details sit beside that main path:
 
 - **Context construction:** CLI and hook runs build `Context` with `Context::resolve` (`--root` > `SCRIBE_ROOT` > `$HOME/.scribe`). `plugin call` builds its own `Context::at` from the Orbit envelope's root and transcript settings.
-- **Audit admission:** Mutating apps declare `Command::audit` and `Command::subject` (`hook` declares on `Event`; read-only `brief`, `mark`, and `search` declare neither). Itemized commands admit kit audit start records inside the transaction before commit.
+- **Audit admission:** Mutating apps declare `Command::audit` and `Command::subject` (`hook` declares on `Event`; read-only `brief`, `mark`, `message`, and `search` declare neither). Itemized commands admit kit audit start records inside the transaction before commit.
 - **Served plugin tools:** `scribe plugin call` handles `session-pass-*`, `session-catalog-begin`, and `memory-refresh-*`.
 
 ## Components

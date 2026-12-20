@@ -4,13 +4,13 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # `scribe-core`
 
-`scribe-core` owns Scribe's 17 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
+`scribe-core` owns Scribe's 16 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
 
 **On this page**
 
@@ -68,7 +68,7 @@ Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx
 
 - **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
-- **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
+- **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
 
 ### Audit declarations
 
@@ -147,6 +147,6 @@ The `test-support` feature enables `scribe-store`'s `test-support`, re-exports `
 |---|---|
 | `crates/scribe-core/src/lib.rs` | Crate root re-exports and `after_output`. |
 | `scribe_core::composition::{Env, Context}` | Host resolution and context construction. |
-| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 17 subject apps. |
+| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 16 subject apps. |
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the decisions log](../design/0-scribe/4_decisions.md).
