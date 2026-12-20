@@ -539,6 +539,61 @@ fn session_pass_failover(input: Value, bound: bool) -> PluginReply {
     }
 }
 
+fn session_pass(
+    verb: &str,
+    input: Value,
+    config: &Value,
+    binding: Option<&ProviderBinding>,
+) -> PluginReply {
+    let prepare = verb == "session-pass-prepare";
+    let pool = if prepare && binding.is_none() {
+        match distill_pool(config) {
+            Ok(pool) => pool,
+            Err(reply) => return reply,
+        }
+    } else {
+        None
+    };
+    let mut input = if input.is_null() {
+        serde_json::json!({})
+    } else {
+        input
+    };
+    let abort = match take_abort_flag(verb, &mut input) {
+        Ok(abort) => abort,
+        Err(reply) => return reply,
+    };
+    let mut step = match session::pass::Step::parse(verb, input) {
+        Ok(step) => step,
+        Err(err) => return failure("invalid_input", format_chain(&err), false),
+    };
+    if let (Some(binding), Some(routing)) = (binding, step.apply_routing())
+        && let Err(reply) = binding.check_apply(&routing)
+    {
+        return reply;
+    }
+    if let Some(binding) = binding {
+        step.bind_providers(binding.providers());
+    }
+    let routine = match routine_context(config, Transcripts::CodexFallback) {
+        Ok(routine) => routine,
+        Err(reply) => return reply,
+    };
+    match step.run(&routine) {
+        Ok((value, _)) if abort => abort_failure(&value),
+        Ok((mut value, provider)) => {
+            if prepare
+                && let Err(reply) =
+                    apply_prepare_crews(&mut value, provider, config, binding, pool.as_ref())
+            {
+                return reply;
+            }
+            PluginReply::Data(value)
+        }
+        Err(err) => session_pass_error(err),
+    }
+}
+
 /// Remove and validate the optional `abort` flag on `session-pass-fail`.
 fn take_abort_flag(verb: &str, input: &mut Value) -> Result<bool, PluginReply> {
     if verb != "session-pass-fail" {
@@ -625,61 +680,6 @@ fn apply_prepare_crews(
         value["session_required_provider"] = Value::Null;
     }
     Ok(())
-}
-
-fn session_pass(
-    verb: &str,
-    input: Value,
-    config: &Value,
-    binding: Option<&ProviderBinding>,
-) -> PluginReply {
-    let prepare = verb == "session-pass-prepare";
-    let pool = if prepare && binding.is_none() {
-        match distill_pool(config) {
-            Ok(pool) => pool,
-            Err(reply) => return reply,
-        }
-    } else {
-        None
-    };
-    let mut input = if input.is_null() {
-        serde_json::json!({})
-    } else {
-        input
-    };
-    let abort = match take_abort_flag(verb, &mut input) {
-        Ok(abort) => abort,
-        Err(reply) => return reply,
-    };
-    let mut step = match session::pass::Step::parse(verb, input) {
-        Ok(step) => step,
-        Err(err) => return failure("invalid_input", format_chain(&err), false),
-    };
-    if let (Some(binding), Some(routing)) = (binding, step.apply_routing())
-        && let Err(reply) = binding.check_apply(&routing)
-    {
-        return reply;
-    }
-    if let Some(binding) = binding {
-        step.bind_providers(binding.providers());
-    }
-    let routine = match routine_context(config, Transcripts::CodexFallback) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
-    };
-    match step.run(&routine) {
-        Ok((value, _)) if abort => abort_failure(&value),
-        Ok((mut value, provider)) => {
-            if prepare
-                && let Err(reply) =
-                    apply_prepare_crews(&mut value, provider, config, binding, pool.as_ref())
-            {
-                return reply;
-            }
-            PluginReply::Data(value)
-        }
-        Err(err) => session_pass_error(err),
-    }
 }
 
 /// The failure reply for a session pass step's `err`: a usage error is
