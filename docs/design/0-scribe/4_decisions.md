@@ -6815,16 +6815,17 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
   through `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
-  <package>/bin/scribe.js update --version <release> --target <dir>`, named by
+  <package>/bin/scribe.js --root <root> update --version <release> --target <dir>`, named by
   path because a bare `scribe` may be another install that cannot download this
   package's binary. The `env -u` prefix clears the wrapper's two documented
   overrides for that command only: `SCRIBE_BINARY` would run another binary,
   and `SCRIBE_SKIP_DOWNLOAD=1` would make the installer write nothing, so a
   recovery run from a shell that sets either would leave the binary missing.
-  If either the package or project path is not UTF-8, the diagnostic instead
+  If the package, project or data directory path is not UTF-8, the diagnostic instead
   directs the user to install the verified release in a chosen UTF-8 directory,
   enter the original project with the shell's native path handling, and run
-  that native binary with `--target .`. Node's string paths and arguments
+  that native binary with `--root <root>` (or referring to the selected root when
+  it cannot be quoted portably) and `--target .`. Node's string paths and arguments
   cannot reliably carry those native bytes. This changes the project hooks to
   the separate installation; the original npm package remains to be repaired
   or removed.

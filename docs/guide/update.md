@@ -98,7 +98,7 @@ When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy o
 
 When npm upgrades the package but skips its postinstall script (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), the native binary is missing and `update` reports `npm_binary_missing`.
 
-The diagnostic prints the recovery route for your package and project paths. When both paths are UTF-8, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+The diagnostic prints the recovery route for your package, project and data directory paths. When all three paths are UTF-8, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...` (or without `--root`, adding the `--root` or `SCRIBE_ROOT` you gave `update`, when the data directory path cannot be quoted portably) exactly as printed, preserving both `env -u` entries and the printed quoting.
 
 That package's own `scribe.js` shim (Node wrapper) downloads and verifies the binary, which an earlier `scribe` on `PATH` from another install cannot do, then converges the project.
 
@@ -106,11 +106,11 @@ The `env -u` prefix clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for that c
 
 ### Non-UTF-8 paths during npm recovery
 
-If either the package or project path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
+If the package, project or data directory path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
 
 Relay and follow that complete recovery as printed: follow the trusted README bootstrap, verify the checksum list signature with an independently trusted release key, require one matching signed release tag and a single bare `install.sh` entry, match the installer to its signed digest, stop on any failure, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
 
-Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
+Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe --root <root> update --version <version> --target .` (or without `--root`, adding the `--root` or `SCRIBE_ROOT` you gave `update`, when the data directory path cannot be quoted portably).
 
 This changes the project hooks to use the separate installation. The original npm package still needs repair or removal.
 

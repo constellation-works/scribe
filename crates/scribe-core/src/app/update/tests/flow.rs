@@ -571,13 +571,21 @@ fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
     let package = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR)).unwrap();
+    let root = shell_word(&host.path("root")).unwrap();
     let shim = shell_word(&package.join("bin/scribe.js")).unwrap();
     let target = shell_word(&project).unwrap();
+    let binary = shell_word(&exe.resolved).unwrap();
     assert!(
         text.contains(&format!(
-            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} update --version {NEWEST} --target {target}`"
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} --root {root} update --version {NEWEST} --target {target}`"
         )),
-        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes both paths as shell words: {text}"
+        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes all paths as shell words: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "then `{binary} --root {root} update --version {NEWEST} --target {target}`"
+        )),
+        "the approved-postinstall follow-up keeps the selected root: {text}"
     );
     assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
@@ -631,9 +639,10 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
     );
     assert!(
         text.contains(&format!(
-            "then `{quoted_binary} update --version {NEWEST} --target {quoted}`"
+            "then `{quoted_binary} --root {} update --version {NEWEST} --target {quoted}`",
+            shell_word(&host.path("root")).unwrap()
         )),
-        "the executable is one shell word: {text}"
+        "the executable and selected root are shell words: {text}"
     );
     #[cfg(unix)]
     {
@@ -661,7 +670,8 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
             format!(
-                "update\n--version\n{NEWEST}\n--target\n{}\n",
+                "--root\n{}\nupdate\n--version\n{NEWEST}\n--target\n{}\n",
+                host.path("root").display(),
                 project.display()
             )
         );
@@ -679,16 +689,55 @@ fn non_utf8_npm_or_project_path_gets_native_recovery_advice() {
     // APFS rejects invalid UTF-8 names. The diagnostic uses Path values only.
     let invalid = Path::new(OsStr::from_bytes(b"invalid\xff"));
     let valid = Path::new("valid");
+    let control = Path::new("ctrl\nroot");
+    let backtick = Path::new("root`tick");
     let release = NEWEST.parse::<Version>().unwrap();
-    assert!(non_utf8_npm_recovery(valid, valid, release).is_none());
-    for (package, project) in [(invalid, valid), (valid, invalid)] {
-        let (text, code) = message(non_utf8_npm_recovery(package, project, release).unwrap());
+    assert!(
+        non_utf8_npm_recovery(
+            valid,
+            Place {
+                target: valid,
+                root: valid,
+            },
+            release,
+        )
+        .is_none()
+    );
+    for (package, target, root, expects_root) in [
+        (invalid, valid, valid, Some("valid")),
+        (valid, invalid, valid, Some("valid")),
+        (invalid, valid, backtick, Some("'root`tick'")),
+        (valid, valid, invalid, None),
+        (invalid, valid, control, None),
+    ] {
+        let (text, code) =
+            message(non_utf8_npm_recovery(package, Place { target, root }, release).unwrap());
         assert_eq!(code, "npm_binary_missing");
         assert!(text.contains("not UTF-8"), "{text}");
         assert!(text.contains("--target ."), "{text}");
         assert!(text.contains("shell completion"), "{text}");
         assert!(!text.contains('\u{fffd}'), "{text}");
         assert!(!text.contains("node "), "{text}");
+        assert!(!text.contains("$'"), "{text}");
+        match expects_root {
+            Some(root_word) => {
+                assert!(
+                    text.contains(&format!(
+                        "<absolute-UTF-8-directory>/scribe --root {root_word} update --version {NEWEST} --target ."
+                    )),
+                    "{text}"
+                );
+            }
+            None => {
+                assert!(
+                    text.contains(&format!(
+                        "`<absolute-UTF-8-directory>/scribe update --version {NEWEST} --target .`"
+                    )) && text.contains("with --root naming the data directory this update read"),
+                    "{text}"
+                );
+                assert!(!text.contains("ctrl\nroot"), "{text}");
+            }
+        }
     }
 }
 
@@ -754,6 +803,13 @@ fn native_recovery_preserves_paths_on_a_non_utf8_filesystem() {
         );
         assert_eq!(code, "npm_binary_missing");
         assert!(text.contains("--target ."), "{text}");
+        assert!(
+            text.contains(&format!(
+                "--root {} update --version {NEWEST} --target .",
+                shell_word(&host.path("root")).unwrap()
+            )),
+            "{text}"
+        );
     }
 }
 
@@ -1643,19 +1699,74 @@ fn npm_missing_binary_guidance_falls_back_for_control_character_target() {
     );
 
     assert_eq!(code, "npm_binary_missing");
+    let root = shell_word(&host.path("root")).unwrap();
     assert!(
         text.contains(&format!(
-            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js update --version {NEWEST} --target .`"
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js --root {root} update --version {NEWEST} --target .`"
         )),
-        "expected safe directory-relative shim guidance: {text}"
+        "expected safe directory-relative shim guidance with selected root: {text}"
     );
     assert!(
         text.contains(&format!(
-            "`<scribe-binary> update --version {NEWEST} --target .`"
+            "`<scribe-binary> --root {root} update --version {NEWEST} --target .`"
         )),
-        "expected safe directory-relative follow-up guidance: {text}"
+        "expected safe directory-relative follow-up guidance with selected root: {text}"
     );
     assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
+}
+
+#[test]
+fn npm_missing_binary_guidance_refers_to_unquotable_root_by_reference() {
+    let host = Host::new();
+    let package = NPM_PACKAGE_DIR;
+    host.write(
+        &format!("{package}/package.json"),
+        br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    );
+    let exe = Host::executable(host.write(&format!("{package}/binaries/scribe"), b"old binary"));
+    let project = host.project();
+    let fake = Fake {
+        npm_blocks_scripts: Some(host.path(package)),
+        ..Fake::default().publish(b"binary", None)
+    };
+    let awkward_root = host.path("ctrl\nroot");
+    let ctx = Context::at(awkward_root, None);
+    let version = NEWEST.parse::<Version>().unwrap();
+
+    let (text, code) = message(
+        update(
+            &ctx,
+            &fake,
+            &exe,
+            Request {
+                version: Some(version),
+                check: false,
+                target: Some(&project),
+            },
+            || Ok(Some(TEST_SIGNING_PUB.to_owned())),
+            |_| Ok(()),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("expected npm_binary_missing")),
+    );
+
+    assert_eq!(code, "npm_binary_missing");
+    assert!(
+        text.contains(&format!(
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js update --version {NEWEST} --target .` with --root naming the data directory this update read"
+        )),
+        "expected shim guidance referring to root by reference: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "`<scribe-binary> update --version {NEWEST} --target .` with --root naming the data directory this update read"
+        )),
+        "expected follow-up guidance referring to root by reference: {text}"
+    );
+    assert!(
+        !text.contains("ctrl\nroot") && !text.contains("$'"),
+        "unquotable root or ANSI-C quoting leaked: {text}"
+    );
 }
 
 #[test]

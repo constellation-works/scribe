@@ -740,17 +740,31 @@ fn npm_command(release: Version) -> String {
 
 pub(super) fn non_utf8_npm_recovery(
     package_dir: &Path,
-    target: &Path,
+    place: Place<'_>,
     release: Version,
 ) -> Option<CommandError> {
-    if package_dir.to_str().is_some() && target.to_str().is_some() {
+    if package_dir.to_str().is_some()
+        && place.target.to_str().is_some()
+        && place.root.to_str().is_some()
+    {
         return None;
     }
     let command = npm_command(release);
+    let follow_up = match shell_word(place.root) {
+        Some(root_word) => format!(
+            "then run {} with that same install directory",
+            code_span(&format!(
+                "<absolute-UTF-8-directory>/scribe --root {root_word} update --version {release} --target ."
+            ))
+        ),
+        None => format!(
+            "then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory, {ROOT_BY_REFERENCE}"
+        ),
+    };
     Some(CommandError::Update {
         code: "npm_binary_missing",
         message: format!(
-            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure), and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
+            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package, project or data directory path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure), and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), {follow_up}. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
             tag = release.tag()
         ),
     })
@@ -814,31 +828,46 @@ fn npm_upgrade(
         // another binary, and `SCRIBE_SKIP_DOWNLOAD=1` makes the installer
         // write nothing. `env -u` clears both for this one command only.
         let package_dir = package.manifest.parent().unwrap_or(package.manifest);
-        if let Some(error) = non_utf8_npm_recovery(package_dir, target, release) {
+        if let Some(error) = non_utf8_npm_recovery(package_dir, place, release) {
             return Err(error);
         }
         let (via_shim_step, then_step) = match (
+            shell_word(place.root),
             shell_word(&package_dir.join("bin").join("scribe.js")),
             shell_word(executable),
             shell_word(target),
         ) {
-            (Some(shim), Some(exe_word), Some(target_word)) => (
+            (Some(root_word), Some(shim), Some(exe_word), Some(target_word)) => (
                 format!(
                     "Run {}",
                     code_span(&format!(
-                        "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {target_word}"
+                        "{NPM_RECOVERY_ENV} node {shim} --root {root_word} update --version {release} --target {target_word}"
                     ))
                 ),
                 code_span(&format!(
-                    "{exe_word} update --version {release} --target {target_word}"
+                    "{exe_word} --root {root_word} update --version {release} --target {target_word}"
                 )),
             ),
-            _ => (
+            (Some(root_word), _, _, _) => (
                 format!(
-                    "Change to the project directory and run `{NPM_RECOVERY_ENV} node <package-dir>/bin/scribe.js update --version {release} --target .`"
+                    "Change to the project directory and run {}",
+                    code_span(&format!(
+                        "{NPM_RECOVERY_ENV} node <package-dir>/bin/scribe.js --root {root_word} update --version {release} --target ."
+                    ))
                 ),
                 format!(
-                    "change to the project directory and run `<scribe-binary> update --version {release} --target .`"
+                    "change to the project directory and run {}",
+                    code_span(&format!(
+                        "<scribe-binary> --root {root_word} update --version {release} --target ."
+                    ))
+                ),
+            ),
+            (None, _, _, _) => (
+                format!(
+                    "Change to the project directory and run `{NPM_RECOVERY_ENV} node <package-dir>/bin/scribe.js update --version {release} --target .` {ROOT_BY_REFERENCE}"
+                ),
+                format!(
+                    "change to the project directory and run `<scribe-binary> update --version {release} --target .` {ROOT_BY_REFERENCE}"
                 ),
             ),
         };
