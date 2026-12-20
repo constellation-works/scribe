@@ -68,8 +68,11 @@ spec:
       group_summary_crew: haiku
       profile_refresh_crew: haiku
       root: /var/tmp
-      # Claude Code's projects directory, an absolute path; session-pass
-      # answers `not_configured` until it is set.
+      # Claude Code's projects directory, an absolute path. It is checked by
+      # `scribe.session-pass-prepare`, `-apply` and `-fail` and by
+      # `scribe.session-catalog-begin`, which answer `not_configured` until
+      # it is set unless `codex_home` or `antigravity_home` is set and it is
+      # empty or absent. `scribe.session-pass-failover` never checks it.
       transcripts: ""
       # Codex paths are required workspace settings; see ../README.md.
 
