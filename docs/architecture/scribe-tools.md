@@ -4,8 +4,8 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # `scribe-tools`
