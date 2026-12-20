@@ -118,8 +118,8 @@ struct RoutineInput {}
 
 /// Which transcripts a routine's [`Context`] reads.
 enum Transcripts {
-    /// This directory, or none.
-    Fixed(Option<PathBuf>),
+    /// No transcripts directory.
+    None,
     /// The `transcripts` setting, which `codex_home` or `antigravity_home`
     /// may leave empty: the context then reads that provider's transcripts
     /// only. When both homes are set, Codex stays the default provider.
@@ -446,7 +446,7 @@ fn routine_context(config: &Value, transcripts: Transcripts) -> Result<Context, 
         .unwrap_or_default()
         .is_empty();
     let (transcripts, only) = match transcripts {
-        Transcripts::Fixed(dir) => (dir, None),
+        Transcripts::None => (None, None),
         Transcripts::CodexFallback => match transcripts_dir(config) {
             Ok(dir) => (Some(dir), None),
             Err(_) if transcripts_empty && codex_home.is_some() => {
@@ -484,16 +484,11 @@ fn routine_error(err: &CliError) -> PluginReply {
 
 /// The crew the setting `key` names, `haiku` when it is unset or blank.
 fn crew_setting<'a>(config: &'a Value, key: &str) -> &'a str {
-    crew_or(config, key, "haiku")
-}
-
-/// The crew the setting `key` names, `default` when it is unset or blank.
-fn crew_or<'a>(config: &'a Value, key: &str, default: &'a str) -> &'a str {
     config
         .get(key)
         .and_then(Value::as_str)
         .filter(|text| !text.trim().is_empty())
-        .unwrap_or(default)
+        .unwrap_or("haiku")
 }
 
 /// The `session_distill_crews` pool, or `None` when it is unset or empty
@@ -544,6 +539,94 @@ fn session_pass_failover(input: Value, bound: bool) -> PluginReply {
     }
 }
 
+/// Remove and validate the optional `abort` flag on `session-pass-fail`.
+fn take_abort_flag(verb: &str, input: &mut Value) -> Result<bool, PluginReply> {
+    if verb != "session-pass-fail" {
+        return Ok(false);
+    }
+    match input
+        .as_object_mut()
+        .and_then(|input| input.remove("abort"))
+    {
+        Some(Value::Bool(abort)) => Ok(abort),
+        None => Ok(false),
+        Some(_) => Err(failure(
+            "invalid_input",
+            "session-pass-fail abort must be a boolean",
+            false,
+        )),
+    }
+}
+
+/// Map an aborted `session-pass-fail` result to a non-retryable plugin failure.
+fn abort_failure(value: &Value) -> PluginReply {
+    let message = value["pass"]["session"].as_str().map_or_else(
+        || "the session distillation activity failed".to_owned(),
+        |id| format!("the distillation activity failed for session {id}"),
+    );
+    let code = match value["pass"]["error_code"].as_str() {
+        Some("model_timeout") => "model_timeout",
+        Some("model_unavailable") => "model_unavailable",
+        Some("model_malformed") => "model_malformed",
+        _ => "model_failed",
+    };
+    failure(code, message, false)
+}
+
+/// Set crew and provider-restriction fields on a `session-pass-prepare` reply.
+fn apply_prepare_crews(
+    value: &mut Value,
+    provider: Option<scribe_core::Provider>,
+    config: &Value,
+    binding: Option<&ProviderBinding>,
+    pool: Option<&CrewPool>,
+) -> Result<(), PluginReply> {
+    if let Some(binding) = binding {
+        // The window's stored provider picks its one crew; a window needing a
+        // model with no provider, or one whose provider has no crew, is refused
+        // before any model call. An empty crew would let Orbit fall back to the
+        // run's crew, so it is written only when no model runs. The provider
+        // goes with the crew, so Orbit refuses a crew renamed or remapped to
+        // another provider.
+        let (crew, required) = match (value["needs_model"] == true, provider) {
+            (false, _) => ("", Value::Null),
+            (true, Some(provider)) => (
+                binding.crew(provider)?,
+                Value::String(ProviderBinding::orbit_provider(provider).to_owned()),
+            ),
+            (true, None) => {
+                return Err(failure(
+                    "not_configured",
+                    "the prepared window names no transcript provider",
+                    false,
+                ));
+            }
+        };
+        value["session_distill_crew"] = Value::String(crew.to_owned());
+        value["session_header_crew"] = Value::String(crew.to_owned());
+        value["session_distill_alternate_crew"] = Value::Null;
+        value["session_required_provider"] = required;
+    } else {
+        // Each window draws from the pool on its own sealed basis, so a
+        // replayed prepare draws the same crews.
+        let draw = pool.map_or_else(
+            || CrewDraw {
+                first: crew_setting(config, "session_distill_crew").to_owned(),
+                alternate: None,
+            },
+            |pool| pool.draw(&value["basis"].to_string()),
+        );
+        value["session_distill_crew"] = Value::String(draw.first);
+        value["session_header_crew"] =
+            Value::String(crew_setting(config, "session_header_crew").to_owned());
+        value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
+        // Unbound, no provider is required; Orbit reads `null` as no
+        // restriction, and the job's templates need the key.
+        value["session_required_provider"] = Value::Null;
+    }
+    Ok(())
+}
+
 fn session_pass(
     verb: &str,
     input: Value,
@@ -564,23 +647,9 @@ fn session_pass(
     } else {
         input
     };
-    let abort = if verb == "session-pass-fail" {
-        match input
-            .as_object_mut()
-            .and_then(|input| input.remove("abort"))
-        {
-            Some(Value::Bool(abort)) => abort,
-            None => false,
-            Some(_) => {
-                return failure(
-                    "invalid_input",
-                    "session-pass-fail abort must be a boolean",
-                    false,
-                );
-            }
-        }
-    } else {
-        false
+    let abort = match take_abort_flag(verb, &mut input) {
+        Ok(abort) => abort,
+        Err(reply) => return reply,
     };
     let mut step = match session::pass::Step::parse(verb, input) {
         Ok(step) => step,
@@ -599,66 +668,13 @@ fn session_pass(
         Err(reply) => return reply,
     };
     match step.run(&routine) {
-        Ok((value, _)) if abort => {
-            let message = value["pass"]["session"].as_str().map_or_else(
-                || "the session distillation activity failed".to_owned(),
-                |id| format!("the distillation activity failed for session {id}"),
-            );
-            let code = match value["pass"]["error_code"].as_str() {
-                Some("model_timeout") => "model_timeout",
-                Some("model_unavailable") => "model_unavailable",
-                Some("model_malformed") => "model_malformed",
-                _ => "model_failed",
-            };
-            failure(code, message, false)
-        }
+        Ok((value, _)) if abort => abort_failure(&value),
         Ok((mut value, provider)) => {
-            if prepare && let Some(binding) = binding {
-                // The window's stored provider picks its one crew; a window
-                // needing a model with no provider, or one whose provider has
-                // no crew, is refused before any model call. An empty crew
-                // would let Orbit fall back to the run's crew, so it is
-                // written only when no model runs. The provider goes with
-                // the crew, so Orbit refuses a crew renamed or remapped to
-                // another provider.
-                let (crew, required) = match (value["needs_model"] == true, provider) {
-                    (false, _) => ("", Value::Null),
-                    (true, Some(provider)) => match binding.crew(provider) {
-                        Ok(crew) => (
-                            crew,
-                            Value::String(ProviderBinding::orbit_provider(provider).to_owned()),
-                        ),
-                        Err(reply) => return reply,
-                    },
-                    (true, None) => {
-                        return failure(
-                            "not_configured",
-                            "the prepared window names no transcript provider",
-                            false,
-                        );
-                    }
-                };
-                value["session_distill_crew"] = Value::String(crew.to_owned());
-                value["session_header_crew"] = Value::String(crew.to_owned());
-                value["session_distill_alternate_crew"] = Value::Null;
-                value["session_required_provider"] = required;
-            } else if prepare {
-                // Each window draws from the pool on its own sealed basis, so
-                // a replayed prepare draws the same crews.
-                let draw = pool.as_ref().map_or_else(
-                    || CrewDraw {
-                        first: crew_setting(config, "session_distill_crew").to_owned(),
-                        alternate: None,
-                    },
-                    |pool| pool.draw(&value["basis"].to_string()),
-                );
-                value["session_distill_crew"] = Value::String(draw.first);
-                value["session_header_crew"] =
-                    Value::String(crew_setting(config, "session_header_crew").to_owned());
-                value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
-                // Unbound, no provider is required; Orbit reads `null` as
-                // no restriction, and the job's templates need the key.
-                value["session_required_provider"] = Value::Null;
+            if prepare
+                && let Err(reply) =
+                    apply_prepare_crews(&mut value, provider, config, binding, pool.as_ref())
+            {
+                return reply;
             }
             PluginReply::Data(value)
         }
@@ -682,7 +698,6 @@ fn codex_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
         config,
         "codex_home",
         "Codex's state directory, an absolute path such as /home/<user>/.codex",
-        false,
     )
 }
 
@@ -690,40 +705,32 @@ fn codex_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
 /// non-empty value must be an absolute existing directory this process can
 /// read, and not a symbolic link.
 fn antigravity_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
-    optional_root(
+    let Some(path) = optional_root(
         config,
         "antigravity_home",
         "an absolute Antigravity app-data directory such as /home/<user>/.gemini/antigravity-cli",
-        true,
-    )
+    )?
+    else {
+        return Ok(None);
+    };
+    composition::readable_directory(&path).map_err(|err| {
+        failure(
+            "not_configured",
+            format!("set [plugins.scribe] antigravity_home to a directory, not a symlink ({err})"),
+            false,
+        )
+    })?;
+    Ok(Some(path))
 }
 
 /// The absolute path `key` names, or `None` when it is absent or empty.
-/// `checked` also requires an existing readable directory that is not a link.
-fn optional_root(
-    config: &Value,
-    key: &str,
-    help: &str,
-    checked: bool,
-) -> Result<Option<PathBuf>, PluginReply> {
+fn optional_root(config: &Value, key: &str, help: &str) -> Result<Option<PathBuf>, PluginReply> {
     match config
         .get(key)
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
     {
-        Some(_) => {
-            let path = setting_path(config, key, "", help)?;
-            if checked {
-                composition::readable_directory(&path).map_err(|err| {
-                    failure(
-                        "not_configured",
-                        format!("set [plugins.scribe] {key} to a directory, not a symlink ({err})"),
-                        false,
-                    )
-                })?;
-            }
-            Ok(Some(path))
-        }
+        Some(_) => Ok(Some(setting_path(config, key, "", help)?)),
         None => Ok(None),
     }
 }
@@ -733,7 +740,7 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
     if let Err(reply) = routine_input("scribe.memory-refresh-prepare", input) {
         return reply;
     }
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
+    let routine = match routine_context(config, Transcripts::None) {
         Ok(routine) => routine,
         Err(reply) => return reply,
     };
@@ -767,7 +774,7 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     // the routine context, so fall back to line and column only when the
     // context itself is refused.
     let parsed = serde_json::from_value::<ApplyRefreshRequest>(input.clone());
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
+    let routine = match routine_context(config, Transcripts::None) {
         Ok(routine) => routine,
         Err(reply) => {
             return match parsed {
@@ -1004,8 +1011,7 @@ mod tests {
     #[test]
     fn the_routine_context_needs_a_configured_store() {
         let config = json!({"root": "/var/tmp"});
-        let Err(PluginReply::Error(error)) = routine_context(&config, Transcripts::Fixed(None))
-        else {
+        let Err(PluginReply::Error(error)) = routine_context(&config, Transcripts::None) else {
             panic!("an unset root is refused with an error reply");
         };
         assert_eq!(error.code, "not_configured");
