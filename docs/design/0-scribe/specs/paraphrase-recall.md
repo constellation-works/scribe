@@ -3,15 +3,56 @@ type: design
 status: Draft
 owner: neon
 created_date: 2026-12-18
-updated_date: 2026-12-19
-summary: "Spec (proposed): local embeddings over entries and session units in scribe.db fused with BM25 via weighted RRF for paraphrase recall, alternatives considered, reconciliation with the §6 no-model-call rule, and the fixed evaluation suite."
+updated_date: 2026-12-20
+summary: "Proposed explicit, confined model ranking for Scribe search, with local citation verification, a fixed evaluation suite, and the earlier embedding alternative."
 ---
 
 # Spec: Paraphrase recall for `scribe search`
 
-> **Status: Draft — proposed for operator approval ([ORB-38135]).** Code, schema migrations, and amendments to `2_design.md`, `3_vision.md`, and `4_decisions.md` wait for explicit approval.
+> **Status: Draft.** The [tool-free path](#tool-free-model-lookup) follows Daniel’s direction on open-item-71. [ORB-39978] covers its boundary and [ORB-39977] tracks implementation. The original [ORB-38135] draft below supplies the lexical evidence and the benchmark.
 
-`scribe search` gains paraphrase recall by fusing its existing in-memory BM25 ranking with cosine similarity over locally computed, persisted embeddings of entries, session headers, and session segments in `scribe.db`, combined through weighted Reciprocal Rank Fusion (RRF). Reads remain strictly read-only, offline, deterministic, and free of generative or networked model calls; index builds and refreshes run only in explicit or routine write paths outside SQLite transactions.
+- [Tool-free model lookup](#tool-free-model-lookup)
+- [Earlier embedding proposal and shared benchmark](#earlier-embedding-proposal)
+
+## Tool-free model lookup
+
+Daniel’s 2026-12-20 decision on open-item-71 directs Scribe to add tool-free paraphrase lookup and consider `cw-sandbox`. The item proposed a cheap model ranking eligible active entries and a BM25 shortlist of at most 50 session candidates. It also required local ID and quotation checks and a model-free startup. The original proposal’s storage, migrations, generation fences and index jobs apply to its persisted embedding approach.
+
+### Search contract
+
+Add an explicit `scribe search --paraphrase` mode for entries and sessions. The existing command without that flag, session startup, the brief, hooks and plugin readers continue using the existing model-free path. Explicit scope and visibility filtering happen in Scribe before any inference. Search builds a bounded in-memory candidate list from its existing search units. Active eligible entries can enter the list with zero token overlap. Session headers and segments enter from the existing BM25 shortlist, capped at 50 session units. Measure the session candidate ceiling separately because reranking can improve the position of a retrieved unit only.
+
+Only record text needed for ranking enters the request. It goes with an invocation-local opaque ID and the query, after the current redaction boundary. Preserve the existing tag, project, topic, date, group and kind checks. The first version confines model input to active, visible entries and sessions. `--include-hidden`, raw messages and memory use the existing lexical path, with an explicit lexical-fallback notice when paraphrase was requested. Bound query size, per-unit UTF-8 excerpt length, candidate count, complete input bytes, response bytes, maximum output tokens and total time before the call. Plan the budget on synthetic inputs. When caps omit eligible records, disclose partial coverage and distinguish it from a complete search with no match.
+
+Scribe opens a read snapshot, builds the request and closes the snapshot before inference. The fixed output schema contains a bounded ordered list of opaque IDs and nonempty verbatim excerpts, or an abstention. Treat every returned field as data. Reject unknown IDs, duplicates, ambiguous quotes, quotes missing from the supplied excerpt, malformed or oversized output and unsupported states. Re-open the store read-only before rendering and verify each accepted ID, eligible source revision, and exact quote against current scope. A forget, retirement, content change or access change during inference invalidates the affected response. Scribe constructs citations and renders trusted text from the store. It never displays arbitrary prose from the model. A valid quote proves the source text, and relevance still needs evaluation. Transport, sandbox, protocol and recheck failures fall back to lexical search with a bounded reason. Scribe records no prompt or result in audit, cache, history, model logs or the store.
+
+### Local execution boundary
+
+Use a separately installed, pinned local inference executable and model assets. Scribe’s search application prepares and verifies the request. A narrow composition adapter launches one child with `cw-sandbox`, supervises deadline, output limits and process cleanup with `cw-supervise`, and exchanges data over stdin and stdout. Keep shell and agent executors out of the transport. The child gets no tool definitions, credentials, broker or arbitrary file paths, and request data never becomes arguments or policy. Verify a small local model and its assets before invocation. Capture no child diagnostics containing query or corpus text.
+
+- **Linux.** Use Bubblewrap’s empty-root plan with a private network namespace and sealed root. Bind the executable, loader assets, and model weights read-only. A host-read-only plan exposes too much read access for this boundary. Landlock’s TCP restriction alone is insufficient for the requested network isolation.
+- **macOS.** Use a deny-default Seatbelt profile, allow precisely the executable and required read-only runtime/model paths, preserve an empty environment and apply `Network::None`. A host that cannot apply the policy uses lexical fallback.
+- **Both.** Verify the configured executable and assets against pinned identities before launch. Require bounded reads, no persistent writes, no inherited credential descriptors, no network access and a supervised process lifetime. Confirm enforcement with the actual adapter on each supported host. A timeout aborts inference, and an unavailable sandbox prevents launch.
+
+The reviewed Satellites source `017aae726370374928e4ba907498a960319e591e` exposes both profiles. Its existing macOS enforcement suite passed all 16 tests with `CW_SANDBOX_REQUIRE_SEATBELT=1`, including denied network, selected environment and path rules. This verifies that the library can apply Seatbelt on the test host. Linux native validation of the Scribe profile and cross-platform tests of the actual adapter remain implementation gates. Pin a supported `cw-sandbox` revision and verify dependency availability before integrating it.
+
+Open-item-71 also considered a direct hosted API. That transport keeps model tools disabled but sends the selected context beyond the machine. The local runner is the proposed first delivery under the current data constraint. Any hosted transport needs its own consent and data-handling decision. Use only committed synthetic inputs for shared evaluation. Before runtime lands, update §6.2/§6.8, the overview and the model-boundary decision in `4_decisions.md` for the explicitly opted-in local read. Keep the process exception in the composition adapter; the existing network and generic process lint guards continue to apply.
+
+### Evidence before rollout
+
+Reuse the fixture, exact source IDs, lexical baselines and independent calibration and acceptance sets from [§7](#7-evaluation-specification). Recompute the model-free baseline at the pinned candidate revision. Tune candidate selection, prompt and budgets on the calibration queries only. Freeze the executable, model, prompt, protocol, shortlist rules and settings before a single held-out pass. Report Recall@1 and Recall@5, MRR@5, absent-topic results, candidate recall before reranking, exact citation rate, bad-response and fallback results, bytes, tokens, latency and cost. Apply the recall and lexical-control bars in §7.4, and require abstention or a lexical weak-match result on all six absent-topic cases. Measure cold local invocation alongside lexical search. Set latency and cost limits during calibration and verify them on the frozen candidate.
+
+Require zero leaked or invalid citations, read-only and revocation coverage, deterministic fail-closed fixtures and clean native Scribe gates. Return any live-store acceptance to the operator or a separately authorized local run, with aggregates only. A paraphrase result is a candidate for a reader. It cannot identify two catalog subjects, create an assertion, widen scope, or pass the context catalog’s [§6 evidence gates](../../context-catalog/2_design.md#6-prove-each-layer-before-building-the-next), tracked separately by [ORB-39979].
+
+### Delivery sequence
+
+1. Review this boundary and prove the local adapter with synthetic data, including live macOS and Linux isolation checks.
+2. Build a bounded read-only path with a fake ranker first, verify scope, byte-exact citations and fallback, then connect the selected local model. Run the frozen benchmark and record the decision.
+3. Route the exact runtime revision and test evidence to an independent security advisor before landing. Rollout, deployment and release follow separate operator authorization.
+
+## Earlier embedding proposal
+
+The remaining sections preserve the embedding alternative and the reproducible evaluation specification. The original draft would fuse BM25 with locally computed, persisted embeddings of entries and session units using weighted Reciprocal Rank Fusion (RRF).
 
 **Contents**
 
@@ -449,6 +490,9 @@ Each decision below requires approval before Stage 0 or Stage 1 tasks are filed:
 
 ## 10. Task References
 
+- [ORB-39977] — tracks implementation and benchmark acceptance for tool-free ranking.
+- [ORB-39978] — records the local execution boundary for design review.
+- [ORB-39979] — records context catalog evidence and the interpretation gate.
 - [ORB-38135] — authored this paraphrase-recall design spec and evaluation suite.
 - [ORB-38552] — specifies generation fencing and model-switch recovery in the draft index design.
 - [ORB-38132] — changed query-named projects and topics from silent filters to ranking boosts.
