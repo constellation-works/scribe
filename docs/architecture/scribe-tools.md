@@ -70,7 +70,7 @@ activity_output < fs < anchor < host < origin < text < voice < marker < project 
 
 ### Test support
 
-`scribe-tools` declares no feature of its own; its dev-dependency on `scribe-store` enables `scribe-store`'s `test-support` feature.
+The `test-support` feature gates prompt text and schema constants that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `session_schema_with_memory`, `MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
 ## Entry points
 

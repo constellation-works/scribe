@@ -41,13 +41,13 @@ Each component page lists what its crate owns, its module tree, its dependency g
 
 ## Test support
 
-`scribe-core` and `scribe-store` each declare a `test-support` Cargo feature enabled only by dev-dependencies, so a shipped binary never compiles test helpers.
+`scribe-core`, `scribe-store`, and `scribe-tools` each declare a `test-support` Cargo feature enabled only by dev-dependencies, so a shipped binary never compiles test helpers.
 
 | Crate | Feature | What it provides for tests |
 |---|---|---|
 | `scribe-store` | `test-support` | Exposes `fixture`, `Store::seed_records`, and `testing`. |
-| `scribe-core` | `test-support` | Enables `scribe-store`'s `test-support`, re-exports `testing`, and exposes `*Verbs` traits plus `app::session::exec_unaudited`, `app::hook::exec_unaudited`, and `app::hook::group_add`. |
-| `scribe-tools` | None | Dev-dependency turns on `scribe-store`'s `test-support`. |
+| `scribe-core` | `test-support` | Enables `scribe-store`'s and `scribe-tools`'s `test-support`, re-exports `testing`, and exposes `*Verbs` traits plus `app::session::exec_unaudited`, `app::hook::exec_unaudited`, and `app::hook::group_add`. |
+| `scribe-tools` | `test-support` | Gates the session-distill prompt builders, schema constants, and `Voice::instructions`. Its dev-dependency still turns on `scribe-store`'s `test-support`. |
 | `scribe` | None | Integration tests in `crates/scribe/tests/` load `support/<subject>.rs` with isolated fixtures and use `include!` for large groups so exact libtest filters remain callable. |
 
 Store tests that call `*Verbs` traits live in `crates/scribe-core/src/tests/store/`, because `scribe-store` cannot depend on `scribe-core` apps.
