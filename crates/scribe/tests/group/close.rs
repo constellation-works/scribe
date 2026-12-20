@@ -622,3 +622,55 @@ fn group_close_usage_error_and_help_point_to_evidence_and_summary() {
     assert!(help.contains("scribe group evidence <id> --json"), "{help}");
     assert!(!help.contains("scribe-group-close"), "{help}");
 }
+
+/// `--summary -` reads stdin through the shared 64 KiB bound: an overrun and
+/// non-UTF-8 bytes are usage errors that leave the group open, and a valid
+/// piped summary closes it.
+#[test]
+fn summary_on_stdin_is_bounded_at_64_kib() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    let close_on_stdin = |bytes: &[u8]| {
+        fixture.check(
+            with_env(
+                &["group", "close", "g-1", "--summary", "-", "--json"],
+                "CLAUDE_CODE_SESSION_ID",
+                SESSION_A,
+            ),
+            Capture.stdin(bytes),
+        )
+    };
+
+    let overrun = close_on_stdin(&vec![b'a'; 65537]);
+    assert_eq!(overrun.status.code(), Some(2), "{}", text(&overrun.stderr));
+    let refused: Value = serde_json::from_slice(&overrun.stderr).unwrap();
+    assert_eq!(refused["code"], "usage_error", "{refused}");
+    assert_eq!(
+        refused["error"], "group close summary exceeds 64 KiB",
+        "{refused}"
+    );
+    assert!(show_group(&fixture, SESSION_A, "g-1")["closed"].is_null());
+
+    let not_utf8 = close_on_stdin(b"\xff\xfe not utf-8");
+    assert_eq!(
+        not_utf8.status.code(),
+        Some(2),
+        "{}",
+        text(&not_utf8.stderr)
+    );
+    let refused: Value = serde_json::from_slice(&not_utf8.stderr).unwrap();
+    assert_eq!(refused["code"], "usage_error", "{refused}");
+    assert_eq!(
+        refused["error"], "group close summary must be UTF-8",
+        "{refused}"
+    );
+    assert!(show_group(&fixture, SESSION_A, "g-1")["closed"].is_null());
+
+    let closed = close_on_stdin(b"Review complete.");
+    assert_eq!(closed.status.code(), Some(0), "{}", text(&closed.stderr));
+    let group = show_group(&fixture, SESSION_A, "g-1");
+    assert!(!group["closed"].is_null());
+    let summary = group["summary"].as_str().unwrap();
+    assert!(summary.contains("Review complete."), "{summary}");
+}
