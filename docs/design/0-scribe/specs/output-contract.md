@@ -1502,15 +1502,16 @@ present non-string `codex_home` or `antigravity_home` is refused the same way,
 naming the setting, rather than reading as unset; absent or empty still
 disables that provider. `scribe.session-pass-failover` is the exception: it is
 a pure decision that reads no store and no home directory, so it checks none
-of the three settings. It still runs the provider-binding check that every
+of the four settings (`root`, `codex_home`, `antigravity_home` or
+`transcripts`). It still runs the provider-binding check that every
 tool runs (`session_provider_only` and the provider-bound crew settings, via
 `ProviderBinding::from_config`), so those refusals are `not_configured` on it
 too.
-`transcripts`, Claude
-Code's projects directory, must be absolute for the session-pass and
-session-catalog-begin tools unless
+`transcripts`, Claude Code's projects directory, must be absolute for
+`scribe.session-pass-prepare`, `scribe.session-pass-apply`,
+`scribe.session-pass-fail` and `scribe.session-catalog-begin` unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
-A present non-string `transcripts` is refused the same way for those tools,
+A present non-string `transcripts` is refused the same way for those four tools,
 naming the setting, rather than reading as empty and falling back to
 `codex_home` or `antigravity_home`.
 A Codex-only
