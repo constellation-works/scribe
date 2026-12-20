@@ -80,7 +80,7 @@ fn parses_only_explicit_requests_and_planner_text() {
 }
 
 #[test]
-fn reply_lookup_uses_the_previous_retained_message_after_a_blank_planner_response() {
+fn parse_keeps_the_earlier_planner_text_and_drops_a_blank_response() {
     let bytes = jsonl(&[
         row(
             1,
@@ -106,9 +106,7 @@ fn reply_lookup_uses_the_previous_retained_message_after_a_blank_planner_respons
             .collect::<Vec<_>>(),
         ["antigravity-1", "antigravity-2", "antigravity-4"]
     );
-    let reply = transcript::reply_before(&messages, "antigravity-4").unwrap();
-    assert_eq!(reply.uuid, "antigravity-2");
-    assert_eq!(reply.text(), "The earlier response.");
+    assert_eq!(messages[1].text(), "The earlier response.");
 }
 
 #[test]

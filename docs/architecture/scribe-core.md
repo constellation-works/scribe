@@ -139,7 +139,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 ### Test support
 
-The `test-support` feature enables `scribe-store`'s `test-support`, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`app::session::exec_unaudited`, `app::hook::exec_unaudited`, `app::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
+The `test-support` feature enables `scribe-store`'s and `scribe-tools`'s `test-support`, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`app::session::exec_unaudited`, `app::hook::exec_unaudited`, `app::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
 
 ## Entry points
 
