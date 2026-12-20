@@ -1497,7 +1497,10 @@ is `not_configured`. A non-empty `codex_home` must be absolute, or the call is
 `not_configured`, and every tool checks it the same way. A non-empty
 `antigravity_home` must be an absolute existing directory this process can
 read and must not be a symbolic link, or the call is `not_configured`; every
-tool checks it the same way. `transcripts`, Claude
+tool checks it the same way. A present non-string `codex_home` or
+`antigravity_home` is refused the same way, naming the setting, rather than
+reading as unset; absent or empty still disables that provider.
+`transcripts`, Claude
 Code's projects directory, must be absolute for the session-pass and
 session-catalog-begin tools unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.

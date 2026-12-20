@@ -724,14 +724,18 @@ fn antigravity_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
 }
 
 /// The absolute path `key` names, or `None` when it is absent or empty.
+/// A present non-string value is refused like an invalid string: it must
+/// not read as unset and silently disable the provider it names.
 fn optional_root(config: &Value, key: &str, help: &str) -> Result<Option<PathBuf>, PluginReply> {
-    match config
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-    {
-        Some(_) => Ok(Some(setting_path(config, key, "", help)?)),
+    match config.get(key) {
         None => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(_)) => Ok(Some(setting_path(config, key, "", help)?)),
+        Some(_) => Err(failure(
+            "not_configured",
+            format!("set [plugins.scribe] {key} to {help}"),
+            false,
+        )),
     }
 }
 

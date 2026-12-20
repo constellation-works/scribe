@@ -342,6 +342,35 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
 }
 
 #[test]
+fn a_non_string_provider_home_is_refused_instead_of_silently_disabled() {
+    let setup = Setup::new();
+    let valid = json!({
+        "root": setup.fx.root(),
+        "transcripts": setup.fx.home().join(".claude/projects"),
+    });
+    // A present but non-string home must not read as unset: with a valid
+    // store and Claude path the call is refused, naming the setting.
+    for key in ["antigravity_home", "codex_home"] {
+        for bad in [json!(true), json!(42), json!(null), json!(["/x"])] {
+            let mut config = valid.clone();
+            config[key] = bad.clone();
+            let reply = setup.reply("scribe.session-pass-prepare", json!({}), config);
+            assert_eq!(error_code(&reply), "not_configured", "{key}={bad}: {reply}");
+            assert_eq!(reply["error"]["retryable"], false, "{key}={bad}: {reply}");
+            let message = reply["error"]["message"].as_str().unwrap();
+            assert!(message.contains(key), "{key}={bad}: {message}");
+        }
+    }
+    // Omitting the setting, or setting it empty, still disables discovery.
+    let mut empty = valid.clone();
+    empty["antigravity_home"] = json!("");
+    for config in [valid, empty] {
+        let reply = setup.reply("scribe.session-pass-prepare", json!({}), config);
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
+}
+
+#[test]
 fn memory_refresh_prepares_under_the_provider_binding() {
     // The binding gates session distillation only (ORB-39042): under each
     // shipped package's defaults, which turn it on, memory refresh prepares
