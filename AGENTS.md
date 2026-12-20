@@ -8,6 +8,7 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - Update the docs a change makes stale in the same PR as the change; stale docs are a review blocker.
 - Edit this file only when a rule, command, or pointer changes; put feature descriptions in the owning design docs.
 - Do not edit `CHANGELOG.md` during task work; the authorized release-preparation process compiles it ([`RELEASING.md`](RELEASING.md)).
+- Never commit secrets: not in code, docs, records, commit messages or filenames.
 
 ## Branching
 
