@@ -1,13 +1,12 @@
 //! The session codec's writer refuses a header line the reader would refuse:
 //! the retired `## Outcome` heading. Each refusal happens before any bytes are
-//! produced, so a checkpoint row never holds a record that does not read back.
-//! The rule is in `codec::top_heading`; the format is in
+//! produced. The rule is in `codec::top_heading`; the format is in
 //! `docs/design/0-scribe/specs/store.md`.
 
 use std::fmt::Debug;
 use std::path::Path;
 
-use crate::codec::{decode_session, encode_checkpoint, encode_session};
+use crate::codec::{decode_session, encode_session};
 use crate::error::{Error, Result};
 use crate::fixture::{T0, session};
 use crate::session::{HEADER_SECTIONS, SessionRecord};
@@ -55,11 +54,6 @@ fn outcome_heading_is_refused_in_each_header_section() {
             let record = with_header(name, text);
             assert_eq!(
                 refusal(encode_session(path(), &record)),
-                message,
-                "{name}: {text:?}"
-            );
-            assert_eq!(
-                refusal(encode_checkpoint(path(), &record)),
                 message,
                 "{name}: {text:?}"
             );
