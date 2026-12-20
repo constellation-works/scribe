@@ -11,9 +11,6 @@
 //! 2. stale entries past `review_after` with no stale proposal in any state
 //!    (formerly proposed by `scribe consistency scan`).
 //!
-//! After the entry steps a scan deactivates sessions by age
-//! ([`crate::activity::past_age`]).
-//!
 //! Settling is a `#scribe` instruction in a typed turn and nothing else
 //! (4_decisions.md, "Proposals are settled only by #scribe in a typed
 //! turn"): [`settle`] applies one [`Settle`] to the loaded proposals and
