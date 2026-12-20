@@ -33,6 +33,58 @@ use crate::origin;
 
 pub use crate::marker::slash_command_args;
 
+/// Fallback `Visitor` arms for JSON kinds a loose deserializer ignores.
+///
+/// Each named kind is consumed and replaced with `$fallback`. A sequence or a
+/// map is drained through [`IgnoredAny`] so later fields on the line still
+/// parse. A visitor names only kinds it already ignores, so an accepted
+/// `visit_*` stays the method written on that impl. `$de` is the impl's
+/// lifetime: a lifetime written in this macro would not be that one.
+macro_rules! ignore_json_values {
+    ($de:lifetime, $fallback:expr, $($kind:ident),+ $(,)?) => {
+        $(ignore_json_values!(@arm $de, $kind, $fallback);)+
+    };
+    (@arm $de:lifetime, bool, $fallback:expr) => {
+        fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, i64, $fallback:expr) => {
+        fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, u64, $fallback:expr) => {
+        fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, f64, $fallback:expr) => {
+        fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, borrowed_str, $fallback:expr) => {
+        fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, str, $fallback:expr) => {
+        fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, string, $fallback:expr) => {
+        fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, none, $fallback:expr) => {
+        fn visit_none<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, unit, $fallback:expr) => {
+        fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, seq, $fallback:expr) => {
+        fn visit_seq<A: SeqAccess<$de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+    (@arm $de:lifetime, map, $fallback:expr) => {
+        fn visit_map<A: MapAccess<$de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+}
+
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
 
@@ -225,32 +277,7 @@ where
             fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
                 Ok(MaybeStr(Some(Cow::Owned(value))))
             }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
+            ignore_json_values!('de, MaybeStr(None), bool, i64, u64, f64, none, unit, seq, map);
         }
         deserializer.deserialize_any(MaybeStrVisitor(std::marker::PhantomData))
     }
@@ -274,38 +301,11 @@ impl<'de> Deserialize<'de> for LooseBool {
             fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
                 Ok(LooseBool(value))
             }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
+            ignore_json_values!(
+                'de,
+                LooseBool(false),
+                i64, u64, f64, borrowed_str, str, string, none, unit, seq, map,
+            );
         }
         deserializer.deserialize_any(LooseBoolVisitor)
     }
@@ -365,37 +365,11 @@ where
                 }
                 Ok(RawMessage { content })
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawMessage { content: None })
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
+            ignore_json_values!(
+                'de,
+                RawMessage { content: None },
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawMessageVisitor(std::marker::PhantomData))
     }
@@ -440,28 +414,7 @@ where
                 }
                 Ok(RawContent::Blocks(blocks))
             }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(RawContent::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
+            ignore_json_values!('de, RawContent::Other, map, bool, i64, u64, f64, none, unit);
         }
         deserializer.deserialize_any(RawContentVisitor(std::marker::PhantomData))
     }
@@ -508,37 +461,11 @@ where
                     (None, _) => Ok(RawBlock::Other),
                 }
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawBlock::Other)
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
+            ignore_json_values!(
+                'de,
+                RawBlock::Other,
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawBlockVisitor(std::marker::PhantomData))
     }
