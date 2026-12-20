@@ -17,6 +17,17 @@ use crate::support::command::Exit::Code;
 use subject::install;
 use support::{Fixture, text};
 
+const RECORD_CHILD: &str = "SCRIBE_INIT_RECORD_CHILD";
+
+const RECORD_SKILL: &str = "skill\n";
+
+#[derive(Debug, serde::Deserialize)]
+struct RecordReport {
+    recorded: bool,
+    changed: bool,
+    target: std::path::PathBuf,
+}
+
 #[test]
 fn bundled_skills_use_generic_user_references() {
     let skill_files = [
@@ -304,4 +315,254 @@ fn init_refuses_symlinked_targets_with_trailing_separators() {
             "{spelling} wrote into the symlink destination"
         );
     }
+}
+
+/// Two inits of one provider, project and store both pass the missing-row
+/// check. The project lock is already released there, and the test holds both
+/// at the insert boundary until each has arrived, so the overlap is the lock
+/// gap rather than a timed race. Only the insert that lands reports
+/// `recorded` and admits the write.
+#[test]
+fn overlapping_inits_report_recorded_once() {
+    if std::env::var_os(RECORD_CHILD).is_some() {
+        record_child();
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let path = fixture.fake_program("codex", "#!/bin/sh\nexit 0\n");
+    let project = fixture.elsewhere("project");
+    fixture.create_private_dir_all(&project);
+    let root = fixture.root();
+    fixture.create_private_dir_all(&root);
+    let gate = fixture.elsewhere("gate");
+    fixture.create_private_dir_all(&gate.join("arrived"));
+
+    let scaffold_path = fixture.elsewhere("scaffold.json");
+    let scaffold =
+        support::ChildGuard::new(spawn_record(&root, &project, &path, &scaffold_path, None));
+    let scaffold_out = scaffold.finish();
+    assert!(
+        scaffold_out.status.success(),
+        "scaffold init failed: {}",
+        text(&scaffold_out.stderr)
+    );
+    let scaffold = read_record(&scaffold_path);
+    assert!(
+        scaffold.changed && scaffold.recorded,
+        "scaffold must write the files and the row before the overlap"
+    );
+    support::sql(&root, "DELETE FROM init_targets");
+    assert!(
+        init_rows(&root).is_empty(),
+        "the overlap starts with the receipt written and the row absent"
+    );
+    let successes_before = init_outcomes(&root, "success");
+    let failures_before = init_outcomes(&root, "failure");
+    assert_eq!(
+        successes_before, 1,
+        "the scaffold declares one init write outcome"
+    );
+
+    let first_path = fixture.elsewhere("first.json");
+    let second_path = fixture.elsewhere("second.json");
+    let mut children = [
+        support::ChildGuard::new(spawn_record(
+            &root,
+            &project,
+            &path,
+            &first_path,
+            Some(&gate),
+        )),
+        support::ChildGuard::new(spawn_record(
+            &root,
+            &project,
+            &path,
+            &second_path,
+            Some(&gate),
+        )),
+    ];
+    wait_for_both(&mut children, &gate.join("arrived"));
+    std::fs::write(gate.join("release"), b"1").unwrap();
+    for child in children {
+        let out = child.finish();
+        assert!(
+            out.status.success(),
+            "overlapping init failed: {}",
+            text(&out.stderr)
+        );
+    }
+
+    let reports = [read_record(&first_path), read_record(&second_path)];
+    let recorded: Vec<_> = reports.iter().filter(|report| report.recorded).collect();
+    assert_eq!(
+        recorded.len(),
+        1,
+        "only the init whose insert landed reports recorded: {reports:?}"
+    );
+    assert!(
+        reports.iter().all(|report| !report.changed),
+        "the overlap changes no file: {reports:?}"
+    );
+    assert_eq!(reports[0].target, reports[1].target);
+    assert_eq!(reports[0].target, scaffold.target);
+
+    let rows = init_rows(&root);
+    assert_eq!(rows.len(), 1, "one committed init_targets row: {rows:?}");
+    assert_eq!(rows[0].0, "codex");
+    assert_eq!(
+        rows[0].1,
+        reports[0].target.as_os_str().as_encoded_bytes(),
+        "the committed target is the path the recorded init reported"
+    );
+    assert_eq!(
+        init_outcomes(&root, "success"),
+        successes_before + 1,
+        "the landing insert emits one new init write outcome"
+    );
+    assert_eq!(
+        init_outcomes(&root, "failure"),
+        failures_before,
+        "the init that lost the insert emits no failure outcome"
+    );
+
+    let repeat_path = fixture.elsewhere("repeat.json");
+    let repeat = support::ChildGuard::new(spawn_record(&root, &project, &path, &repeat_path, None));
+    let repeat_out = repeat.finish();
+    assert!(
+        repeat_out.status.success(),
+        "repeat init failed: {}",
+        text(&repeat_out.stderr)
+    );
+    let repeat = read_record(&repeat_path);
+    assert!(
+        !repeat.recorded && !repeat.changed,
+        "a later init neither records again nor writes: {repeat:?}"
+    );
+    assert_eq!(init_rows(&root).len(), 1);
+    assert_eq!(init_outcomes(&root, "success"), successes_before + 1);
+}
+
+fn record_child() {
+    let root = std::path::PathBuf::from(std::env::var_os("SCRIBE_INIT_RECORD_ROOT").unwrap());
+    let target = std::path::PathBuf::from(std::env::var_os("SCRIBE_INIT_RECORD_TARGET").unwrap());
+    let report_path =
+        std::path::PathBuf::from(std::env::var_os("SCRIBE_INIT_RECORD_REPORT").unwrap());
+    if let Some(gate) = std::env::var_os("SCRIBE_INIT_RECORD_GATE") {
+        let gate = std::path::PathBuf::from(gate);
+        scribe_core::app::init::set_record_boundary(Some(std::sync::Arc::new(move || {
+            wait_at_record_boundary(&gate);
+        })));
+    }
+    let ctx = scribe_core::composition::Context::at(root, None)
+        .with_provider(scribe_core::Provider::Codex);
+    let outcome = scribe_core::app::init::exec(
+        &ctx,
+        scribe_core::app::init::Command::Init {
+            target: &target,
+            provider: scribe_core::Provider::Codex,
+            skill: RECORD_SKILL,
+            skill_files: &[],
+        },
+    )
+    .unwrap_or_else(|error| panic!("init failed: {error}"));
+    let scribe_core::app::init::Outcome::Initialized(report) = outcome;
+    let body = json!({
+        "recorded": report.recorded,
+        "changed": report.changed,
+        "target": report.target,
+    });
+    std::fs::write(&report_path, serde_json::to_vec(&body).unwrap()).unwrap();
+}
+
+fn wait_at_record_boundary(gate: &std::path::Path) {
+    let arrived = gate.join("arrived").join(std::process::id().to_string());
+    std::fs::write(&arrived, b"1").expect("mark arrival at the insert boundary");
+    let release = gate.join("release");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !release.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the insert boundary was not released"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+fn spawn_record(
+    root: &std::path::Path,
+    target: &std::path::Path,
+    path: &std::ffi::OsStr,
+    report: &std::path::Path,
+    gate: Option<&std::path::Path>,
+) -> std::process::Child {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "overlapping_inits_report_recorded_once",
+            "--nocapture",
+            "--test-threads",
+            "1",
+        ])
+        .env(RECORD_CHILD, "1")
+        .env("SCRIBE_INIT_RECORD_ROOT", root)
+        .env("SCRIBE_INIT_RECORD_TARGET", target)
+        .env("SCRIBE_INIT_RECORD_REPORT", report)
+        .env("PATH", path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    if let Some(gate) = gate {
+        command.env("SCRIBE_INIT_RECORD_GATE", gate);
+    }
+    command.spawn().expect("spawn init child")
+}
+
+fn wait_for_both(children: &mut [support::ChildGuard], arrived: &std::path::Path) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        for child in children.iter_mut() {
+            if let Some(status) = child.child().try_wait().expect("poll init child") {
+                let mut err = String::new();
+                if let Some(pipe) = child.child().stderr.as_mut() {
+                    use std::io::Read;
+                    let _ = pipe.read_to_string(&mut err);
+                }
+                panic!("init child exited {status} before the insert boundary: {err}");
+            }
+        }
+        let waiting = std::fs::read_dir(arrived).expect("read arrivals").count();
+        if waiting >= 2 {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out with {waiting} init calls at the insert boundary"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+fn read_record(path: &std::path::Path) -> RecordReport {
+    let bytes = std::fs::read(path).expect("read init report");
+    serde_json::from_slice(&bytes).expect("init report JSON")
+}
+
+fn init_rows(root: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let conn = rusqlite::Connection::open(root.join("scribe.db")).expect("open scribe.db");
+    let mut statement = conn
+        .prepare("SELECT provider, target FROM init_targets")
+        .expect("prepare init_targets");
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get::<_, Vec<u8>>(1)?)))
+        .expect("query init_targets")
+        .map(|row| row.expect("init target row"))
+        .collect()
+}
+
+fn init_outcomes(root: &std::path::Path, status: &str) -> usize {
+    support::audit_lines(root)
+        .iter()
+        .filter(|line| line["command"] == "init" && line["status"] == status)
+        .count()
 }
