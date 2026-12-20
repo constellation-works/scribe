@@ -1491,16 +1491,28 @@ the prepared refresh payload plus `crew` for
 "correction"}` for `scribe.memory-refresh-apply`. A failure is `{"ok": false, "error": {"code",
 "message", "retryable"}}`.
 
-**Configuration.** For every tool, `root` must be an absolute store path. A
-`root` that is missing, empty, relative or the manifest's `/var/tmp` default
-is `not_configured`. A non-empty `codex_home` must be absolute, or the call is
-`not_configured`, and every tool checks it the same way. A non-empty
+**Configuration.** Every tool except `scribe.session-pass-failover` checks
+`root`: it must be an absolute store path. A `root` that is missing, empty,
+relative or the manifest's `/var/tmp` default is `not_configured`. Each such
+tool also checks `codex_home` and `antigravity_home`. A non-empty `codex_home`
+must be absolute, or the call is `not_configured`. A non-empty
 `antigravity_home` must be an absolute existing directory this process can
-read and must not be a symbolic link, or the call is `not_configured`; every
-tool checks it the same way. `transcripts`, Claude
+read and must not be a symbolic link, or the call is `not_configured`. A
+present non-string `codex_home` or `antigravity_home` is refused the same way,
+naming the setting, rather than reading as unset; absent or empty still
+disables that provider. `scribe.session-pass-failover` is the exception: it is
+a pure decision that reads no store and no home directory, so it checks none
+of the three settings. It still runs the provider-binding check that every
+tool runs (`session_provider_only` and the provider-bound crew settings, via
+`ProviderBinding::from_config`), so those refusals are `not_configured` on it
+too.
+`transcripts`, Claude
 Code's projects directory, must be absolute for the session-pass and
 session-catalog-begin tools unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
+A present non-string `transcripts` is refused the same way for those tools,
+naming the setting, rather than reading as empty and falling back to
+`codex_home` or `antigravity_home`.
 A Codex-only
 configuration runs the pass and catalog-begin steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
@@ -1513,7 +1525,8 @@ reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.
 `scribe.memory-refresh-prepare` and `scribe.memory-refresh-apply` read no
 transcripts and do not check `transcripts`. They still reject a non-empty `codex_home` or
-`antigravity_home` that fails the checks above. The Codex-enabled package
+`antigravity_home` that fails the checks above, and a present non-string one,
+naming the setting. The Codex-enabled package
 (`plugin/orbit-codex/.orbit-plugin/`)
 also describes `codex_home` as required in its own schema; `antigravity_home`
 stays optional with an empty default in both packages. These rules hold for

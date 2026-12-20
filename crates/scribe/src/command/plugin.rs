@@ -440,11 +440,14 @@ fn routine_context(config: &Value, transcripts: Transcripts) -> Result<Context, 
     let root = store_root(config)?;
     let codex_home = codex_home(config)?;
     let antigravity_home = antigravity_home(config)?;
-    let transcripts_empty = config
-        .get("transcripts")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .is_empty();
+    // Only an absent or empty-string `transcripts` may fall back to another
+    // provider: a present non-string value is refused (by `transcripts_dir`
+    // below), not read as empty.
+    let transcripts_empty = match config.get("transcripts") {
+        None => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(_) => false,
+    };
     let (transcripts, only) = match transcripts {
         Transcripts::None => (None, None),
         Transcripts::CodexFallback => match transcripts_dir(config) {
@@ -724,14 +727,18 @@ fn antigravity_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
 }
 
 /// The absolute path `key` names, or `None` when it is absent or empty.
+/// A present non-string value is refused like an invalid string: it must
+/// not read as unset and silently disable the provider it names.
 fn optional_root(config: &Value, key: &str, help: &str) -> Result<Option<PathBuf>, PluginReply> {
-    match config
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-    {
-        Some(_) => Ok(Some(setting_path(config, key, "", help)?)),
+    match config.get(key) {
         None => Ok(None),
+        Some(Value::String(text)) if text.is_empty() => Ok(None),
+        Some(Value::String(_)) => Ok(Some(setting_path(config, key, "", help)?)),
+        Some(_) => Err(failure(
+            "not_configured",
+            format!("set [plugins.scribe] {key} to {help}"),
+            false,
+        )),
     }
 }
 
@@ -1018,6 +1025,24 @@ mod tests {
         assert!(routine_context(&no_codex, Transcripts::CodexFallback).is_err());
         let relative = json!({"root": root, "codex_home": codex, "transcripts": "rel"});
         assert!(routine_context(&relative, Transcripts::CodexFallback).is_err());
+        // A present non-string `transcripts` is not empty: it is refused
+        // naming the setting, never a fallback to Codex.
+        for bad in [
+            json!(true),
+            json!(42),
+            json!(null),
+            json!(["/abs/claude/projects"]),
+        ] {
+            let config = json!({"root": root, "codex_home": codex, "transcripts": bad});
+            let Err(PluginReply::Error(error)) =
+                routine_context(&config, Transcripts::CodexFallback)
+            else {
+                panic!("a non-string transcripts is refused with an error reply");
+            };
+            assert_eq!(error.code, "not_configured");
+            assert!(!error.retryable);
+            assert!(error.message.contains("transcripts"), "{}", error.message);
+        }
         let set = json!({"root": root, "transcripts": dir});
         let routine = routine_context(&set, Transcripts::CodexFallback).unwrap();
         assert_eq!(routine.provider(), scribe_core::Provider::ClaudeCode);

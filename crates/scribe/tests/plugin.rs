@@ -342,6 +342,110 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
 }
 
 #[test]
+fn a_non_string_provider_home_is_refused_instead_of_silently_disabled() {
+    let setup = Setup::new();
+    let valid = json!({
+        "root": setup.fx.root(),
+        "transcripts": setup.fx.home().join(".claude/projects"),
+    });
+    // A present but non-string home must not read as unset: with a valid
+    // store and Claude path the call is refused, naming the setting.
+    for key in ["antigravity_home", "codex_home"] {
+        for bad in [json!(true), json!(42), json!(null), json!(["/x"])] {
+            let mut config = valid.clone();
+            config[key] = bad.clone();
+            let reply = setup.reply("scribe.session-pass-prepare", json!({}), config);
+            assert_eq!(error_code(&reply), "not_configured", "{key}={bad}: {reply}");
+            assert_eq!(reply["error"]["retryable"], false, "{key}={bad}: {reply}");
+            let message = reply["error"]["message"].as_str().unwrap();
+            assert!(message.contains(key), "{key}={bad}: {message}");
+        }
+    }
+    // Omitting the setting, or setting it empty, still disables discovery.
+    let mut empty = valid.clone();
+    empty["antigravity_home"] = json!("");
+    for config in [valid, empty] {
+        let reply = setup.reply("scribe.session-pass-prepare", json!({}), config);
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
+}
+
+#[test]
+fn a_non_string_transcripts_is_refused_instead_of_falling_back_to_another_provider() {
+    let setup = Setup::new();
+    let id = "c0ffee00-2222-4333-8444-555555555555";
+    let agy_home = setup.fx.home().join(".gemini/antigravity-cli");
+    setup.fx.create_private_dir_all(&agy_home);
+    let homes = [
+        json!({"codex_home": setup.fx.home().join(".codex")}),
+        json!({"antigravity_home": agy_home}),
+    ];
+    // A present but non-string transcripts must not read as empty: with a
+    // valid store and another provider configured the call is refused,
+    // naming the setting, for both session tools that check it.
+    let tools: [(&str, serde_json::Value); 2] = [
+        ("scribe.session-pass-prepare", json!({})),
+        (
+            "scribe.session-catalog-begin",
+            json!({"session": id, "author": "opus"}),
+        ),
+    ];
+    for home in &homes {
+        for bad in [
+            json!(true),
+            json!(42),
+            json!(null),
+            json!(["/abs/claude/projects"]),
+        ] {
+            let mut config = json!({"root": setup.fx.root()});
+            config
+                .as_object_mut()
+                .unwrap()
+                .extend(home.as_object().unwrap().clone());
+            config["transcripts"] = bad.clone();
+            for (tool, input) in &tools {
+                let reply = setup.reply(tool, input.clone(), config.clone());
+                assert_eq!(
+                    error_code(&reply),
+                    "not_configured",
+                    "{tool} transcripts={bad} home={home}: {reply}"
+                );
+                assert_eq!(
+                    reply["error"]["retryable"], false,
+                    "{tool} transcripts={bad} home={home}: {reply}"
+                );
+                let message = reply["error"]["message"].as_str().unwrap();
+                assert!(
+                    message.contains("transcripts"),
+                    "{tool} transcripts={bad} home={home}: {message}"
+                );
+            }
+        }
+    }
+    // Omitting transcripts, setting it empty, or giving a valid absolute
+    // path still works: the first two fall back to the other provider.
+    for (key, home) in [
+        ("codex_home", setup.fx.home().join(".codex")),
+        ("antigravity_home", agy_home.clone()),
+    ] {
+        for transcripts in [None, Some(json!(""))] {
+            let mut config = json!({"root": setup.fx.root(), key: home});
+            if let Some(transcripts) = transcripts {
+                config["transcripts"] = transcripts;
+            }
+            let reply = setup.reply("scribe.session-pass-prepare", json!({}), config);
+            assert_eq!(reply["ok"], true, "{key}={home:?}: {reply}");
+        }
+    }
+    let valid = json!({
+        "root": setup.fx.root(),
+        "transcripts": setup.fx.home().join(".claude/projects"),
+    });
+    let reply = setup.reply("scribe.session-pass-prepare", json!({}), valid);
+    assert_eq!(reply["ok"], true, "{reply}");
+}
+
+#[test]
 fn memory_refresh_prepares_under_the_provider_binding() {
     // The binding gates session distillation only (ORB-39042): under each
     // shipped package's defaults, which turn it on, memory refresh prepares
