@@ -1504,6 +1504,9 @@ reading as unset; absent or empty still disables that provider.
 Code's projects directory, must be absolute for the session-pass and
 session-catalog-begin tools unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
+A present non-string `transcripts` is refused the same way for those tools,
+naming the setting, rather than reading as empty and falling back to
+`codex_home` or `antigravity_home`.
 A Codex-only
 configuration runs the pass and catalog-begin steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
