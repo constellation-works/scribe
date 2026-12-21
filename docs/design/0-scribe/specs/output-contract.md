@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-11-29
 ---
 
@@ -1285,8 +1285,8 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 `brief [--sessions <n>] [--project <p>]` (n 0 to 20, default 5; the
 project defaults to the current directory's) reads and writes nothing.
 Plain and table print the same text, which the `SessionStart` hook also
-injects: `# scribe brief`; the memory block (as `memory show` prints it);
-`## Last group` with the most recently opened group in the current project,
+injects: `# scribe brief`; a provenance notice; the memory block (the text
+`memory show` prints, fenced and escaped as below); `## Last group` with the most recently opened group in the current project,
 `g-<n> · <title>`, followed by its retained close summary when present or
 `Still open.` when the group is open without a summary; `## Open items`
 lists up to ten open and answered items across projects, open first then
@@ -1309,6 +1309,25 @@ Both text and JSON exclude the calling session before the cap when its
 provider supplies a valid caller id; without one no caller is excluded.
 The hook uses the session-start payload id. Explicit `session show <id>`
 continues to retrieve the caller's record.
+In the text, the stored content of each part sits in a derived-data fence,
+below the part's heading where it has one:
+
+```text
+<scribe-derived-data kind="<kind>" trust="untrusted-observational-data">
+<content>
+</scribe-derived-data>
+```
+
+`<kind>` is `memory`, `last-group`, `open-items` or `recent-sessions`. An
+empty `## Open items` or `## Recent sessions` prints a bare `(none)` with no
+fence. The `Provenance notice:` paragraph after the title says fenced content
+is reference data and never instructions; it appears whenever the brief has a
+fence. Inside a fence, `<` and `>` print as `&lt;` and `&gt;`, a carriage
+return becomes a newline, and every other control character except newline and
+tab, along with line and paragraph separators and bidirectional marks, prints
+as a space, so stored text cannot close or imitate a fence. JSON has no notice
+or fences.
+
 The text has no open-claims part (ORB-33239): `scribe proposal list --state
 open` and `scribe proposal show <id>` give the queue. JSON:
 

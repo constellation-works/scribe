@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -6836,7 +6836,12 @@ exception; the socket ban and the `std::net` lints stay as they are.
   under it runs no postinstall and reports nothing (npm 12.0.2). After an
   approved reinstall, the retry names the restored package binary by path so
   another installation earlier on `PATH` cannot receive the project update.
-  Paths in printed commands are shell-quoted when they need it. If the executable path exists but cannot be read as a
+  Paths in printed commands are shell-quoted when they need it. A path that
+  contains a control character is never printed inside a command, because
+  portable `sh` quoting cannot show it safely. A project path then becomes
+  `--target .`, run from the project directory; a package or binary path
+  becomes a placeholder; a data directory path is left out and referred to.
+  If the executable path exists but cannot be read as a
   regular file, update reports `npm_binary_unusable` and converges nothing;
   repair or reinstall the package before retrying. Anything
   else, such as `make install`, a copy, or a binary changed since it was
