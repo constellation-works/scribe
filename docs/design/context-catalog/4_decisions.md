@@ -2,11 +2,11 @@
 title: Context catalog — Decisions
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-21
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
 feature: context-catalog
 doc_role: decisions
 type: design
@@ -98,8 +98,38 @@ generations have no replay.
 **Cost:** The stemmed index takes storage and adds work to edits and
 erasure. Rebuilds invalidate earlier continuations.
 
+## Stop at anchors after the held-out comparison
+
+**Recorded:** 2026-12 · [ORB-39982]
+**Principles:** CP-5 over CP-4: a layer that does not beat plain search does not justify the next one.
+
+### Context
+
+The design allowed the anchor layer only if it beat iterative search on
+the held-out set. It found 9 of 14 useful sources against 14 of 14, in
+fewer calls and words. [The measured
+result](./2_design.md#measured-result-2026-12-21) has the figures.
+
+### Decision
+
+Withdraw the interpretation layer. Keep dialogue retention, live
+scheduling and agent instructions as they are, and keep `scribe context`
+out of skills and guides.
+
+**Open:** the owner has not decided whether `scribe context` stays.
+Keeping it preserves a cheap, fully cited lookup that misses some
+sources. Removing it follows the design's own condition and is a
+breaking change. The command does not change until then.
+
+### Consequences
+
+**Cost:** Scribe carries an anchor layer that did not meet its own
+condition until the owner decides. Reopening interpretation needs new
+evidence from a new held-out set.
+
 ## Task References
 
+- [ORB-39982] measures anchors against iterative search on the held-out set.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

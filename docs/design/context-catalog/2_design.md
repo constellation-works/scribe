@@ -2,11 +2,11 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-14
+updated_date: 2026-12-21
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
 feature: context-catalog
 doc_role: design
 type: design
@@ -764,6 +764,38 @@ additional useful histories over arm 4 without losing baseline successes
 or increasing misleading returns. Report the individual cases and
 tradeoffs for review. Agent instructions come after that decision.
 
+### Measured result, 2026-12-21
+
+The anchor condition was not met. [ORB-39982] ran arms 3 and 4 on 12
+frozen synthetic requests at Scribe `e977cef8`, with labels fixed by two
+independent reviewers before the first run. Five of the twelve had been
+seen before the final run.
+
+| Measure | Arm 3, iterative search | Arm 4, anchors |
+| --- | --- | --- |
+| Useful sources in the first three, all 12 | 14 of 14 | 9 of 14 |
+| Useful sources in the first three, 7 unseen | 7 of 7 | 3 of 7 |
+| Calls | 34 | 12 |
+| Returned words | 1,426 | 603 |
+| Misleading returns | 7 | 7 |
+| Invalid citations | 0 of 49 | 0 of 50 |
+| Returns outside the allowed scope | 2 | 0 |
+
+Both out-of-scope returns were group-only turns of the requested project,
+from `search --kind message --project`, which the
+[store spec](../0-scribe/specs/store.md) documents. Neither arm returned
+another project's record or an inactive one. The set is small: one
+inactive record, one group-only record and one reply with missing
+referents.
+
+Gate 0 does not support interpretation either. An authorized count of
+stored history put 6.39% of user turns as self-contained ([ORB-39979]).
+
+The planned next step, the interpretation layer, is therefore withdrawn.
+Anchors had already shipped as `scribe context` when this ran. Whether
+that command stays is an [open owner
+decision](./4_decisions.md#stop-at-anchors-after-the-held-out-comparison).
+
 ## 7. Concerns & Honest Limitations
 
 A perfect index of a partial conversation can still mislead. A model may
@@ -798,6 +830,8 @@ agent could have known.
 
 ## Task References
 
+- [ORB-39982] measures anchors against iterative search on the held-out set.
+- [ORB-39979] measures passage and anchor evidence and the Gate 0 share.
 - [ORB-36612] adds record inspection, discovery and Gate 0 inventory.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
