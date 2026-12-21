@@ -45,20 +45,36 @@ that to the human, and run the step it names (`--version <release> --target <dir
 only if they ask for it.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its
-postinstall), relay and run the recovery it emits, exactly as printed. When
-the package, project and data directory paths are UTF-8, it prints a
+postinstall), relay and run the recovery it emits. When the package, project
+and data directory paths are UTF-8 and hold no control character, it prints a
 package-qualified Node command beginning `env -u SCRIBE_BINARY -u
-SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...`.
+SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...`;
+run that command exactly as printed.
 
-When the data directory path cannot be quoted portably, the command leaves
-`--root` out and asks you to add the `--root` or `SCRIBE_ROOT` given to
-`update`.
+When a path holds a control character, such as a newline, the diagnostic never
+prints that path inside a command. It prints a command with a `<package-dir>`
+placeholder and `--target .`, and a follow-up step with a `<scribe-binary>`
+placeholder. The shell reads `<` and `>` as redirections, so do not run that
+text as printed. Instead:
 
-Preserve the complete command, quoting, and both `env -u` entries. The
-package's shim downloads the binary; a bare `scribe` may be another install.
-The prefix clears these settings for this command only: a nonempty
-`SCRIBE_BINARY` would otherwise run another binary, and
-`SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download.
+1. Replace `<package-dir>` with the package directory the diagnostic names
+   after "upgraded the package at".
+2. Replace `<scribe-binary>` in the follow-up step with the binary path the
+   diagnostic names after "no native binary at".
+3. Quote each substituted path for the shell; name one that holds a control
+   character with the shell's native path handling, such as shell completion.
+4. Change to the original project directory with the shell's native path
+   handling, then run the command and the follow-up step from there, so
+   `--target .` names that project.
+5. When the data directory path holds a control character, the command also
+   leaves out `--root`: add the `--root` or `SCRIBE_ROOT` the human gave
+   `update`.
+
+Preserve the complete command, its quoting and both `env -u` entries, and
+replace only a placeholder. The package's shim downloads the binary; a bare
+`scribe` may be another install. The prefix clears these settings for this
+command only: a nonempty `SCRIBE_BINARY` would otherwise run another binary,
+and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download.
 
 If the package, project or data directory path is not UTF-8, it prints a
 separate native installer recovery, not a Node command.
