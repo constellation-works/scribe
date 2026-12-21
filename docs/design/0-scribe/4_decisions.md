@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -6802,7 +6802,9 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `.scribe-installed.sha256` beside the binary it installs. When that receipt
   matches the running binary, `update` downloads the binary into memory, checks
   it against the verified signed list, stages a `0755` file beside the
-  executable, renames it over, and rewrites the receipt. A binary
+  executable, renames it over, and rewrites the `0644` receipt. Both modes are
+  set explicitly, as `install.sh` sets them, so a restrictive umask cannot
+  narrow an installed binary ([ORB-39144]). A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
   package) is npm's: `update` runs npm and never writes the file, then
   requires the manifest to name the release and the binary's digest to have
