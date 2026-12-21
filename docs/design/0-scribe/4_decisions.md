@@ -7766,6 +7766,11 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   mode, so no prepare is refused while bound and the mixed-source refusal is
   gone. `portrait_crew` stays in the config schema and is ignored, so a
   config written while the job existed still validates.
+- Amended 2026-12-21 ([ORB-40204]): a bound window's request carries linked
+  sessions' titles and summaries only from its own provider's sessions, as its
+  topics and terms already are. This supersedes the consequence above that
+  they may come from another provider's sessions. Cost: a deliberate link to a
+  session of another provider gives a bound window no linked context.
 
 ## Agents follow only user-backed preferences, checked at the read
 

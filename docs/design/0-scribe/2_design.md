@@ -1536,7 +1536,8 @@ from or continues, by typing `/scribe on --from <id> [--type <type>]` or
 on the child's record (`links`), or on its switch's `pending_links` until
 the first pass writes the record; children are derived at read time. A
 linked session's pass reads each linked record's latest title and summary
-as data. The refusals and replies are in
+as data (under `session_provider_only`, only records of its own provider;
+[§8](#8-models)). The refusals and replies are in
 [specs/output-contract.md](./specs/output-contract.md#hook-replies); the
 reasons in
 [4_decisions.md](./4_decisions.md#session-links-are-typed-stored-on-the-child-and-usually-manual).
@@ -2261,9 +2262,9 @@ longer carries the window there. Earlier Orbit releases (the plugin admits
 0.40.0 and later) ignore the key and run the crew by name, so the check needs
 Orbit 0.61.0. An older
 `scribe` binary ignores the setting and routes by the unbound crew settings:
-upgrade the binary before the plugin. A window's request still carries the
-titles and summaries of linked sessions, which are model-derived and may come
-from another provider's sessions; no other session's transcript text,
+upgrade the binary before the plugin. A window's request carries the titles
+and summaries of linked sessions only from the window's own provider
+(ORB-40204); they are model-derived. No other session's transcript text,
 recorded statement, topic, term or `now` title is sent. `false` restores the
 unbound routing below.
 

@@ -1508,6 +1508,77 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
 }
 
 #[test]
+fn a_bound_window_lists_no_linked_session_of_another_provider() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    // The Claude Code record a Codex window linked to it would carry to the
+    // Codex crew.
+    const TITLE: &str = "Claude Code widget plan";
+    const SUMMARY: &str = "The user settled widget storage in Claude Code.";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    claude_said(&fixture, CLAUDE, "Decision 1: keep widget-0 compact.");
+    let config = bound(&fixture);
+    job(
+        &fixture,
+        &config,
+        json!({"sessions": [CLAUDE]}),
+        |crew, request| {
+            assert_eq!(crew, "haiku");
+            let mut answer = reference(request);
+            answer["title"] = json!(TITLE);
+            answer["summary"] = json!(SUMMARY);
+            Reply::Answer(answer, 4_000)
+        },
+    );
+    // The Codex session links to the Claude Code session in its first turn.
+    let mut codex = Codex::new(&fixture);
+    codex.rows[0]["payload"]["cwd"] = json!("/synthetic");
+    codex.typed("s-on", "t", &format!("/scribe on --from {CLAUDE}"));
+    codex.typed("s-u00", "t", "Keep widget-0 storage on one disk.");
+    codex.reply("s-a00", "Noted.");
+    codex.write();
+    let mut payload = codex.payload("Stop", "t", "");
+    payload["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(payload.to_string().as_bytes()),
+    );
+    let window = |config: &Value| {
+        let prepare = tool(
+            &fixture,
+            config,
+            "session-pass-prepare",
+            json!({"sessions": [ID]}),
+        );
+        assert_eq!(prepare["needs_model"], true, "{prepare}");
+        prepare["window_request"].clone()
+    };
+    // Unbound, the Codex window carries the linked record's title and summary;
+    // bound, neither reaches the Codex crew.
+    let mut unbound = config.clone();
+    unbound["session_provider_only"] = json!(false);
+    let request = window(&unbound);
+    assert_eq!(request["linked"][0]["session"], CLAUDE, "{request}");
+    assert_eq!(request["linked"][0]["title"], TITLE, "{request}");
+    assert_eq!(request["linked"][0]["summary"], SUMMARY, "{request}");
+    let request = window(&config);
+    assert!(!request.to_string().contains(TITLE), "{request}");
+    assert!(!request.to_string().contains(SUMMARY), "{request}");
+    // The pass the bound crew answers: its model requests leave both out.
+    job(
+        &fixture,
+        &config,
+        json!({"sessions": [ID]}),
+        |crew, request| {
+            assert_eq!(crew, "luna");
+            assert!(!request.to_string().contains(TITLE), "{request}");
+            assert!(!request.to_string().contains(SUMMARY), "{request}");
+            Reply::Answer(reference(request), 4_000)
+        },
+    );
+}
+
+#[test]
 fn a_provider_without_a_crew_waits_without_holding_back_the_others() {
     const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     let fixture = Fixture::new();

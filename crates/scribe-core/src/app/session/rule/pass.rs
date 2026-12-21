@@ -46,7 +46,7 @@ use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::app::proposal::candidate;
-use crate::{Label, Project};
+use crate::{Label, Project, Provider};
 use crate::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
 };
@@ -123,14 +123,21 @@ pub struct RequestInput<'a> {
 
 /// The latest records of the sessions `links` point at, as pass context,
 /// in link order; a link whose session has no record in `records` is left
-/// out.
+/// out. When `provider` is `Some`, a record another provider wrote is left
+/// out too, so a bound window never carries its title or summary.
 #[must_use]
-pub fn linked_context(links: &[SessionLink], records: &[SessionRecord]) -> Vec<LinkedRecord> {
+pub fn linked_context(
+    links: &[SessionLink],
+    records: &[SessionRecord],
+    provider: Option<Provider>,
+) -> Vec<LinkedRecord> {
     links
         .iter()
         .filter_map(|link| {
             let record = records.iter().find(|record| record.id == link.session)?;
-            Some(LinkedRecord {
+            let kept =
+                provider.is_none_or(|provider| record.provider.as_str() == provider.as_str());
+            kept.then(|| LinkedRecord {
                 kind: link.kind,
                 session: record.id.to_string(),
                 title: record.title.clone(),

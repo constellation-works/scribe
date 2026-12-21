@@ -1750,7 +1750,9 @@ true:
 - The pass basis carries `provider_bound: true` (sealed); the window's
   `candidate_exclusions` and `write_exclusions` hold only entries and
   candidates recorded through the window's provider, plus `cli` entries whose
-  `session:` references all name sessions of that provider. Its `topics` and
+  `session:` references all name sessions of that provider. Its `linked`
+  titles and summaries come only from linked sessions of that provider
+  (ORB-40204). Its `topics` and
   `terms` come only from that provider's session records, and `memory_now`
   lists only open items whose every source session is that provider's (an
   item whose sources span providers is in neither provider's list).

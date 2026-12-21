@@ -267,9 +267,9 @@ struct Job<'a, E> {
     catalog_project: Option<Project>,
     /// Bound to the transcript's provider: the capture exclusions keep only
     /// entries and candidates recorded through this session's provider (and
-    /// CLI entries naming only its sessions), and the reused topics, terms
-    /// and open `now` items only its sessions', so no other provider's
-    /// words reach this window's model.
+    /// CLI entries naming only its sessions), and the reused topics, terms,
+    /// linked sessions' titles and summaries and open `now` items only its
+    /// sessions', so no other provider's words reach this window's model.
     provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
@@ -324,6 +324,7 @@ impl<E: PortError> Job<'_, E> {
         let last = end == conversation.len();
         let final_pass = self.is_final() && prepared_end.map_or(last, |(_, was_last)| was_last);
         // The linked sessions' latest records, read once: context only.
+        // Bound, only this provider's records, as the vocabulary below.
         let mut links = previous
             .map(|record| record.links.clone())
             .unwrap_or_default();
@@ -332,7 +333,11 @@ impl<E: PortError> Job<'_, E> {
                 links.push(link.clone());
             }
         }
-        let linked = pass::linked_context(&links, known.records);
+        let linked = pass::linked_context(
+            &links,
+            known.records,
+            self.provider_bound.then_some(self.provider),
+        );
         // Bound, the reused topics and terms come only from this provider's
         // records: terms are the user's own phrases.
         let (mut topics, mut terms) =

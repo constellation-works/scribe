@@ -108,8 +108,9 @@ the open `now` memory items it lists only from items whose every source
 session is that provider's, so an item two providers' sessions share is
 listed in neither's window. Forgetting a session removes every memory item it
 is a source of, shared or not, so none of its words stay behind. Linked
-sessions' titles and summaries are still sent. The automatic pass skips sessions whose provider
-has no crew until one is set; a named session or catalog of that provider, a
+sessions' titles and summaries are sent only when they are of the same
+provider. The automatic pass skips sessions whose provider has no crew until
+one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The
 switch does not affect memory refresh, which prepares exactly as it does with
