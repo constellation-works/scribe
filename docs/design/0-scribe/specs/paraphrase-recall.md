@@ -9,7 +9,7 @@ summary: "Proposed explicit, confined model ranking for Scribe search, with loca
 
 # Spec: Paraphrase recall for `scribe search`
 
-> **Status: Draft.** Daniel approved adding tool-free paraphrase lookup and suggested considering `cw-sandbox`. The [current approval checklist](#approval-checklist) records the remaining decisions. [ORB-39978] tracks the design review and [ORB-39977] tracks implementation. The earlier [ORB-38135] draft supplies the lexical evidence and the benchmark.
+> **Status: Draft.** Daniel approved adding tool-free paraphrase lookup and chose local inference first using `cw-sandbox`. The [approval checklist](#approval-checklist) records that decision and the proposed implementation limits. [ORB-39978] tracks the design review and [ORB-39977] tracks implementation. The earlier [ORB-38135] draft supplies the lexical evidence and the benchmark.
 
 - [Tool-free model lookup](#tool-free-model-lookup)
 - [Approval checklist](#approval-checklist)
@@ -22,18 +22,18 @@ summary: "Proposed explicit, confined model ranking for Scribe search, with loca
 
 ## Tool-free model lookup
 
-The original option in open-item-71 used a direct hosted API and a cheap model to rank cached active entries, estimated at roughly 340 entries and 85,000 tokens at that point. It also proposed a BM25 shortlist of at most 50 session candidates, local ID and quotation checks, and model-free startup. Daniel’s 2026-12-20 answer approved adding the tool-free lookup and suggested `cw-sandbox`. The chief proposed local isolation in the handoff. The transport still needs an explicit decision.
+The original option in open-item-71 used a direct hosted API and a cheap model to rank cached active entries, estimated at roughly 340 entries and 85,000 tokens at that point. It also proposed a BM25 shortlist of at most 50 session candidates, local ID and quotation checks, and model-free startup. Daniel’s 2026-12-20 answer approved adding the tool-free lookup and suggested `cw-sandbox`. The chief proposed local isolation in the handoff. On 2026-12-21 Daniel selected local inference first using `cw-sandbox`.
 
 ### Approval checklist
 
 | Decision | Options and recommendation |
 | --- | --- |
-| Transport | **Recommend local first.** A confined CPU model keeps queries and excerpts on the machine. It requires an installed runner and model, uses local CPU and memory, and may rank less well or start more slowly. A direct hosted API as proposed in open-item-71 can use a cheap, tool-free model without a local installation. It sends query and excerpts to a provider, requires consent and a provider data-handling decision, and depends on credentials, network availability and per-call charges. Configurable local or hosted transport adds a second boundary, testing matrix and data-routing choice. Defer dual transport until there is evidence it is needed. No automatic transport switch. |
+| Transport | **Decided: local inference first using `cw-sandbox`.** A confined CPU model keeps queries and excerpts on the machine. It requires an installed runner and model, uses local CPU and memory, and may rank less well or start more slowly. The direct hosted API proposed in open-item-71 could use a cheap, tool-free model without a local installation. It would send query and excerpts to a provider, require consent and a provider data-handling decision, and depend on credentials, network availability and per-call charges. Configurable local or hosted transport would add a second boundary, testing matrix and data-routing decision. The first version has no automatic transport switch. |
 | Invocation | **Recommend explicit `--paraphrase`.** Default interactive search could make paraphrases easier to find, but would incur model calls and latency on ordinary queries. Keep startup, brief, hooks and plugin readers model-free under either choice. |
-| Cost and latency | **Recommend cold end-to-end p50 ≤ 2 s, p95 ≤ 5 s, with a 6 s deadline** on the reference Mac and Linux hosts. Local inference may consume up to 4 GiB peak RSS and have zero provider fees. If hosted transport is chosen, cap estimated charges at US$0.01 per call under the approved rate and abort before sending if the request exceeds it. Calibration may tighten these ceilings. A candidate that misses any approved ceiling fails. |
+| Cost and latency | **Recommend cold end-to-end p50 ≤ 2 s, p95 ≤ 5 s, with a 6 s deadline** on the reference Mac and Linux hosts. Local inference may consume up to 4 GiB peak RSS and incurs zero provider fees. Calibration may tighten these ceilings. A candidate that misses any approved ceiling fails. A later hosted proposal would need an explicit per-call spending ceiling and enforced pre-send cost check. |
 | Model ownership | **Recommend operator-managed installation.** The operator or a designated administrator installs the runner and weights out of band and controls the pins. Scribe opens the installed model on demand and never downloads one. A Scribe-managed installer would add a supply-chain and update surface that needs separate review. |
 
-These are the decisions for the tool-free path. The current design delivery uses synthetic inputs, with no live private corpus transfer. The transport choice and any later hosted data policy require their own approval.
+This first delivery uses synthetic inputs. Any later hosted transport requires its own transport and data-handling decisions.
 
 ### Search contract
 
@@ -83,7 +83,7 @@ Require zero leaked or invalid citations, read-only and revocation coverage, det
 
 ### Delivery sequence
 
-1. Approve the checklist and prove the selected transport with synthetic data. For local execution, require native macOS and Linux isolation checks.
+1. Review the checklist and prove the selected local transport with synthetic data, including native macOS and Linux isolation checks.
 2. Build a bounded read-only path with a fake ranker first. Verify scope, byte-exact citations, candidate caps and fallback, then connect the approved model. Run the frozen benchmark and record the decision.
 3. Route the exact runtime revision and test evidence to an independent security advisor before landing. Rollout, deployment and release follow separate operator authorization.
 
