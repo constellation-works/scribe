@@ -4,8 +4,8 @@ summary: Component architecture for the scribe binary crate, covering CLI parsin
 reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-21
+last_validated: 2026-12-21
 ---
 
 # `scribe` (binary)
@@ -47,7 +47,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 | Command | App |
 |---|---|
-| `entry` | `entry` |
+| `entry` | `entry` (`supersede` -> `proposal`) |
 | `group` | `group` |
 | `session` | `session` |
 | `transcript` | `transcript` |
