@@ -19,6 +19,16 @@ summary: "Proposed explicit, confined model ranking for Scribe search, with loca
 - [Evidence before rollout](#evidence-before-rollout)
 - [Delivery sequence](#delivery-sequence)
 - [Earlier embedding proposal and shared benchmark](#earlier-embedding-proposal)
+- [1. Why This Exists](#1-why-this-exists)
+- [2. Recommended Approach](#2-recommended-approach)
+- [3. Alternatives Considered](#3-alternatives-considered)
+- [4. Reconciling with §6's No-Model-Call Rule and Prior Decisions](#4-reconciling-with-6s-no-model-call-rule-and-prior-decisions)
+- [5. Storage in `scribe.db`, Build, Refresh, and Privacy](#5-storage-in-scribedb-build-refresh-and-privacy)
+- [6. Latency Budget](#6-latency-budget)
+- [7. Evaluation Specification](#7-evaluation-specification)
+- [8. Staged Delivery Plan](#8-staged-delivery-plan)
+- [9. Historical Embedding Choices](#9-historical-embedding-choices)
+- [10. Task References](#10-task-references)
 
 ## Tool-free model lookup
 
@@ -90,19 +100,6 @@ Require zero leaked or invalid citations, read-only and revocation coverage, det
 ## Earlier embedding proposal
 
 The remaining sections preserve the embedding alternative and the reproducible evaluation specification. The original draft would fuse BM25 with locally computed, persisted embeddings of entries and session units using weighted Reciprocal Rank Fusion (RRF). Sections 2–6 and 8–9 are historical design material. Section 7 supplies the shared fixture and retrieval metrics. The current checklist supplies the transport, invocation and runtime limits.
-
-**Contents**
-
-- [1. Why This Exists](#1-why-this-exists)
-- [2. Recommended Approach](#2-recommended-approach)
-- [3. Alternatives Considered](#3-alternatives-considered)
-- [4. Reconciling with §6's No-Model-Call Rule and Prior Decisions](#4-reconciling-with-6s-no-model-call-rule-and-prior-decisions)
-- [5. Storage in `scribe.db`, Build, Refresh, and Privacy](#5-storage-in-scribedb-build-refresh-and-privacy)
-- [6. Latency Budget](#6-latency-budget)
-- [7. Evaluation Specification](#7-evaluation-specification)
-- [8. Staged Delivery Plan](#8-staged-delivery-plan)
-- [9. Historical Embedding Choices](#9-historical-embedding-choices)
-- [10. Task References](#10-task-references)
 
 ## 1. Why This Exists
 
