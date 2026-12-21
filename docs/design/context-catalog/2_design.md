@@ -71,8 +71,9 @@ classification must be reversible without rewriting the source.
 | Interpretation | A cataloging job | Subjects, observations and assertions, each cited and tentative until verified | At catalog time only |
 
 A lower layer never waits on a higher one. Reads work with whichever
-layers exist and say which they used. The interpretation layer is an
-experiment until it passes the gates in §6.
+layers exist and say which they used. The interpretation layer is
+withdrawn after the [measured result](#measured-result-2026-12-21) in §6.
+It is not built. The text about it below records the approved design.
 
 ## 2. Make each source addressable
 
@@ -161,9 +162,8 @@ can help locate the exchange but cannot supply a quote or establish
 which option the person chose. Such a line can support an observation
 that something was chosen. It cannot support an assertion or end one.
 
-Measure how common this is before building the interpretation layer (§6,
-gate 0). Consider separately authorized retention of more dialogue only
-after that measurement.
+Gate 0 measured how common this is before any interpretation work (§6).
+Retaining more dialogue still needs its own authorization.
 
 **Gate 0 measurement.** Run `scribe context inventory --json` against
 an authorized store. The dry read reports totals, self-contained counts
@@ -308,6 +308,9 @@ check reports only matches in that window. No state changes follow from
 a mention. Expansion and discovery never write a chosen path.
 
 ### 3.3 Interpret an exchange
+
+Withdrawn and not built. This section keeps the approved design as a
+record; see the [measured result](#measured-result-2026-12-21).
 
 **Read the exchange.** For each changed window, an Orbit activity
 receives only eligible sources, the last unresolved references, a

@@ -27,6 +27,7 @@ The approval adopts the [overview defaults](./1_overview.md#5-approved-choices).
 ## Build the evidence layer first
 
 **Recorded:** 2026-12 · [ORB-36611]
+**Superseded by:** [Stop at anchors after the held-out comparison](#stop-at-anchors-after-the-held-out-comparison) (in part: the interpretation experiment)
 **Principles:** CP-5 over CP-4: measure how much context survives before investing in derived indexing.
 
 ### Context
