@@ -661,14 +661,7 @@ pub(super) fn shell_word(path: &Path) -> Option<String> {
     if text.chars().any(char::is_control) {
         return None;
     }
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
-    if plain {
-        return Some(text.to_owned());
-    }
-    Some(format!("'{}'", text.replace('\'', "'\\''")))
+    Some(scribe_tools::text::shell_word(text))
 }
 
 /// How to install an older `release` the user did not name: an owned binary

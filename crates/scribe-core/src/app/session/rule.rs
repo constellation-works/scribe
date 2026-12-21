@@ -55,18 +55,3 @@ pub fn check_session_field(
     }
     Ok(scribe_store::session::SessionField::Title)
 }
-
-/// `value` as one POSIX shell word, retaining a bare form for shell-safe
-/// input. A command Scribe suggests puts outside text, such as a project
-/// name, through this.
-pub fn shell_word(value: &str) -> String {
-    let plain = !value.is_empty()
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
-    if plain {
-        value.to_owned()
-    } else {
-        format!("'{}'", value.replace('\'', "'\\''"))
-    }
-}

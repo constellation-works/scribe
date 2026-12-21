@@ -49,7 +49,6 @@ pub use pass::{
 pub(crate) use rule::control::{
     Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
-pub(crate) use rule::shell_word;
 pub use show::Shown;
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};

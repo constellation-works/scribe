@@ -30,7 +30,7 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 
 ### Crate-root re-exports
 
-The public surface in `lib.rs` includes `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `repository`. Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item.
+The public surface in `lib.rs` includes `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity`, `repository` and `shell_word` (the `scribe-tools` text primitive, re-exported so the binary never names `scribe-tools` directly). Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item.
 
 `#[cfg(any(test, feature = "test-support"))]` gates the public facades `capture`, `control`, `models` and `text`, the `brief` re-exports `DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and `search`, the `testing` module and the `*Verbs` traits. Dev-dependencies enable `test-support` for the binary's tests and `scribe-core`'s integration tests. The [paraphrase evaluation](../../crates/scribe-core/tests/paraphrase_eval.rs) uses `search::Corpus` and `search::search`.
 

@@ -7,7 +7,8 @@
 //! (`scribe_store::digest`).
 //!
 //! Beside them: the quote check ([`verbatim`]), the claim checks
-//! ([`claim`]) and the trigger phrases ([`trigger`]).
+//! ([`claim`]), the trigger phrases ([`trigger`]) and POSIX shell-word
+//! quoting ([`shell_word`]).
 
 pub mod claim;
 pub mod trigger;
@@ -171,4 +172,20 @@ pub fn sensitive_word(text: &str) -> Option<SensitiveKind> {
 #[must_use]
 pub fn finance_word(text: &str) -> bool {
     FINANCE_WORDS.iter().any(|word| has_phrase(text, word))
+}
+
+/// `value` as one POSIX shell word: bare when it holds only characters a
+/// shell reads as themselves, else single-quoted with each `'` closed,
+/// escaped and reopened. An empty value is quoted, so it stays one word.
+#[must_use]
+pub fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
+    if plain {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
 }
