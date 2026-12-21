@@ -25,9 +25,12 @@ pub use run::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
     ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
-    PrepareInput, Prepared, SessionPassInput, failover, short_reason,
+    PrepareInput, Prepared, SessionPassInput, failover,
 };
 pub(crate) use run::{apply, fail, prepare, settle_only};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use run::short_reason;
 
 /// What the candidate write path changed under the store lock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

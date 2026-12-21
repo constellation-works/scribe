@@ -18,7 +18,7 @@
 //!
 //! No I/O (STD-02 R5).
 
-pub use scribe_tools::voice::{INSTRUCTION_CHARS, USER_NAME_CHARS, UserName, Voice};
+pub use scribe_tools::voice::{INSTRUCTION_CHARS, UserName, Voice};
 
 /// One model use whose instruction text `config.toml` may replace, keyed
 /// by its name under `[instructions]`.

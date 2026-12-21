@@ -4,9 +4,9 @@
 
 use crate::app::entry::ClaudeGroupTurns;
 use crate::app::group::rule::check_capture_turns;
-use crate::repository::CaptureState;
 use crate::store::ClaudeSeen;
 use crate::store::NewMessage;
+use crate::store::repository::CaptureState;
 use crate::{ClaudeCapturePosition, ClaudeGroupCapture, Redactor, Result, SessionId, Store};
 
 pub(super) fn captures_group_turns(store: &Store, session: &SessionId) -> Result<bool> {

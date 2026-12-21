@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-12-18
 ---
 
@@ -69,16 +69,23 @@ scribe  ->  scribe-core  ->  scribe-store
 ([Where each current file goes](#where-each-current-file-goes)).
 
 The binary names only `scribe-core`. The core re-exports the record shapes
-it returns at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …),
-and keeps the moved modules the binary names at the paths they had in it
-(`scribe_core::handoff`, `scribe_core::memory`, …). Rendering needs no
-second dependency. The core's production public surface is what the binary
-names (ORB-38705). Each app's `rule` module is crate-private.
+the binary names at its root (`scribe_core::Entry`,
+`scribe_core::SessionId`, …), and keeps the moved modules the binary names at
+the paths they had in it (`scribe_core::handoff`, `scribe_core::memory`, …),
+each listing its items by name. Rendering needs no second dependency. The
+core's production root and facade re-exports are public only where the binary
+names them (ORB-38705, ORB-40224); root shapes only the core names are
+`pub(crate)`. `scribe_core::repository` is a shim that exposes only
+`HistoryRow`: no other repository type, and no store transaction or lock
+handle, is public. Each app's `rule` module is crate-private.
 
-`#[cfg(any(test, feature = "test-support"))]` gates the public facades
-`capture`, `control`, `models` and `text`, the `brief` re-exports
+`#[cfg(any(test, feature = "test-support"))]` gates what only tests name:
+the public facades `capture`, `control`, `models` and `text`,
+`annotation::MarkState` and `group::Seat`, the `brief` re-exports
 `DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and
-`search`, the `testing` module and the `*Verbs` traits. Dev-dependencies
+`search`, the root shapes `AgentEntry`, `ItemAnswer`, `Topics`, `LinkType`,
+`SegmentOrigin`, `SegmentState`, `SessionLink`, `Redactor`, `Store` and
+`TagTable`, the `testing` module and the `*Verbs` traits. Dev-dependencies
 enable `test-support` for the binary's tests and for `scribe-core`'s
 integration tests.
 
@@ -156,7 +163,7 @@ the app that owns the operation.
 ## `scribe-core`
 
 ```
-lib.rs               pub mod app, composition; the store's shapes and the moved modules re-exported
+lib.rs               pub mod app, composition; the store shapes and moved modules the binary names, re-exported
 app/
   <app>/
     mod.rs           Command (with audit and subject), Outcome, Error, exec, run: dispatch only
@@ -708,9 +715,9 @@ invariants.
   crate-privately (ORB-38705: the binary does not name it).
 - **The core re-exports the store's shapes at its root and in modules at
   their old paths**, not as `scribe_core::contracts` (#439–#469). Test
-  bodies moved unchanged against those paths. ORB-38705 narrowed the
-  public paths to those the binary names; the rest are crate-private or
-  `test-support` only.
+  bodies moved unchanged against those paths. ORB-38705 and ORB-40224
+  narrowed the public paths to those the binary names; the rest are
+  crate-private or `test-support` only.
 - **The plugin's routine tools are dispatched by the binary's handler**, not
   by `admin` (#430, #434). It resolves the envelope's root with
   `Context::at` and calls the owning command's handler.

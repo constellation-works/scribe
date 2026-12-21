@@ -76,6 +76,7 @@ pub trait SessionVerbs {
     /// already deactivated since the scan read it is left alone). A
     /// missing or unreadable record fails only its own request; the other
     /// requests continue. Returns each outcome in request order.
+    #[cfg(any(test, feature = "test-support"))]
     fn set_active_many(
         &self,
         requests: &[(SessionId, SetActive)],
@@ -166,6 +167,7 @@ impl SessionVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn set_active_many(
         &self,
         requests: &[(SessionId, SetActive)],
