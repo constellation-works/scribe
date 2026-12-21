@@ -21,7 +21,7 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
 - **Anchors (`anchor.rs`):** Deterministic reference spans and stable subject IDs, plus read-only JSON manifests opened only at the caller-named path through `fs.rs`. No repository discovery.
-- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, and triggers.
+- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, and POSIX single-quote shell-word quoting (`shell_word`).
 
 ## Main modules
 
@@ -41,7 +41,7 @@ memory_refresh.rs                pure memory-refresh request, answer, basis and 
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
 voice.rs                         the user noun and configurable instruction text for model requests
-text/                            tokens, normalization, verbatim comparison, claims, triggers
+text/                            tokens, normalization, verbatim comparison, claims, triggers, shell_word quoting
 ```
 
 ### In-layer module order

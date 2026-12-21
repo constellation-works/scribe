@@ -8,7 +8,7 @@
 use clap::Args;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
-use scribe_core::{Project, TagName, Topic};
+use scribe_core::{Project, TagName, Topic, shell_word};
 use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
@@ -313,19 +313,5 @@ fn flag_words(flag: &str, value: &str) -> String {
         format!("{flag}={}", shell_word(value))
     } else {
         format!("{flag} {}", shell_word(value))
-    }
-}
-
-/// `text` as one shell word: bare when a shell reads it as itself, else
-/// single-quoted.
-fn shell_word(text: &str) -> String {
-    let bare = !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "-_./:=,@%+".contains(ch));
-    if bare {
-        text.to_owned()
-    } else {
-        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }

@@ -12,7 +12,7 @@
 //!   its outcome after output ([`after_output`]).
 //! - The root facades [`action`], [`annotation`], [`brief`], [`group`],
 //!   [`handoff`], [`memory`], [`message`], [`search`] and [`voice`], and the
-//!   re-exports [`activity`] and [`repository`]. They keep the paths the
+//!   re-exports [`activity`], [`repository`] and [`shell_word`]. They keep the paths the
 //!   binary names, each gathering the store's contracts and the owning app's
 //!   rules for one concern, so the binary does not depend on which app or
 //!   crate defines an item.
@@ -346,6 +346,7 @@ pub(crate) use scribe_store::error;
 pub(crate) use scribe_store::provider;
 pub(crate) use scribe_tools::origin;
 pub(crate) use scribe_tools::text::claim;
+pub use scribe_tools::text::shell_word;
 pub(crate) use scribe_tools::text::trigger;
 pub(crate) use scribe_tools::text::verbatim;
 pub(crate) use scribe_tools::transcript;
