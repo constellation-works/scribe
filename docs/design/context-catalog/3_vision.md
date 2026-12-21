@@ -2,11 +2,11 @@
 title: Context catalog — Vision
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-21
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
 feature: context-catalog
 doc_role: vision
 type: design
