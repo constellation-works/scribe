@@ -485,8 +485,29 @@ fn unrecorded_advice_records_the_project_in_the_selected_root() {
 /// credential and a scribe override that no child may see.
 fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
     let mut command = Command::new(exe);
+    command.args(args);
+    update_env(&mut command, fx, path);
+    command.output().unwrap()
+}
+
+/// [`run`] in a process whose umask is 077, whatever the runner's is.
+fn run_under_a_restrictive_umask(
+    fx: &Fixture,
+    exe: &Path,
+    args: &[&str],
+    path: &OsString,
+) -> Output {
+    let mut command = Command::new("/bin/sh");
     command
-        .args(args)
+        .args(["-c", r#"umask 077 && exec "$0" "$@""#])
+        .arg(exe)
+        .args(args);
+    update_env(&mut command, fx, path);
+    command.output().unwrap()
+}
+
+fn update_env(command: &mut Command, fx: &Fixture, path: &OsString) {
+    command
         .env_clear()
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
@@ -501,7 +522,6 @@ fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
                 "1",
             );
     }
-    command.output().unwrap()
 }
 
 fn run_with_bad_override(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
@@ -544,7 +564,7 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     );
     publish(&fx, release.as_bytes(), None);
 
-    let report = json(&run(
+    let report = json(&run_under_a_restrictive_umask(
         &fx,
         &exe,
         &["--json", "update", "--target", project.to_str().unwrap()],
@@ -557,12 +577,18 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     assert_eq!(report["projects"][0]["provider"], "claude-code");
     assert_eq!(report["projects"][0]["status"], "updated");
     assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());
-    let mode = std::fs::metadata(&exe).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o755, "the installed binary is executable");
+    let receipt = exe.with_file_name(".scribe-installed.sha256");
+    for (file, expected) in [(&exe, 0o755), (&receipt, 0o644)] {
+        let mode = std::fs::metadata(file).unwrap().permissions().mode();
+        assert_eq!(
+            mode & 0o777,
+            expected,
+            "{} has the installer's mode under umask 077",
+            file.display()
+        );
+    }
     assert_eq!(
-        std::fs::read_to_string(exe.with_file_name(".scribe-installed.sha256"))
-            .unwrap()
-            .trim(),
+        std::fs::read_to_string(&receipt).unwrap().trim(),
         sha256(release.as_bytes()),
         "the receipt records the new binary"
     );
