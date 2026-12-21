@@ -51,24 +51,24 @@ package-qualified Node command beginning `env -u SCRIBE_BINARY -u
 SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...`;
 run that command exactly as printed.
 
-When a path holds a control character, such as a newline, the diagnostic never
-prints that path inside a command. It prints a command with a `<package-dir>`
-placeholder and `--target .`, and a follow-up step with a `<scribe-binary>`
-placeholder. The shell reads `<` and `>` as redirections, so do not run that
-text as printed. Instead:
+The diagnostic also offers an approved-postinstall route, only when
+`npm config get ignore-scripts` prints `false`: verify the signed archive, run
+`npm install -g --offline --allow-scripts=...` from its directory, then its final
+`update` command. Run one route, never both: that final command is no follow-up
+to the Node command.
 
-1. Replace `<package-dir>` with the package directory the diagnostic names
-   after "upgraded the package at".
-2. Replace `<scribe-binary>` in the follow-up step with the binary path the
-   diagnostic names after "no native binary at".
-3. Quote each substituted path for the shell; name one that holds a control
-   character with the shell's native path handling, such as shell completion.
-4. Change to the original project directory with the shell's native path
-   handling, then run the command and the follow-up step from there, so
-   `--target .` names that project.
-5. When the data directory path holds a control character, the command also
-   leaves out `--root`: add the `--root` or `SCRIBE_ROOT` the human gave
-   `update`.
+A control character, such as a newline, in a path is never printed in a command.
+The diagnostic prints the Node command with a `<package-dir>` placeholder and
+`--target .`, and the route's final command with `<scribe-binary>`. `<` and `>`
+are shell redirections: do not run that text as printed. Instead:
+
+1. Replace `<package-dir>` and, for the approved route, `<scribe-binary>` with
+   the paths named after "upgraded the package at" and "no native binary at".
+2. Quote the substituted paths and change to the original project directory
+   with the shell's native path handling, then run the Node command, or the
+   final command, from there, so `--target .` names that project.
+3. When the data directory path holds a control character, both commands leave
+   out `--root`: add the `--root` or `SCRIBE_ROOT` the human gave `update` to each.
 
 Preserve the complete command, its quoting and both `env -u` entries, and
 replace only a placeholder. The package's shim downloads the binary; a bare
