@@ -66,7 +66,7 @@ direction to run them as Orbit jobs.
 | Concern | Where it goes |
 |---|---|
 | Saving typed messages, and catching up | `app/hook`, sharing the group capture code |
-| Choosing work, checking answers | `prepare` and `apply`, unchanged |
+| Choosing work, checking answers | `prepare` and `apply`, which also learn the switch and leave out another provider's linked text |
 | Starting and confining a run | One new adapter beside `app/update/child.rs` |
 | Installing the timer | `app/init` |
 | Health | One function that the brief and `scribe status` share |
@@ -83,10 +83,11 @@ was rejected, in [4_decisions.md](./4_decisions.md).
 2. **`scribe status` and the brief's warning,** for users whose passes worked
    before. Settles ORB-40380, so December's silence cannot repeat. Nothing in it
    is breaking or changes the store, so it can ship in a patch release. 0.8.1
-   does not wait for it; 0.8.2 can carry it.
+   does not wait for it; 0.8.2 can carry it. It ships no later than step 1,
+   because that upgrade is when a mismatch can happen.
 3. **The worker, by hand,** for Claude Code, with its own sign-in.
 4. **The timer and the question at `scribe init`.**
-5. **Codex.**
+5. **Codex,** after its ten-day renewal check.
 6. **Orbit's plugin leaves** in the breaking release after that.
 
 Steps 3 to 5 also wait for the first public release of `cw-sandbox`.

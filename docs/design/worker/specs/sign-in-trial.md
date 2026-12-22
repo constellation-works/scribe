@@ -6,15 +6,16 @@ last_validated: 2026-12-22
 
 # Spec: Sign-in trial
 
-Three short trials show whether a confined run works with Scribe's own sign-in.
+Two short trials show whether a confined run works with Scribe's own sign-in.
 Only the owner runs them, because each creates or uses a sign-in. Nothing here
 touches the sign-ins used for ordinary chats. **None of these commands has been
 run with a sign-in yet.**
 
 ## Keep the token private
 
-Run these in the Terminal app, not through a chat, and paste no output from the
-steps marked below into any chat.
+Run these in the system's own Terminal app, not in a chat and not in the Claude
+app's Terminal panel, which an agent can read. Paste no output from the
+the steps marked below into any chat.
 
 | Step | What is on screen |
 |---|---|
@@ -32,12 +33,20 @@ section 4 of the [design](../2_design.md) changes before anything is built.
 
 ## Trial A: Codex on the Mac
 
-Proves that Codex answers when it can use only a folder of its own.
+Proves that Codex answers with a sign-in kept in a folder of its own. The rules
+below are looser than the product's will be, so this proves the sign-in, not the
+final confinement.
 
 Create Scribe's trial sign-in. This opens the browser:
 
 ```bash
 mkdir -p -m 700 ~/scribe-trial/codex ~/scribe-trial/work && CODEX_HOME=~/scribe-trial/codex codex -c cli_auth_credentials_store=file login
+```
+
+Check that the sign-in landed there. If the file is missing, stop:
+
+```bash
+test -s ~/scribe-trial/codex/auth.json && echo present || echo MISSING
 ```
 
 Write the confinement rules:
@@ -61,7 +70,8 @@ cd ~/scribe-trial/work && echo "Reply with the single word OK." | env -i HOME="$
 
 Pass: it prints `OK`.
 
-**Renewal** cannot be forced safely. Keep the folder, note the time below, and
+**Renewal** does not hold up approval; it must pass before Codex ships. It
+cannot be forced safely. Keep the folder, note the time below, and
 repeat the last command after ten days. Pass: it still answers, and the time has
 moved.
 
@@ -85,10 +95,18 @@ read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
 ```
 
 ```bash
-P=$(realpath ~/.local/bin/claude); echo "Reply with the single word OK." | bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --ro-bind "$P" "$P" --unshare-all --share-net --die-with-parent --chdir /tmp "$P" --print --safe-mode --tools "" --no-session-persistence --model haiku
+P=$(realpath ~/.local/bin/claude); echo "Reply with the single word OK." | env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --ro-bind "$P" "$P" --unshare-all --share-net --die-with-parent --chdir /tmp "$P" --print --safe-mode --tools "" --no-session-persistence --model haiku
 ```
 
+The two variables named there would win over the token, so the command leaves
+them out.
+
 Pass: it prints `OK`. Then do the removal step below.
+
+## Check the ordinary sign-ins
+
+After each trial, open an ordinary Codex or Claude chat on the same machine and
+send one message. Pass: it answers without asking you to sign in.
 
 ## If a step fails
 

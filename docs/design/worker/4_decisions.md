@@ -180,8 +180,8 @@ by nobody without notice.
 
 ### Decision
 
-"Summaries on" is the only state. When it is on, the Orbit plugin is told there
-is nothing to do. When it is off, the plugin works as today. The brief says so
+"Summaries on", set for each provider, is the only state. The Orbit plugin skips
+a provider that is on and works as today for the others. The brief says so
 when nobody does the work. The breaking release after Codex support removes the
 plugin.
 
