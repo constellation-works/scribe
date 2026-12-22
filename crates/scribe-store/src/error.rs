@@ -206,11 +206,8 @@ pub enum Error {
     },
     /// Store state is open to other users: a group or other mode bit is set
     /// (STD-05 R8, R9).
-    #[error(
-        "refusing {}: mode {mode:o} is open to other users; fix with: chmod {fix} {}",
-        path.display(),
-        path.display()
-    )]
+    // The kit's own text: it quotes the path in the command it prints.
+    #[error("{}", cw_fs::Error::Permissions { path: path.clone(), mode: *mode, fix })]
     Permissions {
         /// The directory or file.
         path: PathBuf,
