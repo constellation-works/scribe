@@ -32,6 +32,10 @@ pub struct Filter {
     pub anchor: Option<String>,
     /// Requires the subject layer.
     pub subject: Option<String>,
+    /// Order by time, latest first, across sessions. Left out of the
+    /// continuation identity when unset, as before the option existed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub newest: bool,
 }
 
 /// A page or a single source with neighbors.
@@ -216,6 +220,9 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
                 .extend(found.after.into_iter().map(|item| whole(item, "context")));
             result.total = result.messages.len();
             result.range = [0, result.total];
+            let sessions =
+                crate::app::session::list_sessions(&read, &SessionFilter::default(), None)?;
+            result.headings = headings(&sessions.listing.items, &result.messages);
             return Ok(result);
         }
         Command::List(filter, limit, cursor) => (filter, limit.get(), cursor),
@@ -312,15 +319,23 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         }
         stamp = Some(format!("{stamp:?}:{generation:?}"));
     }
+    if filter.newest {
+        // Stable after the reversal: turns of one instant keep the reverse of
+        // their listed order.
+        result.messages.reverse();
+        result
+            .messages
+            .sort_by_key(|turn| std::cmp::Reverse(turn.record.at));
+    }
     let mut page = paginate(result, &filter, stamp, limit, cursor.as_deref())?;
-    let listed: BTreeSet<_> = page
-        .messages
-        .iter()
-        .map(|turn| turn.record.session.clone())
-        .collect();
-    page.headings = sessions
-        .listing
-        .items
+    page.headings = headings(&sessions.listing.items, &page.messages);
+    Ok(page)
+}
+
+/// What the cataloged sessions among `turns` are called.
+fn headings(sessions: &[crate::SessionRecord], turns: &[Turn]) -> BTreeMap<SessionId, Heading> {
+    let listed: BTreeSet<_> = turns.iter().map(|turn| &turn.record.session).collect();
+    sessions
         .iter()
         .filter(|session| listed.contains(&session.id))
         .map(|session| {
@@ -330,8 +345,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             };
             (session.id.clone(), heading)
         })
-        .collect();
-    Ok(page)
+        .collect()
 }
 
 fn paginate(

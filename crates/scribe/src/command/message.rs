@@ -14,7 +14,8 @@ use crate::output::message::Listing;
 #[derive(Debug, Subcommand)]
 pub(crate) enum MessageCommand {
     /// List visible turns once each in session and source order
-    #[command(after_help = "Examples:\n  scribe message list --tag decision --json")]
+    #[command(after_help = "Examples:\n  scribe message list --newest\n  \
+                            scribe message list --tag decision --json")]
     List(List),
     /// Show one turn and optionally its visible neighbors
     #[command(
@@ -65,6 +66,9 @@ pub(crate) struct List {
     /// Subject filter (layer unavailable)
     #[arg(long)]
     subject: Option<String>,
+    /// Latest first by time, across sessions, instead of session by session
+    #[arg(long)]
+    newest: bool,
 }
 
 pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliError> {
@@ -121,6 +125,9 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         flag("--subject", args.subject.clone());
         flag("--limit", Some(args.limit.to_string()));
     }
+    if args.newest {
+        next.push(String::from("--newest"));
+    }
     let request = Command::List(
         Filter {
             session: args.session,
@@ -136,6 +143,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
             project: args.project,
             anchor: args.anchor,
             subject: args.subject,
+            newest: args.newest,
         },
         args.limit,
         args.cursor,

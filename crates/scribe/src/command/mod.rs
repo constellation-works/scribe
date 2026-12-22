@@ -258,7 +258,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                 | Records::Proposals(_)
         ),
         Output::Pass(_) => true,
-        Output::Messages { listing, .. } => listing.is_some(),
+        Output::Messages { .. } => true,
         Output::Show { record } | Output::Written { record, .. } => {
             matches!(
                 record,

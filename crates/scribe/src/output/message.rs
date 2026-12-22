@@ -1,5 +1,5 @@
-//! Full message bodies and their coverage and continuation, and the
-//! terminal listing that groups turns by session.
+//! Full message bodies and their coverage and continuation off a terminal,
+//! and the terminal layout that groups turns by session.
 
 use cw_cli::{Mode, Sink, wrap};
 use scribe_core::ShortIds;
@@ -28,7 +28,8 @@ pub(crate) struct Listing {
     pub(crate) next: Option<String>,
 }
 
-pub(super) fn emit<O: Write, E: Write>(
+/// The full record: what a pipe and `--json` carry.
+fn record<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     now: OffsetDateTime,
     page: &Outcome,
@@ -93,20 +94,22 @@ pub(super) fn emit<O: Write, E: Write>(
     })
 }
 
-/// `message list`: on a terminal one heading per session, then each turn's
-/// time, speaker and whole id over its wrapped words. A pipe and `--json`
-/// keep the full record that [`emit`] prints.
-pub(super) fn list<O: Write, E: Write>(
+/// On a terminal, one heading per session, then each turn's time, speaker and
+/// whole id over its wrapped words. A `listing` also shortens long turns and
+/// ends with its count; `message show` (none) prints its turns whole. A pipe
+/// and `--json` keep the full [`record`].
+pub(super) fn emit<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
     now: OffsetDateTime,
     page: &Outcome,
-    listing: &Listing,
+    listing: Option<&Listing>,
 ) -> cw_cli::Result<()> {
     if sink.terminal().mode() != Mode::Table {
-        return emit(sink, now, page);
+        return record(sink, now, page);
     }
     let shorts = shorts.prefixes_only();
+    let context = page.messages.iter().any(|turn| turn.context);
     emit_wrapped_detail(sink, now, page, |out, _| {
         for warning in &page.warnings {
             writeln!(out, "{warning}")?;
@@ -134,8 +137,13 @@ pub(super) fn list<O: Write, E: Write>(
                 writeln!(out, "  {}", day(at))?;
             }
             last = Some((session, at.date()));
-            row(out, turn, at, listing)?;
+            // Among neighbours, point at the turn that was asked for.
+            let mark = if context && !turn.context { ">" } else { " " };
+            row(out, turn, at, mark, listing)?;
         }
+        let Some(listing) = listing else {
+            return Ok(());
+        };
         if !page.messages.is_empty() {
             writeln!(out)?;
         }
@@ -151,11 +159,17 @@ pub(super) fn list<O: Write, E: Write>(
     })
 }
 
-fn row(out: &mut Detail, turn: &Turn, at: OffsetDateTime, listing: &Listing) -> fmt::Result {
+fn row(
+    out: &mut Detail,
+    turn: &Turn,
+    at: OffsetDateTime,
+    mark: &str,
+    listing: Option<&Listing>,
+) -> fmt::Result {
     let item = &turn.record;
     write!(
         out,
-        "  {:02}:{:02}  {}  {}",
+        "{mark} {:02}:{:02}  {}  {}",
         at.hour(),
         at.minute(),
         item.role.as_str(),
@@ -169,16 +183,18 @@ fn row(out: &mut Detail, turn: &Turn, at: OffsetDateTime, listing: &Listing) -> 
     writeln!(out)?;
     let pad = " ".repeat(INDENT);
     let room = out.width().map(|width| width.saturating_sub(INDENT));
-    let wrapped = wrap(item.text.trim(), room, 0);
+    let wrapped = wrap(item.text.trim_matches('\n').trim_end(), room, 0);
     let lines: Vec<&str> = wrapped.lines().map(str::trim_end).collect();
     // Leaving out one line would save nothing: the note takes its place.
     let left_out = match lines.len().saturating_sub(2 * TURN_ENDS) {
-        0 | 1 => 0,
-        more => more,
+        more if more > 1 && listing.is_some() => more,
+        _ => 0,
     };
     for (index, line) in lines.iter().enumerate() {
         if left_out > 0 && (TURN_ENDS..TURN_ENDS + left_out).contains(&index) {
-            if index == TURN_ENDS {
+            if index == TURN_ENDS
+                && let Some(listing) = listing
+            {
                 writeln!(
                     out,
                     "{pad}[{left_out} more lines: {} {}]",

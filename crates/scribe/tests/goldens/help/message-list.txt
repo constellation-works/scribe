@@ -12,6 +12,7 @@ Options:
       --limit <LIMIT>      Maximum number of turns [default: 20]
       --anchor <ANCHOR>    Exact normalized kind:value from the last anchor rebuild
       --subject <SUBJECT>  Subject filter (layer unavailable)
+      --newest             Latest first by time, across sessions, instead of session by session
   -h, --help               Print help
   -V, --version            Print version
 
@@ -22,4 +23,5 @@ Global options:
       --json                 Shorthand for --format json
 
 Examples:
+  scribe message list --newest
   scribe message list --tag decision --json

@@ -148,7 +148,7 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
             0-chief (chief): s-1038 [handoff: -]
 ```
 
-### 3.1 `message list`
+### 3.1 `message list` and `message show`
 
 Built [ORB-40345]. A listing of turns is read as text, so on a terminal it is
 not a table: one heading per session (its short ID, title, project and first
@@ -174,7 +174,10 @@ own line.
   origin `(may differ from the original)`. Byte ranges, order certainty and
   coverage counts are left to `--json`. A tag, topic or anchor listing names
   the entries that cite a turn.
-- `message show` keeps its full record.
+- `--newest` lists by time, latest first, so a session gets a heading each time
+  the listing returns to it.
+- `message show` uses the same layout and prints its turns whole. With
+  `--around`, `>` marks the turn that was asked for.
 
 ### 3.2 `search`
 

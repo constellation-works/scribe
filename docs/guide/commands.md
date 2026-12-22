@@ -145,6 +145,7 @@ scribe search "merge queue" --kind message
 List stored messages, then show one by its ID:
 
 ```sh
+scribe message list --newest
 scribe message list --project scribe
 scribe message show <message-id> --around 2
 ```

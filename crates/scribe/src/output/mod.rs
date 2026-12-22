@@ -256,10 +256,7 @@ impl RenderOutput for Output {
                 for text in notices {
                     notice(sink, text);
                 }
-                match listing {
-                    Some(listing) => message::list(sink, shorts, now, page, listing),
-                    None => message::emit(sink, now, page),
-                }
+                message::emit(sink, shorts, now, page, listing.as_ref())
             }
             Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),

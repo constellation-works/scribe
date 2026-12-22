@@ -888,3 +888,59 @@ fn search_prints_a_command_that_opens_each_kind_of_hit() {
     let message = opened("message");
     assert_eq!(message["messages"][0]["text"], "please squash the release");
 }
+
+#[test]
+fn newest_orders_by_time_across_sessions_with_its_own_cursor() {
+    const OTHER: &str = "0d3c0e25-9f60-4b4c-a2d7-300f9e8b7c13";
+    let fixture = Fixture::seeded();
+    put(&fixture, &["early", "late"]);
+    put_session(&fixture, OTHER, &["middle"]);
+    sql(
+        &fixture.root(),
+        "UPDATE messages SET at='2026-01-02T03:04:07Z' WHERE text='late';
+         UPDATE messages SET at='2026-01-02T03:04:06Z' WHERE text='middle';",
+    );
+    let texts = |page: &Value| -> Vec<String> {
+        let turns = page["messages"].as_array().unwrap();
+        turns
+            .iter()
+            .map(|turn| turn["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let first = read(&fixture, &["message", "list", "--newest", "--limit", "2"]);
+    assert_eq!(texts(&first), ["late", "middle"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let args = [
+        "message", "list", "--newest", "--limit", "2", "--cursor", cursor,
+    ];
+    assert_eq!(texts(&read(&fixture, &args)), ["early"]);
+    let mixed = ["message", "list", "--limit", "2", "--cursor", cursor];
+    let mixed = Capture.observe(fixture.cmd(&mixed).arg("--json"));
+    assert!(support::text(&mixed.stderr).contains("message_cursor"));
+    let usual = read(&fixture, &["message", "list"]);
+    assert_eq!(texts(&usual), ["middle", "early", "late"]);
+}
+
+#[test]
+fn show_marks_the_asked_turn_among_its_neighbours() {
+    let fixture = Fixture::seeded();
+    let long = "one line\n".repeat(9);
+    put(&fixture, &["before", &long, "after"]);
+    let args = ["message", "show", "turn-1", "--format", "table"];
+    let around = [&args[..], &["--around", "1"]].concat();
+    let page = support::text(&Success.observe(&mut fixture.cmd(&around)).stdout);
+    let body = page.split_once('\n').unwrap().1;
+    let words = "      one line\n".repeat(9);
+    assert_eq!(
+        body,
+        format!(
+            "  03:04  user  turn-0\n      before\n> 03:04  user  turn-1\n{words}  \
+             03:04  user  turn-2\n      after\n"
+        )
+    );
+    let alone = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+    assert!(
+        alone.ends_with(&format!("\n  03:04  user  turn-1\n{words}")),
+        "{alone}"
+    );
+}
