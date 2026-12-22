@@ -910,19 +910,26 @@ fn a_pass_resumes_after_a_parser_change_moves_positions_and_drops_its_mark() {
     assert_eq!(report["passes"][0]["result"], "written", "{report}");
     let prompts = setup.prompts();
     assert!(prompts[1].contains("· u-2 ---"));
-    assert!(!prompts[1].contains("· u-1 ---"), "an old message is read again");
+    assert!(
+        !prompts[1].contains("· u-1 ---"),
+        "an old message is read again"
+    );
     let record = setup.record(ON).unwrap();
     assert_eq!(record["scribed_through"], "u-3");
     assert_eq!(record["log"].as_array().unwrap().len(), 2, "{record}");
-    let listed: Value = setup.fx.check(
-        Cli(&["message", "list", "--session", ON, "--json"]),
-        Json,
-    );
+    let listed: Value = setup
+        .fx
+        .check(Cli(&["message", "list", "--session", ON, "--json"]), Json);
     let positions: std::collections::BTreeMap<_, _> = listed["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|turn| (turn["message"].as_str().unwrap(), turn["source_order"].clone()))
+        .map(|turn| {
+            (
+                turn["message"].as_str().unwrap(),
+                turn["source_order"].clone(),
+            )
+        })
         .collect();
     let expected = [
         ("gone", Value::Null),
