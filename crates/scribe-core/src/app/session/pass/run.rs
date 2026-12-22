@@ -237,7 +237,8 @@ impl Conversation {
     ///
     /// # Errors
     ///
-    /// `mark_missing` when the transcript does not hold the mark at all:
+    /// `mark_missing` when the transcript does not hold the mark at all, and
+    /// `mark_ambiguous` when copies of it stand on both sides of a message:
     /// where the finished windows end is then unknown.
     fn start_after(&self, through: Option<&str>) -> Result<usize, PassError> {
         let Some(through) = through else {
@@ -247,12 +248,30 @@ impl Conversation {
         if self.conversation.iter().any(kept) {
             return Ok(window::start_after(&self.conversation, Some(through)));
         }
-        let read = transcript::messages_through_record(&self.bytes, through).ok_or_else(|| {
-            PassError::new(
-                "mark_missing",
-                "the transcript no longer holds the last message already summarised, so the next window has no known start",
-            )
-        })?;
+        // A message without words is still parsed, and places the mark exactly.
+        let parsed = self
+            .messages
+            .iter()
+            .position(|message| message.uuid == through)
+            .map(|index| (index + 1, index + 1));
+        let found = parsed.or_else(|| transcript::messages_through_record(&self.bytes, through));
+        let read = match found {
+            Some((first, last)) if first == last => first,
+            _ => {
+                let (code, why) = if found.is_some() {
+                    ("mark_ambiguous", "holds several copies of")
+                } else {
+                    ("mark_missing", "no longer holds")
+                };
+                return Err(PassError::new(
+                    code,
+                    format!(
+                        "the transcript {why} the last message already summarised, \
+                         so the next window has no known start"
+                    ),
+                ));
+            }
+        };
         let read: std::collections::HashSet<&str> = self.messages[..read]
             .iter()
             .map(|message| message.uuid.as_str())

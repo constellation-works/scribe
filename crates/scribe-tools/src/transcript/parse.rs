@@ -557,19 +557,26 @@ pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>
     (analysis.messages, analysis.line_indices)
 }
 
-/// How many messages the transcript holds up to the record that carries the
-/// provider id `through`: where to resume when an earlier parser kept that
-/// record as a message and this one does not. `None` when no record has it.
+/// How many messages the transcript holds up to the first and up to the last
+/// record that carries the provider id `through`: where to resume when an
+/// earlier parser kept such a record as a message and this one does not. The
+/// two differ when copies of the record stand on both sides of a message, and
+/// nothing then tells which one was kept. `None` when no record has the id.
 #[must_use]
-pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<usize> {
+pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<(usize, usize)> {
     let mut end = 0;
-    bytes
+    let mut ends = bytes
         .split_inclusive(|&byte| byte == b'\n')
-        .find(|line| {
+        .filter_map(|line| {
             end += line.len();
-            carries(line, through)
-        })
-        .map(|_| parse(&bytes[..end]).len())
+            carries(line, through).then_some(end)
+        });
+    let first = ends.next()?;
+    let last = ends.last().unwrap_or(first);
+    let count = |end: usize| parse(&bytes[..end]).len();
+    let before = count(first);
+    let after = if last == first { before } else { count(last) };
+    Some((before, after))
 }
 
 /// Whether a transcript line is the record any provider's parser would give

@@ -999,24 +999,47 @@ fn positions(setup: &Setup) -> std::collections::BTreeMap<String, Value> {
 }
 
 #[test]
-fn a_pass_without_its_mark_refuses_instead_of_starting_over() {
-    let setup = Setup::new();
-    setup.scribe("/scribe on");
-    setup.pass();
-    support::sql(
-        &setup.fx.root(),
-        &format!(
-            "UPDATE sessions SET scribed_through = 'gone' WHERE provider_session = '{ON}';
-             UPDATE segments SET last_message = 'gone' WHERE last_message = 'a-1';"
+fn a_dropped_mark_with_several_copies_resumes_only_where_they_agree() {
+    // Records of `a-1` the pass never sends: `ignored` is no message to the
+    // parser at all, and `wordless` is one without text.
+    let wordless = line("assistant", "a-1", "");
+    let mut ignored = wordless.clone();
+    ignored["isSidechain"] = json!(true);
+    let turn = line("user", "u-1", DEFINED);
+    let next = line("user", "u-2", "Fresh work after the change.");
+    for (rows, code) in [
+        (vec![&turn, &ignored, &ignored, &next], None),
+        (vec![&ignored, &turn, &wordless, &next], None),
+        (
+            vec![&ignored, &turn, &ignored, &next],
+            Some("mark_ambiguous"),
         ),
-    );
-    setup.append(ON, &[line("user", "u-2", "Fresh work after the change.")]);
-    let calls = setup.prompts().len();
-    let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(
-        report["passes"][0]["error_code"], "mark_missing",
-        "{report}"
-    );
-    assert_eq!(setup.prompts().len(), calls, "nothing is sent");
+        (
+            vec![&turn, &ignored, &next, &ignored],
+            Some("mark_ambiguous"),
+        ),
+        (vec![&turn, &next], Some("mark_missing")),
+    ] {
+        let rows: Vec<_> = rows.into_iter().cloned().collect();
+        let setup = Setup::new();
+        setup.scribe("/scribe on");
+        setup.pass();
+        assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1");
+        let prompts = setup.prompts().len();
+        std::fs::remove_file(setup.transcript(ON)).unwrap();
+        setup.append(ON, &rows);
+        let mut body = answer();
+        body["terms"] = json!([]);
+        answer_at_window_first(&setup, &body);
+
+        let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["passes"][0]["error_code"], json!(code), "{report}");
+        let sent = setup.prompts().split_off(prompts);
+        assert_eq!(sent.len(), usize::from(code.is_none()), "{code:?}");
+        for prompt in sent {
+            assert!(prompt.contains("· u-2 ---") && !prompt.contains("· u-1 ---"));
+        }
+    }
 }
