@@ -15,7 +15,7 @@ run with a sign-in yet.**
 
 Run these in the system's own Terminal app, not in a chat and not in the Claude
 app's Terminal panel, which an agent can read. Paste no output from the
-the steps marked below into any chat.
+steps marked below into any chat.
 
 | Step | What is on screen |
 |---|---|
