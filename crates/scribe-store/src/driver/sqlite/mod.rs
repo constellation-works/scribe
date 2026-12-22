@@ -324,6 +324,8 @@ pub(crate) fn truncate_wal_of(root: &Path, wait: Duration) -> Result<()> {
 }
 
 /// RFC 3339 UTC, as every store time is written.
+/// The fraction drops trailing zeros, so sort by `rtrim(at, 'Z')`: with the `Z`,
+/// `10:00:00.5Z` sorts before `10:00:00Z`.
 pub(crate) fn stamp(at: OffsetDateTime) -> String {
     at.to_offset(time::UtcOffset::UTC)
         .format(&Rfc3339)
