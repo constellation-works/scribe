@@ -146,9 +146,12 @@ List stored messages, then show one by its ID:
 
 ```sh
 scribe message list --newest
+scribe message list --newest --page 2
 scribe message list --project scribe
 scribe message show <message-id> --around 2
 ```
+
+A page holds `--limit` messages (20 by default). New messages can shift a page, so start again from page 1 to see the latest.
 
 If several sessions hold the ID, `message show` prints a command for each; `--session <session-id>` picks one.
 

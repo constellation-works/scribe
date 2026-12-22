@@ -1,7 +1,7 @@
 //! Inspect retained turns without a search query.
 
 use clap::{Args, Subcommand};
-use scribe_core::app::message::{self, Command, Filter};
+use scribe_core::app::message::{self, Command, Filter, Start};
 use scribe_core::composition::Context;
 use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic};
 use std::num::NonZeroUsize;
@@ -54,10 +54,13 @@ pub(crate) struct List {
     /// Only this project
     #[arg(long)]
     project: Option<Project>,
-    /// Continuation from the same listing
-    #[arg(long)]
+    /// Which page to show, counted from 1; new messages can shift a page
+    #[arg(long, value_name = "N", default_value = "1")]
+    page: NonZeroUsize,
+    /// Continuation from the same listing. Use `--page`.
+    #[arg(long, hide = true, conflicts_with = "page")]
     cursor: Option<String>,
-    /// Maximum number of turns
+    /// Turns on a page
     #[arg(long, default_value = "20")]
     limit: NonZeroUsize,
     /// Exact normalized kind:value from the last anchor rebuild
@@ -109,6 +112,7 @@ pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliE
 
 fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
     let program = program(ctx);
+    let limit = args.limit.get();
     let mut next = vec![format!("{program} message list")];
     {
         let mut flag = |name: &str, value: Option<String>| {
@@ -146,7 +150,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
             newest: args.newest,
         },
         args.limit,
-        args.cursor,
+        args.cursor.map_or(Start::Page(args.page), Start::Cursor),
     );
     let page = message::exec(ctx, request)?;
     let ids: Vec<_> = page
@@ -159,10 +163,9 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         listing: Some(Listing {
             program,
             holders,
-            next: page
-                .next_cursor
-                .as_ref()
-                .map(|cursor| format!("{} --cursor {cursor}", next.join(" "))),
+            limit,
+            next: (page.remaining_pages > 0)
+                .then(|| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
         }),
         page: Box::new(page),
         notices: Vec::new(),

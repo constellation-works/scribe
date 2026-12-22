@@ -162,7 +162,7 @@ own line.
       let's try all of your suggestions. you can employ subagents to help you
       through them.
 
-1 of 2285 messages; next page: scribe message list --limit 1 --cursor 1.<check>
+page 1 of 2285, 2285 messages; next: scribe message list --limit 1 --page 2
 ```
 
 - A turn of more than seven lines keeps its first three and last three around
