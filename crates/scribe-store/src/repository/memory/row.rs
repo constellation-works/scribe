@@ -345,7 +345,8 @@ impl<'a> Writer<'a> {
             .conn
             .prepare(
                 "SELECT text FROM messages
-                 WHERE session = ?1 AND role = 'user' AND group_only = 0 ORDER BY at, id",
+                 WHERE session = ?1 AND role = 'user' AND group_only = 0
+                 ORDER BY rtrim(at, 'Z'), id",
             )
             .map_err(|error| self.err(error))?;
         let rows = select

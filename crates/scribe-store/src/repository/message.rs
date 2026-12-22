@@ -555,7 +555,7 @@ fn read_matches(
             "SELECT m.session, m.message, m.role, m.at, m.text, {rank} AS score, {group_project}
              FROM {index} JOIN {source} m ON m.id = {index}.rowid
              WHERE {index} MATCH ?1 {membership}
-             ORDER BY score, m.at, m.id"
+             ORDER BY score, rtrim(m.at, 'Z'), m.id"
         ))
         .map_err(|error| db_error("read", path, error))?;
     let parameters = params![query, argument];
