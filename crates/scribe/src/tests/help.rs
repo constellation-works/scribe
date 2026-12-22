@@ -201,3 +201,15 @@ fn hidden_steps_keep_their_own_help() {
         assert_eq!(own.kind(), ErrorKind::DisplayHelp);
     }
 }
+
+#[test]
+fn global_options_take_one_line_of_100_columns_each() {
+    let page = Cli::root_command(None).render_help().to_string();
+    let block = page.split_once("\nGlobal options:\n").unwrap().1;
+    let block = block.split("\n\n").next().unwrap();
+    assert_eq!(block.lines().count(), 4, "{block}");
+    assert!(
+        block.lines().all(|line| line.chars().count() <= 100),
+        "{block}"
+    );
+}

@@ -6,8 +6,9 @@
 //! lists those nouns under headings (`help`).
 
 use clap::error::ErrorKind;
-use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser};
+use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, ValueEnum};
 use cw_cli::Format;
+use scribe_core::Provider;
 use std::path::PathBuf;
 
 use crate::command::Command;
@@ -126,23 +127,39 @@ pub(crate) enum Parsed {
     Completions(GlobalArgs),
 }
 
-/// Flags accepted before or after any subcommand (STD-01 R4).
+/// Flags accepted before or after any subcommand (STD-01 R4). Their help is
+/// on every page, so each keeps to one line of 100 columns; the guide's
+/// settings and Antigravity pages have the rest.
 #[derive(Debug, Args)]
 pub(crate) struct GlobalArgs {
-    /// Transcript provider for hooks, discovery and catalog; antigravity is transcript-only
-    /// [default: claude-code; allowed: claude-code, codex, antigravity]
-    #[arg(long, global = true, value_name = "PROVIDER", help_heading = GLOBAL)]
-    pub(crate) provider: Option<scribe_core::Provider>,
-    /// Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+    #[arg(
+        long,
+        global = true,
+        value_name = "NAME",
+        help_heading = GLOBAL,
+        help = format!(
+            "Chat app: {} [default: {}]",
+            one_of(&Provider::ALL.map(Provider::as_str)),
+            Provider::default()
+        )
+    )]
+    pub(crate) provider: Option<Provider>,
+    /// Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
     #[arg(long, global = true, value_name = "DIR", help_heading = GLOBAL)]
     pub(crate) root: Option<PathBuf>,
 
-    /// Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one
-    /// JSON document [default: $SCRIBE_FORMAT, else auto]
-    #[arg(long, global = true, value_enum, value_name = "FORMAT", help_heading = GLOBAL)]
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        value_name = "FORMAT",
+        help_heading = GLOBAL,
+        hide_possible_values = true,
+        help = format!("{} [default: $SCRIBE_FORMAT, else auto]", one_of(&formats()))
+    )]
     pub(crate) format: Option<Format>,
 
-    /// Shorthand for --format json
+    /// Same as --format json
     #[arg(long, global = true, help_heading = GLOBAL)]
     pub(crate) json: bool,
 }
@@ -168,5 +185,23 @@ impl GlobalArgs {
         } else {
             self.format
         }
+    }
+}
+
+/// The `--format` values, from their one declaration (STD-01 R25).
+fn formats() -> Vec<String> {
+    Format::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .collect()
+}
+
+/// `a, b or c`.
+fn one_of<S: AsRef<str>>(names: &[S]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => names.concat(),
     }
 }

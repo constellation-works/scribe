@@ -6,14 +6,14 @@ Read:
   list       List entries, newest first
   show       Show one entry in full: what was said, its content and its cite
 
-Write and change:
+Write:
   add        Add an agent note, decision or open item
   update     Update an entry's content or metadata
   supersede  Supersede an entry with an existing replacement
   retire     Retire an entry with a reason
   forget     Forget an entry for good on the user's instruction
 
-Follow up:
+Review:
   answer     Record the user's checked answer to an open item
   close      Close an open item once carried out, with its decision or a note
   pickup     Record pickup or rejection of an action entry
@@ -23,10 +23,10 @@ Options:
   -V, --version  Print version
 
 Global options:
-      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
-      --json                 Shorthand for --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe entry list --tag preferences

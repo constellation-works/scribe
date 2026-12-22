@@ -26,23 +26,23 @@ pub(crate) const ROOT_GROUPS: &[Group] = &[
         commands: &["init", "update", "completions", "help"],
     },
     Group {
-        heading: "Look things up",
+        heading: "Find",
         commands: &["brief", "search", "message", "context", "transcript"],
     },
     Group {
-        heading: "Your records",
+        heading: "Records",
         commands: &["entry", "session", "memory", "tag"],
     },
     Group {
-        heading: "Shared work",
+        heading: "Shared",
         commands: &["group", "proposal"],
     },
     Group {
-        heading: "Look after your records",
+        heading: "Upkeep",
         commands: &["mark", "export", "store"],
     },
     Group {
-        heading: "Run by other programs",
+        heading: "Integration",
         commands: &["hook", "plugin"],
     },
 ];
@@ -55,11 +55,11 @@ pub(crate) const ENTRY_GROUPS: &[Group] = &[
         commands: &["list", "show"],
     },
     Group {
-        heading: "Write and change",
+        heading: "Write",
         commands: &["add", "update", "supersede", "retire", "forget"],
     },
     Group {
-        heading: "Follow up",
+        heading: "Review",
         commands: &["answer", "close", "pickup"],
     },
 ];

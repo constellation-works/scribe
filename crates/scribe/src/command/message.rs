@@ -24,8 +24,7 @@ pub(crate) enum MessageCommand {
                       scribe message show message-id --session session-id --around 2 --json"
     )]
     Show {
-        /// Provider message id. The older form, a session id and then a
-        /// message id, is deprecated: use --session
+        /// Provider message id (deprecated: a session id before it; use --session)
         #[arg(num_args = 1..=2, required = true, value_name = "MESSAGE_ID")]
         ids: Vec<String>,
         /// Full session id, for a message id that several sessions hold

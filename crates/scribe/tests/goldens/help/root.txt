@@ -8,29 +8,29 @@ Setup:
   completions  Print shell completions
   help         Print this message or the help of the given subcommand(s)
 
-Look things up:
+Find:
   brief        What a new chat is told: memory, open items and recent sessions
   search       Search entries and sessions by words, or messages with --kind message
   message      Read stored chat messages word for word
   context      Find passages related to a topic
   transcript   Chats Scribe has not recorded, from the provider's own files
 
-Your records:
+Records:
   entry        Preferences, decisions, notes and open items
   session      What happened in each chat recorded with /scribe on
   memory       What Scribe has noticed about you
   tag          The labels entries are filed under
 
-Shared work:
+Shared:
   group        The chats that worked together on one piece of work
   proposal     Suggested entries and changes waiting for a decision
 
-Look after your records:
+Upkeep:
   mark         #scribe lines typed in a chat that have no entry yet
   export       Save a copy of every session as Markdown or JSONL
   store        Import archives left by versions that kept records in files
 
-Run by other programs:
+Integration:
   hook         Called by Claude Code, Codex and Antigravity as you chat
   plugin       Called by Orbit to run Scribe's tools
 
@@ -39,10 +39,10 @@ Options:
   -V, --version  Print version
 
 Global options:
-      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
-      --json                 Shorthand for --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe entry list --tag preferences --status active --user-backed
