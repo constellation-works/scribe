@@ -71,30 +71,32 @@ transcripts that hooks may have missed happens hourly.
 A hung worker would block launchd's next starts, so the worker has its own
 30-minute deadline. A watchdog thread stops the provider's process group first
 and then ends the worker, since nothing else on macOS would stop that child. A
-lease in the store keeps two workers apart (below), and `scribe status` flags one
-held longer than that. macOS therefore meets
+file lock keeps two workers apart (below) and records when the worker began;
+`scribe status` flags one held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
 only in part; the build records that as a deviation.
 
-**After a crash.** The lease is one row: a generation number, the worker's
-process identity (its ID, start time and the machine's boot) and an expiry 35
-minutes after it began. A new worker, from the timer or by hand, takes over only
-when the expiry has passed or that exact process no longer exists. Taking over
-raises the generation in the same transaction. It then stops a provider process
-left behind, only if its recorded identity still matches.
+**One worker at a time, and after a crash.** A worker holds the kit's file lock
+from start to end. The operating system releases it when the process ends for
+any reason, so the next worker starts without guessing whether the old one is
+dead. While the first is alive, asleep or hung, no second one can start, so
+there is never an old worker to shut out. The lock is not passed on to the
+provider's process. The 30-minute deadline counts wall-clock time, so a laptop
+that slept past it stops its worker on waking, before another call or a write.
 
-`apply` checks the generation inside its write, so a worker that lost the lease
-can store nothing, even if it wakes later and its answer is good. Its window is
-simply run again. Before each call a worker also checks that it still holds the
-lease. Times use the wall clock, since a sleeping laptop must count as elapsed.
+If a worker is killed outright on macOS, its last provider call may run on
+without it. That is one call with no tools and nowhere to deliver its answer; it
+is accepted. On Linux systemd ends it with the job.
 
-Tests with a fake clock cover an orderly timeout, a worker killed outright, and
-waking after the expiry with the old worker still alive.
+Tests with a fake clock cover an orderly timeout and waking past the deadline.
+One test kills a real worker and shows that the next one starts and runs the
+same window.
 
 Setup records the full path of the provider's launcher, such as
 `~/.local/bin/claude`, because a background job has a shorter `PATH`. Each run
-resolves it again, since the program behind it moves with every update. `scribe update` refreshes the job. Where neither service
-manager exists, `scribe work` is safe to call by hand or from any scheduler.
+resolves it again, since the program behind it moves with every update.
+`scribe update` refreshes the job. Where neither service manager exists,
+`scribe work` is safe to call by hand or from any scheduler.
 
 ## 3. One run
 
@@ -172,7 +174,9 @@ approval, because they can change this section.
 needs evidence of three things: Codex issued a renewed sign-in during a confined
 run, saved it in Scribe's folder, and a later run used it. A later answer or a
 changed file date shows neither. Finding a non-secret sign the provider supports
-is the first part of step 5.
+is the first part of step 5. If there is none, we examine a sign-in that does not
+renew, such as an access token or an API key, and the choice returns to the
+owner. Until then a user with only Codex has saved messages but no summaries.
 
 **No sandbox, no runs.** If the machine cannot confine, there are no summaries.
 Typed messages are still saved, and `scribe status` gives the reason.
@@ -274,13 +278,20 @@ When the switch changes:
 - **A request prepared but not sent** is not sent: the worker reads the switch
   again just before each call. Orbit's step cannot do that, so one request that
   Orbit already holds may still go out. `scribe summaries off` says so.
-- **A call in progress** by Scribe is stopped. Text already sent cannot be
-  recalled.
-- **A late answer** is refused. Every change of the switch adds one to a counter
-  that is sealed into the request, and `apply` compares it inside its write. So
-  an answer from before an off-and-on is refused too.
-- **The profile** follows the provider chosen to write it and stops with it.
-  Cataloging a past chat follows the chat's provider.
+- **A call in progress** by Scribe is stopped: while it waits, the worker looks at
+  the switch every two seconds. Text already sent cannot be recalled.
+- **A late answer from the plugin** is refused: `apply` accepts one only while the
+  switch was never set, checked inside its write. A switch that has been set
+  never returns to that position. Nothing is added to the plugin's requests,
+  because released plugins refuse unknown fields in the profile request, and
+  that would repeat December's failure.
+- **A late answer from Scribe's own run** is refused too, even after an
+  off-and-on. Every change of the switch adds one to a counter that only
+  Scribe's own runs carry.
+- **The profile** is written by the plugin only while no provider's switch has
+  been set. After that only Scribe writes it, with the provider chosen for it,
+  and it stops when that provider is off. Until one is chosen it is paused.
+- **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
@@ -302,9 +313,8 @@ the generated Codex package.
 
 **The owner's Mac:** upgrade, create the sign-ins, turn summaries on for each
 provider as it ships, choose who writes the profile, and disable the routine once
-both are on. The owner allowed one provider
-to read all chats for the profile on 2026-12-19. Progress lives in the store, so
-the next window follows the last. **dk-server-2:** has neither Scribe on its
+both are on. The owner allowed one provider to read all chats for the profile on
+2026-12-19. Progress lives in the store, so the next window follows the last. **dk-server-2:** has neither Scribe on its
 login path nor the plugin, so there is nothing to move today.
 
 Three documents in the umbrella repository mention the plugin and need an edit

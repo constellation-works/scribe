@@ -83,7 +83,8 @@ Pass: it prints `OK`.
 
 ## Trial B: Claude Code on dk-server-2
 
-Proves a confined run on Linux with only the token. Create a token in the Mac's
+Proves a confined run on Linux with only the token. As in trial A, the rules are
+looser than the product's will be. Create a token in the Mac's
 Terminal; it is shown once:
 
 ```bash
@@ -110,8 +111,13 @@ Pass: it prints `OK`.
 
 ## Check the ordinary sign-ins
 
-After each trial, open an ordinary Codex or Claude chat on the same machine and
-send one message. Pass: it answers without asking you to sign in.
+Open an ordinary chat and send one message:
+
+- after trial A, in Codex on the Mac;
+- after trial B, in Claude on the Mac, where the token was made, and on
+  dk-server-2.
+
+Pass: each answers without asking you to sign in.
 
 ## If a step fails
 
