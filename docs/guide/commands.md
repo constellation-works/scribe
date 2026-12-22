@@ -142,6 +142,16 @@ scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
 ```
 
+List stored messages, then show one by its ID:
+
+```sh
+scribe message list --newest
+scribe message list --project scribe
+scribe message show <message-id> --around 2
+```
+
+If several sessions hold the ID, `message show` prints a command for each; `--session <session-id>` picks one.
+
 `scribe search` finds records by their words with no model call. The Orbit plugin runs the background routines ([install](../../plugin/.orbit-plugin/README.md)).
 
 Inspect raw transcripts for a provider (for example, Codex):

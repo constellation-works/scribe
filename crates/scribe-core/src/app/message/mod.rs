@@ -4,7 +4,7 @@ mod evidence;
 
 use scribe_store::{MessageListFilter, MessageReadScope, MessageRecord, PassageSpan};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
 use crate::app::tag::ConfigReads;
@@ -32,14 +32,19 @@ pub struct Filter {
     pub anchor: Option<String>,
     /// Requires the subject layer.
     pub subject: Option<String>,
+    /// Order by time, latest first, across sessions. Left out of the
+    /// continuation identity when unset, as before the option existed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub newest: bool,
 }
 
 /// A page or a single source with neighbors.
 pub enum Command {
     /// Resume or start a listing.
     List(Filter, NonZeroUsize, Option<String>),
-    /// Session, provider id and radius.
-    Show(SessionId, String, u32),
+    /// Session, provider id and radius. With no session, the one visible
+    /// session that holds the id.
+    Show(Option<SessionId>, String, u32),
 }
 
 /// One verified slice. Auxiliary citations never confer tag membership.
@@ -69,6 +74,15 @@ pub struct Turn {
     pub passages: Vec<Evidence>,
 }
 
+/// What a person calls a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heading {
+    /// Model-written title, possibly empty.
+    pub title: String,
+    /// Its project.
+    pub project: String,
+}
+
 /// Read result, including coverage for the selected scope.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Outcome {
@@ -94,6 +108,10 @@ pub struct Outcome {
     pub incomplete_coverage: Vec<SessionId>,
     /// The store retains only cited assistant material.
     pub assistant_coverage: &'static str,
+    /// Names of the page's cataloged sessions, for a terminal only: the JSON
+    /// document and the continuation identity leave them out.
+    #[serde(skip)]
+    pub headings: BTreeMap<SessionId, Heading>,
 }
 
 impl crate::runtime::audit::Audited for Outcome {
@@ -102,8 +120,19 @@ impl crate::runtime::audit::Audited for Outcome {
     }
 }
 
+/// Visible sessions by message id. An id no visible turn has is absent.
+pub type Holders = BTreeMap<String, Vec<SessionId>>;
+
 /// Failure while reading or validating the request.
 pub type Error = CommandError;
+
+/// The sessions `message show` can open each of these message ids in.
+///
+/// # Errors
+/// Store errors.
+pub fn holders(ctx: &Context, ids: &[&str]) -> Result<Holders, CommandError> {
+    Ok(ctx.core().store.read().messages().message_holders(ids)?)
+}
 
 /// Read without audit or write access.
 ///
@@ -172,12 +201,29 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
     };
     let (mut filter, limit, cursor) = match command {
         Command::Show(session, message, around) => {
+            let absent = || {
+                CommandError::Usage(format!(
+                    "no visible retained message has the id {message:?}"
+                ))
+            };
+            let session = match session {
+                Some(session) => session,
+                None => {
+                    let mut sessions = read
+                        .messages()
+                        .message_holders(&[&message])?
+                        .remove(&message)
+                        .unwrap_or_default();
+                    if sessions.len() > 1 {
+                        return Err(CommandError::MessageAmbiguous { message, sessions });
+                    }
+                    sessions.pop().ok_or_else(absent)?
+                }
+            };
             let found = read
                 .messages()
                 .show_message_around(&session, &message, around, &MessageReadScope::Catalog)?
-                .ok_or_else(|| {
-                    CommandError::Usage("no visible retained message with that key".into())
-                })?;
+                .ok_or_else(absent)?;
             result
                 .messages
                 .extend(found.before.into_iter().map(|item| whole(item, "context")));
@@ -187,6 +233,9 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
                 .extend(found.after.into_iter().map(|item| whole(item, "context")));
             result.total = result.messages.len();
             result.range = [0, result.total];
+            let sessions =
+                crate::app::session::list_sessions(&read, &SessionFilter::default(), None)?;
+            result.headings = headings(&sessions.listing.items, &result.messages);
             return Ok(result);
         }
         Command::List(filter, limit, cursor) => (filter, limit.get(), cursor),
@@ -283,7 +332,33 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         }
         stamp = Some(format!("{stamp:?}:{generation:?}"));
     }
-    paginate(result, &filter, stamp, limit, cursor.as_deref())
+    if filter.newest {
+        // Stable after the reversal: turns of one instant keep the reverse of
+        // their listed order.
+        result.messages.reverse();
+        result
+            .messages
+            .sort_by_key(|turn| std::cmp::Reverse(turn.record.at));
+    }
+    let mut page = paginate(result, &filter, stamp, limit, cursor.as_deref())?;
+    page.headings = headings(&sessions.listing.items, &page.messages);
+    Ok(page)
+}
+
+/// What the cataloged sessions among `turns` are called.
+fn headings(sessions: &[crate::SessionRecord], turns: &[Turn]) -> BTreeMap<SessionId, Heading> {
+    let listed: BTreeSet<_> = turns.iter().map(|turn| &turn.record.session).collect();
+    sessions
+        .iter()
+        .filter(|session| listed.contains(&session.id))
+        .map(|session| {
+            let heading = Heading {
+                title: session.title.clone(),
+                project: session.project.to_string(),
+            };
+            (session.id.clone(), heading)
+        })
+        .collect()
 }
 
 fn paginate(

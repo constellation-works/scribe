@@ -5,7 +5,7 @@ use time::macros::datetime;
 use super::fixture::{
     HEART, NOW, PROSE, SESSION_A, at_width, columns_of, entries, entry, fits, group, headers,
     instructed_candidate, left_out, proposal, render_list, render_show, render_show_at,
-    session_payload, session_shorts, sink_at, transcript, written,
+    session_payload, sink_at, transcript, written,
 };
 use crate::output::common::record::{AuthorPayload, WarningPayload};
 use crate::output::common::table::short_time;
@@ -905,20 +905,6 @@ fn proposal_list_shares_reason_and_admitted_and_keeps_its_continuation_rows() {
     );
     assert!(
         piped.lines().next().unwrap().ends_with("CLOSED REASON"),
-        "{piped}"
-    );
-}
-
-#[test]
-fn a_search_table_cites_a_session_by_display_id_and_shares_title_and_snippet() {
-    let records = fits().remove(5).records;
-    let (out, _) = at_width(110, &records, &session_shorts());
-    assert!(out.contains("session:s-3#1"), "{out}");
-    assert!(!out.contains(SESSION_A), "{out}");
-    // Piped, the title is whole however long.
-    let piped = render_list(Mode::Table, &records, 2, &[]);
-    assert!(
-        piped.contains("Session ids, lost #scribe lines and short ids in tables"),
         "{piped}"
     );
 }

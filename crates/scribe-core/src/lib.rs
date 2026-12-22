@@ -191,7 +191,7 @@ pub mod message {
     pub use crate::app::entry::rule::message::{keeps, typed_text};
     #[cfg(test)]
     pub use crate::app::session::rule::message::window;
-    pub use scribe_store::NewMessage;
+    pub use scribe_store::{MessageFidelity, NewMessage};
     #[cfg(test)]
     pub use scribe_store::{MessageMatch, MessageSearch};
 }

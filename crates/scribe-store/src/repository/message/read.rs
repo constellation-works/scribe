@@ -1,5 +1,6 @@
 //! Scoped catalog reads and passage resolution.
 
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::Path;
 use time::OffsetDateTime;
@@ -147,6 +148,45 @@ impl<A: Access> Messages<'_, A> {
             }))
         })?;
         Ok(around)
+    }
+
+    /// The catalog sessions that hold a visible turn with each of these
+    /// provider ids, in id order; an id no visible turn has is left out.
+    /// Provider ids are only unique within a session.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn message_holders(&self, ids: &[&str]) -> Result<BTreeMap<String, Vec<SessionId>>> {
+        let read = A::read_context(&self.context);
+        let (found, _) = ReadContext::read_database(read.root, |conn, version, path| {
+            if version == 0 {
+                return Ok(None);
+            }
+            let source = catalog_rows(version);
+            let mut select = conn
+                .prepare(&format!(
+                    "WITH visible AS ({source})
+                     SELECT DISTINCT message, session FROM visible
+                     WHERE message IN (SELECT value FROM json_each(?1)) ORDER BY session"
+                ))
+                .map_err(|error| db_error("read", path, error))?;
+            let rows = select
+                .query_map([serde_json::json!(ids).to_string()], |row| {
+                    Ok((row.get(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|error| db_error("read", path, error))?;
+            let mut holders = BTreeMap::<String, Vec<SessionId>>::new();
+            for row in rows {
+                let (message, session) = row.map_err(|error| db_error("read", path, error))?;
+                let session = session.parse().map_err(|_| {
+                    Error::corrupt(path, "a message row has a bad session id".to_owned())
+                })?;
+                holders.entry(message).or_default().push(session);
+            }
+            Ok(Some(holders))
+        })?;
+        Ok(found.unwrap_or_default())
     }
 
     /// Read known coverage for an authorized session. An older database or a

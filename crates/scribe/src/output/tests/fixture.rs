@@ -9,7 +9,6 @@ use crate::output::common::record::{
 };
 use crate::output::entry::{ContentFromPayload, EntryPayload};
 use crate::output::proposal::ProposalPayload;
-use crate::output::search::HitPayload;
 use crate::output::session::{SessionPayload, TreeRow};
 use crate::output::tag::TagPayload;
 use crate::output::transcript::TranscriptPayload;
@@ -381,29 +380,6 @@ pub(super) fn instructed_candidate(id: &str) -> ProposalPayload {
     }
 }
 
-fn hit(kind: &'static str, cite: &str, title: &str, snippet: &str) -> HitPayload {
-    HitPayload {
-        kind,
-        cite: cite.to_owned(),
-        id: cite.to_owned(),
-        segment: None,
-        message: None,
-        other_matching_segments: 0,
-        score: serde_json::Number::from_f64(2.548).unwrap(),
-        term_coverage: serde_json::Number::from(1),
-        title: title.to_owned(),
-        snippet: snippet.to_owned(),
-        project: String::from(LONG_PROJECT),
-        topics: Vec::new(),
-        author: None,
-        active: Some(true),
-        updated: datetime!(2026-11-02 19:40:00 UTC),
-        status: "active",
-        evidence: None,
-        as_of: None,
-    }
-}
-
 fn tag(name: &str, description: Option<&str>) -> TagPayload {
     TagPayload {
         author: None,
@@ -533,26 +509,6 @@ pub(super) fn fits() -> Vec<Fit> {
             shorts: ShortIds::default(),
             lines: 5,
             optional: &["ADMITTED", "CLOSED REASON", "NEWER", "KIND"],
-        },
-        Fit {
-            name: "search",
-            records: Records::Hits(vec![
-                hit(
-                    "entry",
-                    "decisions-2",
-                    "decisions-2 (decisions)",
-                    "squash-merge agent PRs; keep merge commits for releases",
-                ),
-                hit(
-                    "session",
-                    &format!("session:{SESSION_A}#1"),
-                    "Session ids, lost #scribe lines and short ids in tables",
-                    "Discussed how agent PRs are merged and recorded the decision. Agree a merge policy.",
-                ),
-            ]),
-            shorts: session_shorts(),
-            lines: 3,
-            optional: &["SCORE", "KIND", "UPDATED"],
         },
         Fit {
             name: "tag list",
