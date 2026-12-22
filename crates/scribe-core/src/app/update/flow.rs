@@ -16,6 +16,14 @@ use crate::Provider;
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
 
+/// The step a new binary leaves to a user of the Orbit plugin: an older
+/// plugin can refuse a newer Scribe's answers, and summaries then stop.
+const PLUGIN_STEP: &str = concat!(
+    "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too: ",
+    "docs/guide/update.md#upgrade-the-orbit-plugin-too. ",
+    "scribe status shows whether summaries still work.",
+);
+
 /// The most bytes a release document or sidecar may have.
 const METADATA_CAP: usize = 1024 * 1024;
 
@@ -339,10 +347,6 @@ pub(super) fn update(
     report.unrecorded = unrecorded;
     Ok(report)
 }
-
-/// The step a new binary leaves to a user of the Orbit plugin: an older
-/// plugin can refuse a newer Scribe's answers, and summaries then stop.
-const PLUGIN_STEP: &str = "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too: docs/guide/update.md#upgrade-the-orbit-plugin-too. scribe status shows whether summaries still work.";
 
 /// Read the provenance of `executable`. Anything unreadable or ambiguous is
 /// unowned.

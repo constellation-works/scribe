@@ -222,13 +222,14 @@ impl Store {
         Ok(out)
     }
 
-    /// When a provider hook last ran, from the audit log; `None` when it
-    /// records none. Reads only, and skips a line it cannot read.
+    /// When provider hooks ran, from the audit log, in its order. A hook that
+    /// changed nothing leaves no line. Reads only, and skips a line it cannot
+    /// read.
     ///
     /// # Errors
     ///
     /// When the audit log cannot be opened.
-    pub fn last_hook(&self) -> Result<Option<time::OffsetDateTime>> {
+    pub fn hook_times(&self) -> Result<Vec<time::OffsetDateTime>> {
         let audit = cw_app::AuditLog::new(self.audit_root()?);
         let records = audit
             .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
@@ -244,7 +245,7 @@ impl Store {
                 )
                 .ok()
             })
-            .max())
+            .collect())
     }
 
     /// `scribe export --as markdown` of the documents: one file per entry,

@@ -45,7 +45,7 @@ orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs
 
 The [plugin README](../../plugin/.orbit-plugin/README.md) covers copying the plugin out of a checkout Orbit refuses.
 
-`scribe status` then shows whether summaries work: the last one that succeeded, the chats waiting and what to do next. The brief shows one line when chats have waited through two hours of your typing, or one chat failed three times in a row.
+`scribe status` then shows whether summaries work: the last one that succeeded, the chats waiting and what to do next. The brief shows one line when chats have waited through two hours of your activity, or one chat failed three times in a row.
 
 ## How projects are updated
 

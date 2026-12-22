@@ -396,7 +396,12 @@ pub(crate) fn run<E: PortError>(
             ctx.store.preflight().map_err(ReadError::from)?;
             let mut found =
                 health::read(ctx, &ctx.store.read_snapshot()).map_err(ReadError::from)?;
-            found.last_hook = ctx.store.last_hook().map_err(ReadError::from)?;
+            found.last_hook = ctx
+                .store
+                .hook_times()
+                .map_err(ReadError::from)?
+                .into_iter()
+                .max();
             Outcome::Health(Box::new(found))
         }
         Command::Show { id, segment } => Outcome::Shown(Box::new(show::show(ctx, &id, segment)?)),

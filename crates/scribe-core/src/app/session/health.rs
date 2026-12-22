@@ -1,7 +1,7 @@
 //! Whether session summaries still work (docs/design/worker/2_design.md §7).
 //!
-//! It only reads: the switches, the records, the last failures and the ends
-//! of the waiting transcripts. It never needs a pass to have reported
+//! It only reads: the switches, the records, the last failures, the audit
+//! log's hook times and the ends of the waiting transcripts. It never needs a pass to have reported
 //! anything, because Orbit can refuse a pass before Scribe records a failure.
 
 use scribe_tools::window;
@@ -17,7 +17,7 @@ pub const WAIT_LIMIT: Duration = Duration::hours(2);
 /// Failed passes in a row on one chat before the brief warns.
 pub const FAILURE_LIMIT: u32 = 3;
 
-/// A longer gap between two typed messages is time away, not activity.
+/// A longer gap between two signs of the user is time away, not activity.
 const IDLE_GAP: Duration = Duration::minutes(30);
 
 /// The most waiting transcripts read for activity, oldest wait first.
@@ -65,7 +65,8 @@ pub struct Health {
     pub last_success: Option<OffsetDateTime>,
     /// Waiting chats whose latest passes failed, most failures first.
     pub failing: Vec<FailingChat>,
-    /// The longest activity a waiting chat has seen since the last success.
+    /// The user's activity since the last success, while chats waited: when
+    /// hooks ran and when the user typed in the waiting chats.
     pub waited: Duration,
     /// When a provider hook last ran, from the audit log. Read for
     /// `scribe status` only.
@@ -174,20 +175,20 @@ pub(crate) fn read<E: PortError>(
             }
         })
         .collect();
-    failing.sort_by(|a, b| {
-        b.failures
-            .cmp(&a.failures)
-            .then_with(|| a.session.cmp(&b.session))
-    });
+    failing.sort_by_key(|chat| (std::cmp::Reverse(chat.failures), chat.session.clone()));
 
-    let waited = last_success.map_or(Duration::ZERO, |since| {
-        waiting
-            .iter()
-            .take(MAX_READ)
-            .map(|(id, switch)| activity(&typed_after(ctx, switch.provider, id, since)))
-            .max()
-            .unwrap_or(Duration::ZERO)
-    });
+    // Most starts stop here: nothing waits, or the last success is recent.
+    let waited = match last_success {
+        Some(since) if !waiting.is_empty() && ctx.clock.now() - since > WAIT_LIMIT => {
+            let mut seen = ctx.store.hook_times()?;
+            seen.retain(|at| *at > since);
+            for (id, switch) in waiting.iter().take(MAX_READ) {
+                seen.extend(typed_after(ctx, switch.provider, id, since));
+            }
+            activity(seen)
+        }
+        Some(_) | None => Duration::ZERO,
+    };
     Ok(Health {
         waiting: waiting.into_iter().map(|(id, _)| id.clone()).collect(),
         last_success,
@@ -232,8 +233,7 @@ fn short(at: OffsetDateTime) -> String {
 }
 
 /// The time spent between `times`, leaving out gaps of time away.
-fn activity(times: &[OffsetDateTime]) -> Duration {
-    let mut times = times.to_vec();
+fn activity(mut times: Vec<OffsetDateTime>) -> Duration {
     times.sort_unstable();
     times
         .windows(2)

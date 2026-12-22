@@ -1289,9 +1289,10 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
 count as waiting, and Antigravity's never do. A problem needs an earlier
 success and either three failures in a row on one chat, or more than two hours
-of typing in a waiting chat since the last success, with gaps over 30 minutes
-left out. The typing is read from the ends of up to eight waiting transcripts,
-so a long chat may be reported late.
+of the user's activity since the last success, with gaps over 30 minutes left
+out. Activity is when hooks ran, from the audit log, and when the user typed,
+from the ends of up to eight waiting transcripts. A hook that changes nothing
+leaves no audit line, so a long chat full of tool output may be reported late.
 
 ## Brief
 

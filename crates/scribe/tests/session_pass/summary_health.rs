@@ -1,3 +1,5 @@
+type Files = Vec<(std::path::PathBuf, Vec<u8>, u32)>;
+
 /// A store whose chat was summarised once, in the past, and has since seen
 /// `minutes` of typing with nothing summarised.
 fn stopped_since(minutes: i64) -> Setup {
@@ -13,9 +15,9 @@ fn stopped_since(minutes: i64) -> Setup {
         ),
     );
     let typed: Vec<Value> = (0..=minutes / 20)
-        .map(|n| {
-            let mut turn = line("user", &format!("u-wait-{n}"), "And the next step?");
-            let at = start + time::Duration::minutes(1 + 20 * n);
+        .map(|turn_number| {
+            let mut turn = line("user", &format!("u-wait-{turn_number}"), "And the next step?");
+            let at = start + time::Duration::minutes(1 + 20 * turn_number);
             turn["timestamp"] = json!(
                 at.format(&time::format_description::well_known::Rfc3339)
                     .unwrap()
@@ -32,8 +34,6 @@ fn status(setup: &Setup) -> Value {
     let out = setup.run(&["status", "--json"], b"");
     serde_json::from_slice(&out.stdout).unwrap()
 }
-
-type Files = Vec<(std::path::PathBuf, Vec<u8>, u32)>;
 
 /// The names of the store files that differ.
 fn changed(before: &Files, after: &Files) -> Vec<String> {
