@@ -227,6 +227,48 @@ struct Conversation {
     conversation: Vec<PassMessage>,
     cwd: String,
     source_revision: String,
+    bytes: Vec<u8>,
+}
+
+impl Conversation {
+    /// Index of the first message after the record's mark. A mark the parser
+    /// no longer returns resumes after its own transcript line, so a parser
+    /// change never reads finished windows again; the start when the
+    /// transcript does not hold it at all.
+    fn start_after(&self, through: Option<&str>) -> usize {
+        let Some(through) = through else { return 0 };
+        if self
+            .conversation
+            .iter()
+            .any(|message| message.uuid == through)
+        {
+            return window::start_after(&self.conversation, Some(through));
+        }
+        let read = self
+            .messages
+            .iter()
+            .position(|message| message.uuid == through)
+            .map(|index| index + 1)
+            .or_else(|| transcript::messages_through_line(&self.bytes, through))
+            .unwrap_or(0);
+        let read: std::collections::HashSet<&str> = self.messages[..read]
+            .iter()
+            .map(|message| message.uuid.as_str())
+            .collect();
+        self.conversation
+            .iter()
+            .take_while(|message| read.contains(message.uuid.as_str()))
+            .count()
+    }
+
+    /// Every message's index in this reading of the transcript.
+    fn positions(&self) -> std::collections::BTreeMap<String, i64> {
+        self.messages
+            .iter()
+            .zip(0..)
+            .map(|(message, position)| (message.uuid.clone(), position))
+            .collect()
+    }
 }
 
 struct Window {
@@ -297,10 +339,8 @@ impl<E: PortError> Job<'_, E> {
         prepared_end: Option<(&str, bool)>,
     ) -> Result<Option<Window>, PassError> {
         let conversation = &data.conversation;
-        let offset = window::start_after(
-            conversation,
-            previous.and_then(|record| record.scribed_through.as_deref()),
-        );
+        let offset =
+            data.start_after(previous.and_then(|record| record.scribed_through.as_deref()));
         let limit = match prepared_end {
             Some((uuid, _)) => conversation[offset..]
                 .iter()
@@ -667,6 +707,7 @@ impl<E: PortError> Job<'_, E> {
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
             source_revision: scribe_store::digest::bytes_sha256(&bytes),
+            bytes,
         }))
     }
 
@@ -876,6 +917,7 @@ impl<E: PortError> Job<'_, E> {
                 start,
                 end: last + 1,
                 source_revision: data.source_revision.clone(),
+                positions: data.positions(),
                 order_unavailable: false,
                 // The pass keeps selected and transformed text. Its window
                 // cannot vouch for byte-for-byte provider coverage.

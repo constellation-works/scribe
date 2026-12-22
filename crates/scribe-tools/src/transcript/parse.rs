@@ -557,6 +557,25 @@ pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>
     (analysis.messages, analysis.line_indices)
 }
 
+/// How many messages the transcript holds up to the line whose uuid is
+/// `through`, when no message has that uuid: a mark an earlier parser kept
+/// and this one does not. `None` when no line has it, or the format has no
+/// source lines.
+#[must_use]
+pub fn messages_through_line(bytes: &[u8], through: &str) -> Option<usize> {
+    #[derive(serde::Deserialize)]
+    struct Line<'a> {
+        #[serde(borrow, default)]
+        uuid: Option<std::borrow::Cow<'a, str>>,
+    }
+    let at = bytes.split(|&byte| byte == b'\n').position(|line| {
+        serde_json::from_slice::<Line<'_>>(line)
+            .is_ok_and(|line| line.uuid.as_deref() == Some(through))
+    })?;
+    let lines = parse_with_line_indices(bytes).1?;
+    Some(lines.iter().take_while(|line| **line <= at).count())
+}
+
 /// The working directory the transcript's first message was written in
 /// (each line carries Claude Code's `cwd`), if any line names one.
 #[must_use]

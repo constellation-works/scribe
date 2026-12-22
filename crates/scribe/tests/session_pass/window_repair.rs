@@ -876,3 +876,59 @@ fn failures_back_off_while_due_and_explicit_sessions_ignore_the_delay() {
     assert_eq!(setup.control()["consecutive_failures"], 0);
     assert_eq!(setup.control()["retry_after"], Value::Null);
 }
+
+#[test]
+fn a_pass_resumes_after_a_parser_change_moves_positions_and_drops_its_mark() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1");
+    // What a parser that kept one more line before `u-1`, and the line `gone`
+    // after `a-1`, would have stored. Today's keeps neither.
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "UPDATE messages SET source_order = source_order + 1 WHERE session = '{ON}';
+             INSERT INTO messages (session, message, role, at, text, sha256, source_order)
+                 SELECT session, 'gone', 'user', at, 'an older reading', sha256, 3
+                 FROM messages WHERE session = '{ON}' AND message = 'u-1';
+             UPDATE sessions SET scribed_through = 'gone' WHERE provider_session = '{ON}';
+             UPDATE segments SET last_message = 'gone' WHERE last_message = 'a-1';"
+        ),
+    );
+    let gone = json!({"type": "system", "uuid": "gone", "sessionId": ON});
+    let later = ["u-2", "u-3"].map(|id| line("user", id, "Fresh work after the change."));
+    setup.append(ON, &[gone, later[0].clone(), later[1].clone()]);
+    let mut body = answer();
+    body["terms"] = json!([]);
+    body["new"][0]["heading"] = json!("After the change");
+    answer_at_window_first(&setup, &body);
+
+    let out = setup.pass_session(ON);
+
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    let prompts = setup.prompts();
+    assert!(prompts[1].contains("· u-2 ---"));
+    assert!(!prompts[1].contains("· u-1 ---"), "an old message is read again");
+    let record = setup.record(ON).unwrap();
+    assert_eq!(record["scribed_through"], "u-3");
+    assert_eq!(record["log"].as_array().unwrap().len(), 2, "{record}");
+    let listed: Value = setup.fx.check(
+        Cli(&["message", "list", "--session", ON, "--json"]),
+        Json,
+    );
+    let positions: std::collections::BTreeMap<_, _> = listed["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| (turn["message"].as_str().unwrap(), turn["source_order"].clone()))
+        .collect();
+    let expected = [
+        ("gone", Value::Null),
+        ("u-1", json!(0)),
+        ("u-2", json!(2)),
+        ("u-3", json!(3)),
+    ];
+    assert_eq!(positions, expected.into());
+}

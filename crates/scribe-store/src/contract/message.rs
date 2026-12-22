@@ -132,6 +132,10 @@ pub struct MessageCoverage {
     pub order_unavailable: bool,
     /// The whole processed range cannot be read as exact provider text.
     pub text_unavailable: bool,
+    /// Every message's position in that snapshot as it was parsed. Stored
+    /// positions move to these: a later parser may keep other lines. Not
+    /// stored with the coverage, so a read returns none.
+    pub positions: std::collections::BTreeMap<String, i64>,
 }
 
 /// Filters applied together when listing eligible messages.

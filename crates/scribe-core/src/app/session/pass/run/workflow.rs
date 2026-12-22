@@ -7,7 +7,6 @@ use scribe_tools::activity_output;
 use scribe_tools::session_distill::{
     PassMessage, SessionAnswer, SessionHeader, SessionWindowInput,
 };
-use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -1224,10 +1223,8 @@ fn prepare_one<E: PortError>(
     }
     .map(|data| {
         data.map(|data| {
-            let offset = window::start_after(
-                &data.conversation,
-                previous.and_then(|record| record.scribed_through.as_deref()),
-            );
+            let offset =
+                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()));
             (data, offset)
         })
     });

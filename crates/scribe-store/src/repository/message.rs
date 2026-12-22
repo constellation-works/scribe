@@ -179,6 +179,53 @@ pub(crate) fn put_coverage_in(
     Ok(())
 }
 
+/// Move the session's stored positions to those of the snapshot being
+/// processed. A position is an index into the parsed transcript, so a parser
+/// that keeps other lines moves every later one; the id, author, time and
+/// text stay the message's identity. A stored message the parser no longer
+/// returns has no position.
+pub(crate) fn align_positions_in(
+    conn: &Connection,
+    path: &Path,
+    coverage: &MessageCoverage,
+) -> Result<()> {
+    let fail = |error| db_error("write message positions to", path, error);
+    let session = coverage.session.as_str();
+    let mut select = conn
+        .prepare(
+            "SELECT message, source_order FROM messages
+             WHERE session = ?1 AND source_order IS NOT NULL",
+        )
+        .map_err(fail)?;
+    let stored = select
+        .query_map([session], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .map_err(fail)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(fail)?;
+    let moved: Vec<_> = stored
+        .iter()
+        .map(|(message, position)| (message, *position, coverage.positions.get(message)))
+        .filter(|(_, position, now)| *now != Some(position))
+        .collect();
+    let mut update = conn
+        .prepare("UPDATE messages SET source_order = ?3 WHERE session = ?1 AND message = ?2")
+        .map_err(fail)?;
+    // Positions are unique within a session: clear them all before any moves.
+    for (message, _, _) in &moved {
+        update
+            .execute((session, message, None::<i64>))
+            .map_err(fail)?;
+    }
+    for (message, _, now) in &moved {
+        if now.is_some() {
+            update.execute((session, message, now)).map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
 /// Upsert `messages` on (session, message) in one immediate transaction,
 /// each text redacted first. Returns how many rows were inserted or
 /// changed: a window written again with the same text changes none.
