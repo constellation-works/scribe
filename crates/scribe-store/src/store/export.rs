@@ -222,6 +222,31 @@ impl Store {
         Ok(out)
     }
 
+    /// When a provider hook last ran, from the audit log; `None` when it
+    /// records none. Reads only, and skips a line it cannot read.
+    ///
+    /// # Errors
+    ///
+    /// When the audit log cannot be opened.
+    pub fn last_hook(&self) -> Result<Option<time::OffsetDateTime>> {
+        let audit = cw_app::AuditLog::new(self.audit_root()?);
+        let records = audit
+            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
+            .map_err(|error| Error::from_audit(&audit.path(), error))?;
+        Ok(records
+            .into_iter()
+            .filter_map(std::result::Result::ok)
+            .filter(|record| record.command.starts_with("hook "))
+            .filter_map(|record| {
+                time::OffsetDateTime::parse(
+                    &record.at,
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .ok()
+            })
+            .max())
+    }
+
     /// `scribe export --as markdown` of the documents: one file per entry,
     /// `proposals.json`, `tags.json`, `marks.json`, `pickups.json` and
     /// `audit.jsonl`, at the current format: a copy to read and keep, which

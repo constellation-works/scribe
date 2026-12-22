@@ -67,6 +67,9 @@ pub(crate) struct BriefPayload {
     /// Warnings about the memory block (`memory_pending`, a read-only
     /// copy), each also a stderr line.
     pub(crate) warnings: Vec<String>,
+    /// Why session summaries need attention; absent when they do not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) summaries_warning: Option<String>,
     /// The project whose sessions come first; `null` for none.
     pub(crate) project: Option<String>,
     /// The project's most recently opened group, when there is one.
@@ -94,6 +97,7 @@ impl BriefPayload {
         Self {
             memory,
             warnings,
+            summaries_warning: brief.warning.clone(),
             project: brief.project.as_ref().map(ToString::to_string),
             last_group: brief.last_group.clone(),
             sessions: brief

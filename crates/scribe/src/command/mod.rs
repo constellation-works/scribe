@@ -26,6 +26,7 @@ mod plugin;
 mod proposal;
 mod search;
 mod session;
+mod status;
 mod store;
 mod tag;
 mod transcript;
@@ -136,6 +137,12 @@ pub(crate) enum Command {
     /// sessions (this project's first); --json adds every open claim; model-free, writing nothing.
     #[command(after_help = brief::EXAMPLES)]
     Brief(brief::BriefArgs),
+    /// Whether chats are still being summarised, and what to do if not
+    ///
+    /// Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a
+    /// hook last ran and the next step. It reads only and starts nothing.
+    #[command(after_help = status::EXAMPLES)]
+    Status,
     /// Called by Claude Code, Codex and Antigravity as you chat
     ///
     /// Runs a provider hook to record #scribe lines and settle proposals, switch /scribe on and
@@ -336,6 +343,7 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Export(args) => export::run(&args, ctx),
         Command::Tag(command) => tag::run(command, ctx),
         Command::Hook(command) => hook::run(command, ctx),
+        Command::Status => status::run(ctx),
         Command::Brief(args) => brief::run(&args, ctx),
         Command::Plugin(command) => plugin::run(command),
     }

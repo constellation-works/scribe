@@ -69,7 +69,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &BriefInput<'_>) -> crate::Res
 
 /// The brief for `project` under the `memory` block, leaving out `exclude`
 /// (the session starting). Read-only: no lock, no write.
-fn build<E>(
+fn build<E: PortError>(
     ctx: &Ctx<'_, E>,
     memory: Option<String>,
     project: Option<&Project>,
@@ -109,6 +109,7 @@ fn build<E>(
         &brief::open_proposals(&proposals),
     );
     brief.memory = memory;
+    brief.warning = crate::app::session::health(ctx)?.warning();
     if let Some(project) = project {
         brief.last_group = ctx.store.read().groups().last(project)?;
     }
@@ -215,7 +216,8 @@ pub(crate) fn at_start<E: PortError>(
         DEFAULT_SESSIONS,
     ) {
         Ok(brief)
-            if brief.memory.is_none()
+            if brief.warning.is_none()
+                && brief.memory.is_none()
                 && brief.last_group.is_none()
                 && brief.sessions.is_empty()
                 && brief.open_items.is_empty() =>

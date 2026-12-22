@@ -11,6 +11,7 @@
 mod activity;
 mod catalog;
 mod continuation;
+mod health;
 mod list;
 mod pass;
 pub(crate) mod rule;
@@ -39,6 +40,8 @@ pub use catalog::{
     Begun, CatalogBeginInput, CatalogBegun, CatalogError, CatalogInput, resolve_transcript,
 };
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
+pub(crate) use health::read as health;
+pub use health::{Cause, FAILURE_LIMIT, FailingChat, Health, WAIT_LIMIT};
 pub use list::{ListInput, Listed};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
@@ -68,6 +71,8 @@ pub const ACTIVATE_COMMAND: &str = "session activate";
 pub enum Command<'i> {
     /// `session list`.
     List(Box<ListInput>),
+    /// `scribe status`: whether summaries still work.
+    Health,
     /// `session show`: the record, or segment `segment` of its log.
     Show {
         /// The session: an id or unique prefix.
@@ -102,7 +107,7 @@ impl Command<'_> {
     #[must_use]
     pub fn audit(&self) -> Option<AuditMeta> {
         match self {
-            Self::List(_) | Self::Show { .. } => None,
+            Self::List(_) | Self::Health | Self::Show { .. } => None,
             // The catalog job's windows are audited as the catalog.
             Self::PassPrepare(input, _) if input.selection.catalog.is_some() => Some(AuditMeta {
                 command: CATALOG_COMMAND,
@@ -178,9 +183,11 @@ impl Command<'_> {
                 .as_ref()
                 .map(|basis| catalog_subject(None, basis.catalog()))
                 .unwrap_or_default(),
-            Self::List(_) | Self::Show { .. } | Self::Pass(..) | Self::PassPrepare(..) => {
-                AuditSubject::default()
-            }
+            Self::List(_)
+            | Self::Health
+            | Self::Show { .. }
+            | Self::Pass(..)
+            | Self::PassPrepare(..) => AuditSubject::default(),
             Self::CatalogBegin(input, provider) => AuditSubject {
                 target: resolve_transcript(
                     &ctx.core(),
@@ -207,6 +214,8 @@ impl Command<'_> {
 pub enum Outcome {
     /// What `list` found.
     Listed(Box<Listed>),
+    /// What `scribe status` read.
+    Health(Box<Health>),
     /// What `show` read.
     Shown(Box<Shown>),
     /// What a `pass` or `catalog` did.
@@ -265,7 +274,7 @@ impl Audited for Outcome {
                 written.changed,
             ),
             // Reads: never audited (STD-01 R31).
-            Self::Listed(_) | Self::Shown(_) => vec![Line::success(None)],
+            Self::Listed(_) | Self::Health(_) | Self::Shown(_) => vec![Line::success(None)],
         }
     }
 }
@@ -383,6 +392,12 @@ pub(crate) fn run<E: PortError>(
 ) -> Result<Outcome, Error<E>> {
     Ok(match command {
         Command::List(input) => Outcome::Listed(Box::new(list::list(ctx, *input)?)),
+        Command::Health => {
+            ctx.store.preflight().map_err(ReadError::from)?;
+            let mut found = health::read(ctx).map_err(ReadError::from)?;
+            found.last_hook = ctx.store.last_hook().map_err(ReadError::from)?;
+            Outcome::Health(Box::new(found))
+        }
         Command::Show { id, segment } => Outcome::Shown(Box::new(show::show(ctx, &id, segment)?)),
         Command::Pass(input, host) => {
             Outcome::Passed(Box::new(pass::settle_only(ctx, &host, input, provider)?))

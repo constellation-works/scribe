@@ -122,6 +122,7 @@ impl Step {
             | Outcome::PassFailed(_)
             | Outcome::CatalogBegun(_)
             | Outcome::Listed(_)
+            | Outcome::Health(_)
             | Outcome::Shown(_)
             | Outcome::Passed(_)
             | Outcome::Activity(_) => None,
@@ -131,7 +132,11 @@ impl Step {
             Outcome::PassApplied(applied) => serde_json::to_value(applied),
             Outcome::PassFailed(report) => Ok(serde_json::json!(report)),
             Outcome::CatalogBegun(begun) => serde_json::to_value(begun),
-            Outcome::Listed(_) | Outcome::Shown(_) | Outcome::Passed(_) | Outcome::Activity(_) => {
+            Outcome::Listed(_)
+            | Outcome::Health(_)
+            | Outcome::Shown(_)
+            | Outcome::Passed(_)
+            | Outcome::Activity(_) => {
                 unreachable!("a job step returns its corresponding outcome")
             }
         };
