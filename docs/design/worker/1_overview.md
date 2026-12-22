@@ -80,6 +80,7 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    approval.
 1. **Hooks save typed messages, with a saved place and catch-up.** Ships in
    0.9.0 with the tag and `scribe context` changes, so the store changes once.
+   Comes after ORB-40379, which catch-up relies on.
 2. **`scribe status` and the brief's warning,** for users whose passes worked
    before. Settles ORB-40380, so December's silence cannot repeat. Nothing in it
    is breaking or changes the store, so it can ship in a patch release. 0.8.1
