@@ -77,11 +77,18 @@ fn root_and_mark_help_promise_no_retry_or_model_call() {
 #[test]
 fn every_help_page_has_a_golden() {
     // Each subcommand path in the tree is pinned, so a new verb cannot ship
-    // without its help golden.
+    // without its help golden. A step hidden from the lists keeps one too.
     let fx = Fixture::new();
     let root = fx.check(&["--help"], Text);
     let nouns = commands_in(&root);
-    let mut pages = vec![String::from("root")];
+    let hidden = [
+        "memory-apply",
+        "memory-prepare",
+        "session-pass-apply",
+        "session-pass-prepare",
+    ];
+    let mut pages: Vec<String> = hidden.map(String::from).into();
+    pages.push(String::from("root"));
     for noun in &nouns {
         pages.push(noun.clone());
         let help = fx.check(&[noun.as_str(), "--help"], Text);
@@ -91,7 +98,9 @@ fn every_help_page_has_a_golden() {
                 .map(|verb| format!("{noun}-{verb}")),
         );
     }
-    let pinned: Vec<String> = HELP.iter().map(|(name, _)| (*name).to_owned()).collect();
+    pages.sort_unstable();
+    let mut pinned: Vec<String> = HELP.iter().map(|(name, _)| (*name).to_owned()).collect();
+    pinned.sort_unstable();
     assert_eq!(pages, pinned);
 }
 

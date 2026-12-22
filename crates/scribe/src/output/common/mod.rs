@@ -6,5 +6,6 @@ pub(crate) mod console;
 pub(crate) mod detail;
 pub(crate) mod printable;
 pub(crate) mod record;
+pub(crate) mod replay;
 pub(crate) mod table;
 pub(crate) mod usage;

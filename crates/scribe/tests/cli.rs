@@ -687,10 +687,7 @@ fn search_lexical_contract_and_hidden_bm25_statistics_are_pinned() {
         &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)
             .stdout,
     );
-    let header = table.lines().next().unwrap_or("");
-    for column in ["CITE", "KIND", "SCORE", "UPDATED", "TITLE", "SNIPPET"] {
-        assert!(header.contains(column), "missing {column} in {header:?}");
-    }
+    assert!(table.contains("\nOpen one: scribe entry show "), "{table}");
 
     // Hidden units (`decisions-1` superseded, INACTIVE_SESSION) stay in BM25 statistics regardless
     // of `--include-hidden`, so `--include-hidden` reveals them without changing visible scores.

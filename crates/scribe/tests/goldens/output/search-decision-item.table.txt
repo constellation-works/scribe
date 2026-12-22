@@ -1,3 +1,7 @@
-CITE         KIND   SCORE  UPDATED      TITLE                              SNIPPET
-open-item-1  entry  0.940  11-10 01:00  open-item-1 (open-item, open)      Which API should the release use?
-decision-1   entry  0.869  11-10 01:00  decision-1 (decision, by 0-chief)  Keep the stable API for this release series.
+open-item-1  10 Nov 2026  (open-item, open)
+  Which API should the release use?
+
+decision-1  10 Nov 2026  (decision, by 0-chief)
+  Keep the stable API for this release series.
+
+Open one: scribe entry show open-item-1

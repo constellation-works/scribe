@@ -443,12 +443,21 @@ scribe message list --subject <id> --speaker user --json
 scribe message list --anchor <kind>:<value> --json
 scribe message list --topic reservations --json
 scribe message list --tag decision --json
-scribe message show <session-id> <message-id> --around 2 --json
+scribe message show <message-id> --around 2 --json
+scribe message show <message-id> --session <id> --json
 ```
+
+A provider message ID is unique only within its session. `message show` finds
+the session when one visible session holds the ID. When several do it refuses
+with `id_ambiguous` and prints a command for each; `--session` then names one.
+On a terminal, `message list` groups turns by session
+([terminal tables](../0-scribe/specs/terminal-tables.md#31-message-list-and-message-show)).
 
 Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
 `--project`, `--tag` and `--topic` with `--limit` (default 20). Pass
-`next_cursor` back as `--cursor` with the same filters. The zero-based
+`next_cursor` back as `--cursor` with the same filters. Turns are listed
+session by session, oldest first; `--newest` lists them by time across
+sessions, latest first, in every output mode, and its cursors are its own. The zero-based
 `range` excludes its end. Coverage reports due or failed passes and
 unknown or incomplete windows by visible session. Only verified entry
 passages currently carry topics. After an anchor rebuild, use

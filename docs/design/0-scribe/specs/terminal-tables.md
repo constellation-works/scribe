@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 created_date: 2026-11-28
-updated_date: 2026-12-06
+updated_date: 2026-12-22
 last_validated: 2026-12-04
 ---
 
@@ -77,7 +77,6 @@ The optional columns of each list, first to go on the left:
 | `entry list` | `CONTENT` | `TOPICS`, `PROJECT`, `AUTHOR` |
 | `session list`, with `--tree` and `--include-inactive` | `TITLE`, `TOPICS` | `TOPICS`, `PROJECT`, `DUE` |
 | `proposal list` | `REASON`, `ADMITTED` | `ADMITTED`, `CLOSED REASON`, `NEWER`, `KIND` |
-| `search` | `TITLE`, `SNIPPET` | `SCORE`, `KIND`, `UPDATED` |
 | `tag list` | `DESCRIPTION` | `ROUTE`, `REJECTED`, `RETIRED`, `ACTION`, `SOURCE`, `ALIASES` |
 | `group list` | `TITLE` | `KIND`, `PROJECT` |
 | `transcript list` | `FIRST PROMPT` | `BYTES`, `ENDED`, `USER TURNS`, `PROJECT` |
@@ -99,8 +98,8 @@ The optional columns of each list, first to go on the left:
   out.
 - **`proposal list`:** the continuation row under a candidate stays. Its
   layout cells are empty and do not keep a column alive.
-- **`search`:** `TITLE` loses its fixed 40-column cap and shares with
-  `SNIPPET`.
+- **`search`** was a table until [ORB-40358] made it a listing of text
+  ([section 3.2](#32-search)).
 - **`tag list`:** `tag list --json` carries every optional column, and
   `tag show` prints the action and the route. `tag show` does not change.
 - **`memory rules`** is a table of six fixed rules, not a list of records.
@@ -128,18 +127,6 @@ ID        STATUS  DUE  PROJECT        TOPICS                                    
 36aab0b9  open    yes  constellation  task-pilot,orbit-orchestrate,agent-handof…  2026-11-27  Formation g-7 chief session: routing live,…
 ```
 
-`search`, now and proposed:
-
-```
-CITE                                             KIND      SCORE  UPDATED     TITLE                                     SNIPPET
-session:eddb8302-2bf0-4f8b-8ff9-d9fcec63b2fb#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and sho…  …tokens. The chief …
-```
-
-```
-CITE             KIND      SCORE  UPDATED     TITLE                                        SNIPPET
-session:s-46#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and short…  …tokens. The chief found the request shipp…
-```
-
 ## 3. Detail views
 
 Built [ORB-30274]. Every `show` drawn by the shared detail layout wraps a
@@ -160,6 +147,61 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
             0-aide (aide): 487ed1e0 [handoff: -]
             0-chief (chief): s-1038 [handoff: -]
 ```
+
+### 3.1 `message list` and `message show`
+
+Built [ORB-40345]. A listing of turns is read as text, so on a terminal it is
+not a table: one heading per session (its short ID, title, project and first
+day), then each turn's time, speaker and whole message ID over its words,
+wrapped and indented. Times are UTC, and a new day within a session gets its
+own line.
+
+```
+01a2060b  Water Economy UI and monthly crew MVP changes  constellation  23 Nov 2026
+  01:51  user  msg_01a20619-edac-7031-8415-ab9bca9bc4f8
+      let's try all of your suggestions. you can employ subagents to help you
+      through them.
+
+1 of 2285 messages; next page: scribe message list --limit 1 --cursor 1.<check>
+```
+
+- A turn of more than seven lines keeps its first three and last three around
+  a note with the `message show` command. Both ends stay because a provider can
+  put attachments first and the typed words last.
+- Message IDs and the printed commands are never cut or wrapped, so a narrow
+  terminal may break those lines.
+- Text the redactor changed is marked `(secrets masked)`, and text of unknown
+  origin `(may differ from the original)`. Byte ranges, order certainty and
+  coverage counts are left to `--json`. A tag, topic or anchor listing names
+  the entries that cite a turn.
+- `--newest` lists by time, latest first, so a session gets a heading each time
+  the listing returns to it.
+- `message show` uses the same layout and prints its turns whole. With
+  `--around`, `>` marks the turn that was asked for.
+
+### 3.2 `search`
+
+Built [ORB-40358]. As a table at 100 columns the snippet had about 25, too few
+to judge a hit by. On a terminal each hit is now its ID, day and title, then
+its matching words at full width. The page ends with a command that opens the
+best hit of each kind shown:
+
+```
+decision-2  2 Nov 2026  (decision, by the user)
+  squash-merge agent PRs; keep merge commits for releases
+
+session:s-3#1  2 Nov 2026  Merge policy for agent PRs (+1 more parts match)
+  Squash-merge agent PRs; releases keep merge commits.
+
+Open one: scribe entry show decision-2
+          scribe session show 'session:s-3#1'
+```
+
+A message ID that several sessions hold gets `--session`. Memory kept only as
+history has no reader, so no command is printed for it.
+
+The score, kind and project are left to `--json`. The ID of a superseded or
+retired entry, or of an inactive session, is muted.
 
 ## 4. Left alone
 

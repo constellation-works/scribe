@@ -6,6 +6,7 @@
 //! FTS5's `bm25()` (§15.7).
 
 use clap::Args;
+use scribe_core::app::message::Holders;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
 use scribe_core::{Project, TagName, Topic, shell_word};
@@ -13,6 +14,7 @@ use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
 use crate::error::CliError;
+use crate::output::common::replay::flag_words;
 use crate::output::{HitPayload, Output, Records};
 
 pub(super) const SEARCH_EXAMPLES: &str = "\
@@ -185,7 +187,19 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         criteria,
         empty: &empty,
     };
-    let records = Records::Hits(found.hits.iter().map(HitPayload::from).collect());
+    let messages: Vec<_> = found
+        .hits
+        .iter()
+        .filter_map(|hit| hit.message.as_deref())
+        .collect();
+    let records = Records::Hits {
+        holders: match &messages[..] {
+            [] => Holders::new(),
+            messages => scribe_core::app::message::holders(ctx, messages)?,
+        },
+        items: found.hits.iter().map(HitPayload::from).collect(),
+        program: program(ctx),
+    };
     let mut output = list_output(records, found.total, &skipped, &notice);
     if found.hits.iter().all(|hit| hit.term_coverage < 0.5)
         && let Output::List { notices, .. } = &mut output
@@ -305,13 +319,12 @@ fn shell_root(root: &std::path::Path) -> String {
     format!("\"$(printf '{octal}/.')\"")
 }
 
-/// `--flag value` as shell words for a value that may hold any label
-/// character. A value that starts with a dash is attached with `=`, since
-/// clap reads a dash-leading word after `--flag` as another option.
-fn flag_words(flag: &str, value: &str) -> String {
-    if value.starts_with('-') {
-        format!("{flag}={}", shell_word(value))
+/// `scribe`, with the data directory when `--root` named it: a command this
+/// prints must read the same store.
+pub(super) fn program(ctx: &Context) -> String {
+    if ctx.root_flagged() {
+        format!("scribe --root={}", shell_root(ctx.root()))
     } else {
-        format!("{flag} {}", shell_word(value))
+        String::from("scribe")
     }
 }

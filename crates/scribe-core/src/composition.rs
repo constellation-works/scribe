@@ -284,6 +284,8 @@ impl CallerSessions {
 #[derive(Clone, Debug)]
 pub struct Context {
     store: Store,
+    /// Whether `--root` named the data directory.
+    root_flagged: bool,
     surface: cw_app::Surface,
     transcripts: Option<PathBuf>,
     codex_transcripts: Option<PathBuf>,
@@ -318,6 +320,7 @@ impl Context {
         tracing::debug!(root = %root.display(), "resolved data directory");
         Ok(Self {
             store: Store::open(root),
+            root_flagged: root_flag.is_some(),
             surface: cw_app::Surface::CLI,
             transcripts: transcripts_dir(env),
             codex_transcripts: codex_home.clone().map(|dir| dir.join("sessions")),
@@ -351,6 +354,7 @@ impl Context {
     pub fn at(root: PathBuf, transcripts: Option<PathBuf>) -> Self {
         Self {
             store: Store::open(root),
+            root_flagged: false,
             surface: cw_app::Surface::CLI,
             transcripts,
             codex_transcripts: None,
@@ -443,6 +447,13 @@ impl Context {
     #[must_use]
     pub fn root(&self) -> &Path {
         self.store.root()
+    }
+
+    /// Whether `--root` named the data directory, so a command printed for
+    /// the caller to run next must name it too.
+    #[must_use]
+    pub fn root_flagged(&self) -> bool {
+        self.root_flagged
     }
 
     /// All permitted transcript roots for this provider, including archives.
