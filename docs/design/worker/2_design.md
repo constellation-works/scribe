@@ -321,8 +321,9 @@ once: chats are waiting and no pass has succeeded lately. That covers a disabled
 routine, a removed plugin and an old plugin with a new Scribe, which is what
 failed in December. ORB-40380 is settled in the same release or before.
 
-The next breaking release removes the plugin, its jobs, routines, schemas and
-the generated Codex package.
+The plugin leaves in a breaking release, with its jobs, routines, schemas and the
+generated Codex package, once step 6 of the
+[order of work](./1_overview.md#5-order-of-work) allows it.
 
 **The owner's Mac:** upgrade, create the sign-ins, turn summaries on for each
 provider as it ships, choose who writes the profile, and disable the routine once

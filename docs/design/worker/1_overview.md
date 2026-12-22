@@ -85,7 +85,7 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    does not wait for it; 0.8.2 can carry it. It ships no later than step 1,
    because that upgrade is when a mismatch can happen.
 3. **The worker, by hand,** for Claude Code, with its own sign-in. Its first run
-   on Linux must answer before the worker ships there
+   on each platform must answer before the worker ships there
    ([what is proven](./2_design.md#4-confinement-and-sign-in)).
 4. **The timer and the question at `scribe init`.** Steps 3 and 4 add the switch,
    its counter and the daily count to the store, so they need a second breaking
@@ -93,7 +93,9 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    has no date and unused tables would be guesses.
 5. **Codex,** held on each platform until its own sign-in and that sign-in's
    renewal are proven there.
-6. **Orbit's plugin leaves** in the breaking release after that.
+6. **Orbit's plugin leaves** in a breaking release, only when Scribe's own runs
+   have shipped for both providers on both platforms, or when the owner decides
+   to drop one.
 
 Steps 3 to 5 also wait for the first public release of `cw-sandbox`.
 

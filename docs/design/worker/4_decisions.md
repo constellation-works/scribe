@@ -183,8 +183,9 @@ by nobody without notice.
 Each provider has one switch: never set, on or off. The Orbit plugin works only
 for a provider whose switch was never set. On means Scribe does the work, and off
 means nobody does, a leftover Orbit routine included. The brief says so when the
-switch was never set and nobody does the work. The breaking release after Codex
-support removes the plugin.
+switch was never set and nobody does the work. The plugin leaves in a breaking
+release, only when Scribe's own runs have shipped for both providers on both
+platforms, or when the owner decides to drop one.
 
 ### Alternatives
 
