@@ -135,7 +135,7 @@ Invariants:
 |---|---|
 | `entry` | `entry` |
 | `group` | `group` |
-| `session` | `session` |
+| `session`, `status` | `session` |
 | `transcript` | `transcript` |
 | `mark` | `mark` |
 | `proposal` | `proposal` |

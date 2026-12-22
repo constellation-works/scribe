@@ -129,8 +129,10 @@ impl Health {
 /// # Errors
 ///
 /// A store read error. A transcript that cannot be read counts no activity.
-pub(crate) fn read<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<Health> {
-    let sessions = ctx.store.read();
+pub(crate) fn read<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    sessions: &scribe_store::Snapshot<'_>,
+) -> crate::Result<Health> {
     let loaded = sessions.sessions().loaded()?;
     let succeeded = || loaded.records.iter().filter(|record| record.passes > 0);
     let worked = |provider: Provider| {

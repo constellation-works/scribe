@@ -320,6 +320,7 @@ pub(super) fn update(
             }
         };
         report.changed = true;
+        report.next.push(String::from(PLUGIN_STEP));
     }
     for project in &mut projects {
         let changed = converge(children, &executable.invoked, project, &root)?;
@@ -338,6 +339,10 @@ pub(super) fn update(
     report.unrecorded = unrecorded;
     Ok(report)
 }
+
+/// The step a new binary leaves to a user of the Orbit plugin: an older
+/// plugin can refuse a newer Scribe's answers, and summaries then stop.
+const PLUGIN_STEP: &str = "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too: docs/guide/update.md#upgrade-the-orbit-plugin-too. scribe status shows whether summaries still work.";
 
 /// Read the provenance of `executable`. Anything unreadable or ambiguous is
 /// unowned.

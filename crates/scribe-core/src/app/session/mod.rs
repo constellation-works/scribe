@@ -394,7 +394,8 @@ pub(crate) fn run<E: PortError>(
         Command::List(input) => Outcome::Listed(Box::new(list::list(ctx, *input)?)),
         Command::Health => {
             ctx.store.preflight().map_err(ReadError::from)?;
-            let mut found = health::read(ctx).map_err(ReadError::from)?;
+            let mut found =
+                health::read(ctx, &ctx.store.read_snapshot()).map_err(ReadError::from)?;
             found.last_hook = ctx.store.last_hook().map_err(ReadError::from)?;
             Outcome::Health(Box::new(found))
         }

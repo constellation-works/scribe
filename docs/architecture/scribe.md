@@ -43,13 +43,13 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app).
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session`).
 
 | Command | App |
 |---|---|
 | `entry` | `entry` (`supersede` -> `proposal`) |
 | `group` | `group` |
-| `session` | `session` |
+| `session`, `status` | `session` |
 | `transcript` | `transcript` |
 | `mark` | `mark` |
 | `proposal` | `proposal` |
@@ -81,13 +81,13 @@ Both `command/` and `output/` declare a strict one-way import order so sibling m
 `command/` (19 modules):
 
 ```text
-instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < tag < transcript < plugin
+instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < status < tag < transcript < plugin
 ```
 
 `output/` (19 modules: `common/` plus one file per top-level command, STD-02 R48):
 
 ```text
-common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < store < tag < transcript < brief < plugin
+common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < status < store < tag < transcript < brief < plugin
 ```
 
 ## Dependencies

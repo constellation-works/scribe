@@ -1280,7 +1280,24 @@ is `{"rules": [{"rule", "value", "origin": {"source", "file", "line"},
 `user_says` (the phrases). `origin.source` is always `shipped`. Plain
 prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
+## Status
+
+`status` reads and writes nothing. JSON: `{"problem", "last_success",
+"waiting", "failing", "last_hook", "next"}`. `problem` is `no_pass_ran`,
+`passes_failing` or `null`; `failing` lists `{"session", "failures",
+"error_code", "at"}`, most failures first; `next` lists steps in order. Times
+are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
+count as waiting, and Antigravity's never do. A problem needs an earlier
+success and either three failures in a row on one chat, or more than two hours
+of typing in a waiting chat since the last success, with gaps over 30 minutes
+left out. The typing is read from the ends of up to eight waiting transcripts,
+so a long chat may be reported late.
+
 ## Brief
+
+When `status` has a problem, one line under the title says so, and `--json`
+carries it as `summaries_warning`; the field is absent otherwise.
+
 
 `brief [--sessions <n>] [--project <p>]` (n 0 to 20, default 5; the
 project defaults to the current directory's) reads and writes nothing.

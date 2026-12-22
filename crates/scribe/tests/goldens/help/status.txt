@@ -1,0 +1,29 @@
+Whether chats are still being summarised, and what to do if not
+
+Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a hook last ran and the next step. It reads only and starts nothing.
+
+Usage: scribe status [OPTIONS]
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Global options:
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
+
+      --root <DIR>
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+
+      --format <FORMAT>
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
+
+      --json
+          Same as --format json
+
+Examples:
+  scribe status
+  scribe status --json | jq '.problem'

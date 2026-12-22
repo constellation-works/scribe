@@ -78,6 +78,7 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("mark-list", &["mark", "list", "--help"]),
     ("store", &["store", "--help"]),
     ("store-migrate", &["store", "migrate", "--help"]),
+    ("status", &["status", "--help"]),
     ("export", &["export", "--help"]),
     ("hook", &["hook", "--help"]),
     ("hook-session-start", &["hook", "session-start", "--help"]),
