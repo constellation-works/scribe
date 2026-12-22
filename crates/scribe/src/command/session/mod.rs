@@ -83,11 +83,13 @@ pub(crate) enum SessionCommand {
     ///
     /// Reads a selection and optional continuation as JSON on stdin. Writes a prepared window,
     /// settlement, or completion as JSON.
+    #[command(hide = true)]
     PassPrepare,
     /// Verify a supplied session answer and apply it or request a retry
     ///
     /// Reads the prepared basis, cursor and answer as JSON on stdin. Writes the apply status,
     /// cursor and any retry instructions as JSON.
+    #[command(hide = true)]
     PassApply,
     /// Hide an outdated session with a reason
     ///

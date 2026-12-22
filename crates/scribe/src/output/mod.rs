@@ -79,7 +79,12 @@ pub(crate) enum Records {
     Proposals(Vec<ProposalPayload>),
     Tags(Vec<TagPayload>),
     /// `scribe search`, best first.
-    Hits(Vec<HitPayload>),
+    Hits {
+        /// The hits.
+        items: Vec<HitPayload>,
+        /// `scribe` as the caller must run it to read the same store.
+        program: String,
+    },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
     /// `mark list`: `#scribe` markers as `marks.json` stores them.
@@ -95,7 +100,7 @@ impl Records {
             Self::SessionTree { rows, .. } => rows.len(),
             Self::Proposals(proposal_payload_list) => proposal_payload_list.len(),
             Self::Tags(tag_payload_list) => tag_payload_list.len(),
-            Self::Hits(hit_payload_list) => hit_payload_list.len(),
+            Self::Hits { items, .. } => items.len(),
             Self::Transcripts(payloads) => payloads.len(),
             Self::Marks(records) => records.len(),
         }
@@ -352,8 +357,15 @@ fn list<O: Write, E: Write>(
         ),
         Records::Proposals(items) => proposal::list(sink, shorts, now, items, total, warnings),
         Records::Tags(items) => tag::list(sink, items, total, warnings),
-        Records::Hits(items) => {
-            search::list(sink, shorts, now, items, total, warnings, message_matches)
+        Records::Hits { items, program } => {
+            let page = search::Page {
+                items,
+                total,
+                warnings,
+                message_matches,
+                program,
+            };
+            search::list(sink, shorts, now, &page)
         }
         Records::Transcripts(items) => transcript::list(sink, shorts, now, items, total, warnings),
         Records::Marks(items) => mark::list(sink, shorts, now, items, total, warnings),

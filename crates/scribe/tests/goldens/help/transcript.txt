@@ -1,4 +1,4 @@
-List uncataloged provider transcripts and show one, writing nothing
+Chats Scribe has not recorded, from the provider's own files
 
 Usage: scribe transcript [OPTIONS] <COMMAND>
 

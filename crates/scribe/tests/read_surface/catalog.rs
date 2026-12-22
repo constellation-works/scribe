@@ -865,3 +865,26 @@ fn a_terminal_listing_groups_turns_and_keeps_both_ends_of_a_long_one() {
         support::text(&plain.stdout).starts_with(&format!("{SESSION} turn-0  user  2026-01-02 "))
     );
 }
+
+#[test]
+fn search_prints_a_command_that_opens_each_kind_of_hit() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["please squash the release"]);
+    let opened = |kind: &str| {
+        let args = [
+            "search", "squash", "--kind", kind, "--limit", "1", "--format", "table",
+        ];
+        let page = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+        let command = page
+            .lines()
+            .find_map(|line| line.strip_prefix("Open one: scribe "))
+            .unwrap_or_else(|| panic!("{page}"))
+            .replace('\'', "");
+        let args: Vec<_> = command.split(' ').collect();
+        read(&fixture, &args)
+    };
+    assert_eq!(opened("entry")["id"], "decisions-2");
+    assert!(opened("session")["id"].is_string());
+    let message = opened("message");
+    assert_eq!(message["messages"][0]["text"], "please squash the release");
+}

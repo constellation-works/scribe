@@ -1,4 +1,4 @@
-Inspect retained messages and their verified passages
+Read stored chat messages word for word
 
 Usage: scribe message [OPTIONS] <COMMAND>
 

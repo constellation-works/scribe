@@ -77,7 +77,6 @@ The optional columns of each list, first to go on the left:
 | `entry list` | `CONTENT` | `TOPICS`, `PROJECT`, `AUTHOR` |
 | `session list`, with `--tree` and `--include-inactive` | `TITLE`, `TOPICS` | `TOPICS`, `PROJECT`, `DUE` |
 | `proposal list` | `REASON`, `ADMITTED` | `ADMITTED`, `CLOSED REASON`, `NEWER`, `KIND` |
-| `search` | `TITLE`, `SNIPPET` | `SCORE`, `KIND`, `UPDATED` |
 | `tag list` | `DESCRIPTION` | `ROUTE`, `REJECTED`, `RETIRED`, `ACTION`, `SOURCE`, `ALIASES` |
 | `group list` | `TITLE` | `KIND`, `PROJECT` |
 | `transcript list` | `FIRST PROMPT` | `BYTES`, `ENDED`, `USER TURNS`, `PROJECT` |
@@ -99,8 +98,8 @@ The optional columns of each list, first to go on the left:
   out.
 - **`proposal list`:** the continuation row under a candidate stays. Its
   layout cells are empty and do not keep a column alive.
-- **`search`:** `TITLE` loses its fixed 40-column cap and shares with
-  `SNIPPET`.
+- **`search`** was a table until [ORB-40358] made it a listing of text
+  ([section 3.2](#32-search)).
 - **`tag list`:** `tag list --json` carries every optional column, and
   `tag show` prints the action and the route. `tag show` does not change.
 - **`memory rules`** is a table of six fixed rules, not a list of records.
@@ -126,18 +125,6 @@ ID        STATUS  DUE  PROJECT        TOPICS                                    
 ```
 ID        STATUS  DUE  PROJECT        TOPICS                                      UPDATED     TITLE
 36aab0b9  open    yes  constellation  task-pilot,orbit-orchestrate,agent-handof…  2026-11-27  Formation g-7 chief session: routing live,…
-```
-
-`search`, now and proposed:
-
-```
-CITE                                             KIND      SCORE  UPDATED     TITLE                                     SNIPPET
-session:eddb8302-2bf0-4f8b-8ff9-d9fcec63b2fb#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and sho…  …tokens. The chief …
-```
-
-```
-CITE             KIND      SCORE  UPDATED     TITLE                                        SNIPPET
-session:s-46#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and short…  …tokens. The chief found the request shipp…
 ```
 
 ## 3. Detail views
@@ -188,6 +175,27 @@ own line.
   coverage counts are left to `--json`. A tag, topic or anchor listing names
   the entries that cite a turn.
 - `message show` keeps its full record.
+
+### 3.2 `search`
+
+Built [ORB-40358]. As a table at 100 columns the snippet had about 25, too few
+to judge a hit by. On a terminal each hit is now its ID, day and title, then
+its matching words at full width. The page ends with a command that opens the
+best hit of each kind shown:
+
+```
+decision-2  2 Nov 2026  (decision, by the user)
+  squash-merge agent PRs; keep merge commits for releases
+
+session:s-3#1  2 Nov 2026  Merge policy for agent PRs (+1 more parts match)
+  Squash-merge agent PRs; releases keep merge commits.
+
+Open one: scribe entry show decision-2
+          scribe session show 'session:s-3#1'
+```
+
+The score, kind and project are left to `--json`. The ID of a superseded or
+retired entry, or of an inactive session, is muted.
 
 ## 4. Left alone
 

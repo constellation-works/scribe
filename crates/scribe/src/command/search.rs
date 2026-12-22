@@ -185,7 +185,10 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         criteria,
         empty: &empty,
     };
-    let records = Records::Hits(found.hits.iter().map(HitPayload::from).collect());
+    let records = Records::Hits {
+        items: found.hits.iter().map(HitPayload::from).collect(),
+        program: program(ctx),
+    };
     let mut output = list_output(records, found.total, &skipped, &notice);
     if found.hits.iter().all(|hit| hit.term_coverage < 0.5)
         && let Output::List { notices, .. } = &mut output
@@ -283,7 +286,7 @@ pub(super) fn message_command(
 /// Encode a root containing controls as bytes reconstructed by POSIX printf.
 /// Appending `/.` keeps trailing newlines from being stripped by command
 /// substitution while still naming the same directory.
-pub(super) fn shell_root(root: &std::path::Path) -> String {
+fn shell_root(root: &std::path::Path) -> String {
     #[cfg(unix)]
     let bytes = {
         use std::os::unix::ffi::OsStrExt;
@@ -303,6 +306,16 @@ pub(super) fn shell_root(root: &std::path::Path) -> String {
         let _ = write!(octal, "\\{byte:03o}");
     }
     format!("\"$(printf '{octal}/.')\"")
+}
+
+/// `scribe`, with the data directory when `--root` named it: a command this
+/// prints must read the same store.
+pub(super) fn program(ctx: &Context) -> String {
+    if ctx.root_flagged() {
+        format!("scribe --root={}", shell_root(ctx.root()))
+    } else {
+        String::from("scribe")
+    }
 }
 
 /// `--flag value` as shell words for a value that may hold any label

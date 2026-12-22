@@ -1,4 +1,4 @@
-Search every stored record by words, with no model call
+Search entries and sessions by words, or messages with --kind message
 
 Ranks entries, session headers and segments for words, best first, with no model call.
 

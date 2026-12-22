@@ -7,10 +7,10 @@ use scribe_core::app::message::{Outcome, Turn};
 use scribe_core::message::MessageFidelity;
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use time::{Date, OffsetDateTime, UtcOffset};
+use time::{OffsetDateTime, UtcOffset};
 
 use super::common::detail::{Detail, emit_detail, emit_wrapped_detail};
-use super::common::table::one_line;
+use super::common::table::{day, one_line};
 
 /// The lines kept from each end of a long turn in a terminal listing. A
 /// provider can put attachments first and the typed words last.
@@ -127,11 +127,11 @@ pub(super) fn list<O: Write, E: Write>(
                     }
                     words.push(heading.project.clone());
                 }
-                words.push(day(at.date()));
+                words.push(day(at));
                 let line = wrap(&words.join("  "), out.width(), 2);
                 writeln!(out, "{line}")?;
             } else if last.is_some_and(|(_, date)| date != at.date()) {
-                writeln!(out, "  {}", day(at.date()))?;
+                writeln!(out, "  {}", day(at))?;
             }
             last = Some((session, at.date()));
             row(out, turn, at, listing)?;
@@ -202,12 +202,6 @@ fn row(out: &mut Detail, turn: &Turn, at: OffsetDateTime, listing: &Listing) -> 
         writeln!(out, "{pad}cited by {}", cited.join(", "))?;
     }
     Ok(())
-}
-
-/// `23 Nov 2026`.
-fn day(date: Date) -> String {
-    let month = date.month().to_string();
-    format!("{} {} {}", date.day(), &month[..3], date.year())
 }
 
 /// How many of the matching messages this page holds, and which.

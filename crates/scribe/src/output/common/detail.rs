@@ -34,6 +34,11 @@ impl Detail {
         self.width
     }
 
+    /// `text` in `role`'s color where color is on.
+    pub(crate) fn styled(&mut self, text: &str, role: Role) {
+        self.spans.push(TextSpan::new(text).role(role));
+    }
+
     /// `text` and a line break, wrapped at word boundaries with no indent;
     /// a section body.
     pub(crate) fn body(&mut self, text: &str) -> fmt::Result {

@@ -1,4 +1,4 @@
-Read, open, update and settle proposals
+Suggested entries and changes waiting for a decision
 
 Usage: scribe proposal [OPTIONS] <COMMAND>
 

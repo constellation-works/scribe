@@ -3,33 +3,36 @@ Read the user's recorded preferences, and the records of the sessions they catal
 Usage: scribe [OPTIONS] <COMMAND>
 
 Setup:
-  init         Scaffold the embedded skill and selected provider hooks
-  update       Install a scribe release and converge the projects init scaffolded
+  init         Set up Scribe: install its skill and provider hooks
+  update       Install a Scribe release and bring its files up to date
   completions  Print shell completions
+  help         Print this message or the help of the given subcommand(s)
 
-Records:
-  entry        Read entries and write agent notes
-  session      List, show and write session records cataloged with /scribe on
-  group        Group sessions into named seats for a shared piece of work
-  proposal     Read, open, update and settle proposals
-  memory       Show what scribe noticed about the user and manage memory items
-  tag          List tags and manage agent-created store tags
+Look things up:
+  brief        What a new chat is told: memory, open items and recent sessions
+  search       Search entries and sessions by words, or messages with --kind message
+  message      Read stored chat messages word for word
+  context      Find passages related to a topic
+  transcript   Chats Scribe has not recorded, from the provider's own files
 
-Find:
-  brief        Show the session-start page: memory, open items and sessions
-  search       Search every stored record by words, with no model call
-  message      Inspect retained messages and their verified passages
-  context      Find related passages or measure retained history without a model
-  transcript   List uncataloged provider transcripts and show one, writing nothing
+Your records:
+  entry        Preferences, decisions, notes and open items
+  session      What happened in each chat recorded with /scribe on
+  memory       What Scribe has noticed about you
+  tag          The labels entries are filed under
 
-Upkeep:
-  mark         List the #scribe markers with no entry from scribe
-  store        Import the file store's archives into scribe.db
-  export       Write every session to a directory as Markdown or JSONL
+Shared work:
+  group        The chats that worked together on one piece of work
+  proposal     Suggested entries and changes waiting for a decision
 
-Integration:
-  hook         Run a provider hook for session and prompt events
-  plugin       Serve the Orbit plugin's tools (the plugin backend runs this)
+Look after your records:
+  mark         #scribe lines typed in a chat that have no entry yet
+  export       Save a copy of every session as Markdown or JSONL
+  store        Import archives left by versions that kept records in files
+
+Run by other programs:
+  hook         Called by Claude Code, Codex and Antigravity as you chat
+  plugin       Called by Orbit to run Scribe's tools
 
 Options:
   -h, --help     Print help

@@ -1,4 +1,4 @@
-List tags and manage agent-created store tags
+The labels entries are filed under
 
 Usage: scribe tag [OPTIONS] <COMMAND>
 

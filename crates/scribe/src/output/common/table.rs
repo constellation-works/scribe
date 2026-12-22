@@ -171,6 +171,13 @@ pub(crate) fn short_time(at: OffsetDateTime, now: OffsetDateTime) -> String {
     }
 }
 
+/// A UTC day for a heading a person reads: `23 Nov 2026`.
+pub(crate) fn day(at: OffsetDateTime) -> String {
+    let date = at.to_offset(UtcOffset::UTC).date();
+    let month = date.month().to_string();
+    format!("{} {} {}", date.day(), &month[..3], date.year())
+}
+
 /// A list cell's time: [`short_time`] in table mode (on a terminal, or with
 /// `--format table` on a pipe), the full instant ([`timestamp`]) otherwise.
 pub(crate) fn list_timestamp(at: OffsetDateTime, mode: Mode, now: OffsetDateTime) -> String {

@@ -6,7 +6,7 @@ use scribe_core::composition::Context;
 use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic, shell_word};
 use std::num::NonZeroUsize;
 
-use super::search::{flag_words, shell_root};
+use super::search::{flag_words, program};
 use crate::error::CliError;
 use crate::output::Output;
 use crate::output::message::Listing;
@@ -19,7 +19,8 @@ pub(crate) enum MessageCommand {
     /// Show one turn and optionally its visible neighbors
     #[command(
         override_usage = "scribe message show [OPTIONS] <MESSAGE_ID>",
-        after_help = "Examples:\n  scribe message show message-id\n  scribe message show message-id --session session-id --around 2 --json"
+        after_help = "Examples:\n  scribe message show message-id\n  \
+                      scribe message show message-id --session session-id --around 2 --json"
     )]
     Show {
         /// Provider message id. The older form, a session id and then a
@@ -151,16 +152,6 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         page: Box::new(page),
         notices: Vec::new(),
     })
-}
-
-/// `scribe`, with the data directory when `--root` named it: a command this
-/// prints must read the same store.
-fn program(ctx: &Context) -> String {
-    if ctx.root_flagged() {
-        format!("scribe --root={}", shell_root(ctx.root()))
-    } else {
-        String::from("scribe")
-    }
 }
 
 /// An ambiguous message id as the commands that would each show one.

@@ -1,4 +1,4 @@
-Run a provider hook for session and prompt events
+Called by Claude Code, Codex and Antigravity as you chat
 
 Runs a provider hook to record #scribe lines and settle proposals, switch /scribe on and off, mark session passes due, and report open proposals.
 

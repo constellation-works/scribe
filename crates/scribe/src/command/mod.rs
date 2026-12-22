@@ -52,12 +52,12 @@ pub(crate) use tag::TagCommand;
 /// Top-level nouns.
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
-    /// Scaffold the embedded skill and selected provider hooks
+    /// Set up Scribe: install its skill and provider hooks
     ///
     /// Requires --provider, preserves existing edits, and never trusts hooks. Records the project
     /// in the data directory, so scribe update converges it.
     Init(init::InitArgs),
-    /// Install a scribe release and converge the projects init scaffolded
+    /// Install a Scribe release and bring its files up to date
     ///
     /// Installs the newest published release, or the one --version names, over the running scribe,
     /// then reruns the new binary's init for every project directory whose scribe init receipt it
@@ -73,76 +73,76 @@ pub(crate) enum Command {
     /// never trusted for you. Rerunning update is idempotent and finishes a run that did not.
     #[command(disable_version_flag = true, after_help = update::EXAMPLES)]
     Update(update::UpdateArgs),
-    /// Read entries and write agent notes
+    /// Preferences, decisions, notes and open items
     #[command(subcommand, after_help = entry::ENTRY_EXAMPLES)]
     Entry(EntryCommand),
-    /// Group sessions into named seats for a shared piece of work
+    /// The chats that worked together on one piece of work
     #[command(subcommand, after_help = group::EXAMPLES)]
     Group(group::GroupCommand),
-    /// List, show and write session records cataloged with /scribe on
+    /// What happened in each chat recorded with /scribe on
     ///
     /// Lists and shows cataloged session records, and writes them with pass and catalog.
     #[command(subcommand, after_help = session::SESSION_EXAMPLES)]
     Session(SessionCommand),
-    /// List uncataloged provider transcripts and show one, writing nothing
+    /// Chats Scribe has not recorded, from the provider's own files
     #[command(subcommand, after_help = transcript::EXAMPLES)]
     Transcript(transcript::TranscriptCommand),
-    /// List the #scribe markers with no entry from scribe
+    /// #scribe lines typed in a chat that have no entry yet
     ///
     /// Lists the #scribe markers with no entry from scribe: the ones Stop handed to the agent to
     /// record, and older ones an earlier scribe left pending or gave up. It reads only; the agent
     /// records a handed-over marker with scribe entry add.
     #[command(subcommand, after_help = mark::EXAMPLES)]
     Mark(mark::MarkCommand),
-    /// Read, open, update and settle proposals
+    /// Suggested entries and changes waiting for a decision
     #[command(subcommand, after_help = proposal::PROPOSAL_EXAMPLES)]
     Proposal(ProposalCommand),
-    /// Show what scribe noticed about the user and manage memory items
+    /// What Scribe has noticed about you
     ///
     /// Shows what scribe has noticed about the user from switched-on sessions, and lets you
     /// acknowledge, retire or forget an item.
     #[command(subcommand, after_help = memory::MEMORY_EXAMPLES)]
     Memory(MemoryCommand),
-    /// Inspect retained messages and their verified passages
+    /// Read stored chat messages word for word
     #[command(subcommand, after_help = "Examples:\n  scribe message list --json")]
     Message(message::MessageCommand),
-    /// Find related passages or measure retained history without a model
+    /// Find passages related to a topic
     #[command(after_help = "Examples:\n  scribe context --about workshop-site --stdin --json")]
     Context(context::ContextArgs),
-    /// Search every stored record by words, with no model call
+    /// Search entries and sessions by words, or messages with --kind message
     ///
     /// Ranks entries, session headers and segments for words, best first, with no model call.
     #[command(after_help = search::SEARCH_EXAMPLES)]
     Search(search::SearchArgs),
-    /// Import the file store's archives into scribe.db
+    /// Import archives left by versions that kept records in files
     ///
     /// Imports the pre-sqlite-<date>/ and pre-issue-<date>/ archives into scribe.db's archive
     /// tables now, then removes them; every write does it on its own.
     #[command(subcommand, after_help = store::EXAMPLES)]
     Store(StoreCommand),
-    /// Write every session to a directory as Markdown or JSONL
+    /// Save a copy of every session as Markdown or JSONL
     ///
     /// Writes every session to a directory you name, as Markdown in the old record files' shape or
     /// as JSONL, one line per row; the backup and the way out, writing nothing to the store.
     #[command(after_help = export::EXAMPLES)]
     Export(export::ExportArgs),
-    /// List tags and manage agent-created store tags
+    /// The labels entries are filed under
     #[command(subcommand, after_help = tag::TAG_EXAMPLES)]
     Tag(TagCommand),
-    /// Show the session-start page: memory, open items and sessions
+    /// What a new chat is told: memory, open items and recent sessions
     ///
     /// Shows the session-start page the hook injects: the memory page, the open items across
     /// projects (an open question of this project names the open proposals it links), and the last
     /// sessions (this project's first); --json adds every open claim; model-free, writing nothing.
     #[command(after_help = brief::EXAMPLES)]
     Brief(brief::BriefArgs),
-    /// Run a provider hook for session and prompt events
+    /// Called by Claude Code, Codex and Antigravity as you chat
     ///
     /// Runs a provider hook to record #scribe lines and settle proposals, switch /scribe on and
     /// off, mark session passes due, and report open proposals.
     #[command(subcommand, after_help = hook::HOOK_EXAMPLES)]
     Hook(HookCommand),
-    /// Serve the Orbit plugin's tools (the plugin backend runs this)
+    /// Called by Orbit to run Scribe's tools
     #[command(subcommand, after_help = plugin::PLUGIN_EXAMPLES)]
     Plugin(PluginCommand),
 }
@@ -254,7 +254,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                 | Records::Transcripts(_)
                 | Records::Marks(_)
                 | Records::Groups(_)
-                | Records::Hits(_)
+                | Records::Hits { .. }
                 | Records::Proposals(_)
         ),
         Output::Pass(_) => true,

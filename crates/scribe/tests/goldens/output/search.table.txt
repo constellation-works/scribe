@@ -1,3 +1,8 @@
-CITE           KIND     SCORE  UPDATED      TITLE                                              SNIPPET
-decisions-2    entry    2.929  11-02 19:05  decisions-2 (decisions)                            squash-merge agent PRs; keep merge commits for releases
-session:s-3#1  session  1.274  11-02 19:20  Merge policy for agent PRs (+1 matching segments)  Squash-merge agent PRs; releases keep merge commits.
+decisions-2  2 Nov 2026  (decisions)
+  squash-merge agent PRs; keep merge commits for releases
+
+session:s-3#1  2 Nov 2026  Merge policy for agent PRs (+1 more parts match)
+  Squash-merge agent PRs; releases keep merge commits.
+
+Open one: scribe entry show decisions-2
+          scribe session show 'session:s-3#1'

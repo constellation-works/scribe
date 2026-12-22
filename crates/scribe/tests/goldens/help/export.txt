@@ -1,4 +1,4 @@
-Write every session to a directory as Markdown or JSONL
+Save a copy of every session as Markdown or JSONL
 
 Writes every session to a directory you name, as Markdown in the old record files' shape or as JSONL, one line per row; the backup and the way out, writing nothing to the store.
 

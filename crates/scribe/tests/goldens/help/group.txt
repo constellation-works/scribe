@@ -1,4 +1,4 @@
-Group sessions into named seats for a shared piece of work
+The chats that worked together on one piece of work
 
 Usage: scribe group [OPTIONS] <COMMAND>
 

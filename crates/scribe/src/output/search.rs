@@ -1,18 +1,18 @@
 //! Payloads and rendering for `scribe search`.
 
-use cw_cli::{Column, Mode, Role};
-use scribe_core::ShortIds;
+use cw_cli::{Column, Mode, Role, wrap};
+use scribe_core::{ShortIds, shell_word};
 use serde::Serialize;
+use std::fmt::{self, Write as _};
 use std::io::Write;
 use time::OffsetDateTime;
 
 use super::common::console::Sink;
+use super::common::detail::{Detail, emit_wrapped_detail};
 use super::common::record::{
     AuthorPayload, Envelope, Timestamp, WarningPayload, date, envelope, strings,
 };
-use super::common::table::{
-    Cell, Result, cut, left, list_timestamp, one_line, right, shown_cite, table,
-};
+use super::common::table::{Cell, Result, day, left, list_timestamp, one_line, shown_cite, table};
 
 /// One `scribe search` hit (docs/design/0-scribe/specs/output-contract.md).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -81,57 +81,133 @@ impl From<&scribe_core::search::Hit> for HitPayload {
     }
 }
 
-/// Render a `scribe search` hit list.
+/// What `scribe search` prints.
+pub(crate) struct Page<'a> {
+    /// The hits, best first.
+    pub(crate) items: &'a [HitPayload],
+    /// How many matched before the limit.
+    pub(crate) total: usize,
+    /// Records skipped while reading.
+    pub(crate) warnings: &'a [WarningPayload],
+    /// Stored messages that match when no record does.
+    pub(crate) message_matches: Option<usize>,
+    /// `scribe` as the caller must run it to read the same store.
+    pub(crate) program: &'a str,
+}
+
+/// Render a `scribe search` hit list: on a terminal each hit's id, title and
+/// day over its matching words, then a command that opens each kind shown.
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
     now: OffsetDateTime,
-    items: &[HitPayload],
-    total: usize,
-    warnings: &[WarningPayload],
-    message_matches: Option<usize>,
+    page: &Page<'_>,
 ) -> Result {
+    let items = page.items;
     let json = Envelope {
-        message_matches,
+        message_matches: page.message_matches,
         weak_match: Some(
             items
                 .iter()
                 .all(|item| item.term_coverage.as_f64().unwrap_or_default() < 0.5),
         ),
-        ..envelope("hits", items, total, warnings)
+        ..envelope("hits", items, page.total, page.warnings)
     };
     let mode = sink.terminal().mode();
-    sink.emit(&json, |_| {
-        let rows = items
-            .iter()
-            .map(|payload| hit_row(payload, mode, now, shorts))
-            .collect();
-        table(mode, hit_columns(), rows)
+    if mode != Mode::Table || items.is_empty() {
+        return sink.emit(&json, |_| {
+            let rows = items
+                .iter()
+                .map(|payload| hit_row(payload, mode, now, shorts))
+                .collect();
+            table(mode, hit_columns(), rows)
+        });
+    }
+    emit_wrapped_detail(sink, now, &json, |out, _| {
+        for payload in items {
+            hit(out, payload, shorts)?;
+        }
+        let mut opened = Vec::new();
+        for payload in items {
+            let noun = payload.kind;
+            if !opened.contains(&noun) {
+                let label = if opened.is_empty() { "Open one:" } else { "" };
+                writeln!(
+                    out,
+                    "{label:<9} {} {noun} show {}",
+                    page.program,
+                    shell_word(&open_id(payload, shorts))
+                )?;
+                opened.push(noun);
+            }
+        }
+        Ok(())
     })
 }
 
-fn hit_columns() -> Vec<Column> {
-    vec![
-        left("CITE"),
-        left("KIND").optional(1),
-        right("SCORE").optional(0),
-        left("UPDATED").optional(2),
-        cut("TITLE"),
-        cut("SNIPPET"),
-    ]
+/// What `<kind> show` takes to open a hit.
+fn open_id(payload: &HitPayload, shorts: &ShortIds) -> String {
+    match &payload.message {
+        Some(message) => message.clone(),
+        None if payload.kind == "session" => shown_cite(&payload.cite, shorts),
+        None => payload.id.clone(),
+    }
 }
 
-/// A hit's row, the same in the table and the plain line. A session cite
-/// shows the session's display id (`session:s-46#9`), which `session show`
-/// accepts. A hidden record's cite is muted in the table.
+fn hit(out: &mut Detail, payload: &HitPayload, shorts: &ShortIds) -> fmt::Result {
+    let id = open_id(payload, shorts);
+    let role = if is_hidden(payload) {
+        Role::Muted
+    } else {
+        Role::Neutral
+    };
+    // An untitled record's title starts with an id, printed already.
+    let title = one_line(&payload.title);
+    let title = [id.as_str(), payload.id.as_str()]
+        .iter()
+        .find_map(|known| title.strip_prefix(known))
+        .map_or(title.as_str(), str::trim_start);
+    let mut words = day(payload.updated);
+    if payload.message.is_some() {
+        words.push_str(&format!("  {}", shown_cite(&payload.cite, shorts)));
+    }
+    words.push_str(&format!("  {title}"));
+    if payload.kind == "session" && payload.other_matching_segments > 0 {
+        words.push_str(&format!(
+            " (+{} more parts match)",
+            payload.other_matching_segments
+        ));
+    }
+    // The first word keeps the id whole: ids are pasted, so never broken.
+    let heading = wrap(&format!("{id}  {words}"), out.width(), 2);
+    let (first, rest) = heading.split_once(id.as_str()).unwrap_or(("", &heading));
+    write!(out, "{first}")?;
+    out.styled(&id, role);
+    writeln!(out, "{rest}")?;
+    let snippet = wrap(&one_line(&payload.snippet), out.width(), 2);
+    writeln!(out, "  {snippet}\n")
+}
+
+/// Only entries and sessions carry a status that can hide them.
+fn is_hidden(payload: &HitPayload) -> bool {
+    match payload.kind {
+        "entry" => payload.status != "active",
+        "session" => payload.active == Some(false),
+        _ => false,
+    }
+}
+
+fn hit_columns() -> Vec<Column> {
+    ["CITE", "KIND", "SCORE", "UPDATED", "TITLE", "SNIPPET"]
+        .map(left)
+        .into()
+}
+
+/// A hit's plain line. A session cite shows the session's display id
+/// (`session:s-46#9`), which `session show` accepts.
 fn hit_row(payload: &HitPayload, mode: Mode, now: OffsetDateTime, shorts: &ShortIds) -> Vec<Cell> {
-    let hidden =
-        payload.active == Some(false) || !matches!(payload.status, "active" | "open" | "final");
     vec![
-        Cell {
-            text: shown_cite(&payload.cite, shorts),
-            role: if hidden { Role::Muted } else { Role::Neutral },
-        },
+        Cell::plain(shown_cite(&payload.cite, shorts)),
         Cell::plain(payload.kind),
         Cell::plain(format!("{:.3}", payload.score.as_f64().unwrap_or_default())),
         Cell::plain(list_timestamp(payload.updated, mode, now)),

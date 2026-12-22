@@ -1,4 +1,4 @@
-Find related passages or measure retained history without a model
+Find passages related to a topic
 
 Usage: scribe context [OPTIONS] [TERMS]
        scribe context <COMMAND>
