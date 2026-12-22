@@ -6,7 +6,7 @@ updated_date: 2026-12-22
 last_validated: 2026-12-22
 status: Draft
 stage: designing
-next: "The owner runs the sign-in trials, then approves or changes the design (ORB-40393)"
+next: "The owner approves or changes the design (ORB-40393)"
 feature: worker
 doc_role: overview
 type: design
@@ -76,8 +76,6 @@ was rejected, in [4_decisions.md](./4_decisions.md).
 
 ## 5. Order of work
 
-0. **The [sign-in trials](./specs/sign-in-trial.md)**, by the owner, before
-   approval.
 1. **Hooks save typed messages, with a saved place and catch-up.** Ships in
    0.9.0 with the tag and `scribe context` changes, as one store change.
    Comes after ORB-40379, which catch-up relies on.
@@ -86,12 +84,14 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    is breaking or changes the store, so it can ship in a patch release. 0.8.1
    does not wait for it; 0.8.2 can carry it. It ships no later than step 1,
    because that upgrade is when a mismatch can happen.
-3. **The worker, by hand,** for Claude Code, with its own sign-in.
+3. **The worker, by hand,** for Claude Code, with its own sign-in. Its first run
+   on Linux must answer before the worker ships there
+   ([what is proven](./2_design.md#4-confinement-and-sign-in)).
 4. **The timer and the question at `scribe init`.** Steps 3 and 4 add the switch,
    its counter and the daily count to the store, so they need a second breaking
    release after 0.9.0. Their tables do not go into 0.9.0, because `cw-sandbox`
    has no date and unused tables would be guesses.
-5. **Codex,** held until its sign-in renewal is proven.
+5. **Codex,** held until its own sign-in and that sign-in's renewal are proven.
 6. **Orbit's plugin leaves** in the breaking release after that.
 
 Steps 3 to 5 also wait for the first public release of `cw-sandbox`.

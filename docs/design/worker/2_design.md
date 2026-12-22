@@ -166,18 +166,23 @@ exports or the brief. Scribe's redactor knows its value and masks it anywhere.
 without retries. The brief shows `signin_expired` and the command that fixes it.
 The other provider and typed messages carry on.
 
-**What is proven.** On 2026-12-22 Claude Code answered on macOS in 0.7 s with
-only the token variable and the whole home folder hidden. Codex started
-confined with a private folder and stopped at "not logged in". The rest waits
-for the owner, whose steps are in the
-[sign-in trial](./specs/sign-in-trial.md). Its two one-word answers come before
-approval, because they can change this section.
+**What is proven, and when the rest is.** Scribe ran its own model calls before
+Orbit did, so part of this was tried then.
 
-**Codex's renewal is unproven, and Codex does not ship until it is proven.** That
-needs evidence of three things: Codex issued a renewed sign-in during a confined
-run, saved it in Scribe's folder, and a later run used it. A later answer or a
-changed file date shows neither. Finding a non-secret sign the provider supports
-is the first part of step 5. If there is none, we examine a sign-in that does not
+| Run | Evidence | Still to prove |
+|---|---|---|
+| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment ([ORB-21778], `bf2a98db`), and on 2026-12-22 with the whole home folder hidden as well | Nothing |
+| Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but not with the home folder hidden | One answer with the home folder hidden: the worker's first run by hand in step 3, before it ships on Linux |
+| Codex on macOS, confined | A real model answered on 2026-11-12 inside Orbit's sandbox ([ORB-24197]). It read the user's own sign-in, which could not be written | An answer with a sign-in in Scribe's own folder, together with its renewal, in step 5 |
+
+If the Linux run fails, the worker does not ship there and this section changes.
+
+**Codex does not ship until its own sign-in and its renewal are proven.** The
+first needs one confined answer with only Scribe's folder. The renewal needs
+evidence of three things: Codex issued a renewed sign-in during a confined run,
+saved it in Scribe's folder, and a later run used it. A later answer or a changed
+file date shows neither. Finding a non-secret sign the provider supports is the
+first part of step 5. If there is none, we examine a sign-in that does not
 renew, such as an access token or an API key, and the choice returns to the
 owner. Until then a user with only Codex has saved messages but no summaries.
 
@@ -342,12 +347,13 @@ when it goes.
   days for Claude Code.
 - We found no provider statement about another tool using such a token; the
   documentation offers it for scripts.
-- Unproven: Codex's sign-in and its renewal while confined, and any confined run
-  on Linux.
+- Unproven: Codex with a sign-in of its own and that sign-in's renewal, and Claude
+  Code on Linux with the home folder hidden. Section 4 says when each is proven.
 
 ## Task References
 
 - [ORB-40393] writes this design under the epic [ORB-40381].
 - [ORB-28142] and [ORB-28144] moved the runs to Orbit, which this reverses.
+- [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
