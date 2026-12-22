@@ -27,7 +27,9 @@ pub(crate) struct Listing {
     pub(crate) program: String,
     /// The sessions that hold each listed message id.
     pub(crate) holders: Holders,
-    /// The next page, when there is one.
+    /// Turns on a page.
+    pub(crate) limit: usize,
+    /// The command for the next page, when there is one.
     pub(crate) next: Option<String>,
 }
 
@@ -154,9 +156,9 @@ pub(super) fn emit<O: Write, E: Write>(
             let line = format!("No stored message for {}", page.gaps.join(", "));
             out.body(&line)?;
         }
-        write!(out, "{}", count(page))?;
+        write!(out, "{}", count(page, listing.limit))?;
         if let Some(next) = &listing.next {
-            write!(out, "; next page: {next}")?;
+            write!(out, "; next: {next}")?;
         }
         writeln!(out)
     })
@@ -226,14 +228,17 @@ fn row(
     Ok(())
 }
 
-/// How many of the matching messages this page holds, and which.
-fn count(page: &Outcome) -> String {
-    let [start, end] = page.range;
-    match (page.total, start) {
+/// Which page this is, or how many messages when they all fit on it.
+fn count(page: &Outcome, limit: usize) -> String {
+    let pages = page.total.div_ceil(limit);
+    match (page.total, page.range[0]) {
         (0, _) => String::from("No messages"),
         (1, _) => String::from("1 message"),
-        (total, 0) if end == total => format!("{total} messages"),
-        (total, 0) => format!("{end} of {total} messages"),
-        (total, _) => format!("messages {} to {end} of {total}", start + 1),
+        (total, 0) if pages == 1 => format!("{total} messages"),
+        (total, start) if start % limit == 0 => {
+            format!("page {} of {pages}, {total} messages", start / limit + 1)
+        }
+        // A cursor taken with another --limit can start inside a page.
+        (total, start) => format!("messages {} to {} of {total}", start + 1, page.range[1]),
     }
 }

@@ -855,7 +855,7 @@ fn a_terminal_listing_groups_turns_and_keeps_both_ends_of_a_long_one() {
     let page = support::text(&page.stdout);
     let last = page.lines().last().unwrap();
     let next = last
-        .strip_prefix("1 of 2 messages; next page: scribe ")
+        .strip_prefix("page 1 of 2, 2 messages; next: scribe ")
         .unwrap_or_else(|| panic!("{page}"));
     let next: Vec<_> = next.split(' ').collect();
     assert_eq!(read(&fixture, &next)["messages"][0]["message"], "turn-1");
@@ -1057,4 +1057,51 @@ fn show_marks_the_asked_turn_among_its_neighbours() {
         alone.ends_with(&format!("\n  03:04  user  turn-1\n{words}")),
         "{alone}"
     );
+}
+
+#[test]
+fn pages_match_the_cursor_chain_and_refuse_a_page_past_the_end() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["one", "two", "three", "four", "five"]);
+    for order in [&[][..], &["--newest"]] {
+        let base = [
+            &["message", "list", "--speaker", "user", "--limit", "2"],
+            order,
+        ]
+        .concat();
+        let mut chained = read(&fixture, &base);
+        for page in ["1", "2", "3"] {
+            let args = [&base[..], &["--page", page]].concat();
+            assert_eq!(read(&fixture, &args), chained, "page {page} {order:?}");
+            if let Some(cursor) = chained["next_cursor"].as_str().map(str::to_owned) {
+                chained = read(&fixture, &[&base[..], &["--cursor", &cursor]].concat());
+            }
+        }
+    }
+
+    let run = |args: &[&str]| {
+        let args = [&["message", "list", "--limit", "2"], args].concat();
+        let out = Capture.observe(&mut fixture.cmd(&args));
+        (out.status.code(), support::text(&out.stderr))
+    };
+    let (code, past) = run(&["--page", "4"]);
+    assert_eq!(code, Some(2));
+    assert!(past.contains("the listing has 3 at --limit 2"), "{past}");
+    assert_eq!(run(&["--page", "0"]).0, Some(2));
+    assert_eq!(run(&["--page", "2", "--cursor", "2.x"]).0, Some(2));
+
+    let args = [
+        "message", "list", "--limit", "2", "--page", "3", "--format", "table",
+    ];
+    let last = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+    assert!(last.ends_with("\npage 3 of 3, 5 messages\n"), "{last}");
+
+    // A cursor from a smaller limit starts inside the only page there is.
+    let first = read(&fixture, &["message", "list", "--limit", "2"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let args = ["message", "list", "--cursor", cursor, "--format", "table"];
+    let rest = Success.observe(&mut fixture.cmd(&args));
+    let shown = support::text(&rest.stdout);
+    assert!(shown.ends_with("\nmessages 3 to 5 of 5\n"), "{shown}");
+    assert!(support::text(&rest.stderr).contains("'--cursor' is deprecated"));
 }

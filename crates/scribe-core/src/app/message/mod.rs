@@ -38,10 +38,19 @@ pub struct Filter {
     pub newest: bool,
 }
 
+/// Where a listing's page starts.
+pub enum Start {
+    /// This page, counted from 1. Messages stored since can shift it.
+    Page(NonZeroUsize),
+    /// The continuation an earlier page returned, refused once the listing
+    /// changes.
+    Cursor(String),
+}
+
 /// A page or a single source with neighbors.
 pub enum Command {
-    /// Resume or start a listing.
-    List(Filter, NonZeroUsize, Option<String>),
+    /// One page of a listing.
+    List(Filter, NonZeroUsize, Start),
     /// Session, provider id and radius. With no session, the one visible
     /// session that holds the id.
     Show(Option<SessionId>, String, u32),
@@ -199,7 +208,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         assistant_coverage: "cited_only",
         ..Outcome::default()
     };
-    let (mut filter, limit, cursor) = match command {
+    let (mut filter, limit, from) = match command {
         Command::Show(session, message, around) => {
             let absent = || {
                 CommandError::Usage(format!(
@@ -238,7 +247,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             result.headings = headings(&sessions.listing.items, &result.messages);
             return Ok(result);
         }
-        Command::List(filter, limit, cursor) => (filter, limit.get(), cursor),
+        Command::List(filter, limit, from) => (filter, limit.get(), from),
     };
     let generation = if filter.anchor.is_some() {
         read.catalog().generation()?
@@ -340,7 +349,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             .messages
             .sort_by_key(|turn| std::cmp::Reverse(turn.record.at));
     }
-    let mut page = paginate(result, &filter, stamp, limit, cursor.as_deref())?;
+    let mut page = paginate(result, &filter, stamp, limit, &from)?;
     page.headings = headings(&sessions.listing.items, &page.messages);
     Ok(page)
 }
@@ -366,7 +375,7 @@ fn paginate(
     filter: &Filter,
     stamp: Option<String>,
     limit: usize,
-    cursor: Option<&str>,
+    from: &Start,
 ) -> Result<Outcome, CommandError> {
     let invalid = || crate::Error::MessageCursor;
     // Entry changes need not advance the message generation. Bind the visible
@@ -374,17 +383,28 @@ fn paginate(
     let binding = serde_json::to_vec(&(stamp, filter, &result)).map_err(|_| invalid())?;
     let digest = scribe_store::digest::bytes_sha256(&binding);
     let token = |offset| scribe_store::digest::prompt_sha256(&format!("{digest}:{offset}"));
-    let start = if let Some(cursor) = cursor {
-        let (index, check) = cursor.split_once('.').ok_or_else(invalid)?;
-        let offset = index.parse::<usize>().map_err(|_| invalid())?;
-        if check != token(offset) || offset >= result.messages.len() {
-            return Err(invalid().into());
-        }
-        offset
-    } else {
-        0
-    };
     result.total = result.messages.len();
+    let start = match from {
+        Start::Cursor(cursor) => {
+            let (index, check) = cursor.split_once('.').ok_or_else(invalid)?;
+            let offset = index.parse::<usize>().map_err(|_| invalid())?;
+            if check != token(offset) || offset >= result.total {
+                return Err(invalid().into());
+            }
+            offset
+        }
+        Start::Page(page) => {
+            let offset = (page.get() - 1).saturating_mul(limit);
+            // An empty listing still has a first page.
+            if offset > 0 && offset >= result.total {
+                let pages = result.total.div_ceil(limit).max(1);
+                return Err(CommandError::Usage(format!(
+                    "no page {page}: the listing has {pages} at --limit {limit}"
+                )));
+            }
+            offset
+        }
+    };
     let end = start.saturating_add(limit).min(result.total);
     result.range = [start, end];
     result.messages = result

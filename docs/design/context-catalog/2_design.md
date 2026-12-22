@@ -454,8 +454,11 @@ On a terminal, `message list` groups turns by session
 ([terminal tables](../0-scribe/specs/terminal-tables.md#31-message-list-and-message-show)).
 
 Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
-`--project`, `--tag` and `--topic` with `--limit` (default 20). Pass
-`next_cursor` back as `--cursor` with the same filters. Turns are listed
+`--project`, `--tag` and `--topic` with `--limit` (default 20). Use
+`--page <N>`, counted from 1, for later pages; messages stored in between can
+shift a page. The JSON `next_cursor` still works as `--cursor` with the same
+filters. It is refused once the listing changes, prints a deprecation warning,
+and leaves in the next breaking release. Turns are listed
 session by session, oldest first; `--newest` lists them by time across
 sessions, latest first, in every output mode, and its cursors are its own. The zero-based
 `range` excludes its end. Coverage reports due or failed passes and
