@@ -180,15 +180,18 @@ by nobody without notice.
 
 ### Decision
 
-"Summaries on", set for each provider, is the only state. The Orbit plugin skips
-a provider that is on and works as today for the others. The brief says so
-when nobody does the work. The breaking release after Codex support removes the
-plugin.
+Each provider has one switch: never set, on or off. The Orbit plugin works only
+for a provider whose switch was never set. On means Scribe does the work, and off
+means nobody does, a leftover Orbit routine included. The brief says so when the
+switch was never set and nobody does the work. The breaking release after Codex
+support removes the plugin.
 
 ### Alternatives
 
 - **Record an owner in the store.** Rejected on review: it must guess whether
   the plugin was used, and a wrong guess means no summaries.
+- **Only on and not on.** Rejected on review: turning summaries off would hand
+  the chats back to Orbit, which would go on sending them.
 - **Keep the plugin as an optional extra.** Rejected: it keeps the version
   mismatch that caused the December failure.
 - **Remove it at once.** Rejected: it would stop a working setup before its

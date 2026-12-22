@@ -7,9 +7,18 @@ last_validated: 2026-12-22
 # Spec: Sign-in trial
 
 Two short trials show whether a confined run works with Scribe's own sign-in.
-Only the owner runs them, because each creates or uses a sign-in. Nothing here
-touches the sign-ins used for ordinary chats. **None of these commands has been
-run with a sign-in yet.**
+Only the owner runs them, because each creates a sign-in. They do not use or
+change the sign-ins of ordinary chats. **The confinement was checked with
+harmless programs; no command here has been run with a sign-in yet.**
+
+They do not show that Codex can renew its sign-in while confined. That stays
+unproven, and Codex does not ship before it is proven
+([design, section 4](../2_design.md#4-confinement-and-sign-in)).
+
+## Why This Exists
+
+Confined runs are proven only for Claude Code on macOS. If a trial below fails,
+section 4 of the design changes before anything is built.
 
 ## Keep the token private
 
@@ -24,84 +33,78 @@ steps marked below into any chat.
 | `codex login` (trial A) | A sign-in link and possibly a code, which are private until used |
 | All others | No secret |
 
-Never open or share `~/scribe-trial/codex/auth.json`; it holds the sign-in.
-
-## Why This Exists
-
-Confined runs are proven only for Claude Code on macOS. If a trial below fails,
-section 4 of the [design](../2_design.md) changes before anything is built.
+Never open or share the `auth.json` that trial A creates; it holds the sign-in.
 
 ## Trial A: Codex on the Mac
 
 Proves that Codex answers with a sign-in kept in a folder of its own. The rules
 below are looser than the product's will be, so this proves the sign-in, not the
-final confinement.
+final confinement. Use one Terminal window for all steps.
 
-Create Scribe's trial sign-in. This opens the browser:
+Create a new private folder. `mktemp` always makes a fresh one, so nothing that
+already exists is used or, later, deleted:
 
 ```bash
-mkdir -p -m 700 ~/scribe-trial/codex ~/scribe-trial/work && CODEX_HOME=~/scribe-trial/codex codex -c cli_auth_credentials_store=file login
+T=$(mktemp -d "$HOME/scribe-trial.XXXXXX") && mkdir "$T/codex" "$T/work" && echo "$T"
 ```
 
-Check that the sign-in landed there. If the file is missing, stop:
+Sign in. This opens the browser:
 
 ```bash
-test -s ~/scribe-trial/codex/auth.json && echo present || echo MISSING
+CODEX_HOME="${T:?}/codex" codex -c cli_auth_credentials_store=file login
+```
+
+Check that the sign-in landed there. If it says MISSING, stop:
+
+```bash
+test -s "${T:?}/codex/auth.json" && echo present || echo MISSING
 ```
 
 Write the confinement rules:
 
 ```bash
-cat > ~/scribe-trial/codex.sb <<EOF
+cat > "${T:?}/codex.sb" <<EOF
 (version 1)
 (allow default)
 (deny file-read-data (subpath "$HOME"))
 (deny file-write* (subpath "/"))
-(allow file-write* (subpath "$HOME/scribe-trial/codex") (subpath "$HOME/scribe-trial/work") (subpath "/dev"))
-(allow file-read-data (subpath "$HOME/scribe-trial"))
+(allow file-write* (subpath "$T/codex") (subpath "$T/work") (subpath "/dev"))
+(allow file-read-data (subpath "$T"))
 EOF
 ```
 
 Ask for one word, confined:
 
 ```bash
-cd ~/scribe-trial/work && echo "Reply with the single word OK." | env -i HOME="$HOME" CODEX_HOME="$HOME/scribe-trial/codex" TMPDIR="$HOME/scribe-trial/work" PATH=/usr/bin:/bin sandbox-exec -f ../codex.sb "$(realpath "$(whence -p codex)")" exec -c cli_auth_credentials_store=file --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox read-only -
+(cd "${T:?}/work" && echo "Reply with the single word OK." | env -i HOME="$HOME" CODEX_HOME="$T/codex" TMPDIR="$T/work" PATH=/usr/bin:/bin sandbox-exec -f "$T/codex.sb" "$(realpath "$(whence -p codex)")" exec -c cli_auth_credentials_store=file --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox read-only -)
 ```
 
 Pass: it prints `OK`.
 
-**Renewal** does not hold up approval; it must pass before Codex ships. It
-cannot be forced safely. Keep the folder, note the time below, and
-repeat the last command after ten days. Pass: it still answers, and the time has
-moved.
-
-```bash
-stat -f %Sm ~/scribe-trial/codex/auth.json
-```
-
 ## Trial B: Claude Code on dk-server-2
 
-Proves a confined run on Linux with only the token. Create a token; it is shown
-once:
+Proves a confined run on Linux with only the token. Create a token in the Mac's
+Terminal; it is shown once:
 
 ```bash
 claude setup-token
 ```
 
-On dk-server-2, paste it at the hidden prompt. It is not printed or saved:
+Then, on dk-server-2, run this and paste the token when asked. The command
+starts from an empty environment, so no other sign-in on that machine can answer
+instead. The token is not shown, saved, or visible in the list of processes:
 
 ```bash
-read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
+env -i HOME="$HOME" PATH=/usr/bin:/bin bash --noprofile --norc -c '
+  read -rsp "Token: " CLAUDE_CODE_OAUTH_TOKEN; echo; export CLAUDE_CODE_OAUTH_TOKEN
+  P=$(realpath "$HOME/.local/bin/claude")
+  echo "Reply with the single word OK." | bwrap --ro-bind / / --dev /dev --proc /proc \
+    --tmpfs "$HOME" --tmpfs /tmp --ro-bind "$P" "$P" --unshare-all --share-net \
+    --die-with-parent --chdir /tmp "$P" --print --safe-mode --tools "" \
+    --no-session-persistence --model haiku'
 ```
 
-```bash
-P=$(realpath ~/.local/bin/claude); echo "Reply with the single word OK." | env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --ro-bind "$P" "$P" --unshare-all --share-net --die-with-parent --chdir /tmp "$P" --print --safe-mode --tools "" --no-session-persistence --model haiku
-```
-
-The two variables named there would win over the token, so the command leaves
-them out.
-
-Pass: it prints `OK`. Then do the removal step below.
+Pass: it prints `OK`.
 
 ## Check the ordinary sign-ins
 
@@ -122,25 +125,27 @@ with an ordinary sign-in. Then report which step failed:
 
 ## Remove everything the trial created
 
-**Trial A.** After the renewal check, sign the trial folder out, then delete it:
+**Trial A.** In the same window, sign the trial folder out, then delete it. Both
+commands act only on the folder made in the first step, and refuse if the window
+no longer knows it:
 
 ```bash
-CODEX_HOME=~/scribe-trial/codex codex -c cli_auth_credentials_store=file logout
+CODEX_HOME="${T:?}/codex" codex -c cli_auth_credentials_store=file logout
 ```
 
 ```bash
-rm -r ~/scribe-trial
+rm -r "${T:?}" && unset T
 ```
 
-That folder holds everything trial A made. The ordinary Codex sign-in is in
-`~/.codex` and is not touched.
-
-**Trial B** saves nothing: the run's home folder and `/tmp` exist only in memory.
-Forget the token in that shell, also after a failure:
+If the window was closed, find the folder with the command below. Set `T` to the
+exact path that the first step printed, then run the two commands above:
 
 ```bash
-unset CLAUDE_CODE_OAUTH_TOKEN
+/bin/ls -ld "$HOME"/scribe-trial.*
 ```
+
+**Trial B** leaves nothing on the server: its home folder and `/tmp` exist only
+in memory, and the token ends with the command.
 
 The token itself stays valid for a year. The documentation we read does not say
 how to cancel one early, so keep it in a password manager for Scribe's setup, or

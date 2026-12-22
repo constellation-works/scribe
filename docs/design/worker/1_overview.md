@@ -59,7 +59,7 @@ direction to run them as Orbit jobs.
 | Up to five minutes later | The worker summarises what is due |
 | Once a week | The worker refreshes the profile |
 | Something fails | The next chat's brief says so, with the next step |
-| Any time | `scribe status` shows the state; `scribe summaries off` stops all runs |
+| Any time | `scribe status` shows the state; `scribe summaries off` stops all runs, Orbit's too |
 
 ## 4. At a glance
 
@@ -88,7 +88,7 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    because that upgrade is when a mismatch can happen.
 3. **The worker, by hand,** for Claude Code, with its own sign-in.
 4. **The timer and the question at `scribe init`.**
-5. **Codex,** after its ten-day renewal check.
+5. **Codex,** held until its sign-in renewal is proven.
 6. **Orbit's plugin leaves** in the breaking release after that.
 
 Steps 3 to 5 also wait for the first public release of `cw-sandbox`.

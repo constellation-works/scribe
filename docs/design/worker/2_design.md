@@ -71,10 +71,25 @@ transcripts that hooks may have missed happens hourly.
 A hung worker would block launchd's next starts, so the worker has its own
 30-minute deadline. A watchdog thread stops the provider's process group first
 and then ends the worker, since nothing else on macOS would stop that child. A
-lease in the store keeps two workers apart, and `scribe status` flags one held
-longer than that. macOS therefore meets
+lease in the store keeps two workers apart (below), and `scribe status` flags one
+held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
 only in part; the build records that as a deviation.
+
+**After a crash.** The lease is one row: a generation number, the worker's
+process identity (its ID, start time and the machine's boot) and an expiry 35
+minutes after it began. A new worker, from the timer or by hand, takes over only
+when the expiry has passed or that exact process no longer exists. Taking over
+raises the generation in the same transaction. It then stops a provider process
+left behind, only if its recorded identity still matches.
+
+`apply` checks the generation inside its write, so a worker that lost the lease
+can store nothing, even if it wakes later and its answer is good. Its window is
+simply run again. Before each call a worker also checks that it still holds the
+lease. Times use the wall clock, since a sleeping laptop must count as elapsed.
+
+Tests with a fake clock cover an orderly timeout, a worker killed outright, and
+waking after the expiry with the old worker still alive.
 
 Setup records the full path of the provider's launcher, such as
 `~/.local/bin/claude`, because a background job has a shorter `PATH`. Each run
@@ -127,11 +142,11 @@ user out of their own chats.
 | | Claude Code | Codex |
 |---|---|---|
 | What the user does | Runs `claude setup-token`, then pastes the token once at a hidden prompt | Signs in once in the browser, started by Scribe |
-| How long it lasts | One year | Until it is revoked; Codex renews it |
+| How long it lasts | One year | Until it is revoked; Codex is documented to renew it |
 | Where it is kept | One private file in Scribe's folder | Scribe's own Codex folder, set by `CODEX_HOME` |
 | What a run may do with it | Receives it as one variable; nothing is writable | Reads and writes that folder only |
 | Who can read it | The user's own programs, as with any private file | The same |
-| Renewing | The brief says so 30 days before it ends | Nothing to do |
+| Renewing | The brief says so 30 days before it ends | Nothing to do, once proven (below) |
 | Removing | `scribe summaries off --forget-sign-in` deletes Scribe's copy | The same, after `codex logout` for that folder |
 
 Deleting Scribe's copy of the Claude token does not cancel the token. The
@@ -151,8 +166,13 @@ only the token variable and the whole home folder hidden. Codex started
 confined with a private folder and stopped at "not logged in". The rest waits
 for the owner, whose steps are in the
 [sign-in trial](./specs/sign-in-trial.md). Its two one-word answers come before
-approval, because they can change this section. Codex's renewal check takes ten
-days and holds back only step 5.
+approval, because they can change this section.
+
+**Codex's renewal is unproven, and Codex does not ship until it is proven.** That
+needs evidence of three things: Codex issued a renewed sign-in during a confined
+run, saved it in Scribe's folder, and a later run used it. A later answer or a
+changed file date shows neither. Finding a non-secret sign the provider supports
+is the first part of step 5.
 
 **No sandbox, no runs.** If the machine cannot confine, there are no summaries.
 Typed messages are still saved, and `scribe status` gives the reason.
@@ -236,21 +256,44 @@ Scribe ran models inside its own process until November 2026.
 
 ## 9. Moving over
 
-"Summaries on" is the only switch, set for each provider.
+Summaries have one switch for each provider, with three positions:
 
-- **Off:** Orbit's plugin works as today, until it is removed.
-- **On for a provider:** Scribe does that provider's chats. The plugin's
-  `prepare` skips them and still does the others, so Codex chats keep their
-  summaries until step 5. With nothing left it answers "nothing to do" in the
-  form old plugins already accept, so a forgotten routine stays quiet. `apply`
-  refuses the plugin's answers for those chats too, and so does cataloging a
-  past chat. The profile follows the provider chosen to write it.
+| Position | Who summarises | How a store gets there |
+|---|---|---|
+| Never set | Orbit's plugin, as today, until it is removed | An existing store after the upgrade |
+| On | Scribe only | The user says yes |
+| Off | Nobody | The user says no, or runs `scribe summaries off` |
+
+**Off means off.** The plugin's `prepare` skips every provider that is on or
+off, so a routine still installed cannot start sending chats again. With nothing
+left it answers "nothing to do" in the form old plugins already accept. While
+the switch was never set, Codex chats keep their Orbit summaries until step 5.
+
+When the switch changes:
+
+- **A request prepared but not sent** is not sent: the worker reads the switch
+  again just before each call. Orbit's step cannot do that, so one request that
+  Orbit already holds may still go out. `scribe summaries off` says so.
+- **A call in progress** by Scribe is stopped. Text already sent cannot be
+  recalled.
+- **A late answer** is refused. Every change of the switch adds one to a counter
+  that is sealed into the request, and `apply` compares it inside its write. So
+  an answer from before an off-and-on is refused too.
+- **The profile** follows the provider chosen to write it and stops with it.
+  Cataloging a past chat follows the chat's provider.
+- **Warnings** stop for a provider that is off.
+
+`scribe init` does not ask on a store where Orbit has summarised chats: pressing
+Enter there must not change what works. It names `scribe summaries on` instead.
+
+The tests turn a provider on and then off with the old routine still installed,
+and check that nothing is prepared, sent or stored for it afterwards.
 
 Two workers cannot store one window twice, because `apply` refuses when the
 record has changed. During the switch one window may be paid for twice.
 
-**When nobody does the work,** the brief says so once: chats are waiting,
-summaries are off, and no pass has succeeded lately. That covers a disabled
+**When nobody does the work** and the switch was never set, the brief says so
+once: chats are waiting and no pass has succeeded lately. That covers a disabled
 routine, a removed plugin and an old plugin with a new Scribe, which is what
 failed in December. ORB-40380 is settled in the same release or before.
 
@@ -274,6 +317,8 @@ when it goes.
 - Scribe now keeps a credential. Any program running as the user can read it, as
   it can read the provider's own on Linux.
 - One extra step at setup, repeated yearly for Claude Code.
+- Turning summaries off cannot recall text already sent, or a request Orbit
+  already holds.
 - Summaries use the user's plan and can fail when the plan's limit is reached.
 - macOS shows a notice that Scribe added a background item.
 - Provider flags can change without notice. The next real run then fails and the
