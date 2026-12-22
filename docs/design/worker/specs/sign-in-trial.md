@@ -11,6 +11,20 @@ Only the owner runs them, because each creates or uses a sign-in. Nothing here
 touches the sign-ins used for ordinary chats. **None of these commands has been
 run with a sign-in yet.**
 
+## Keep the token private
+
+Run these in the Terminal app, not through a chat, and paste no output from the
+steps marked below into any chat.
+
+| Step | What is on screen |
+|---|---|
+| `claude setup-token` (trial B) | **The token itself.** Clear the window afterwards |
+| Pasting at the hidden prompt | Nothing |
+| `codex login` (trial A) | A sign-in link and possibly a code, which are private until used |
+| All others | No secret |
+
+Never open or share `~/scribe-trial/codex/auth.json`; it holds the sign-in.
+
 ## Why This Exists
 
 Confined runs are proven only for Claude Code on macOS. If a trial below fails,
@@ -74,16 +88,23 @@ read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
 P=$(realpath ~/.local/bin/claude); echo "Reply with the single word OK." | bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp --ro-bind "$P" "$P" --unshare-all --share-net --die-with-parent --chdir /tmp "$P" --print --safe-mode --tools "" --no-session-persistence --model haiku
 ```
 
-```bash
-unset CLAUDE_CODE_OAUTH_TOKEN
-```
+Pass: it prints `OK`. Then do the removal step below.
 
-Pass: it prints `OK`. The token stays valid for a year; keep it for Scribe or
-discard it.
+## If a step fails
 
-## Clean up
+Stop there and skip to the removal steps. Do not retry with the sandbox off or
+with an ordinary sign-in. Then report which step failed:
 
-Removes the trial's own sign-in and folder, after the renewal check:
+| What happened | What to report | What it means |
+|---|---|---|
+| A sign-in step failed | The message, without any link, code or token | The trial did not start; nothing is decided |
+| "Not logged in" or an expired session | The message | The confined run cannot use the sign-in; section 4 changes |
+| "Operation not permitted", or the program does not start | The message | The confinement is too tight; we correct the rules and ask again |
+| No answer after two minutes | Press Control-C, and say so | The same |
+
+## Remove everything the trial created
+
+**Trial A.** After the renewal check, sign the trial folder out, then delete it:
 
 ```bash
 CODEX_HOME=~/scribe-trial/codex codex -c cli_auth_credentials_store=file logout
@@ -93,7 +114,16 @@ CODEX_HOME=~/scribe-trial/codex codex -c cli_auth_credentials_store=file logout
 rm -r ~/scribe-trial
 ```
 
-## Failure
+That folder holds everything trial A made. The ordinary Codex sign-in is in
+`~/.codex` and is not touched.
 
-Record the exact message on ORB-40393, without any token. Do not retry with the
-sandbox off or with an ordinary sign-in.
+**Trial B** saves nothing: the run's home folder and `/tmp` exist only in memory.
+Forget the token in that shell, also after a failure:
+
+```bash
+unset CLAUDE_CODE_OAUTH_TOKEN
+```
+
+The token itself stays valid for a year. The documentation we read does not say
+how to cancel one early, so keep it in a password manager for Scribe's setup, or
+discard it unseen by anyone else.

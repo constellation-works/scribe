@@ -78,10 +78,12 @@ was rejected, in [4_decisions.md](./4_decisions.md).
 
 0. **The [sign-in trials](./specs/sign-in-trial.md)**, by the owner, before
    approval.
-1. **Hooks save typed messages, with a saved place and catch-up.** Needs a
-   database migration, so it ships in a breaking release, after ORB-40379.
+1. **Hooks save typed messages, with a saved place and catch-up.** Ships in
+   0.9.0 with the tag and `scribe context` changes, so the store changes once.
 2. **`scribe status` and the brief's warning,** for users whose passes worked
-   before. Settles ORB-40380, so December's silence cannot repeat.
+   before. Settles ORB-40380, so December's silence cannot repeat. Nothing in it
+   is breaking or changes the store, so it can ship in a patch release. 0.8.1
+   does not wait for it; 0.8.2 can carry it.
 3. **The worker, by hand,** for Claude Code, with its own sign-in.
 4. **The timer and the question at `scribe init`.**
 5. **Codex.**
