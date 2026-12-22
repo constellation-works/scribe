@@ -132,6 +132,11 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
     if args.newest {
         next.push(String::from("--newest"));
     }
+    let notices = args
+        .cursor
+        .iter()
+        .map(|_| String::from("warning: '--cursor' is deprecated; use '--page <N>'"))
+        .collect();
     let request = Command::List(
         Filter {
             session: args.session,
@@ -168,7 +173,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
                 .then(|| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
         }),
         page: Box::new(page),
-        notices: Vec::new(),
+        notices,
     })
 }
 

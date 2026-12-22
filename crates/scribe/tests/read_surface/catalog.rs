@@ -1095,4 +1095,13 @@ fn pages_match_the_cursor_chain_and_refuse_a_page_past_the_end() {
     ];
     let last = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
     assert!(last.ends_with("\npage 3 of 3, 5 messages\n"), "{last}");
+
+    // A cursor from a smaller limit starts inside the only page there is.
+    let first = read(&fixture, &["message", "list", "--limit", "2"]);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let args = ["message", "list", "--cursor", cursor, "--format", "table"];
+    let rest = Success.observe(&mut fixture.cmd(&args));
+    let shown = support::text(&rest.stdout);
+    assert!(shown.ends_with("\nmessages 3 to 5 of 5\n"), "{shown}");
+    assert!(support::text(&rest.stderr).contains("'--cursor' is deprecated"));
 }

@@ -234,7 +234,7 @@ fn count(page: &Outcome, limit: usize) -> String {
     match (page.total, page.range[0]) {
         (0, _) => String::from("No messages"),
         (1, _) => String::from("1 message"),
-        (total, _) if pages == 1 => format!("{total} messages"),
+        (total, 0) if pages == 1 => format!("{total} messages"),
         (total, start) if start % limit == 0 => {
             format!("page {} of {pages}, {total} messages", start / limit + 1)
         }

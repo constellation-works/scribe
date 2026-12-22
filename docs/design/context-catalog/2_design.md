@@ -457,8 +457,8 @@ Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
 `--project`, `--tag` and `--topic` with `--limit` (default 20). Use
 `--page <N>`, counted from 1, for later pages; messages stored in between can
 shift a page. The JSON `next_cursor` still works as `--cursor` with the same
-filters, is refused once the listing changes, and leaves in the next breaking
-release. Turns are listed
+filters. It is refused once the listing changes, prints a deprecation warning,
+and leaves in the next breaking release. Turns are listed
 session by session, oldest first; `--newest` lists them by time across
 sessions, latest first, in every output mode, and its cursors are its own. The zero-based
 `range` excludes its end. Coverage reports due or failed passes and
