@@ -185,5 +185,14 @@ candidate=$c4 baseline=$base cover fail 'advanced head reopens the check' \
   "$base $c3 ORB-1"
 candidate=$c4 baseline=$base cover pass 'advanced head reviewed again' \
   "$base $c3 ORB-1" "$c3 $c4 ORB-2"
+candidate=$c3 baseline=$base cover fail 'blank ledger' '' ' '
+
+# The last ledger line counts with or without its newline (ORB-40401).
+printf '%s\n%s' "$base $c1 ORB-1" "$c1 $c3 ORB-2" >"$ledger"
+candidate=$c3 baseline=$base check pass 'coverage: last range has no newline' "$work/coverage"
+printf '%s' "full $c3 ORB-1" >"$ledger"
+candidate=$c3 baseline='' check pass 'coverage: full line has no newline' "$work/coverage"
+: >"$ledger"
+candidate=$c3 baseline=$base check fail 'coverage: empty ledger' "$work/coverage"
 
 echo 'release promotion: all cases passed'
