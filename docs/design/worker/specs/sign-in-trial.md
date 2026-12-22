@@ -92,7 +92,9 @@ claude setup-token
 
 Then, on dk-server-2, run this and paste the token when asked. The command
 starts from an empty environment, so no other sign-in on that machine can answer
-instead. The token is not shown, saved, or visible in the list of processes:
+instead. The token is not shown or saved, and is never part of a command line.
+The confined program receives it as an environment variable, which your own
+programs and an administrator on that machine could read while it runs:
 
 ```bash
 env -i HOME="$HOME" PATH=/usr/bin:/bin bash --noprofile --norc -c '
