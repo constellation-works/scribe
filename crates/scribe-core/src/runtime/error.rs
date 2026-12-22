@@ -103,7 +103,7 @@ pub enum CommandError {
     #[error("{0}")]
     Usage(String),
     /// A provider message id that several visible sessions hold; exits 2.
-    #[error("message id '{message}' is in {} sessions; name one with --session", .sessions.len())]
+    #[error("message id {message:?} is in {} sessions; name one with --session", .sessions.len())]
     MessageAmbiguous {
         /// The id as given.
         message: String,

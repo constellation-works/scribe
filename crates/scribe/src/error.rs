@@ -22,7 +22,7 @@ pub(crate) enum CliError {
     /// A provider message id that several sessions hold, with the command
     /// that shows each; exits 2.
     #[error(
-        "message id '{message}' is in {} sessions; run one of:\n  {}",
+        "message id {message:?} is in {} sessions; run one of:\n  {}",
         .commands.len(),
         .commands.join("\n  ")
     )]

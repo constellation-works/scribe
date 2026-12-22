@@ -6,6 +6,7 @@
 //! FTS5's `bm25()` (§15.7).
 
 use clap::Args;
+use scribe_core::app::message::Holders;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
 use scribe_core::{Project, TagName, Topic, shell_word};
@@ -186,11 +187,15 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         criteria,
         empty: &empty,
     };
+    let messages: Vec<_> = found
+        .hits
+        .iter()
+        .filter_map(|hit| hit.message.as_deref())
+        .collect();
     let records = Records::Hits {
-        shared: if found.hits.iter().any(|hit| hit.message.is_some()) {
-            scribe_core::app::message::shared_ids(ctx)?
-        } else {
-            std::collections::BTreeSet::new()
+        holders: match &messages[..] {
+            [] => Holders::new(),
+            messages => scribe_core::app::message::holders(ctx, messages)?,
         },
         items: found.hits.iter().map(HitPayload::from).collect(),
         program: program(ctx),

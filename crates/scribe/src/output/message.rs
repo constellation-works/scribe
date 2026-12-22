@@ -3,9 +3,8 @@
 
 use cw_cli::{Mode, Sink, wrap};
 use scribe_core::ShortIds;
-use scribe_core::app::message::{Outcome, Turn};
+use scribe_core::app::message::{Holders, Outcome, Turn};
 use scribe_core::message::MessageFidelity;
-use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::io::Write;
 use time::{OffsetDateTime, UtcOffset};
@@ -26,8 +25,8 @@ const INDENT: usize = 6;
 pub(crate) struct Listing {
     /// `scribe` as the caller must run it to read the same store.
     pub(crate) program: String,
-    /// Message ids that name one turn only beside their session.
-    pub(crate) shared: BTreeSet<String>,
+    /// The sessions that hold each listed message id.
+    pub(crate) holders: Holders,
     /// The next page, when there is one.
     pub(crate) next: Option<String>,
 }
@@ -200,8 +199,9 @@ fn row(
                 && let Some(listing) = listing
             {
                 let session = listing
-                    .shared
-                    .contains(&item.message)
+                    .holders
+                    .get(&item.message)
+                    .is_some_and(|held| held.len() > 1)
                     .then(|| item.session.as_str());
                 match show_command(&listing.program, "message", session, 0, &item.message) {
                     Some(show) => writeln!(out, "{pad}[{left_out} more lines: {show}]")?,

@@ -149,10 +149,16 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         args.cursor,
     );
     let page = message::exec(ctx, request)?;
+    let ids: Vec<_> = page
+        .messages
+        .iter()
+        .map(|turn| turn.record.message.as_str())
+        .collect();
+    let holders = message::holders(ctx, &ids)?;
     Ok(Output::Messages {
         listing: Some(Listing {
             program,
-            shared: message::shared_ids(ctx)?,
+            holders,
             next: page
                 .next_cursor
                 .as_ref()

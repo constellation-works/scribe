@@ -120,15 +120,18 @@ impl crate::runtime::audit::Audited for Outcome {
     }
 }
 
+/// Visible sessions by message id. An id no visible turn has is absent.
+pub type Holders = BTreeMap<String, Vec<SessionId>>;
+
 /// Failure while reading or validating the request.
 pub type Error = CommandError;
 
-/// The provider message ids that need a session beside them to name one turn.
+/// The sessions `message show` can open each of these message ids in.
 ///
 /// # Errors
 /// Store errors.
-pub fn shared_ids(ctx: &Context) -> Result<BTreeSet<String>, CommandError> {
-    Ok(ctx.core().store.read().messages().shared_ids()?)
+pub fn holders(ctx: &Context, ids: &[&str]) -> Result<Holders, CommandError> {
+    Ok(ctx.core().store.read().messages().message_holders(ids)?)
 }
 
 /// Read without audit or write access.
@@ -200,7 +203,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         Command::Show(session, message, around) => {
             let absent = || {
                 CommandError::Usage(format!(
-                    "no visible retained message has the id '{message}'"
+                    "no visible retained message has the id {message:?}"
                 ))
             };
             let session = match session {
@@ -208,7 +211,9 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
                 None => {
                     let mut sessions = read
                         .messages()
-                        .message_sessions(&message, &MessageReadScope::Catalog)?;
+                        .message_holders(&[&message])?
+                        .remove(&message)
+                        .unwrap_or_default();
                     if sessions.len() > 1 {
                         return Err(CommandError::MessageAmbiguous { message, sessions });
                     }

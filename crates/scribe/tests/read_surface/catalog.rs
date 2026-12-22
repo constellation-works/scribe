@@ -911,6 +911,53 @@ fn search_prints_a_command_that_opens_each_kind_of_hit() {
 }
 
 #[test]
+fn search_prints_no_command_for_a_turn_that_show_cannot_open() {
+    const GROUPED: &str = "0d3c0e25-9f60-4b4c-a2d7-300f9e8b7c13";
+    let fixture = Fixture::seeded();
+    let sessions = read(&fixture, &["session", "list"]);
+    let inactive = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|session| session["id"].as_str().unwrap())
+        .find(|session| *session != SESSION)
+        .unwrap();
+    // Every session's first turn has the same id.
+    put(&fixture, &["walrus seen"]);
+    put_session(&fixture, GROUPED, &["ostrich seen", "heron seen"]);
+    put_session(&fixture, inactive, &["badger seen"]);
+    sql(
+        &fixture.root(),
+        &format!(
+            "UPDATE messages SET group_only=1 WHERE session='{GROUPED}';
+             INSERT INTO groups (id, title, kind, project, opened, opener, related)
+             VALUES (1, 'Review', 'review', 'scribe', '2026-01-02T00:00:00Z', '{GROUPED}', '[]');
+             INSERT INTO group_seats VALUES (1, 'lead', 'lead');
+             INSERT INTO group_members (group_id, seat, session, author)
+             VALUES (1, 'lead', '{GROUPED}', 'user');
+             UPDATE sessions SET active=0 WHERE provider_session='{inactive}';"
+        ),
+    );
+    let page = |words: &str| {
+        let args = ["search", words, "--kind", "message", "--include-hidden"];
+        let mut command = fixture.cmd(&[&args[..], &["--format", "table"]].concat());
+        support::text(&Success.observe(&mut command).stdout)
+    };
+    for (word, id) in [
+        ("ostrich", "turn-0"),
+        ("heron", "turn-1"),
+        ("badger", "turn-0"),
+    ] {
+        let page = page(word);
+        assert!(page.contains(id) && !page.contains("Open one"), "{page}");
+    }
+    // A hit that opens is offered, wherever it ranks.
+    let page = page("seen");
+    let open = page.split_once("Open one: ").unwrap().1.trim_end();
+    assert_eq!(paste(&fixture, open)["messages"][0]["text"], "walrus seen");
+}
+
+#[test]
 fn printed_commands_open_the_exact_turn_from_a_shell() {
     for id in ["turn", "-notes", "it's a $(turn)"] {
         let fixture = Fixture::seeded();

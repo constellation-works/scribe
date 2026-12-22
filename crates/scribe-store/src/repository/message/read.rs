@@ -1,6 +1,6 @@
 //! Scoped catalog reads and passage resolution.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::Path;
 use time::OffsetDateTime;
@@ -150,17 +150,14 @@ impl<A: Access> Messages<'_, A> {
         Ok(around)
     }
 
-    /// The sessions in scope that hold a visible turn with this provider id,
-    /// in id order. Provider ids are only unique within a session.
+    /// The catalog sessions that hold a visible turn with each of these
+    /// provider ids, in id order; an id no visible turn has is left out.
+    /// Provider ids are only unique within a session.
     ///
     /// # Errors
     ///
     /// The store's read errors.
-    pub fn message_sessions(
-        &self,
-        message: &str,
-        scope: &MessageReadScope,
-    ) -> Result<Vec<SessionId>> {
+    pub fn message_holders(&self, ids: &[&str]) -> Result<BTreeMap<String, Vec<SessionId>>> {
         let read = A::read_context(&self.context);
         let (found, _) = ReadContext::read_database(read.root, |conn, version, path| {
             if version == 0 {
@@ -170,53 +167,24 @@ impl<A: Access> Messages<'_, A> {
             let mut select = conn
                 .prepare(&format!(
                     "WITH visible AS ({source})
-                     SELECT DISTINCT session FROM visible WHERE message = ?1 ORDER BY session"
+                     SELECT DISTINCT message, session FROM visible
+                     WHERE message IN (SELECT value FROM json_each(?1)) ORDER BY session"
                 ))
                 .map_err(|error| db_error("read", path, error))?;
             let rows = select
-                .query_map([message], |row| row.get::<_, String>(0))
+                .query_map([serde_json::json!(ids).to_string()], |row| {
+                    Ok((row.get(0)?, row.get::<_, String>(1)?))
+                })
                 .map_err(|error| db_error("read", path, error))?;
-            let mut sessions = Vec::new();
+            let mut holders = BTreeMap::<String, Vec<SessionId>>::new();
             for row in rows {
-                let id = row.map_err(|error| db_error("read", path, error))?;
-                sessions.push(id.parse().map_err(|_| {
+                let (message, session) = row.map_err(|error| db_error("read", path, error))?;
+                let session = session.parse().map_err(|_| {
                     Error::corrupt(path, "a message row has a bad session id".to_owned())
-                })?);
+                })?;
+                holders.entry(message).or_default().push(session);
             }
-            Ok(Some(sessions))
-        })?;
-        let mut sessions = found.unwrap_or_default();
-        if let Some(allowed) = scoped_session(scope) {
-            sessions.retain(|session| session == allowed);
-        }
-        Ok(sessions)
-    }
-
-    /// The provider ids that more than one session in the catalog holds.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn shared_ids(&self) -> Result<BTreeSet<String>> {
-        let read = A::read_context(&self.context);
-        let (found, _) = ReadContext::read_database(read.root, |conn, version, path| {
-            if version == 0 {
-                return Ok(None);
-            }
-            let source = catalog_rows(version);
-            let mut select = conn
-                .prepare(&format!(
-                    "WITH visible AS ({source})
-                     SELECT message FROM visible GROUP BY message
-                     HAVING count(DISTINCT session) > 1"
-                ))
-                .map_err(|error| db_error("read", path, error))?;
-            let rows = select
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(|error| db_error("read", path, error))?;
-            rows.collect::<std::result::Result<_, _>>()
-                .map(Some)
-                .map_err(|error| db_error("read", path, error))
+            Ok(Some(holders))
         })?;
         Ok(found.unwrap_or_default())
     }

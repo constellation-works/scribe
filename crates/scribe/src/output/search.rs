@@ -2,8 +2,8 @@
 
 use cw_cli::{Column, Mode, Role, wrap};
 use scribe_core::ShortIds;
+use scribe_core::app::message::Holders;
 use serde::Serialize;
-use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::io::Write;
 use time::OffsetDateTime;
@@ -95,8 +95,8 @@ pub(crate) struct Page<'a> {
     pub(crate) message_matches: Option<usize>,
     /// `scribe` as the caller must run it to read the same store.
     pub(crate) program: &'a str,
-    /// Message ids that name one turn only beside their session.
-    pub(crate) shared: &'a BTreeSet<String>,
+    /// The sessions `message show` can open each message hit in.
+    pub(crate) holders: &'a Holders,
 }
 
 /// Render a `scribe search` hit list: on a terminal each hit's id, title and
@@ -146,16 +146,20 @@ pub(crate) fn list<O: Write, E: Write>(
     })
 }
 
-/// The command that opens a hit, when one can: memory kept only as history
-/// has no reader.
+/// The command that opens a hit, when one can. Memory kept only as history
+/// has no reader, and neither has a group's or an inactive session's turn.
 fn open_command(payload: &HitPayload, page: &Page<'_>, shorts: &ShortIds) -> Option<String> {
     if payload.kind == "memory" && payload.status == "history" {
         return None;
     }
     let id = open_id(payload, shorts);
-    // A message hit's own `id` is its session's.
-    let session =
-        (payload.message.is_some() && page.shared.contains(&id)).then_some(payload.id.as_str());
+    let mut session = None;
+    if payload.message.is_some() {
+        let holders = page.holders.get(&id)?;
+        // A message hit's own `id` is its session's.
+        let own = holders.iter().find(|held| held.as_str() == payload.id)?;
+        session = (holders.len() > 1).then_some(own.as_str());
+    }
     show_command(page.program, payload.kind, session, 0, &id)
 }
 
@@ -180,6 +184,7 @@ fn hit(out: &mut Detail, payload: &HitPayload, shorts: &ShortIds) -> fmt::Result
     let title = [id.as_str(), payload.id.as_str()]
         .iter()
         .find_map(|known| title.strip_prefix(known))
+        .filter(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
         .map_or(title.as_str(), str::trim_start);
     let mut words = day(payload.updated);
     if payload.message.is_some() {
@@ -193,8 +198,9 @@ fn hit(out: &mut Detail, payload: &HitPayload, shorts: &ShortIds) -> fmt::Result
         ));
     }
     // The first word keeps the id whole: ids are pasted, so never broken.
-    let heading = wrap(&format!("{id}  {words}"), out.width(), 2);
-    let (first, rest) = heading.split_once(id.as_str()).unwrap_or(("", &heading));
+    let word = id.replace(char::is_whitespace, "_");
+    let heading = wrap(&format!("{word}  {words}"), out.width(), 2);
+    let (first, rest) = heading.split_once(&word).unwrap_or(("", &heading));
     write!(out, "{first}")?;
     out.styled(&id, role);
     writeln!(out, "{rest}")?;

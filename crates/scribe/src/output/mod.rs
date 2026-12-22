@@ -85,7 +85,7 @@ pub(crate) enum Records {
         /// `scribe` as the caller must run it to read the same store.
         program: String,
         /// Message ids that name one turn only beside their session.
-        shared: std::collections::BTreeSet<String>,
+        holders: scribe_core::app::message::Holders,
     },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
@@ -359,7 +359,7 @@ fn list<O: Write, E: Write>(
         Records::Hits {
             items,
             program,
-            shared,
+            holders,
         } => {
             let page = search::Page {
                 items,
@@ -367,7 +367,7 @@ fn list<O: Write, E: Write>(
                 warnings,
                 message_matches,
                 program,
-                shared,
+                holders,
             };
             search::list(sink, shorts, now, &page)
         }
