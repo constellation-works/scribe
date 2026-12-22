@@ -283,7 +283,7 @@ pub(super) fn message_command(
 /// Encode a root containing controls as bytes reconstructed by POSIX printf.
 /// Appending `/.` keeps trailing newlines from being stripped by command
 /// substitution while still naming the same directory.
-fn shell_root(root: &std::path::Path) -> String {
+pub(super) fn shell_root(root: &std::path::Path) -> String {
     #[cfg(unix)]
     let bytes = {
         use std::os::unix::ffi::OsStrExt;
@@ -308,7 +308,7 @@ fn shell_root(root: &std::path::Path) -> String {
 /// `--flag value` as shell words for a value that may hold any label
 /// character. A value that starts with a dash is attached with `=`, since
 /// clap reads a dash-leading word after `--flag` as another option.
-fn flag_words(flag: &str, value: &str) -> String {
+pub(super) fn flag_words(flag: &str, value: &str) -> String {
     if value.starts_with('-') {
         format!("{flag}={}", shell_word(value))
     } else {

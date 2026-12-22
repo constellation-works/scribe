@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 created_date: 2026-11-28
-updated_date: 2026-12-06
+updated_date: 2026-12-22
 last_validated: 2026-12-04
 ---
 
@@ -160,6 +160,34 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
             0-aide (aide): 487ed1e0 [handoff: -]
             0-chief (chief): s-1038 [handoff: -]
 ```
+
+### 3.1 `message list`
+
+Built [ORB-40345]. A listing of turns is read as text, so on a terminal it is
+not a table: one heading per session (its short ID, title, project and first
+day), then each turn's time, speaker and whole message ID over its words,
+wrapped and indented. Times are UTC, and a new day within a session gets its
+own line.
+
+```
+01a2060b  Water Economy UI and monthly crew MVP changes  constellation  23 Nov 2026
+  01:51  user  msg_01a20619-edac-7031-8415-ab9bca9bc4f8
+      let's try all of your suggestions. you can employ subagents to help you
+      through them.
+
+1 of 2285 messages; next page: scribe message list --limit 1 --cursor 1.<check>
+```
+
+- A turn of more than seven lines keeps its first three and last three around
+  a note with the `message show` command. Both ends stay because a provider can
+  put attachments first and the typed words last.
+- Message IDs and the printed commands are never cut or wrapped, so a narrow
+  terminal may break those lines.
+- Text the redactor changed is marked `(secrets masked)`, and text of unknown
+  origin `(may differ from the original)`. Byte ranges, order certainty and
+  coverage counts are left to `--json`. A tag, topic or anchor listing names
+  the entries that cite a turn.
+- `message show` keeps its full record.
 
 ## 4. Left alone
 

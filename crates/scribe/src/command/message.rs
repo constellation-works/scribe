@@ -3,11 +3,13 @@
 use clap::{Args, Subcommand};
 use scribe_core::app::message::{self, Command, Filter};
 use scribe_core::composition::Context;
-use scribe_core::{Project, SessionId, Speaker, TagName, Topic};
+use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic, shell_word};
 use std::num::NonZeroUsize;
 
+use super::search::{flag_words, shell_root};
 use crate::error::CliError;
 use crate::output::Output;
+use crate::output::message::Listing;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum MessageCommand {
@@ -16,13 +18,17 @@ pub(crate) enum MessageCommand {
     List(List),
     /// Show one turn and optionally its visible neighbors
     #[command(
-        after_help = "Examples:\n  scribe message show session-id message-id --around 2 --json"
+        override_usage = "scribe message show [OPTIONS] <MESSAGE_ID>",
+        after_help = "Examples:\n  scribe message show message-id\n  scribe message show message-id --session session-id --around 2 --json"
     )]
     Show {
-        /// Full session id
-        session_id: SessionId,
-        /// Provider message id
-        message_id: String,
+        /// Provider message id. The older form, a session id and then a
+        /// message id, is deprecated: use --session
+        #[arg(num_args = 1..=2, required = true, value_name = "MESSAGE_ID")]
+        ids: Vec<String>,
+        /// Full session id, for a message id that several sessions hold
+        #[arg(long)]
+        session: Option<SessionId>,
         /// Retained context turns on each side
         #[arg(long, default_value_t = 0)]
         around: u32,
@@ -61,31 +67,124 @@ pub(crate) struct List {
 }
 
 pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliError> {
-    let request = match command {
-        MessageCommand::List(args) => Command::List(
-            Filter {
-                session: args.session,
-                topic: args.topic,
-                tag: args.tag,
-                speaker: args.speaker.map(|value| {
-                    if value == "user" {
-                        Speaker::User
-                    } else {
-                        Speaker::Assistant
-                    }
-                }),
-                project: args.project,
-                anchor: args.anchor,
-                subject: args.subject,
-            },
-            args.limit,
-            args.cursor,
-        ),
+    match command {
+        MessageCommand::List(args) => list(args, ctx),
         MessageCommand::Show {
-            session_id,
-            message_id,
+            mut ids,
+            mut session,
             around,
-        } => Command::Show(session_id, message_id, around),
+        } => {
+            let mut notices = Vec::new();
+            let message_id = ids.pop().unwrap_or_default();
+            if let Some(older) = ids.pop() {
+                if session.is_some() {
+                    return Err(CliError::Usage(String::from(
+                        "give one message id with --session",
+                    )));
+                }
+                session = Some(older.parse().map_err(|error| {
+                    CliError::Usage(format!("invalid session id '{older}': {error}"))
+                })?);
+                notices.push(String::from(
+                    "warning: 'message show <session-id> <message-id>' is deprecated; \
+                     use 'message show <message-id> --session <session-id>'",
+                ));
+            }
+            let request = Command::Show(session, message_id, around);
+            let page = message::exec(ctx, request)
+                .map_err(|error| with_commands(error.into(), around, ctx))?;
+            Ok(Output::Messages {
+                page: Box::new(page),
+                listing: None,
+                notices,
+            })
+        }
+    }
+}
+
+fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
+    let program = program(ctx);
+    let mut next = vec![format!("{program} message list")];
+    {
+        let mut flag = |name: &str, value: Option<String>| {
+            if let Some(value) = value {
+                next.push(flag_words(name, &value));
+            }
+        };
+        flag("--session", args.session.as_ref().map(ToString::to_string));
+        flag("--topic", args.topic.as_ref().map(ToString::to_string));
+        flag("--tag", args.tag.as_ref().map(ToString::to_string));
+        flag("--speaker", args.speaker.clone());
+        flag("--project", args.project.as_ref().map(ToString::to_string));
+        flag("--anchor", args.anchor.clone());
+        flag("--subject", args.subject.clone());
+        flag("--limit", Some(args.limit.to_string()));
+    }
+    let request = Command::List(
+        Filter {
+            session: args.session,
+            topic: args.topic,
+            tag: args.tag,
+            speaker: args.speaker.map(|value| {
+                if value == "user" {
+                    Speaker::User
+                } else {
+                    Speaker::Assistant
+                }
+            }),
+            project: args.project,
+            anchor: args.anchor,
+            subject: args.subject,
+        },
+        args.limit,
+        args.cursor,
+    );
+    let page = message::exec(ctx, request)?;
+    Ok(Output::Messages {
+        listing: Some(Listing {
+            show: format!("{program} message show"),
+            next: page
+                .next_cursor
+                .as_ref()
+                .map(|cursor| format!("{} --cursor {cursor}", next.join(" "))),
+        }),
+        page: Box::new(page),
+        notices: Vec::new(),
+    })
+}
+
+/// `scribe`, with the data directory when `--root` named it: a command this
+/// prints must read the same store.
+fn program(ctx: &Context) -> String {
+    if ctx.root_flagged() {
+        format!("scribe --root={}", shell_root(ctx.root()))
+    } else {
+        String::from("scribe")
+    }
+}
+
+/// An ambiguous message id as the commands that would each show one.
+fn with_commands(error: CliError, around: u32, ctx: &Context) -> CliError {
+    let Some(CommandError::MessageAmbiguous { message, sessions }) = error.command_error() else {
+        return error;
     };
-    Ok(Output::Messages(Box::new(message::exec(ctx, request)?)))
+    let around = if around == 0 {
+        String::new()
+    } else {
+        format!(" --around {around}")
+    };
+    let id = shell_word(message);
+    CliError::MessageAmbiguous {
+        message: message.clone(),
+        commands: sessions
+            .iter()
+            .map(|session| {
+                format!(
+                    "{} message show {id} {}{around}",
+                    program(ctx),
+                    flag_words("--session", session.as_str())
+                )
+            })
+            .collect(),
+    }
 }

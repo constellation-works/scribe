@@ -19,6 +19,19 @@ pub(crate) enum CliError {
     /// Arguments that each parse but together make no sense; exits 2.
     #[error("{0}")]
     Usage(String),
+    /// A provider message id that several sessions hold, with the command
+    /// that shows each; exits 2.
+    #[error(
+        "message id '{message}' is in {} sessions; run one of:\n  {}",
+        .commands.len(),
+        .commands.join("\n  ")
+    )]
+    MessageAmbiguous {
+        /// The id as given.
+        message: String,
+        /// One runnable command per session.
+        commands: Vec<String>,
+    },
     /// An app command failed.
     #[error(transparent)]
     Command(CommandError),
@@ -47,6 +60,7 @@ impl CliError {
         match self {
             Self::Core(source) => source.code(),
             Self::Usage(_) => "usage_error",
+            Self::MessageAmbiguous { .. } => "id_ambiguous",
             Self::Command(error) => error.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
@@ -126,6 +140,7 @@ impl From<CommandError> for CliError {
             | CommandError::ForgetConfirmRequired(_)
             | CommandError::TranscriptRefused { .. }
             | CommandError::SessionCataloged(_)
+            | CommandError::MessageAmbiguous { .. }
             | CommandError::TranscriptNotFound { .. }) => Self::Command(other),
         }
     }

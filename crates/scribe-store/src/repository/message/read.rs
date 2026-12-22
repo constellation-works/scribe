@@ -149,6 +149,48 @@ impl<A: Access> Messages<'_, A> {
         Ok(around)
     }
 
+    /// The sessions in scope that hold a visible turn with this provider id,
+    /// in id order. Provider ids are only unique within a session.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn message_sessions(
+        &self,
+        message: &str,
+        scope: &MessageReadScope,
+    ) -> Result<Vec<SessionId>> {
+        let read = A::read_context(&self.context);
+        let (found, _) = ReadContext::read_database(read.root, |conn, version, path| {
+            if version == 0 {
+                return Ok(None);
+            }
+            let source = catalog_rows(version);
+            let mut select = conn
+                .prepare(&format!(
+                    "WITH visible AS ({source})
+                     SELECT DISTINCT session FROM visible WHERE message = ?1 ORDER BY session"
+                ))
+                .map_err(|error| db_error("read", path, error))?;
+            let rows = select
+                .query_map([message], |row| row.get::<_, String>(0))
+                .map_err(|error| db_error("read", path, error))?;
+            let mut sessions = Vec::new();
+            for row in rows {
+                let id = row.map_err(|error| db_error("read", path, error))?;
+                sessions.push(id.parse().map_err(|_| {
+                    Error::corrupt(path, "a message row has a bad session id".to_owned())
+                })?);
+            }
+            Ok(Some(sessions))
+        })?;
+        let mut sessions = found.unwrap_or_default();
+        if let Some(allowed) = scoped_session(scope) {
+            sessions.retain(|session| session == allowed);
+        }
+        Ok(sessions)
+    }
+
     /// Read known coverage for an authorized session. An older database or a
     /// session without a processed window has no coverage row.
     ///

@@ -258,6 +258,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                 | Records::Proposals(_)
         ),
         Output::Pass(_) => true,
+        Output::Messages { listing, .. } => listing.is_some(),
         Output::Show { record } | Output::Written { record, .. } => {
             matches!(
                 record,
@@ -275,7 +276,6 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
         | Output::PassStep(_)
-        | Output::Messages(_)
         | Output::Context(_)
         | Output::GroupEvidence(_) => false,
     };
@@ -293,6 +293,13 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
     {
         extra.extend(group.members().iter().map(|id| id.to_string()));
         extra.push(group.opener.clone());
+    }
+    if let Output::Messages { page, .. } = output {
+        extra.extend(
+            page.messages
+                .iter()
+                .map(|turn| turn.record.session.to_string()),
+        );
     }
     if let Output::List {
         records: Records::Groups(groups),

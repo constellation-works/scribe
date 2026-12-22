@@ -66,10 +66,7 @@ fn pages_preserve_repeated_turns_and_reject_changed_scope() {
         .collect();
     assert_eq!(ids, ["turn-0", "turn-1", "turn-2", "turn-3"]);
     assert_eq!(second["next_cursor"], Value::Null);
-    let around = read(
-        &fixture,
-        &["message", "show", SESSION, "turn-1", "--around", "1"],
-    );
+    let around = read(&fixture, &["message", "show", "turn-1", "--around", "1"]);
     assert_eq!(around["messages"][0]["context"], true);
     assert_eq!(around["messages"][1]["context"], false);
     assert_eq!(around["messages"][2]["context"], true);
@@ -345,10 +342,7 @@ fn forgotten_turn_is_neither_a_match_a_neighbor_nor_a_gap() {
     let fresh = read(&fixture, &["message", "list", "--topic", "gardens"]);
     assert_eq!(fresh["total"], 0);
     assert_eq!(fresh["gaps"], json!([]));
-    let around = read(
-        &fixture,
-        &["message", "show", SESSION, "turn-0", "--around", "1"],
-    );
+    let around = read(&fixture, &["message", "show", "turn-0", "--around", "1"]);
     assert_eq!(around["messages"][1]["message"], "turn-2");
     let stale =
         Capture.observe(&mut fixture.cmd(&["message", "list", "--cursor", cursor, "--json"]));
@@ -758,5 +752,116 @@ fn two_expansions_follow_only_visible_links_even_with_cycles_and_busy_namesakes(
             .observe(&mut fixture.cmd(&["context", "--expand", &network_id, "--json"]))
             .status
             .success()
+    );
+}
+
+#[test]
+fn a_message_id_alone_names_its_session_unless_several_hold_it() {
+    const OTHER: &str = "8d3c0e25-9f60-4b4c-a2d7-300f9e8b7c13";
+    let fixture = Fixture::seeded();
+    put(&fixture, &["first", "only here"]);
+    put_session(&fixture, OTHER, &["other first"]);
+
+    let named = ["message", "show", "turn-1", "--session", SESSION];
+    let alone = read(&fixture, &["message", "show", "turn-1"]);
+    assert_eq!(alone["messages"][0]["text"], "only here");
+    assert_eq!(alone, read(&fixture, &named));
+
+    let old = Success.observe(&mut fixture.cmd(&["message", "show", SESSION, "turn-1", "--json"]));
+    assert_eq!(serde_json::from_slice::<Value>(&old.stdout).unwrap(), alone);
+    assert!(support::text(&old.stderr).contains("--session <session-id>"));
+    let quiet = Success.observe(fixture.cmd(&named).arg("--json"));
+    assert_eq!(support::text(&quiet.stderr), "");
+
+    let refused = Capture.observe(&mut fixture.cmd(&["message", "show", "turn-0"]));
+    assert_eq!(refused.status.code(), Some(2));
+    let offered: Vec<_> = support::text(&refused.stderr)
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("scribe ").map(str::to_owned))
+        .collect();
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    let texts: Vec<_> = offered
+        .iter()
+        .map(|line| {
+            let args: Vec<_> = line.split(' ').collect();
+            read(&fixture, &args)["messages"][0]["text"].clone()
+        })
+        .collect();
+    assert_eq!(texts, ["first", "other first"]);
+    let code = |id: &str| {
+        let out = Capture.observe(&mut fixture.cmd(&["message", "show", id, "--json"]));
+        serde_json::from_slice::<Value>(&out.stderr).unwrap()["code"].clone()
+    };
+    assert_eq!(code("turn-0"), "id_ambiguous");
+    assert_eq!(code("absent"), "usage_error");
+    let twice = ["message", "show", SESSION, "turn-1", "--session", SESSION];
+    let twice = Capture.observe(&mut fixture.cmd(&twice));
+    assert_eq!(twice.status.code(), Some(2));
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_terminal_listing_groups_turns_and_keeps_both_ends_of_a_long_one() {
+    let fixture = Fixture::seeded();
+    let attachments = "/tmp/attachment.png\n".repeat(20);
+    let long = format!("Files:\n{attachments}what do you think of long-secret");
+    put(
+        &fixture,
+        &["one two three four five six seven eight", &long],
+    );
+    let args = "message list --limit 2 --speaker user";
+    let command = format!(r#""$SCRIBE_TEST_BIN" {args}"#);
+    let mut script = std::process::Command::new("script");
+    if cfg!(target_os = "macos") {
+        script.args(["-q", "/dev/null", "/bin/sh", "-c", &command]);
+    } else {
+        script.args(["-q", "-e", "-c", &command, "/dev/null"]);
+    }
+    let out = Success.observe(
+        script
+            .env_clear()
+            .env("HOME", fixture.home())
+            .env("SCRIBE_ROOT", fixture.root())
+            .env("SCRIBE_TEST_BIN", support::BIN)
+            .env("COLUMNS", "34")
+            .env("PATH", "/usr/bin:/bin")
+            .env("SHELL", "/bin/sh")
+            .stdin(std::process::Stdio::null()),
+    );
+    let shown = support::text(&out.stdout).replace('\r', "");
+    let body = shown.split_once("  03:04").unwrap().1;
+    assert_eq!(
+        format!("  03:04{body}"),
+        "  03:04  user  turn-0
+      one two three four five six
+      seven eight
+  03:04  user  turn-1  (secrets masked)
+      Files:
+      /tmp/attachment.png
+      /tmp/attachment.png
+      [17 more lines: scribe message show turn-1]
+      /tmp/attachment.png
+      what do you think of
+      [redacted:SECRET]
+
+2 messages
+"
+    );
+    assert!(shown.contains("2 Jan 2026"), "{shown}");
+    assert_eq!(shown.matches(&SESSION[..8]).count(), 1, "{shown}");
+
+    let first = fixture.cmd(&["message", "list", "--limit", "1", "--format", "table"]);
+    let page = Success.observe(&mut { first });
+    let page = support::text(&page.stdout);
+    let last = page.lines().last().unwrap();
+    let next = last
+        .strip_prefix("1 of 2 messages; next page: scribe ")
+        .unwrap_or_else(|| panic!("{page}"));
+    let next: Vec<_> = next.split(' ').collect();
+    assert_eq!(read(&fixture, &next)["messages"][0]["message"], "turn-1");
+    // A pipe keeps the full record.
+    let plain = Success.observe(&mut fixture.cmd(&["message", "list", "--limit", "1"]));
+    assert!(
+        support::text(&plain.stdout).starts_with(&format!("{SESSION} turn-0  user  2026-01-02 "))
     );
 }

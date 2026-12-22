@@ -443,8 +443,15 @@ scribe message list --subject <id> --speaker user --json
 scribe message list --anchor <kind>:<value> --json
 scribe message list --topic reservations --json
 scribe message list --tag decision --json
-scribe message show <session-id> <message-id> --around 2 --json
+scribe message show <message-id> --around 2 --json
+scribe message show <message-id> --session <id> --json
 ```
+
+A provider message ID is unique only within its session. `message show` finds
+the session when one visible session holds the ID. When several do it refuses
+with `id_ambiguous` and prints a command for each; `--session` then names one.
+On a terminal, `message list` groups turns by session
+([terminal tables](../0-scribe/specs/terminal-tables.md#31-message-list)).
 
 Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
 `--project`, `--tag` and `--topic` with `--limit` (default 20). Pass

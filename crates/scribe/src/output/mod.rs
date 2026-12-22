@@ -18,7 +18,7 @@ mod hook;
 mod init;
 mod mark;
 mod memory;
-mod message;
+pub(crate) mod message;
 mod plugin;
 mod proposal;
 mod search;
@@ -139,7 +139,14 @@ pub(crate) enum Record {
 /// What a command produced, before rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
-    Messages(Box<scribe_core::app::message::Outcome>),
+    Messages {
+        /// The turns read.
+        page: Box<scribe_core::app::message::Outcome>,
+        /// The commands a listing names; `None` for `message show`.
+        listing: Option<message::Listing>,
+        /// Lines for stderr.
+        notices: Vec<String>,
+    },
     Context(Box<scribe_core::app::context::Outcome>),
     /// Provider integration scaffold result.
     Init(scribe_core::app::init::InitReport),
@@ -218,7 +225,7 @@ impl RenderOutput for Output {
                 SinkStyle::MachineCompactJson
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
@@ -236,7 +243,19 @@ impl RenderOutput for Output {
         now: OffsetDateTime,
     ) -> cw_cli::Result<()> {
         match self {
-            Self::Messages(page) => message::emit(sink, now, page),
+            Self::Messages {
+                page,
+                listing,
+                notices,
+            } => {
+                for text in notices {
+                    notice(sink, text);
+                }
+                match listing {
+                    Some(listing) => message::list(sink, shorts, now, page, listing),
+                    None => message::emit(sink, now, page),
+                }
+            }
             Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),
             Self::Update(report) => update::emit(sink, report),
@@ -279,7 +298,7 @@ impl RenderOutput for Output {
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)

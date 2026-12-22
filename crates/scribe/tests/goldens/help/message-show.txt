@@ -1,15 +1,15 @@
 Show one turn and optionally its visible neighbors
 
-Usage: scribe message show [OPTIONS] <SESSION_ID> <MESSAGE_ID>
+Usage: scribe message show [OPTIONS] <MESSAGE_ID>
 
 Arguments:
-  <SESSION_ID>  Full session id
-  <MESSAGE_ID>  Provider message id
+  <MESSAGE_ID>...  Provider message id. The older form, a session id and then a message id, is deprecated: use --session
 
 Options:
-      --around <AROUND>  Retained context turns on each side [default: 0]
-  -h, --help             Print help
-  -V, --version          Print version
+      --session <SESSION>  Full session id, for a message id that several sessions hold
+      --around <AROUND>    Retained context turns on each side [default: 0]
+  -h, --help               Print help
+  -V, --version            Print version
 
 Global options:
       --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
@@ -18,4 +18,5 @@ Global options:
       --json                 Shorthand for --format json
 
 Examples:
-  scribe message show session-id message-id --around 2 --json
+  scribe message show message-id
+  scribe message show message-id --session session-id --around 2 --json
