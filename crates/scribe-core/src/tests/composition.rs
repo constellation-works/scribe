@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::composition::{Env as AppEnv, resolve_root, transcripts_dir};
+use crate::composition::{Env as AppEnv, codex_home_dir, resolve_root, transcripts_dir};
 use crate::runtime::error::CommandError as CliError;
 
 fn env(root: Option<&str>, home: Option<&str>) -> AppEnv {
@@ -62,6 +62,31 @@ fn transcripts_are_under_claude_config_dir_else_home() {
         "empty counts as unset"
     );
     assert_eq!(transcripts_dir(&env(None, None)), None);
+}
+
+#[test]
+fn codex_home_is_codex_home_else_home_dot_codex() {
+    let mut both = env(None, Some("/home/u"));
+    both.codex_home = Some("/elsewhere/codex".into());
+    assert_eq!(
+        codex_home_dir(&both),
+        Some(PathBuf::from("/elsewhere/codex"))
+    );
+    both.codex_home = Some("".into());
+    assert_eq!(
+        codex_home_dir(&both),
+        Some(PathBuf::from("/home/u/.codex")),
+        "empty counts as unset"
+    );
+    assert_eq!(codex_home_dir(&env(None, None)), None);
+    assert_eq!(
+        codex_home_dir(&env(None, Some(""))),
+        None,
+        "empty counts as unset"
+    );
+    let mut neither = env(None, Some(""));
+    neither.codex_home = Some("".into());
+    assert_eq!(codex_home_dir(&neither), None);
 }
 
 #[test]

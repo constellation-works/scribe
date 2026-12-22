@@ -167,7 +167,7 @@ pub fn check_decision_update(before: &Entry, after: &Entry) -> Result<()> {
     if let Some(decision) = &after.decision {
         check_record_reference(&after.related)?;
         if decision.by_user()
-            && crate::handoff::session_refs_changed(&before.related, &after.related)
+            && super::handoff::session_refs_changed(&before.related, &after.related)
         {
             return Err(refusal(
                 WriteRefusal::DecisionSession,

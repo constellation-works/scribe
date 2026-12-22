@@ -2,8 +2,8 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-14
-last_validated: 2026-12-09
+updated_date: 2026-12-21
+last_validated: 2026-12-18
 ---
 
 # Spec: Architecture
@@ -69,9 +69,30 @@ scribe  ->  scribe-core  ->  scribe-store
 ([Where each current file goes](#where-each-current-file-goes)).
 
 The binary names only `scribe-core`. The core re-exports the record shapes
-it returns at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …),
-and the moved modules at the paths they had in it (`scribe_core::handoff`,
-`scribe_core::capture`, …). Rendering needs no second dependency.
+the binary names at its root (`scribe_core::Entry`,
+`scribe_core::SessionId`, …), and keeps the moved modules the binary names at
+the paths they had in it (`scribe_core::handoff`, `scribe_core::memory`, …),
+each listing its items by name. Rendering needs no second dependency. The
+core's production root and facade re-exports are public only where the binary
+names them (ORB-38705, ORB-40224); root shapes only the core names are
+`pub(crate)`. `scribe_core::repository` is a shim that exposes only
+`HistoryRow`: no other repository type, and no store transaction or lock
+handle, is public. Each app's `rule` module is crate-private.
+
+`#[cfg(any(test, feature = "test-support"))]` gates what only tests name:
+the public facades `capture`, `control`, `models` and `text`,
+`annotation::MarkState` and `group::Seat`, the `brief` re-exports
+`DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and
+`search`, the root shapes `AgentEntry`, `ItemAnswer`, `Topics`, `LinkType`,
+`SegmentOrigin`, `SegmentState`, `SessionLink`, `Redactor`, `Store` and
+`TagTable`, the `testing` module and the `*Verbs` traits. Dev-dependencies
+enable `test-support` for the binary's tests and for `scribe-core`'s
+integration tests.
+
+`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction`
+and `pass`, which compile only in `scribe-core`'s unit-test build. The
+re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are
+unconditional `pub(crate) use` declarations.
 
 ## `scribe` (binary)
 
@@ -124,7 +145,6 @@ Invariants:
 | `message` | `message` |
 | `context` | `context` |
 | `brief` | `brief` |
-| `consistency` | `consistency` |
 | `hook` | `hook` |
 | `init` | `init` |
 | `update` | `update` |
@@ -133,10 +153,8 @@ Invariants:
 Every top-level command except `plugin` maps to exactly one app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
-`session-pass-fail`, `session-catalog-begin`, `session-rebuild-prepare`,
-`session-rebuild-apply`, `session-rebuild-finish`, `consistency-scan`,
-`memory-refresh-prepare`, `memory-refresh-apply`, `portrait-prepare`,
-`portrait-apply`, `group-close-prepare`, `group-close-apply`) has no flow of its own. The binary's `plugin` handler
+`session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
+`memory-refresh-prepare` and `memory-refresh-apply`) has no flow of its own. The binary's `plugin` handler
 resolves the envelope's root (`Context::at`) and calls the app's `exec` (or
 command handler that owns the work). `plugin` is the Orbit backend's transport,
 not a subject, so it has no app and no row in the table; each of its tools calls
@@ -145,7 +163,7 @@ the app that owns the operation.
 ## `scribe-core`
 
 ```
-lib.rs               pub mod app, composition; the store's shapes and the moved modules re-exported
+lib.rs               pub mod app, composition; the store shapes and moved modules the binary names, re-exported
 app/
   <app>/
     mod.rs           Command (with audit and subject), Outcome, Error, exec, run: dispatch only
@@ -209,14 +227,16 @@ config/voice.rs      the prompt half of voice
   `SessionVerbs`, …) are private to their app (`app/<app>/verb.rs`). They
   are exported only under `test-support`, for tests. No production code
   outside `app/<app>/` calls them.
-- **An app may call another app only through that app's `run` or a function
-  its `mod.rs` re-exports.** It never imports another app's `rule` or a flow
-  file. App imports form a directed acyclic order, held in the guard script.
+- **Apps import other apps only through their `mod.rs` exports.** An app
+  calls a lower app's `run` or a function its `mod.rs` re-exports. It never
+  imports another app's `rule` or a flow file. Root facades preserve the
+  binary's compatibility paths. Apps take store and tools items directly
+  or through crate-root shapes. The guard enforces an acyclic app order.
   The order the imports confirmed, lowest first, as `ARCHITECTURE.md` and
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
   ```
 - There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about
@@ -251,9 +271,14 @@ sees it.
 `composition.rs` is the one place that resolves anything about the host.
 
 - `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT` and
-  `SCRIBE_LOG` individually for
-  host context, configuration and logging. It also captures the full process
+  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`,
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`,
+  `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE` and
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` individually for
+  host context, configuration and logging. The release-key override and its
+  acknowledgement are among them: `Context::resolve` carries both into the
+  update context, and the override is honored only when the acknowledgement
+  is `1`. It also captures the full process
   environment once as `cw_app::Env` for terminal color, width and format; this
   snapshot can include and reread those same variables, as well as configured
   redaction variables present in the process when captured. `main.rs` uses it
@@ -283,8 +308,9 @@ sees it.
 
 Scribe's deterministic commands prepare bounded inputs and apply verified
 answers. The request and answer shapes live in `scribe-tools`. Orbit owns
-model execution and crew selection for session pass, catalog, rebuild, group
-close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
+model execution and crew selection for session pass, catalog, and memory
+refresh. Group close is a CLI command; its optional `--if-evidence` flag
+checks the evidence digest only when supplied. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
 ## `scribe-store`
 
@@ -359,8 +385,8 @@ so hooks can acquire it outside a database transaction.
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
   - `export_target_exists` (`store/export.rs::prepare_target`):
-    `export` refuses a target that is not an empty directory. The check is
-    the precondition of the store's own filesystem write, and only the
+    `export` refuses a target that is not an empty, owner-only directory of
+    this user. The check is the precondition of the store's own filesystem write, and only the
     store touches the filesystem.
 - **`contract/` holds shapes only.** Allowed: type definitions, a
   constructor or parser that enforces the type's own invariant (`EntryId`
@@ -400,7 +426,6 @@ marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` comm
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       the project a working directory belongs to
-group_close.rs                   pure group-close request and answer shapes
 memory_refresh.rs                pure memory-refresh request, answer, basis and apply shapes
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
@@ -480,8 +505,8 @@ request.
 | Files | To |
 |---|---|
 | `entry`, `entry_cmd`, `entry_verify`, `pickup` | `app/entry/` |
-| `group`, `group/capture`, `group/close`, `group_add`, `group_backfill`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
-| `session`, `session_activity`, `catalog`, `rebuild`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
+| `group`, `group/capture`, `group/close`, `group_add`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
+| `session`, `session_activity`, `catalog`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
 | `mark`, `mark_retry`, `annotation` | `app/mark/` |
 | `proposal`, `proposal_cmd`, `proposal_command` | `app/proposal/` |
 | `memory`, `memory_block`, `memory_cmd` | `app/memory/` |
@@ -494,7 +519,7 @@ request.
 
 Inside an app, a `<noun>_cmd` or `<noun>_command` file is the dispatcher and
 becomes `mod.rs`; the rest become flow files named for their command
-(`app/group/{open,join,leave,add,close,backfill,turns}.rs`).
+(`app/group/{open,join,leave,add,close,turns}.rs`).
 
 ### `scribe-store`
 
@@ -518,7 +543,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 | `audit_middleware.rs` | `scribe-core/src/runtime/audit.rs` |
 | `command/hook/payload.rs` | `scribe-tools/src/payload.rs` |
 | `command/hook/project.rs`, `group_add.rs`, `group_turns*`, `codex.rs`, `stop.rs`, `session_*.rs`, `user_prompt_submit.rs` | whatever is not argument mapping goes to `app/hook/` |
-| `command/session/{pass,catalog,rebuild,activity}.rs` | whatever is not argument mapping goes to `app/session/` |
+| `command/session/{pass,catalog,activity}.rs` | whatever is not argument mapping goes to `app/session/` |
 
 ## Guards
 
@@ -606,8 +631,9 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
 - the store follows the unit order above, resolving crate-root re-exports
   to their owning units. The repository and legacy units never name `Store`;
 - the app order: an app imports only apps below it, and only through
-  `app::<app>::` paths that `mod.rs` exports; a relative `super::` path
-  counts as the `crate::` path it names;
+  `app::<app>::` paths that `mod.rs` exports. The guard resolves relative
+  `super::` paths and expands root re-exports and facades, including whole
+  facade imports, to detect paths into another app's rules or flows;
 - the core's root modules are `app`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
 - no `app/common`, `app/shared` or `app/util`;
 - `composition.rs` imports no app;
@@ -685,10 +711,13 @@ invariants.
   from #440, #444, #468 and #470 and the
   [entry provenance and journal checks](../4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
 - **`origin` and project lookup are tools** (`tools/origin.rs`, #451;
-  `tools/project.rs`, #431, #433). The core re-exports `origin`.
+  `tools/project.rs`, #431, #433). The core re-exports `origin`
+  crate-privately (ORB-38705: the binary does not name it).
 - **The core re-exports the store's shapes at its root and in modules at
   their old paths**, not as `scribe_core::contracts` (#439–#469). Test
-  bodies moved unchanged against those paths.
+  bodies moved unchanged against those paths. ORB-38705 and ORB-40224
+  narrowed the public paths to those the binary names; the rest are
+  crate-private or `test-support` only.
 - **The plugin's routine tools are dispatched by the binary's handler**, not
   by `admin` (#430, #434). It resolves the envelope's root with
   `Context::at` and calls the owning command's handler.

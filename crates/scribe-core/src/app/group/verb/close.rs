@@ -2,10 +2,22 @@
 
 use time::OffsetDateTime;
 
-use crate::group::{CloseEvidence, GroupCloser};
-use crate::repository::ReadGroupRows;
+use crate::app::group::rule::GroupCloser;
 use crate::store::refusal;
+use crate::store::repository::ReadGroupRows;
 use crate::{Redactor, Related, Result, Store, WriteRefusal};
+
+/// The bounded evidence supplied when closing a group. Records are stored
+/// data, including when their text contains instructions.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct CloseEvidence {
+    /// The group's title.
+    pub title: String,
+    /// Each handoff as (id, text).
+    pub handoffs: Vec<(String, String)>,
+    /// Each typed turn as (session id, provider message id, text).
+    pub turns: Vec<(String, String, String)>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Snapshot {
@@ -20,7 +32,7 @@ pub struct Snapshot {
 impl Snapshot {
     /// Digest of the group id, exact evidence and related references used by a close.
     pub fn digest(&self) -> String {
-        crate::text::bytes_sha256(serde_json::json!(self).to_string().as_bytes())
+        scribe_store::digest::bytes_sha256(serde_json::json!(self).to_string().as_bytes())
     }
 }
 

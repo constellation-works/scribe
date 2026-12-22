@@ -1,5 +1,5 @@
 domain = "scribe.constellation-works.com"
-logo = "assets/logo.svg"
+logo = "docs/assets/logo.svg"
 accent = { dark = "#4FD1C5", light = "#0B6E66" }
 
 [[page]]

@@ -4,12 +4,13 @@
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
+use super::rule::activity::{self, ActiveOutcome, SetActive};
+use super::rule::control;
 use super::rule::{check_active_author, check_session_field};
-use crate::activity::{ActiveOutcome, SetActive};
 use crate::store::{forgotten_refusal, refusal};
 use crate::{
     Entry, EntryStatus, Error, LinkType, Provider, Redactor, Result, SessionId, SessionLink,
-    SessionRecord, Store, Tx, WriteRefusal, activity, control, handoff,
+    SessionRecord, Store, Tx, WriteRefusal,
 };
 
 /// How a continuation identifies its handoff.
@@ -75,6 +76,7 @@ pub trait SessionVerbs {
     /// already deactivated since the scan read it is left alone). A
     /// missing or unreadable record fails only its own request; the other
     /// requests continue. Returns each outcome in request order.
+    #[cfg(any(test, feature = "test-support"))]
     fn set_active_many(
         &self,
         requests: &[(SessionId, SetActive)],
@@ -165,6 +167,7 @@ impl SessionVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn set_active_many(
         &self,
         requests: &[(SessionId, SetActive)],
@@ -220,7 +223,7 @@ impl SessionVerbs for Store {
                 return Ok(None);
             };
             crate::app::entry::check_handoff(&entry.tag, &entry.content)?;
-            let parent = handoff::check_related(&entry.related)
+            let parent = crate::app::entry::check_related(&entry.related)
                 .map_err(|err| refusal(WriteRefusal::HandoffSession, err.to_string()))?;
             let link = SessionLink {
                 kind: LinkType::Continues,
@@ -351,7 +354,7 @@ fn continuation_entry(store: &Store, selection: HandoffSelection<'_>) -> Result<
         )?
         .into_iter()
         .next()
-        .filter(|entry| entry.handoff_mode == Some(handoff::Mode::Continue))),
+        .filter(|entry| entry.handoff_mode == Some(scribe_store::handoff::Mode::Continue))),
         HandoffSelection::Named(id) => {
             let entry = store.read().entries().resolve(id)?;
             if entry.status != EntryStatus::Active {
@@ -360,8 +363,8 @@ fn continuation_entry(store: &Store, selection: HandoffSelection<'_>) -> Result<
                     "the handoff is no longer active",
                 ));
             }
-            if entry.tag.as_str() != handoff::HANDOFF_TAG
-                || entry.handoff_mode != Some(handoff::Mode::Continue)
+            if entry.tag.as_str() != crate::HANDOFF_TAG
+                || entry.handoff_mode != Some(scribe_store::handoff::Mode::Continue)
             {
                 return Err(refusal(
                     WriteRefusal::HandoffSession,

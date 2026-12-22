@@ -3,16 +3,18 @@
 //! Stop, a Codex rollout's typed turns, and a past session's turns when it
 //! joins.
 
+use scribe_tools::marker::control::is_control;
 use std::path::Path;
 
 use super::HookError;
 use super::verb::GroupVerbs;
+use crate::app::entry;
 use crate::app::tag::ConfigReads;
 use crate::codex::TypedTurn;
-use crate::control::is_control;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, Unreadable};
-use crate::{Provider, SessionId, message, transcript};
+use crate::store::NewMessage;
+use crate::{Provider, SessionId, transcript};
 
 /// Capture `session`'s new Claude transcript records at `path`, when it is
 /// an open group member; one outcome when turns were stored.
@@ -28,7 +30,7 @@ pub fn claude<E: PortError>(
     path: &Path,
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     use crate::Redactor;
-    use crate::instruction::ClaudeGroupTurns;
+    use crate::app::entry::ClaudeGroupTurns;
     use crate::runtime::ClaudeRead;
 
     // A concurrent prompt or Stop may commit between the read and write.
@@ -97,7 +99,7 @@ pub fn claude<E: PortError>(
         ctx,
         provider,
         session,
-        &crate::instruction::claude_group_turns(&bytes, session),
+        &entry::claude_group_turns(&bytes, session),
     )
 }
 
@@ -154,20 +156,20 @@ pub fn messages<E: PortError>(
     save(ctx, session, &group_messages(session, messages.iter()))
 }
 
-fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<message::NewMessage> {
+fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<NewMessage> {
     group_messages(session, turns.iter().map(|turn| &turn.message))
 }
 
 fn group_messages<'a>(
     session: &SessionId,
     messages: impl Iterator<Item = &'a transcript::Message>,
-) -> Vec<message::NewMessage> {
+) -> Vec<NewMessage> {
     messages
         .filter_map(|input| {
             if is_control(&input.text()) {
                 return None;
             }
-            message::typed_turn(session, input, &transcript::user_turn(input)?.own)
+            entry::typed_turn(session, input, &transcript::user_turn(input)?.own)
         })
         .collect()
 }
@@ -185,7 +187,7 @@ pub fn past<E: PortError>(
     provider: Provider,
     session: &SessionId,
     path: &Path,
-) -> Result<Option<Vec<message::NewMessage>>, HookError<E>> {
+) -> Result<Option<Vec<NewMessage>>, HookError<E>> {
     let bytes = match ctx.transcripts.read_checked(provider, path, session) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return Ok(None),
@@ -217,13 +219,13 @@ pub fn typed_turns<E>(
     provider: Provider,
     session: &SessionId,
     bytes: &[u8],
-) -> Result<Vec<message::NewMessage>, HookError<E>> {
+) -> Result<Vec<NewMessage>, HookError<E>> {
     let refused = |reason| HookError::TranscriptRefused {
         id: session.clone(),
         reason,
     };
     match provider {
-        Provider::ClaudeCode => Ok(crate::instruction::claude_group_turns(bytes, session)),
+        Provider::ClaudeCode => Ok(entry::claude_group_turns(bytes, session)),
         Provider::Codex => {
             let rollout = crate::codex::parse(bytes).map_err(refused)?;
             Ok(codex_messages(session, &rollout.typed))
@@ -238,7 +240,7 @@ pub fn typed_turns<E>(
 fn save<E>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
-    messages: &[message::NewMessage],
+    messages: &[NewMessage],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if messages.is_empty() {
         return Ok(None);

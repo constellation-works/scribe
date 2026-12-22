@@ -4,6 +4,9 @@ mod crew;
 mod selection;
 
 use scribe_tools::activity_output;
+use scribe_tools::session_distill::{
+    PassMessage, SessionAnswer, SessionHeader, SessionWindowInput,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -16,7 +19,7 @@ use crate::Provider;
 use crate::app::session::pass::PassWrite;
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
-use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
+use crate::app::tag::check_agent_author;
 use selection::ProbeMode;
 
 pub use crew::{CrewDraw, CrewPool};
@@ -449,10 +452,6 @@ impl<T> ActivityAnswer<T> {
             .into_iter()
             .map(|result| result.map(|(answer, _)| answer))
             .collect()
-    }
-
-    pub(crate) fn first(self) -> Option<T> {
-        self.answered().map(|(answer, _)| answer)
     }
 
     /// The first result with Orbit's record of its invocation.
@@ -926,7 +925,7 @@ fn check_catalog<E: PortError>(
     named: &[SessionId],
     state: &crate::ControlState,
 ) -> Result<(), PassRunError<E>> {
-    crate::check_agent_author(&catalog.author)?;
+    check_agent_author(&catalog.author)?;
     let [id] = named else {
         return Err(PassRunError::Input(
             "a catalog run names exactly one session",
@@ -1222,14 +1221,13 @@ fn prepare_one<E: PortError>(
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
     }
-    .map(|data| {
+    .and_then(|data| {
         data.map(|data| {
-            let offset = pass::start_after(
-                &data.conversation,
-                previous.and_then(|record| record.scribed_through.as_deref()),
-            );
-            (data, offset)
+            let offset =
+                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
+            Ok((data, offset))
         })
+        .transpose()
     });
     let settlement_redactor;
     if transcript_only {
@@ -1665,7 +1663,7 @@ fn apply_routed<E: PortError>(
         .memory_now
         .retain(|item| basis.memory_stems.contains(&item.stem));
     let conversation = &data.conversation[..window.end];
-    let voice = || config.voice(crate::voice::ModelUse::SessionHeader);
+    let voice = || config.voice(crate::config::voice::ModelUse::SessionHeader);
     // The final attempt recomputes the first apply's status from the first
     // answer, so a forwarded status cannot skip the check or the retry.
     if let Some(status) = previous_status {
@@ -1805,14 +1803,14 @@ fn record_failure<E: PortError>(
 
 /// A SHA-256 seal over `value`, labeled by what it seals.
 pub(crate) fn seal(label: &str, value: &Value) -> String {
-    crate::text::bytes_sha256(json!([label, value]).to_string().as_bytes())
+    scribe_store::digest::bytes_sha256(json!([label, value]).to_string().as_bytes())
 }
 
 pub(crate) fn retry_decision(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::voice::Voice,
+    voice: crate::config::voice::Voice,
 ) -> RetryDecision {
     if pass::check(answer.clone(), conversation, request).is_ok() {
         RetryDecision::Written
@@ -1831,7 +1829,7 @@ pub(crate) fn retry_request(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::voice::Voice,
+    voice: crate::config::voice::Voice,
     refusal: &str,
     redactor: &Redactor,
 ) -> RetryRequest {

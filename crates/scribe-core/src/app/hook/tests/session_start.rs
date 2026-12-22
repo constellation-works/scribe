@@ -26,10 +26,6 @@ impl Clock for FixedClock {
     fn now_precise(&self) -> OffsetDateTime {
         NOW
     }
-
-    fn seed(&self) -> u64 {
-        0
-    }
 }
 
 /// A transcripts port that lists a fixed set of files and counts the walks.

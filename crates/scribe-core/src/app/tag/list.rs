@@ -3,9 +3,9 @@
 
 use super::ConfigReads;
 use super::rule::tag::MergeStore;
+use super::rule::tag::{self, TagSummary};
 use crate::runtime::Ctx;
 use crate::store::refusal;
-use crate::tag::{self, TagSummary};
 use crate::{Result, Skipped, Snapshot, WriteRefusal};
 
 /// What [`list`] found.
@@ -45,7 +45,7 @@ pub fn list_tags(read: &Snapshot<'_>) -> Result<TagList> {
     let configured = &config.tags;
     let (entries, skipped) = read.entries().all()?;
     let pickups = read.pickups().all()?;
-    let counts = crate::action::tag_counts(&entries, &table, &pickups);
+    let counts = super::rule::tag_counts(&entries, &table, &pickups);
     let mut tags = tag::summarize(&table, &entries);
     for tag in &mut tags {
         if let Some((retired, rejected)) = counts.get(&tag.name) {

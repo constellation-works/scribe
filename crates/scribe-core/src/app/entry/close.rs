@@ -2,6 +2,7 @@
 
 use super::verb::EntryVerbs;
 use super::written::{EntryWritten, written};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::Ctx;
 use crate::runtime::error::WriteError;
@@ -19,7 +20,7 @@ pub fn close<E>(
     note: Option<&str>,
     author: AuthorName,
 ) -> Result<EntryWritten, WriteError<E>> {
-    crate::check_agent_author(&author)?;
+    check_agent_author(&author)?;
     if let Some(note) = note {
         crate::check_reason(note)?;
     }

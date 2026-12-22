@@ -1356,6 +1356,43 @@ for spec in \
     "a downward import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
 done
 
+# The binary's compatibility paths cannot bypass an app's mod.rs. Keep the
+# facade and its two glob sources in the fixture to exercise name resolution.
+for spec in \
+  'fail|brief/scan.rs|use crate::legacy::Draft;' \
+  'fail|session/x.rs|use crate::check_agent_author;' \
+  'fail|session/x.rs|use crate::{legacy as alias};' \
+  'fail|session/x.rs|fn f() { crate::legacy_flow::step(); }' \
+  'fail|session/x.rs|use crate::LegacyDraft;' \
+  'pass|hook/x.rs|use crate::text::bytes_sha256;' \
+  'pass|brief/scan.rs|use crate::app::proposal::Draft;' \
+  'pass|brief/scan.rs|use crate::legacy::stale;' \
+  'pass|session/x.rs|use crate::legacy::StoreItem;'; do
+  fixture=$(tree "app-facade-$case_count")
+  core="$fixture/crates/scribe-core/src"
+  path=${spec#*|}
+  mkdir -p "$core/app/"{proposal,brief,session,tag,hook}
+  cat >>"$core/lib.rs" <<'RS'
+pub mod legacy {
+    pub use crate::app::brief::rule::*;
+    pub use crate::app::proposal::rule::*;
+    pub use scribe_store::StoreItem;
+}
+pub mod text { pub use scribe_store::digest::bytes_sha256; }
+pub use legacy::Draft as LegacyDraft;
+pub use app::tag::rule::check_agent_author;
+pub use app::proposal::flow as legacy_flow;
+RS
+  printf 'pub struct Draft;\n' >"$core/app/proposal/rule.rs"
+  printf 'pub fn stale() {}\n' >"$core/app/brief/rule.rs"
+  printf '%s\n' "${spec##*|}" >"$core/app/${path%%|*}"
+  expect "${spec%%|*}" check-dependency-direction.sh "$fixture" "app import $path"
+  if [[ $spec == fail* ]] && ! grep -Fq 'reaches into' "$work/out"; then
+    echo "check-gate: FAIL: missing app reach-in diagnostic for $path" >&2
+    fail=1
+  fi
+done
+
 for decl in 'mod extra;' 'pub mod extra;' 'mod r#extra;' 'pub mod r#extra;'; do
   bad=$(tree "root-$case_count")
   printf '//! core\npub mod app;\n%s\n' "$decl" >"$bad/crates/scribe-core/src/lib.rs"
@@ -5320,7 +5357,7 @@ board_template="$REPO_ROOT/docs/design/_templates/1_overview.md"
 # board_scaffold <tree> <template>: the generator plus one feature folder built from <template>
 board_scaffold() {
   mkdir -p "$1/scripts" "$1/docs/design/feature-x"
-  cp "$GATES/generate-feature-board.py" "$1/scripts/"
+  cp "$GATES/generate-feature-board.py" "$GATES/generated_document.py" "$1/scripts/"
   sed 's/^stage: .*/stage: idea/' "$2" >"$1/docs/design/feature-x/1_overview.md"
 }
 
@@ -5339,6 +5376,40 @@ expect_board() {
 board_clean="$work/board-clean"
 board_scaffold "$board_clean" "$board_template"
 expect_board pass "$board_clean" "a feature scaffolded from the entry template"
+
+# Exercise date handling through both generator entry points.
+check_generated_dates() { # check_generated_dates <output> <script> [root]
+  local output="$1" script="$2" today
+  shift 2
+  today=$(python3 -c 'from datetime import date; print(date.today().isoformat())')
+  case_count=$((case_count + 1))
+  if ! grep -Fxq "created_date: $today" "$output" ||
+    ! grep -Fxq "updated_date: $today" "$output"; then
+    echo "check-gate: FAIL: $script did not date a new document" >&2
+    fail=1
+  fi
+  sed -e 's/^created_date: .*/created_date: 2001-01-01/' \
+    -e 's/^updated_date: .*/updated_date: 2002-02-02/' "$output" >"$work/dates"
+  cat "$work/dates" >"$output"
+  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
+    ! grep -Fxq 'updated_date: 2002-02-02' "$output"; then
+    echo "check-gate: FAIL: $script changed dates for an unchanged body" >&2
+    fail=1
+  fi
+  printf '\nchanged\n' >>"$output"
+  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
+    ! grep -Fxq "updated_date: $today" "$output"; then
+    echo "check-gate: FAIL: $script did not refresh the changed body's date" >&2
+    fail=1
+  fi
+}
+
+check_generated_dates "$work/docs-index-clean/docs/INDEX.md" \
+  "$GATES/generate-docs-index.py" "$work/docs-index-clean"
+check_generated_dates "$board_clean/docs/design/FEATURES.md" \
+  "$board_clean/scripts/generate-feature-board.py"
 
 board_no_next="$work/board-no-next"
 sed '/^next:/d' "$board_template" >"$work/template-no-next.md"

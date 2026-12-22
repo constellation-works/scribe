@@ -33,6 +33,58 @@ use crate::origin;
 
 pub use crate::marker::slash_command_args;
 
+/// Fallback `Visitor` arms for JSON kinds a loose deserializer ignores.
+///
+/// Each named kind is consumed and replaced with `$fallback`. A sequence or a
+/// map is drained through [`IgnoredAny`] so later fields on the line still
+/// parse. A visitor names only kinds it already ignores, so an accepted
+/// `visit_*` stays the method written on that impl. `$de` is the impl's
+/// lifetime: a lifetime written in this macro would not be that one.
+macro_rules! ignore_json_values {
+    ($de:lifetime, $fallback:expr, $($kind:ident),+ $(,)?) => {
+        $(ignore_json_values!(@arm $de, $kind, $fallback);)+
+    };
+    (@arm $de:lifetime, bool, $fallback:expr) => {
+        fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, i64, $fallback:expr) => {
+        fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, u64, $fallback:expr) => {
+        fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, f64, $fallback:expr) => {
+        fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, borrowed_str, $fallback:expr) => {
+        fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, str, $fallback:expr) => {
+        fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, string, $fallback:expr) => {
+        fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, none, $fallback:expr) => {
+        fn visit_none<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, unit, $fallback:expr) => {
+        fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, seq, $fallback:expr) => {
+        fn visit_seq<A: SeqAccess<$de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+    (@arm $de:lifetime, map, $fallback:expr) => {
+        fn visit_map<A: MapAccess<$de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+}
+
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
 
@@ -61,9 +113,9 @@ const SYNTHETIC: &[&str] = &[
 ];
 
 /// Blocks the harness puts before Daniel's typed words in his own turn: the
-/// page he is viewing, his editor selection or open file, and a reminder. A
-/// leading run of them is cut from the turn before the origin guard reads
-/// it, and none of their text is his.
+/// page he is viewing, his editor selection or open file, and a reminder. On
+/// a line claimed plainly as his, a leading run of them is cut from the turn
+/// before the origin guard reads it, and none of their text is his.
 const CONTEXT_BLOCKS: &[&str] = &[
     "artifact-view-context",
     "ide_selection",
@@ -225,32 +277,7 @@ where
             fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
                 Ok(MaybeStr(Some(Cow::Owned(value))))
             }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
+            ignore_json_values!('de, MaybeStr(None), bool, i64, u64, f64, none, unit, seq, map);
         }
         deserializer.deserialize_any(MaybeStrVisitor(std::marker::PhantomData))
     }
@@ -274,38 +301,11 @@ impl<'de> Deserialize<'de> for LooseBool {
             fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
                 Ok(LooseBool(value))
             }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
+            ignore_json_values!(
+                'de,
+                LooseBool(false),
+                i64, u64, f64, borrowed_str, str, string, none, unit, seq, map,
+            );
         }
         deserializer.deserialize_any(LooseBoolVisitor)
     }
@@ -365,37 +365,11 @@ where
                 }
                 Ok(RawMessage { content })
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawMessage { content: None })
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
+            ignore_json_values!(
+                'de,
+                RawMessage { content: None },
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawMessageVisitor(std::marker::PhantomData))
     }
@@ -440,28 +414,7 @@ where
                 }
                 Ok(RawContent::Blocks(blocks))
             }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(RawContent::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
+            ignore_json_values!('de, RawContent::Other, map, bool, i64, u64, f64, none, unit);
         }
         deserializer.deserialize_any(RawContentVisitor(std::marker::PhantomData))
     }
@@ -508,37 +461,11 @@ where
                     (None, _) => Ok(RawBlock::Other),
                 }
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawBlock::Other)
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
+            ignore_json_values!(
+                'de,
+                RawBlock::Other,
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawBlockVisitor(std::marker::PhantomData))
     }
@@ -628,6 +555,41 @@ pub fn parse_claude(bytes: &[u8]) -> (Vec<Message>, Vec<String>) {
 pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>>) {
     let analysis = analyze(bytes, true, true);
     (analysis.messages, analysis.line_indices)
+}
+
+/// How many messages the transcript holds up to the first and up to the last
+/// record that carries the provider id `through`: where to resume when an
+/// earlier parser kept such a record as a message and this one does not. The
+/// two differ when copies of the record stand on both sides of a message, and
+/// nothing then tells which one was kept. `None` when no record has the id.
+#[must_use]
+pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<(usize, usize)> {
+    let mut end = 0;
+    let mut ends = bytes
+        .split_inclusive(|&byte| byte == b'\n')
+        .filter_map(|line| {
+            end += line.len();
+            carries(line, through).then_some(end)
+        });
+    let first = ends.next()?;
+    let last = ends.last().unwrap_or(first);
+    let count = |end: usize| parse(&bytes[..end]).len();
+    let before = count(first);
+    let after = if last == first { before } else { count(last) };
+    Some((before, after))
+}
+
+/// Whether a transcript line is the record any provider's parser would give
+/// the id `id`.
+fn carries(line: &[u8], id: &str) -> bool {
+    let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+        return false;
+    };
+    row["uuid"] == id
+        || row["step_index"]
+            .as_u64()
+            .is_some_and(|step| super::antigravity::message_id(step) == id)
+        || (row["type"] == "response_item" && super::codex::message_id(&row) == id)
 }
 
 /// The working directory the transcript's first message was written in
@@ -800,9 +762,12 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
 /// Whether the origin guard (§4.1) refuses a user line. A line is refused
 /// when an origin claim on it refuses it or Claude Code wrote it as a
 /// compaction summary. Otherwise its words are judged as the instruction
-/// check judges a prompt, after any leading [`CONTEXT_BLOCKS`] are cut (the
-/// rest replaces the message's text, so no block's contents count as his):
-/// a slash command's args, a queued message's prompt, or else the rest. A line opening with a
+/// check judges a prompt, after [`after_context`] removes the host's context
+/// blocks (the rest replaces the message's text, so no block's contents count
+/// as his): a slash command's args, a queued message's prompt, or else the
+/// rest. A leading run of blocks is cut only on a line whose claims say
+/// plainly that he typed it ([`origin::OriginClaims::explicitly_plain`]); on
+/// any other line the blocks stay as opening markup. A line opening with a
 /// synthetic tag is not judged by its words: [`user_turn`] drops it. Every
 /// consumer of this parse (quotes, session passes, memory drafts, proposal
 /// candidates) reads the same verdict.
@@ -810,11 +775,14 @@ fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> b
     if message.role != Speaker::User {
         return false;
     }
-    if raw.is_compact_summary.0 || origin::line_refused(line) {
+    let Some(claims) = origin::line_claims(line) else {
+        return true;
+    };
+    if raw.is_compact_summary.0 || claims.claims_agent_originated() {
         return true;
     }
     let text = message.text();
-    let words = after_context(&text);
+    let words = after_context(&text, claims.explicitly_plain());
     if words.len() != text.len() {
         message.blocks = vec![words.to_owned()];
     }
@@ -830,50 +798,65 @@ fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> b
     origin::agent_originated(&[], words)
 }
 
-/// `text` after its leading run of [`CONTEXT_BLOCKS`], trimmed at the start.
-/// A block is cut through the last closing tag of its name, since its contents
-/// (a selection, a page) may hold that tag themselves: words of his after such
-/// a tag are dropped rather than a block's text admitted. Where the cut could
+/// `text`, trimmed at the start, with no host context left in it. With
+/// `cut_leading`, its leading run of [`CONTEXT_BLOCKS`] is cut first. A block
+/// is cut through the last closing tag of its name, since its contents (a
+/// selection, a page) may hold that tag themselves: words of his after such a
+/// tag are dropped rather than a block's text admitted. Where the cut could
 /// have ended inside another block, the line has no words of his (empty): the
-/// cut text holds another context block's tag. So has any line whose remaining
-/// text holds a context closing tag, cut or not: a block after his words is
-/// the host's too. A block with no closing tag is not cut, so the opening
-/// markup refuses the line.
-fn after_context(text: &str) -> &str {
+/// cut text holds another context block's tag. A run that repeats a block's
+/// name around a different block ends that way too.
+///
+/// Text that still opens with a context block (one never closed, or any block
+/// when nothing is cut) is returned as it is, so the opening markup refuses
+/// the line. Otherwise any context tag left in it, opening or closing, leaves
+/// no words of his: a block after his words is the host's, closed or not.
+fn after_context(text: &str, cut_leading: bool) -> &str {
     let mut rest = text.trim_start();
-    'blocks: loop {
-        for name in CONTEXT_BLOCKS {
-            let Some(open) = rest
-                .strip_prefix('<')
-                .and_then(|tail| tail.strip_prefix(name))
-            else {
-                continue;
-            };
-            if !open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()) {
-                continue;
+    if cut_leading {
+        'blocks: loop {
+            for name in CONTEXT_BLOCKS {
+                let Some(open) = opening(rest, name) else {
+                    continue;
+                };
+                let close = format!("</{name}>");
+                let Some(at) = open.rfind(&close) else {
+                    continue;
+                };
+                let inside = &open[..at];
+                if CONTEXT_BLOCKS
+                    .iter()
+                    .filter(|other| *other != name)
+                    .any(|other| {
+                        inside.contains(&format!("<{other}"))
+                            || inside.contains(&format!("</{other}"))
+                    })
+                {
+                    return "";
+                }
+                rest = open[at + close.len()..].trim_start();
+                continue 'blocks;
             }
-            let close = format!("</{name}>");
-            let Some(at) = open.rfind(&close) else {
-                continue;
-            };
-            let inside = &open[..at];
-            if CONTEXT_BLOCKS
-                .iter()
-                .filter(|other| *other != name)
-                .any(|other| {
-                    inside.contains(&format!("<{other}")) || inside.contains(&format!("</{other}"))
-                })
-            {
-                return "";
-            }
-            rest = open[at + close.len()..].trim_start();
-            continue 'blocks;
+            break;
         }
-        let unclosed = CONTEXT_BLOCKS
-            .iter()
-            .any(|name| rest.contains(&format!("</{name}>")));
-        return if unclosed { "" } else { rest };
     }
+    if CONTEXT_BLOCKS
+        .iter()
+        .any(|name| opening(rest, name).is_some())
+    {
+        return rest;
+    }
+    let leftover = CONTEXT_BLOCKS
+        .iter()
+        .any(|name| rest.contains(&format!("<{name}")) || rest.contains(&format!("</{name}>")));
+    if leftover { "" } else { rest }
+}
+
+/// The text after `<name` when `text` opens with that context block's tag.
+fn opening<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    text.strip_prefix('<')
+        .and_then(|tail| tail.strip_prefix(name))
+        .filter(|open| open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()))
 }
 
 /// Daniel's turn, or `None` when `message` is not one: an assistant line,
@@ -909,25 +892,6 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
 #[must_use]
 pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
     messages.iter().filter_map(user_turn).collect()
-}
-
-/// The reply a typed turn answers: the message just before `uuid` in
-/// `messages`, when that message is the assistant's and has text
-/// (docs/design/portrait/2_design.md §1). `messages` is in the order
-/// [`parse`] returns, which keeps the lines that are neither sidechain nor
-/// meta, so a tool call and a tool result are not in it. A line whose text
-/// is empty or only whitespace (`parse` keeps it, since it has a text block)
-/// is no reply either. `None` when `uuid` is not there, is the first message,
-/// follows another message of the user's, or follows such a blank reply. It
-/// never looks further back than that one message. A user line the origin
-/// guard refuses is not in `messages`, so a turn after one is read as
-/// answering the assistant message before it.
-#[must_use]
-pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
-    let at = messages.iter().position(|message| message.uuid == uuid)?;
-    let before = at.checked_sub(1).and_then(|index| messages.get(index))?;
-    let has_text = !before.text().trim().is_empty();
-    (before.role == Speaker::Assistant && has_text).then_some(before)
 }
 
 /// Survey `bytes`. Times come from kept messages; turn counts use the pass's

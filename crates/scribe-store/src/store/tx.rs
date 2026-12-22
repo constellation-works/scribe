@@ -36,9 +36,10 @@ use crate::driver::sqlite::{self, DB_FILE, WriteConn, scope};
 use crate::error::{Error, Result};
 use crate::legacy::forget;
 use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
+use crate::legacy::refuse;
 use crate::repository::{
-    Entries, Groups, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite, Sessions, Tags,
-    WriteContext, stamp,
+    Entries, Groups, InitTargets, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite,
+    Sessions, Tags, WriteContext, stamp,
 };
 use crate::{Entry, Proposal, SessionErasure, SessionId};
 
@@ -410,6 +411,9 @@ impl Store {
         if let Some(conn) = self.open_conn() {
             return Ok(conn);
         }
+        // Refuse before opening a writer, which creates or upgrades the database.
+        // The import checks again in the transaction for changes since this read.
+        refuse::refuse_before_write(&self.root, self.lock_wait)?;
         file::prepare_dir(&self.root)?;
         let path = self.root.join(DB_FILE);
         let conn = Rc::new(sqlite::open_new_writer(&self.root, self.lock_wait)?);
@@ -544,6 +548,12 @@ impl<'s> Tx<'s> {
     #[must_use]
     pub fn pickups(&self) -> Pickups<'s, ReadWrite> {
         Pickups::new(self.write)
+    }
+
+    /// The projects `scribe init` set up through this root.
+    #[must_use]
+    pub fn init_targets(&self) -> InitTargets<'s, ReadWrite> {
+        InitTargets::new(self.write)
     }
 }
 

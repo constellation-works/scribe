@@ -29,14 +29,14 @@
 //! proposals, and [`build`] only selects, orders and groups them;
 //! [`Brief::text`] renders the one text both the command and the hook print.
 
+use scribe_store::handoff;
 use std::collections::{BTreeMap, BTreeSet};
 use time::{OffsetDateTime, UtcOffset};
 
+use crate::Project;
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
-use crate::handoff;
-use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState};
-use crate::record::Project;
-use crate::session::{SessionId, SessionRecord};
+use crate::{Proposal, ProposalId, ProposalKind, ProposalState};
+use crate::{SessionId, SessionRecord};
 
 pub use crate::store::LastGroup;
 
@@ -275,7 +275,7 @@ pub struct BriefSession {
     /// How many active `handoff` entries this session has.
     pub handoffs: usize,
     /// Refresh mode of the newest handoff.
-    pub handoff_mode: Option<crate::handoff::Mode>,
+    pub handoff_mode: Option<handoff::Mode>,
 }
 
 /// The open claims under one tag.
@@ -358,7 +358,7 @@ pub fn review_proposals(
     }
     let mut ids: Vec<ProposalId> = Vec::new();
     for related in &entry.related {
-        if related.kind() != crate::record::RelatedKind::Proposal {
+        if related.kind() != crate::RelatedKind::Proposal {
             continue;
         }
         if let Ok(id) = related.target().parse::<ProposalId>()
@@ -404,7 +404,7 @@ pub fn open_items(
             task: entry
                 .related
                 .iter()
-                .find(|related| related.kind() == crate::record::RelatedKind::Task)
+                .find(|related| related.kind() == crate::RelatedKind::Task)
                 .map(|related| related.target().to_owned()),
             answer_in: entry
                 .item
@@ -572,7 +572,7 @@ fn stamp(at: OffsetDateTime) -> String {
     let at = at.to_offset(UtcOffset::UTC);
     format!(
         "{} {:02}:{:02}Z",
-        crate::record::nullable_date::format(at.date()),
+        scribe_store::record::nullable_date::format(at.date()),
         at.hour(),
         at.minute()
     )
@@ -606,7 +606,8 @@ fn is_unsafe_control(ch: char) -> bool {
     ch.is_control()
         || matches!(
             ch,
-            '\u{2028}'
+            '\u{061C}'
+                | '\u{2028}'
                 | '\u{2029}'
                 | '\u{200E}'
                 | '\u{200F}'

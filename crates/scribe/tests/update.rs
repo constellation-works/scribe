@@ -21,10 +21,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use support::{BIN, Fixture, text};
+use support::{BIN, Fixture, make_private, private_dir_all, text};
 
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
+
+/// A release older than the running scribe, which the fake GitHub can serve
+/// as the newest.
+const OLDER: &str = "0.1.0";
 
 /// A throwaway 2048-bit RSA keypair for release-signing integration tests only.
 /// Signs nothing real: `publish` signs the fake checksum list with the private
@@ -91,7 +95,7 @@ fn sha256(bytes: &[u8]) -> String {
 /// newest-release lookup.
 fn fake_github(fx: &Fixture) -> OsString {
     let assets = fx.elsewhere("assets");
-    std::fs::create_dir_all(&assets).unwrap();
+    private_dir_all(&assets);
     std::fs::write(fx.elsewhere("signing-public.pem"), TEST_SIGNING_PUB).unwrap();
     std::fs::write(fx.elsewhere("signing-private.pem"), TEST_SIGNING_KEY).unwrap();
     std::fs::write(
@@ -116,6 +120,20 @@ fn fake_github(fx: &Fixture) -> OsString {
 /// signed `scribe-checksums.txt` + `scribe-checksums.txt.sig` holding `digest`
 /// (or its real SHA-256).
 fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
+    publish_release(fx, NEWEST, binary, digest);
+}
+
+/// Make `version` the release the fake GitHub serves as the newest.
+fn serve_latest(fx: &Fixture, version: &str) {
+    std::fs::write(
+        fx.elsewhere("assets/latest.json"),
+        format!(r#"{{"tag_name":"v{version}"}}"#),
+    )
+    .unwrap();
+}
+
+/// Publish `binary` as release `version`'s asset, as [`publish`] does.
+fn publish_release(fx: &Fixture, version: &str, binary: &[u8], digest: Option<&str>) {
     let assets = fx.elsewhere("assets");
     let asset = format!("scribe-{}", target());
     std::fs::write(assets.join(&asset), binary).unwrap();
@@ -127,7 +145,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     .unwrap();
     let manifest_path = assets.join("scribe-checksums.txt");
     let sig_path = assets.join("scribe-checksums.txt.sig");
-    let archive = format!("scribe-npm-{NEWEST}.tgz");
+    let archive = format!("scribe-npm-{version}.tgz");
     std::fs::write(assets.join(&archive), b"verified package").unwrap();
     std::fs::write(
         &manifest_path,
@@ -138,7 +156,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     )
     .unwrap();
     let mut signed = std::fs::read(&manifest_path).unwrap();
-    signed.extend_from_slice(format!("# scribe-release v{NEWEST}\n").as_bytes());
+    signed.extend_from_slice(format!("# scribe-release v{version}\n").as_bytes());
     std::fs::write(&manifest_path, signed).unwrap();
     let status = Command::new("openssl")
         .args(["dgst", "-sha256", "-sign"])
@@ -154,7 +172,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
 /// A copy of the built binary at `path`, so an update replaces the copy;
 /// with `receipt`, the install receipt `install.sh` writes beside it.
 fn install_copy(path: &Path, receipt: bool) -> PathBuf {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    private_dir_all(path.parent().unwrap());
     std::fs::copy(BIN, path).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
     if receipt {
@@ -168,20 +186,328 @@ fn install_copy(path: &Path, receipt: bool) -> PathBuf {
     path.to_path_buf()
 }
 
-/// A project with a Claude Code `init` receipt.
+/// Run the built binary's `scribe init` for Claude Code in `project`, as the
+/// user does, so the scribe root records the project.
+fn init(fx: &Fixture, project: &Path) -> Value {
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let out = fx
+        .cmd(&[
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            project.to_str().unwrap(),
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    json(&out)
+}
+
+/// A project `scribe init` set up for Claude Code.
 fn project(fx: &Fixture) -> PathBuf {
     let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    fx.create_private_dir_all(&project);
+    init(fx, &project);
     project
+}
+
+/// Write the `init` receipt of `project`, owner-only: `init` refuses a receipt
+/// that another user or group can write, so the umask must not decide it.
+fn write_receipt(project: &Path) {
+    let receipt = project.join(".claude/scribe-init.json");
+    std::fs::write(&receipt, "{}").unwrap();
+    make_private(&receipt);
+}
+
+/// Every file under `dir`, with its bytes, sorted.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn update_converges_only_projects_init_recorded() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let recorded = project(&fx);
+    let receipt = std::fs::read(recorded.join(".claude/scribe-init.json")).unwrap();
+    // A directory holding a receipt that no `scribe init` here wrote.
+    let unrecorded = fx.elsewhere("unrecorded");
+    fx.create_private_dir_all(&unrecorded.join(".claude"));
+    std::fs::write(unrecorded.join(".claude/scribe-init.json"), &receipt).unwrap();
+    make_private(&unrecorded.join(".claude/scribe-init.json"));
+    let before = tree(&unrecorded);
+    let path = fx.program_path();
+    let running = env!("CARGO_PKG_VERSION");
+
+    let converged = json(&run(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            running,
+            "--target",
+            recorded.to_str().unwrap(),
+        ],
+        &path,
+    ));
+    assert_eq!(converged["projects"][0]["provider"], "claude-code");
+    assert_eq!(converged["projects"][0]["status"], "updated");
+    assert_eq!(converged["unrecorded"], serde_json::json!([]));
+    let settings = std::fs::read_to_string(recorded.join(".claude/settings.json")).unwrap();
+    assert!(
+        settings.contains(exe.to_str().unwrap()),
+        "the recorded project converged through the updating binary: {settings}"
+    );
+
+    let canonical = std::fs::canonicalize(&unrecorded).unwrap();
+    for check in [true, false] {
+        let mut args = vec!["--json", "update", "--version", running];
+        if check {
+            args.push("--check");
+        }
+        let mut command = Command::new(&exe);
+        command
+            .args(&args)
+            .current_dir(&unrecorded)
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("SCRIBE_ROOT", fx.root())
+            .env("PATH", &path);
+        let report = json(&command.output().unwrap());
+        assert_eq!(report["projects"], serde_json::json!([]), "{report}");
+        assert_eq!(report["unrecorded"][0]["provider"], "claude-code");
+        assert_eq!(
+            report["unrecorded"][0]["target"],
+            canonical.to_str().unwrap()
+        );
+        assert_eq!(report["changed"], false);
+        let next = report["next"].to_string();
+        assert!(
+            next.contains(&format!(
+                "scribe --root {} --provider claude-code init --target {}",
+                fx.root().display(),
+                canonical.display()
+            )),
+            "the report names the init that records the project: {next}"
+        );
+        assert_eq!(
+            tree(&unrecorded),
+            before,
+            "nothing was written into a project the root has no record of"
+        );
+    }
+}
+
+#[test]
+fn init_records_a_project_set_up_before_the_record_so_update_converges_it() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    // A project initialized by a scribe that kept no record has its receipt
+    // and files, and no row.
+    support::sql(&fx.root(), "DELETE FROM init_targets");
+    let path = fx.program_path();
+    let running = env!("CARGO_PKG_VERSION");
+    let update = |fx: &Fixture| {
+        json(&run(
+            fx,
+            &exe,
+            &[
+                "--json",
+                "update",
+                "--version",
+                running,
+                "--target",
+                project.to_str().unwrap(),
+            ],
+            &path,
+        ))
+    };
+
+    let before = tree(&project);
+    let reported = update(&fx);
+    assert_eq!(reported["projects"], serde_json::json!([]));
+    assert_eq!(reported["unrecorded"][0]["provider"], "claude-code");
+    assert_eq!(
+        tree(&project),
+        before,
+        "an unrecorded project is not written"
+    );
+
+    let adopted = init(&fx, &project);
+    assert_eq!(adopted["recorded"], true, "{adopted}");
+    assert_eq!(adopted["changed"], false, "{adopted}");
+    assert_eq!(init(&fx, &project)["recorded"], false);
+
+    let converged = update(&fx);
+    assert_eq!(converged["projects"][0]["status"], "updated");
+    assert_eq!(converged["unrecorded"], serde_json::json!([]));
+
+    // The update left hooks naming its own binary. Adopting through the
+    // binary at another path records the project and also rewrites those
+    // hooks, as any init does.
+    support::sql(&fx.root(), "DELETE FROM init_targets");
+    let moved = init(&fx, &project);
+    assert_eq!(moved["recorded"], true, "{moved}");
+    assert_eq!(moved["changed"], true, "{moved}");
+}
+
+#[test]
+fn unrecorded_advice_records_the_project_in_the_selected_root() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let running = env!("CARGO_PKG_VERSION");
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project);
+    let canonical = std::fs::canonicalize(&project).unwrap();
+    // The project is set up, and recorded, in the default store under HOME.
+    let default = fx.home().join(".scribe");
+    let scribe = |args: &[&str]| {
+        Command::new(&exe)
+            .args(args)
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("PATH", &path)
+            .output()
+            .unwrap()
+    };
+    let set_up = json(&scribe(&[
+        "--provider",
+        "claude-code",
+        "--json",
+        "init",
+        "--target",
+        canonical.to_str().unwrap(),
+    ]));
+    assert_eq!(set_up["recorded"], true, "{set_up}");
+
+    // `--root` selects a separate store with no record of the project.
+    let selected = fx.elsewhere("selected-root");
+    let selected_arg = selected.to_str().unwrap();
+    let check = |root: &str| {
+        json(&scribe(&[
+            "--json",
+            "--root",
+            root,
+            "update",
+            "--check",
+            "--version",
+            running,
+            "--target",
+            canonical.to_str().unwrap(),
+        ]))
+    };
+    let report = check(selected_arg);
+    assert_eq!(
+        report["unrecorded"][0]["provider"], "claude-code",
+        "{report}"
+    );
+    let next: Vec<&str> = report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let advice = next
+        .iter()
+        .find(|step| step.contains("no record of"))
+        .unwrap_or_else(|| panic!("no adoption advice: {next:?}"));
+    let command = first_code_span(advice);
+    assert_eq!(
+        command,
+        format!(
+            "scribe --root {selected_arg} --provider claude-code init --target {}",
+            canonical.display()
+        ),
+        "the advice keeps the store update read: {advice}"
+    );
+
+    let before = support::snapshot(&default);
+    let words: Vec<&str> = command.split(' ').collect();
+    assert_eq!(words[0], "scribe");
+    let mut args = vec!["--json"];
+    args.extend(&words[1..]);
+    let adopted = json(&scribe(&args));
+    assert_eq!(adopted["recorded"], true, "{adopted}");
+
+    let after = check(selected_arg);
+    assert_eq!(after["unrecorded"], serde_json::json!([]), "{after}");
+    assert_eq!(after["projects"][0]["provider"], "claude-code", "{after}");
+    assert_eq!(
+        support::snapshot(&default),
+        before,
+        "following the advice leaves the default store as it was"
+    );
+
+    // A root that cannot be quoted portably is referred to, never printed
+    // or dropped from the command.
+    let awkward = fx.elsewhere("selected\nroot");
+    let report = check(awkward.to_str().unwrap());
+    let advice = report["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|step| step.contains("no record of"))
+        .unwrap_or_else(|| panic!("no adoption advice: {report}"))
+        .to_owned();
+    assert_eq!(
+        first_code_span(&advice),
+        "scribe --provider claude-code init --target .",
+        "{advice}"
+    );
+    assert!(
+        advice.contains("with --root naming the data directory this update read")
+            && !advice.contains(awkward.to_str().unwrap()),
+        "{advice}"
+    );
 }
 
 /// Run `exe` with `args` in the fixture's hermetic environment, plus a
 /// credential and a scribe override that no child may see.
 fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
     let mut command = Command::new(exe);
+    command.args(args);
+    update_env(&mut command, fx, path);
+    command.output().unwrap()
+}
+
+/// [`run`] in a process whose umask is 077, whatever the runner's is.
+fn run_under_a_restrictive_umask(
+    fx: &Fixture,
+    exe: &Path,
+    args: &[&str],
+    path: &OsString,
+) -> Output {
+    let mut command = Command::new("/bin/sh");
     command
-        .args(args)
+        .args(["-c", r#"umask 077 && exec "$0" "$@""#])
+        .arg(exe)
+        .args(args);
+    update_env(&mut command, fx, path);
+    command.output().unwrap()
+}
+
+fn update_env(command: &mut Command, fx: &Fixture, path: &OsString) {
+    command
         .env_clear()
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
@@ -196,7 +522,6 @@ fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
                 "1",
             );
     }
-    command.output().unwrap()
 }
 
 fn run_with_bad_override(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
@@ -239,7 +564,7 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     );
     publish(&fx, release.as_bytes(), None);
 
-    let report = json(&run(
+    let report = json(&run_under_a_restrictive_umask(
         &fx,
         &exe,
         &["--json", "update", "--target", project.to_str().unwrap()],
@@ -252,12 +577,18 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     assert_eq!(report["projects"][0]["provider"], "claude-code");
     assert_eq!(report["projects"][0]["status"], "updated");
     assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());
-    let mode = std::fs::metadata(&exe).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o755, "the installed binary is executable");
+    let receipt = exe.with_file_name(".scribe-installed.sha256");
+    for (file, expected) in [(&exe, 0o755), (&receipt, 0o644)] {
+        let mode = std::fs::metadata(file).unwrap().permissions().mode();
+        assert_eq!(
+            mode & 0o777,
+            expected,
+            "{} has the installer's mode under umask 077",
+            file.display()
+        );
+    }
     assert_eq!(
-        std::fs::read_to_string(exe.with_file_name(".scribe-installed.sha256"))
-            .unwrap()
-            .trim(),
+        std::fs::read_to_string(&receipt).unwrap().trim(),
         sha256(release.as_bytes()),
         "the receipt records the new binary"
     );
@@ -443,10 +774,19 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
     let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", None);
 
+    // An explicit --root, separate from HOME and SCRIBE_ROOT, is the one
+    // the manual rerun names.
+    let selected = fx.elsewhere("selected-root");
     let out = run(
         &fx,
         &exe,
-        &["update", "--target", project.to_str().unwrap()],
+        &[
+            "--root",
+            selected.to_str().unwrap(),
+            "update",
+            "--target",
+            project.to_str().unwrap(),
+        ],
         &path,
     );
 
@@ -455,6 +795,14 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
     assert!(
         stderr.contains(&format!("sh install.sh v{NEWEST}")),
         "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "`scribe --root {} update --version {NEWEST} --target {}`",
+            selected.display(),
+            std::fs::canonicalize(&project).unwrap().display()
+        )),
+        "the manual rerun keeps the selected root: {stderr}"
     );
     assert!(
         stderr.contains(&format!("exactly one signed tag matching v{NEWEST}"))
@@ -504,6 +852,101 @@ fn check_changes_nothing() {
 }
 
 #[test]
+fn an_older_newest_release_is_refused_without_version_and_reported_by_check() {
+    // (owner has an install receipt, check)
+    for (receipt, check) in [(true, false), (false, false), (true, true), (false, true)] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        serve_latest(&fx, OLDER);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), receipt);
+        let project = project(&fx);
+        let ran = fx.elsewhere("new-binary.log");
+        publish_release(
+            &fx,
+            OLDER,
+            format!("#!/bin/sh\ntouch '{}'\n", ran.display()).as_bytes(),
+            None,
+        );
+        let mut args = vec!["--json", "update", "--target", project.to_str().unwrap()];
+        if check {
+            args.push("--check");
+        }
+
+        let out = run(&fx, &exe, &args, &path);
+
+        let case = format!("receipt={receipt} check={check}");
+        // The remedy keeps this project and the selected root, and an
+        // unowned binary is installed by hand before that rerun.
+        let canonical_project = project.canonicalize().unwrap();
+        let rerun = format!(
+            "scribe --root {} update --version {OLDER} --target {}",
+            fx.root().display(),
+            canonical_project.display()
+        );
+        let remedy_ok = |remedy: &str| {
+            remedy.contains(&rerun)
+                && remedy.contains(&format!("sh install.sh v{OLDER}")) != receipt
+        };
+        if check {
+            let report = json(&out);
+            assert_eq!(report["release"], OLDER, "{case}");
+            assert_eq!(report["binary"], "newer", "{case}");
+            assert_eq!(report["changed"], false, "{case}");
+            assert_eq!(report["projects"][0]["status"], "found", "{case}");
+            let next = report["next"][0].as_str().unwrap();
+            assert!(remedy_ok(next), "{case}: {next}");
+        } else {
+            assert_eq!(out.status.code(), Some(1), "{case}: {}", text(&out.stderr));
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "update_downgrade_refused", "{case}");
+            let message = error["error"].as_str().unwrap();
+            assert!(remedy_ok(message), "{case}: {message}");
+        }
+        assert_eq!(
+            std::fs::read(&exe).unwrap(),
+            std::fs::read(BIN).unwrap(),
+            "{case}: the running binary is kept"
+        );
+        assert!(!ran.exists(), "{case}: no release binary ran");
+        let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
+        assert_eq!(
+            log.lines().count(),
+            1,
+            "{case}: only the newest-release lookup is downloaded:\n{log}"
+        );
+    }
+}
+
+#[test]
+fn an_explicit_older_version_is_installed_as_asked() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let release = "#!/bin/sh\necho '{\"changed\":false}'\n";
+    publish_release(&fx, OLDER, release.as_bytes(), None);
+
+    let report = json(&run(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            OLDER,
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    ));
+
+    assert_eq!(report["release"], OLDER);
+    assert_eq!(report["binary"], "replaced");
+    assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());
+}
+
+#[test]
 fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let fx = Fixture::new();
     fake_github(&fx);
@@ -516,7 +959,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     )
     .unwrap();
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     let log = fx.elsewhere("npm.log");
     // npm upgrades this package, as its postinstall would: a new manifest
     // version and a new binary renamed over the old one, never written into
@@ -574,7 +1017,7 @@ fn a_current_installer_ignores_an_unused_bad_override() {
     let fx = Fixture::new();
     let exe = install_copy(&fx.elsewhere("install/scribe"), true);
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     let path = empty.clone().into_os_string();
     let report = json(&run_with_bad_override(
         &fx,
@@ -606,7 +1049,7 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
     )
     .unwrap();
     let empty = fx.elsewhere("empty");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
     // npm 12 replaces the package and blocks its postinstall: the new
     // manifest is there and the binary is not.
     let path = fx.fake_program(
@@ -637,10 +1080,22 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
         "{stderr}"
     );
     let canonical_package = std::fs::canonicalize(&package).unwrap();
+    let canonical_empty = std::fs::canonicalize(&empty).unwrap();
     assert!(
         stderr.contains(&format!(
-            "env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {}/bin/scribe.js update --version {NEWEST} --target",
-            canonical_package.display()
+            "env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {}/bin/scribe.js --root {} update --version {NEWEST} --target {}",
+            canonical_package.display(),
+            fx.root().display(),
+            canonical_empty.display()
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "`{} --root {} update --version {NEWEST} --target {}`",
+            canonical_package.join("binaries/scribe").display(),
+            fx.root().display(),
+            canonical_empty.display()
         )),
         "{stderr}"
     );
@@ -656,7 +1111,7 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
         .find("npm config get ignore-scripts` prints `false`")
         .unwrap_or_else(|| panic!("the approval has no condition: {stderr}"));
     let shim = stderr
-        .find("bin/scribe.js update")
+        .find("bin/scribe.js --root")
         .unwrap_or_else(|| panic!("the shim route is missing: {stderr}"));
     assert!(
         shim < approval && condition < approval,
@@ -666,6 +1121,236 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
         !exe.exists(),
         "the missing binary is not recreated by update"
     );
+}
+
+#[test]
+fn an_npm_that_skips_the_postinstall_preserves_an_explicit_root() {
+    let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
+    let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
+    let exe = install_copy(&package.join("binaries/scribe"), false);
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    )
+    .unwrap();
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project);
+    let canonical_project = std::fs::canonicalize(&project).unwrap();
+    let canonical_package = std::fs::canonicalize(&package).unwrap();
+    let canonical_exe = canonical_package.join("binaries/scribe");
+    // Explicit nondefault --root with no SCRIBE_ROOT in the environment; the
+    // project is recorded only in that store, never in HOME/.scribe.
+    let selected = fx.elsewhere("selected-root");
+    let default_store = fx.home().join(".scribe");
+    let claude_path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let set_up = json(
+        &Command::new(BIN)
+            .args([
+                "--root",
+                selected.to_str().unwrap(),
+                "--provider",
+                "claude-code",
+                "--json",
+                "init",
+                "--target",
+                canonical_project.to_str().unwrap(),
+            ])
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("PATH", &claude_path)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(set_up["recorded"], true, "{set_up}");
+    assert!(
+        !default_store.exists(),
+        "init recorded the project only in the explicit root"
+    );
+
+    let path = fx.fake_program(
+        "npm",
+        &format!(
+            "#!/bin/sh\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nrm '{pkg}/binaries/scribe'\n",
+            pkg = package.display()
+        ),
+    );
+    let out = Command::new(&exe)
+        .args([
+            "--root",
+            selected.to_str().unwrap(),
+            "update",
+            "--version",
+            NEWEST,
+            "--target",
+            canonical_project.to_str().unwrap(),
+        ])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("PATH", &path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("signing-public.pem"),
+        )
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+            "1",
+        )
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    let expected_shim = format!(
+        "env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {}/bin/scribe.js --root {} update --version {NEWEST} --target {}",
+        canonical_package.display(),
+        selected.display(),
+        canonical_project.display()
+    );
+    let expected_follow_up = format!(
+        "{} --root {} update --version {NEWEST} --target {}",
+        canonical_exe.display(),
+        selected.display(),
+        canonical_project.display()
+    );
+    assert!(
+        stderr.contains(&format!("`{expected_shim}`")),
+        "shim recovery lost the explicit root: {stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("then `{expected_follow_up}`")),
+        "approved-postinstall follow-up lost the explicit root: {stderr}"
+    );
+
+    // Executing both printed recovery commands with no SCRIBE_ROOT passes
+    // --root <selected> literally to the package shim and restored binary.
+    let argv_log = fx.elsewhere("recovery-argv.log");
+    let node_path = fx.fake_program(
+        "node",
+        &format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{log}'\n",
+            log = argv_log.display()
+        ),
+    );
+    let shim_out = Command::new("/bin/sh")
+        .args(["-c", &expected_shim])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("PATH", &node_path)
+        .output()
+        .unwrap();
+    assert!(
+        shim_out.status.success(),
+        "shim command failed: {}",
+        text(&shim_out.stderr)
+    );
+    let shim_args: Vec<String> = std::fs::read(&argv_log)
+        .unwrap()
+        .split(|byte| *byte == 0)
+        .filter(|slice| !slice.is_empty())
+        .map(|slice| String::from_utf8(slice.to_vec()).unwrap())
+        .collect();
+    assert_eq!(
+        shim_args,
+        vec![
+            format!("{}/bin/scribe.js", canonical_package.display()),
+            String::from("--root"),
+            selected.display().to_string(),
+            String::from("update"),
+            String::from("--version"),
+            String::from(NEWEST),
+            String::from("--target"),
+            canonical_project.display().to_string(),
+        ]
+    );
+
+    let _ = std::fs::remove_file(&argv_log);
+    std::fs::write(
+        &canonical_exe,
+        format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
+            argv_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&canonical_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let follow_up_out = Command::new("/bin/sh")
+        .args(["-c", &expected_follow_up])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert!(
+        follow_up_out.status.success(),
+        "follow-up command failed: {}",
+        text(&follow_up_out.stderr)
+    );
+    let follow_up_args: Vec<String> = std::fs::read(&argv_log)
+        .unwrap()
+        .split(|byte| *byte == 0)
+        .filter(|slice| !slice.is_empty())
+        .map(|slice| String::from_utf8(slice.to_vec()).unwrap())
+        .collect();
+    assert_eq!(
+        follow_up_args,
+        vec![
+            String::from("--root"),
+            selected.display().to_string(),
+            String::from("update"),
+            String::from("--version"),
+            String::from(NEWEST),
+            String::from("--target"),
+            canonical_project.display().to_string(),
+        ]
+    );
+
+    // Confirm the project is recorded only in the explicit root: a check
+    // against that root sees it recorded, while the default store under HOME
+    // lists it as unrecorded.
+    let running = env!("CARGO_PKG_VERSION");
+    let check_selected = json(
+        &Command::new(BIN)
+            .args([
+                "--json",
+                "--root",
+                selected.to_str().unwrap(),
+                "update",
+                "--check",
+                "--version",
+                running,
+                "--target",
+                canonical_project.to_str().unwrap(),
+            ])
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("PATH", &path)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(check_selected["projects"][0]["provider"], "claude-code");
+    assert_eq!(check_selected["unrecorded"], serde_json::json!([]));
+
+    let check_default = json(
+        &Command::new(BIN)
+            .args([
+                "--json",
+                "update",
+                "--check",
+                "--version",
+                running,
+                "--target",
+                canonical_project.to_str().unwrap(),
+            ])
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("PATH", &path)
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(check_default["projects"], serde_json::json!([]));
+    assert_eq!(check_default["unrecorded"][0]["provider"], "claude-code");
 }
 
 #[test]
@@ -681,7 +1366,7 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     )
     .unwrap();
     let empty = fx.elsewhere("empty-bin");
-    std::fs::create_dir_all(&empty).unwrap();
+    private_dir_all(&empty);
 
     for name in ["curl", "env", "cat"] {
         let source = if name == "curl" {
@@ -750,15 +1435,35 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
         marker.display()
     );
     let project = fx.elsewhere(&project_name);
-    fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
-    let canonical_project = std::fs::canonicalize(&project).unwrap();
+    fx.create_private_dir_all(&project);
+    // The project is recorded in an explicit --root, separate from HOME and
+    // SCRIBE_ROOT, whose path needs quoting too.
+    let selected = fx.elsewhere("data's root");
     let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let set_up = fx
+        .cmd(&[
+            "--root",
+            selected.to_str().unwrap(),
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            project.to_str().unwrap(),
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert_eq!(json(&set_up)["recorded"], true);
+    write_receipt(&project);
+    let canonical_project = std::fs::canonicalize(&project).unwrap();
 
     let out = run(
         &fx,
         &exe,
         &[
+            "--root",
+            selected.to_str().unwrap(),
             "update",
             "--version",
             env!("CARGO_PKG_VERSION"),
@@ -814,13 +1519,15 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
         assert_eq!(
             args,
             vec![
+                "--root",
+                selected.to_str().unwrap(),
                 "--provider",
                 "claude-code",
                 "init",
                 "--target",
                 canonical_project.to_str().unwrap(),
             ],
-            "{shell} rerun command did not keep target path literal: {rerun}"
+            "{shell} rerun command did not keep the root and target paths literal: {rerun}"
         );
     }
     assert!(
@@ -834,8 +1541,9 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
     let fx = Fixture::new();
     let exe = install_copy(&fx.elsewhere("install/scribe"), true);
     let project = fx.elsewhere("line1\nline2");
-    fx.create_private_dir_all(&project.join(".claude"));
-    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    fx.create_private_dir_all(&project);
+    init(&fx, &project);
+    write_receipt(&project);
     let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
 
     let out = run(
@@ -856,7 +1564,10 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
     assert!(stderr.contains("invalid installation receipt"), "{stderr}");
     assert_eq!(
         first_code_span(&stderr),
-        "scribe --provider claude-code init --target .",
+        format!(
+            "scribe --root {} --provider claude-code init --target .",
+            fx.root().display()
+        ),
         "expected safe directory-relative guidance as the only runnable command: {stderr}"
     );
     assert!(

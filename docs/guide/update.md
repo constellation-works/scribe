@@ -1,15 +1,22 @@
 ---
 type: guide
-summary: Bring scribe to the newest published release and rerun init for the projects it finds.
+summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-21
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
 
 # Update
 
-Run `scribe update` to bring the binary to the newest published release and rerun its `init` for the projects it finds, or add `--check` to report the release and projects without changing anything.
+Run `scribe update` to bring the binary to the newest published release and rerun its `init` for the projects `scribe init` recorded, or add `--check` to report the release and projects without changing anything.
+
+**On this page**
+
+- [Update scribe](#update-scribe)
+- [How projects are updated](#how-projects-are-updated)
+- [How scribe replaces the binary](#how-scribe-replaces-the-binary)
+- [Downloads, failures and child processes](#downloads-failures-and-child-processes)
 
 ## Update scribe
 
@@ -21,17 +28,37 @@ scribe update --version 0.3.0 --target /absolute/path/to/project
 
 With no `--version`, `scribe update` looks up the newest release once on the GitHub API, and every later step uses that exact tag.
 
+`scribe update` with no `--version` never moves the binary to an older release. If the newest published release is older than the running scribe, it stops with `update_downgrade_refused` before downloading anything and changes nothing; `--check` reports the binary as `newer` with the command to run. To install that older release anyway, name it for the same project: `scribe update --version <version> --target <dir>`, after installing it by hand when neither `install.sh` nor npm installed the running binary. An explicit `--version` installs the release you name, older or not.
+
 `scribe update` never runs on its own and never checks for a release unless you run it. Rerunning it changes nothing once everything is current, and finishes a run that stopped part way.
 
 ## How projects are updated
 
-After the binary is current, `update` converges (brings up to date) each provider whose `scribe-init.json` [receipt](project-init.md#receipts-locks-and-refusals) sits in the working directory or in `--target`, by running:
+After the binary is current, `update` converges (brings up to date) each provider whose `scribe-init.json` [receipt](project-init.md#receipts-locks-and-refusals) sits in the working directory or in `--target` and whose project `scribe init` recorded in the data directory, by running:
 
 ```text
 <binary> --root <root> --provider <p> --json init --target <dir>
 ```
 
-`scribe init` keeps no list of projects, so run `scribe update --target <dir>` once for each other initialized project.
+`update` converges only the directory it is given, so run `scribe update --target <dir>` once for each other initialized project.
+
+### Projects with no record
+
+`scribe init` records each project it sets up in the data directory (`init_targets` in `scribe.db`), keyed by provider and the resolved project directory. `update` acts on that record, not on a receipt alone.
+
+A receipt whose project has no record is listed under `unrecorded` (`--json`) or as an `unrecorded` line, and `update` writes nothing in that project. The report prints the `init` that records it in the data directory this `update` read, whether `--root`, `SCRIBE_ROOT` or the default selected it:
+
+```sh
+scribe --root /absolute/path/to/data --provider claude-code init --target /absolute/path/to/project
+```
+
+Run it only for a project you set up yourself. An `init` without that `--root` records the project in whichever data directory it resolves, and the one `update` read still lists it as unrecorded. A relative root is printed joined to the working directory.
+
+When the data directory's path cannot be quoted for a POSIX shell, the command leaves `--root` out and the report asks you to add the `--root` or `SCRIBE_ROOT` you gave `update`; it never prints that path. When only the project's path cannot be quoted, the command uses `--target .`, run from the project directory.
+
+A project initialized before scribe kept this record has a receipt and no record, so it needs that `init` once; later updates converge it. Files that are already current are reported as unchanged. That `init` is an ordinary one, though: a binary at another path or a newer bundled skill also updates the files `init` owns (`changed: true`). Review the project's provider hooks afterwards, since they name the binary that ran.
+
+If the record cannot be read, `update` still updates the binary, converges no project, and says why.
 
 Each `init` follows the rules in [project init](project-init.md): your edits stop it with a conflict, and hooks are never trusted for you. A Codex project whose files changed needs its hooks reviewed again.
 
@@ -47,7 +74,9 @@ Each `init` follows the rules in [project init](project-init.md): your edits sto
 
 ### Checksum installer and locks
 
-`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release's `scribe-checksums.txt` and `scribe-checksums.txt.sig`, verifies the detached RSA signature against the release-signing public key compiled into the binary (`release-signing.pub`, key `scribe-release-key-1`) before trusting any digest in the list, checks the binary against the verified list, stages it beside the old binary, renames it over, and rewrites the receipt. A signature that does not verify, or a binary that does not match the verified list, replaces nothing. `install.sh` does the same check with the public key embedded in it, so a release is trusted only when the operator's signing key produced its checksum list.
+`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release's `scribe-checksums.txt` and `scribe-checksums.txt.sig`, verifies the detached RSA signature against the release-signing public key compiled into the binary (`release-signing.pub`, key `scribe-release-key-2`) before trusting any digest in the list, checks the binary against the verified list, stages it beside the old binary, renames it over, and rewrites the receipt. A signature that does not verify, or a binary that does not match the verified list, replaces nothing. `install.sh` does the same check with the public key embedded in it, so a release is trusted only when the operator's signing key produced its checksum list.
+
+When the release key is rotated, a binary or installer from before the first release signed with the new key trusts only the old key and refuses that release; nothing is replaced. Reinstall once from that release: with its `install.sh`, as in the [Quick start](../../README.md#quick-start), or, for an npm install, with `npm install -g @orbit-tools/scribe@<version>`, whose package carries the new key. Later updates then verify as before. The cutover is described in [RELEASING.md](../../RELEASING.md#rotate-or-revoke-the-key).
 
 If the binary changed since installation, including while the release downloaded, `update` leaves it untouched and prints the manual install commands.
 
@@ -69,7 +98,9 @@ When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy o
 
 When npm upgrades the package but skips its postinstall script (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), the native binary is missing and `update` reports `npm_binary_missing`.
 
-The diagnostic prints the recovery route for your package and project paths. When both paths are UTF-8, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+The diagnostic prints the recovery route for your package, project and data directory paths. When all three paths are UTF-8 and contain no control characters, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+
+A path containing a control character, such as a newline, is never printed inside a command. If all three paths are UTF-8 and any of them has one, the diagnostic tells you to change to the project directory and run a command with a `<package-dir>` placeholder and `--target .`. Do not run that text as printed: replace `<package-dir>` with the package's directory, quoted for your shell. When the data directory path has one, the command also leaves out `--root`; add the `--root` or `SCRIBE_ROOT` you gave `update`. The later step for an approved postinstall uses a `<scribe-binary>` placeholder in the same way. If any path is not UTF-8, the [native installer route](#non-utf-8-paths-during-npm-recovery) applies instead.
 
 That package's own `scribe.js` shim (Node wrapper) downloads and verifies the binary, which an earlier `scribe` on `PATH` from another install cannot do, then converges the project.
 
@@ -77,17 +108,17 @@ The `env -u` prefix clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for that c
 
 ### Non-UTF-8 paths during npm recovery
 
-If either the package or project path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
+If the package, project or data directory path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
 
 Relay and follow that complete recovery as printed: follow the trusted README bootstrap, verify the checksum list signature with an independently trusted release key, require one matching signed release tag and a single bare `install.sh` entry, match the installer to its signed digest, stop on any failure, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
 
-Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
+Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe --root <root> update --version <version> --target .` (or without `--root`, adding the `--root` or `SCRIBE_ROOT` you gave `update`, when the data directory path cannot be quoted portably).
 
 This changes the project hooks to use the separate installation. The original npm package still needs repair or removal.
 
 ## Downloads, failures and child processes
 
-When `curl` or `npm` is missing or fails, `update` stops and prints the exact commands to run instead.
+When `curl` or `npm` is missing or fails, `update` stops and prints the exact commands to run instead. When an `init` it runs stops, `update` prints that `init` to rerun. Each printed `scribe update` or `init` carries `--root` with the data directory this run read, under the same quoting rules as the [`init` that records a project](#projects-with-no-record).
 
 Downloads enforce HTTPS on every hop and ignore `.curlrc` (like `install.sh`, without `--retry`), plus a connect timeout and an idle deadline so a stalled transfer ends while a slow one finishes.
 

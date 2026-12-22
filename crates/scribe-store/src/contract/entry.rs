@@ -471,10 +471,10 @@ pub struct Entry {
     /// otherwise.
     #[serde(deserialize_with = "nullable")]
     pub instruction: Option<Instruction>,
-    /// The checked instruction that retired or forgot this entry (format
+    /// The checked instruction that retired, superseded or forgot this entry (format
     /// 16), kept apart from the approval's `instruction` so a removal never
     /// reads as evidence for an approval; `null` for an active entry and for
-    /// one retired or forgotten without his instruction.
+    /// one retired, superseded or forgotten without his instruction.
     #[serde(deserialize_with = "nullable")]
     pub removal_instruction: Option<Instruction>,
     /// Whose words `content` is when it is a statement of a quoted turn:
@@ -504,6 +504,22 @@ impl Entry {
     #[must_use]
     pub fn is_finding(&self) -> bool {
         self.evidence.is_some()
+    }
+
+    /// Whether the user stands behind this entry's words: they typed or
+    /// approved it, or an agent wrote it with a quote of their typed turn
+    /// that `entry add` verified. They do not back an agent note (an
+    /// agent's own words through `entry add`, with no quote) or an entry
+    /// the session pass wrote itself and nobody approved, so agents never
+    /// follow either as the user's preference and memory refresh never
+    /// reads either as one (2_design.md §16.6).
+    #[must_use]
+    pub fn is_user_backed(&self) -> bool {
+        match self.author.kind {
+            AuthorKind::User => true,
+            AuthorKind::Agent => self.content_from != ContentFrom::Agent || self.quote.is_some(),
+            AuthorKind::Scribe => false,
+        }
     }
 
     /// The session this entry names, for the per-session finding cap: a
@@ -657,6 +673,9 @@ pub struct EntryFilter {
     pub author: Option<AuthorName>,
     /// Only entries written through this channel.
     pub author_kind: Option<AuthorKind>,
+    /// Only entries the user backs ([`Entry::is_user_backed`]): agent
+    /// notes and the session pass's unapproved entries are left out.
+    pub user_backed: bool,
     /// Only open items in one of these derived states (none set: any entry).
     pub states: Vec<ItemState>,
     /// At most this many of the matching entries.
@@ -688,6 +707,7 @@ impl EntryFilter {
             && self
                 .author_kind
                 .is_none_or(|kind| entry.author.kind == kind)
+            && (!self.user_backed || entry.is_user_backed())
             && (self.states.is_empty()
                 || ItemState::of(entry).is_some_and(|state| self.states.contains(&state)))
     }

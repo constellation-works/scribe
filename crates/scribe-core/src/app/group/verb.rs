@@ -1,29 +1,35 @@
 //! Group verbs: opening a group, joining, adding and moving members,
 //! leaving, a cleared session's seat, the deferred ancestry check, turn
-//! capture and backfill, and the close (2_design.md §17). Every decision and
+//! capture, and the close (2_design.md §17). Every decision and
 //! its write share one store write: the verbs read and write the rows through
-//! [`Groups::rows`](crate::repository::Groups::rows).
+//! [`Groups::rows`](scribe_store::repository::Groups::rows).
 
 mod capture;
 pub(super) mod close;
 
 use time::OffsetDateTime;
 
-use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
-use crate::group::{
-    Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, NewGroup, OpenedGroup,
-    SeatHold, SeatStart, automatic_seat,
+#[cfg(any(test, feature = "test-support"))]
+use super::rule::GroupCloser;
+use super::rule::{
+    Added, GroupAdded, GroupAddition, GroupConsent, JoinGroup, OpenedGroup, SeatStart,
+    automatic_seat,
 };
-use crate::instruction::ClaudeGroupTurns;
-use crate::message::NewMessage;
-use crate::repository::{GroupRows, RowError};
+use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
+use crate::app::entry::ClaudeGroupTurns;
 use crate::runtime::resolve::refuse_forgotten;
+use crate::store::NewMessage;
 use crate::store::refusal;
+use crate::store::repository::{GroupRows, RowError};
+use crate::store::{NewGroup, SeatHold};
 use crate::{
     ClaudeCapturePosition, ClaudeGroupCapture, Project, Redactor, Result, SessionId, Store,
     WriteRefusal,
 };
 
+pub use close::CloseEvidence;
+
+#[cfg(any(test, feature = "test-support"))]
 pub use close::CloseGroupOutcome;
 
 /// The group membership verbs, implemented for [`Store`].
@@ -102,15 +108,6 @@ pub trait GroupVerbs {
     /// seat ownership inside the transaction.
     fn inherit_seat(&self, child: &SessionId, predecessor: Option<&SessionId>)
     -> Result<SeatStart>;
-
-    /// Backfill verified turns for the current holders without changing capture cursors.
-    /// Membership and the open state are checked again in the write transaction.
-    fn backfill_group_turns(
-        &self,
-        id: &str,
-        members: &[(SessionId, Vec<NewMessage>)],
-        redactor: &Redactor,
-    ) -> Result<Vec<usize>>;
 
     /// Whether an open group authorizes capture for this session. A missing,
     /// closed or forgotten membership takes no write lock in the hook.
@@ -323,7 +320,7 @@ impl GroupVerbs for Store {
                     ));
                 }
 
-                let role = join.role.map(|role| redactor.mask(role));
+                let role = join.role.map(|role| redactor.mask(role.as_str()));
                 let current = rows.seat_holder(count, seat)?;
                 if let Some((stored_role, latest)) = current {
                     let is_current_holder = latest == join.session.as_str();
@@ -523,15 +520,6 @@ impl GroupVerbs for Store {
                 })
             })
         })
-    }
-
-    fn backfill_group_turns(
-        &self,
-        id: &str,
-        members: &[(SessionId, Vec<NewMessage>)],
-        redactor: &Redactor,
-    ) -> Result<Vec<usize>> {
-        capture::backfill_group_turns(self, id, members, redactor)
     }
 
     fn captures_group_turns(&self, session: &SessionId) -> Result<bool> {

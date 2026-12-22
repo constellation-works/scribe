@@ -6,7 +6,8 @@ use std::io::Write;
 use super::common::console::Sink;
 use super::common::table::Result;
 
-/// Render the executable's line, one line per project, then the steps left.
+/// Render the executable's line, one line per project, one per receipt the
+/// scribe root has no record of, then the steps left.
 pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, report: &UpdateReport) -> Result {
     sink.emit_text(report, |report| {
         let mut text = format!(
@@ -20,6 +21,13 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, report: &UpdateRep
             text.push_str(&format!(
                 "{}\t{}\t{}\n",
                 kebab(&project.status),
+                project.provider,
+                project.target.display()
+            ));
+        }
+        for project in &report.unrecorded {
+            text.push_str(&format!(
+                "unrecorded\t{}\t{}\n",
                 project.provider,
                 project.target.display()
             ));

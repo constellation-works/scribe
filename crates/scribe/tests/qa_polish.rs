@@ -116,9 +116,7 @@ fn a_too_short_prefix_is_a_usage_error_for_every_noun() {
             "gone",
         ],
         &["entry", "show", "dec"],
-        &[
-            "proposal", "update", "p-", "--author", "opus", "--reason", "x",
-        ],
+        &["proposal", "show", "p-"],
     ] {
         let err = failure(&fx, args, 2);
         assert_eq!(err["code"], "usage_error", "{args:?}");
@@ -134,7 +132,6 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
     let fx = support::Fixture::seeded();
     let root = fx.root();
     let root = root.to_str().unwrap();
-    let write = ["--author", "opus", "--reason", "x"];
     let cases: Vec<(Vec<&str>, &str, &str, &str)> = vec![
         (
             vec!["entry", "show", "decisions-99"],
@@ -155,22 +152,19 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             "scribe.db",
         ),
         (
-            vec!["proposal", "update", "p-99"],
+            vec!["proposal", "show", "p-99"],
             "proposal_not_found",
             "p-99",
             "scribe.db",
         ),
         (
-            vec!["proposal", "update", "zzzz"],
+            vec!["proposal", "show", "zzzz"],
             "proposal_not_found",
             "zzzz",
             "scribe.db",
         ),
     ];
-    for (mut args, code, id, place) in cases {
-        if args[0] == "proposal" {
-            args.extend(write);
-        }
+    for (args, code, id, place) in cases {
         let err = failure(&fx, &args, 1);
         assert_eq!(err["code"], code, "{args:?}");
         let message = err["error"].as_str().unwrap();
@@ -474,12 +468,6 @@ fn a_bad_argument_is_reported_before_an_unset_redact_name() {
                 "opus",
             ],
             "proposal_invalid",
-        ),
-        (
-            vec![
-                "proposal", "update", "p-99", "--author", "opus", "--reason", "x",
-            ],
-            "proposal_not_found",
         ),
     ];
     for (args, code) in cases {

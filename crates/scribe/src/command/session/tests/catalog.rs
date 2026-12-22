@@ -20,6 +20,7 @@ use std::os::unix::fs::PermissionsExt;
 use time::format_description::well_known::Rfc3339;
 
 use crate::command::session::catalog::{self, CatalogArgs};
+use crate::command::tests::fixture::{private_dir_all, private_tempdir};
 use crate::output::Output;
 use crate::output::PassFailure;
 
@@ -83,9 +84,9 @@ struct Setup {
 
 impl Setup {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = private_tempdir();
         let home = dir.path().join("home");
-        std::fs::create_dir_all(home.join(".claude/projects/-work")).unwrap();
+        private_dir_all(&home.join(".claude/projects/-work"));
         let env = AppEnv {
             root: None,
             home: Some(home.into_os_string()),

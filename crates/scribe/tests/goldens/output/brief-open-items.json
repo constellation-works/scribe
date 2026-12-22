@@ -8,6 +8,7 @@
   "project": "scribe",
   "sessions": [],
   "claim_count": 0,
+  "open_item_count": 2,
   "open_items": [
     {
       "id": "open-item-1",

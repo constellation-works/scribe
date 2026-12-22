@@ -53,6 +53,7 @@ impl<A: Access> Sessions<'_, A> {
             return Ok(LoadedSessions::default());
         }
         let Some(found) = row::read_sessions(read)? else {
+            read.check_stamp()?;
             read.refuse_missing_database()?;
             return Ok(LoadedSessions::default());
         };
@@ -193,6 +194,7 @@ impl<A: Access> Sessions<'_, A> {
         match row::read_control(read)? {
             Some(state) => read.check_stamp().map(|()| state),
             None => {
+                read.check_stamp()?;
                 read.refuse_missing_database()?;
                 Ok(ControlState::default())
             }
@@ -206,6 +208,15 @@ impl<A: Access> Sessions<'_, A> {
     /// The store's read errors.
     pub fn pass_scan_after(&self) -> Result<Option<NonZeroI64>> {
         row::read_pass_scan(self.read_context())
+    }
+
+    /// Last session number checked in a capped uncrewed catch-up scan.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pass_waiting_scan_after(&self) -> Result<Option<NonZeroI64>> {
+        row::read_pass_waiting_scan(self.read_context())
     }
 
     /// Each session's latest failed pass (schema 25); empty for an older

@@ -1,0 +1,16 @@
+Print shell completions
+
+Usage: scribe completions [OPTIONS] <shell>
+
+Arguments:
+  <shell>  The shell to generate completions for [possible values: bash, zsh, fish]
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json

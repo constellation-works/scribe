@@ -251,7 +251,7 @@ mod tests {
             .unwrap();
         drop(writer);
         let writer = sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
-        assert_eq!(writer.version(), 29);
+        assert_eq!(writer.version(), sqlite::schema());
         let retained: String = writer
             .query_row(
                 "SELECT text FROM messages WHERE message = 'one'",

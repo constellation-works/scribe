@@ -2,8 +2,8 @@
 type: architecture
 summary: End-to-end data flow across scribe's four crates, test-support layout, and links to each component page.
 created_date: 2026-12-09
-updated_date: 2026-12-10
-last_validated: 2026-12-13
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # Architecture overview
@@ -12,7 +12,7 @@ This page traces how a CLI command, provider hook, or Orbit plugin call flows th
 
 ## End-to-end data flow
 
-Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit crates (`cw-app`, `cw-cli`, `cw-fs`, `cw-sqlite`, `cw-supervise`) supply process snapshots, terminal sinks, audit execution, private files, SQLite setup, and supervised child runs.
+Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit crates (`cw-app`, `cw-base`, `cw-cli`, `cw-fs`, `cw-sqlite`, `cw-supervise`) supply process snapshots, terminal sinks, audit execution, the shared command error type, private files, SQLite setup, and supervised child runs.
 
 | Step | Layer | What happens |
 |---|---|---|
@@ -25,8 +25,8 @@ Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit cra
 Three details sit beside that main path:
 
 - **Context construction:** CLI and hook runs build `Context` with `Context::resolve` (`--root` > `SCRIBE_ROOT` > `$HOME/.scribe`). `plugin call` builds its own `Context::at` from the Orbit envelope's root and transcript settings.
-- **Audit admission:** Mutating apps declare `Command::audit` and `Command::subject` (`hook` declares on `Event`; read-only `brief`, `mark`, and `search` declare neither). Itemized commands admit kit audit start records inside the transaction before commit.
-- **Served plugin tools:** `scribe plugin call` handles `session-pass-*`, `session-catalog-begin`, `session-rebuild-*`, `consistency-scan`, `memory-refresh-*`, `portrait-prepare`, `portrait-apply`, and `group-close-*`.
+- **Audit admission:** Mutating apps declare `Command::audit` and `Command::subject` (`hook` declares on `Event`; read-only `brief`, `mark`, `message`, and `search` declare neither). Itemized commands admit kit audit start records inside the transaction before commit.
+- **Served plugin tools:** `scribe plugin call` handles `session-pass-*`, `session-catalog-begin`, and `memory-refresh-*`.
 
 ## Components
 
@@ -41,13 +41,13 @@ Each component page lists what its crate owns, its module tree, its dependency g
 
 ## Test support
 
-`scribe-core` and `scribe-store` each declare a `test-support` Cargo feature enabled only by dev-dependencies, so a shipped binary never compiles test helpers.
+`scribe-core`, `scribe-store`, and `scribe-tools` each declare a `test-support` Cargo feature enabled only by dev-dependencies, so a shipped binary never compiles test helpers.
 
 | Crate | Feature | What it provides for tests |
 |---|---|---|
 | `scribe-store` | `test-support` | Exposes `fixture`, `Store::seed_records`, and `testing`. |
-| `scribe-core` | `test-support` | Enables `scribe-store`'s `test-support`, re-exports `testing`, and exposes `*Verbs` traits plus `app::session::exec_unaudited`, `app::hook::exec_unaudited`, and `app::hook::group_add`. |
-| `scribe-tools` | None | Dev-dependency turns on `scribe-store`'s `test-support`. |
+| `scribe-core` | `test-support` | Enables `scribe-store`'s and `scribe-tools`'s `test-support`, re-exports `testing`, and exposes `*Verbs` traits plus `app::session::exec_unaudited`, `app::hook::exec_unaudited`, and `app::hook::group_add`. |
+| `scribe-tools` | `test-support` | Gates the session-distill prompt builders, schema constants, and `Voice::instructions`. Its dev-dependency still turns on `scribe-store`'s `test-support`. |
 | `scribe` | None | Integration tests in `crates/scribe/tests/` load `support/<subject>.rs` with isolated fixtures and use `include!` for large groups so exact libtest filters remain callable. |
 
 Store tests that call `*Verbs` traits live in `crates/scribe-core/src/tests/store/`, because `scribe-store` cannot depend on `scribe-core` apps.

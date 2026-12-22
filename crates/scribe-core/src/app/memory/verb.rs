@@ -1,19 +1,20 @@
 //! Memory verbs: acknowledging a `now` item, forgetting an item, restoring a
 //! profile revision, and the profile refresh's read and write (§15.4–§15.6).
 //! Each decides inside one store write, over the memory rows and the files
-//! as the open journals leave them ([`Memory::commit`](crate::repository::Memory::commit)).
+//! as the open journals leave them ([`Memory::commit`](scribe_store::repository::Memory::commit)).
 
 use scribe_tools::memory_refresh::ProfileSession;
 use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
 use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
+use super::rule::{self as memory, profile};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
-use crate::memory::{self, CloseOutcome, Milestone, NowItem, Stem, profile};
-use crate::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::refusal;
+use crate::store::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
+use crate::store::{CloseOutcome, Milestone, NowItem, Stem};
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
 
@@ -50,7 +51,9 @@ pub struct ProfileInputs {
     pub passed: Vec<NowItem>,
     /// Every milestone.
     pub milestones: Vec<Milestone>,
-    /// Active preference entries: id and what they say.
+    /// Active user-backed preference entries
+    /// ([`Entry::is_user_backed`](crate::entry::Entry::is_user_backed)):
+    /// id and what they say.
     pub preferences: Vec<(String, String)>,
     /// Every tag name in the table, which the profile may cite.
     pub tags: Vec<String>,
@@ -89,9 +92,9 @@ pub struct RefreshWritten {
 
 /// Current memory and the refresh scope verified under the store lock.
 struct RefreshCommitState<'a> {
-    files: &'a crate::repository::MemoryFiles,
-    latest: Option<&'a crate::repository::Revision>,
-    closed: Option<&'a crate::repository::Revision>,
+    files: &'a crate::store::repository::MemoryFiles,
+    latest: Option<&'a crate::store::repository::Revision>,
+    closed: Option<&'a crate::store::repository::Revision>,
     pinned: &'a str,
     tags: &'a [String],
     known: &'a BTreeSet<String>,
@@ -108,8 +111,8 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `reserved_author`, `memory_not_found`, `memory_not_now` (a
-    /// milestone), and store failures.
+    /// `reserved_author`, `usage_error` for `profile`,
+    /// `memory_not_found`, `memory_not_now` (a milestone), and store failures.
     fn ack_memory(
         &self,
         id: &str,
@@ -124,8 +127,8 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `reserved_author`, `usage_error` for `profile`, `memory_not_found`,
-    /// and store failures.
+    /// `reserved_author`, `usage_error` for `profile`,
+    /// `memory_not_found`, and store failures.
     fn forget_memory(
         &self,
         id: &str,
@@ -143,12 +146,16 @@ pub trait MemoryVerbs {
     fn restore_profile(&self, count: i64, now: OffsetDateTime) -> Result<Option<i64>>;
 
     /// What `memory refresh` sends the model (§15.6), read under the lock
-    /// after any replay and migration, which it may write.
+    /// after any replay and migration, which it may write. The hand-edit
+    /// diff (taken between the masked documents), hints, session summaries,
+    /// verbatim turns and preference statements pass `redactor` as whole
+    /// texts before they are split, prefixed or cut to their bounds, so no
+    /// such step keeps part of a masked value.
     ///
     /// # Errors
     ///
     /// A session or entry file that does not parse, and store failures.
-    fn profile_inputs(&self, now: OffsetDateTime) -> Result<ProfileInputs>;
+    fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs>;
 
     /// Check a prepared refresh apply request against the live store and commit
     /// it (§15.6, §19.3.5): re-checks `Basis`, forgotten sessions,
@@ -177,6 +184,12 @@ impl MemoryVerbs for Store {
         now: OffsetDateTime,
     ) -> Result<(NowItem, bool)> {
         check_agent_author(&author)?;
+        if id.trim() == "profile" {
+            return Err(refusal(
+                WriteRefusal::InvalidId,
+                format!("{id} is a reserved memory file; only now items can be acknowledged"),
+            ));
+        }
         self.write(|tx| {
             let stem = bare(id).to_owned();
             let ((item, changed), _) = tx.memory().commit(now, |rows, files| {
@@ -205,7 +218,7 @@ impl MemoryVerbs for Store {
                 {
                     return Ok((MemoryCommit::default(), (item, false)));
                 }
-                item.raised = Some(memory::Raised {
+                item.raised = Some(crate::store::Raised {
                     at: now,
                     session: session.clone(),
                 });
@@ -287,21 +300,34 @@ impl MemoryVerbs for Store {
     fn restore_profile(&self, revision: i64, now: OffsetDateTime) -> Result<Option<i64>> {
         self.write(|tx| {
             let (_, journal) = tx.memory().commit(now, |rows, files| {
-                let revision = rows.revision(revision)?.ok_or_else(|| {
-                    refusal(
-                        WriteRefusal::RevisionNotFound,
-                        format!("no profile revision {revision}; the first is 1"),
-                    )
+                let (latest, closed) = rows.revisions()?;
+                let stored = rows.revision(revision)?.ok_or_else(|| {
+                    let message = match latest.as_ref().map(|latest| latest.number) {
+                        Some(number) => {
+                            format!("no profile revision {revision}; the latest is {number}")
+                        }
+                        None => format!(
+                            "no profile revision {revision}; no profile revision has been stored yet"
+                        ),
+                    };
+                    refusal(WriteRefusal::RevisionNotFound, message)
                 })?;
-                let (latest, _) = rows.revisions()?;
-                let same = latest.is_some_and(|latest| latest.content == revision.content)
-                    && files.profile.as_deref() == Some(revision.content.as_str());
+                if let (Some(file), Some(closed)) = (&files.profile, &closed)
+                    && closed.file_sha256.as_deref() != Some(rows.digest(file).as_str())
+                {
+                    return Err(refusal(
+                        WriteRefusal::ProfileEdited,
+                        "profile has pending hand edits; refresh first to preserve them".to_owned(),
+                    ));
+                }
+                let same = latest.is_some_and(|latest| latest.content == stored.content)
+                    && files.profile.as_deref() == Some(stored.content.as_str());
                 if same {
                     return Ok((MemoryCommit::default(), ()));
                 }
                 let commit = MemoryCommit {
-                    ops: vec![rows.profile_op(&revision.content)],
-                    revision: Some(revision.content),
+                    ops: vec![rows.profile_op(&stored.content)],
+                    revision: Some(stored.content),
                     ..MemoryCommit::default()
                 };
                 Ok((commit, ()))
@@ -310,7 +336,7 @@ impl MemoryVerbs for Store {
         })
     }
 
-    fn profile_inputs(&self, now: OffsetDateTime) -> Result<ProfileInputs> {
+    fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs> {
         self.write(|tx| {
             let config = tx.tags().config()?;
             let (entries, skipped) = tx.entries().all()?;
@@ -332,12 +358,19 @@ impl MemoryVerbs for Store {
                     .clone()
                     .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
                     .unwrap_or_else(profile::template);
+                // Whether the user edited is read from the raw text, so an edit
+                // only to masked text still counts; the diff the model reads is
+                // taken between the masked documents, before its prefixes and
+                // bound can split a value the redactor would mask.
                 let corrections = match (&files.profile, &closed) {
                     (Some(file), Some(closed))
-                        if closed.file_sha256.as_deref() != file_sha.as_deref() =>
+                        if closed.file_sha256.as_deref() != file_sha.as_deref()
+                            && !profile::diff(&closed.content, file).is_empty() =>
                     {
-                        let day = profile::diff(&closed.content, file);
-                        (!day.is_empty()).then_some(day)
+                        Some(profile::diff(
+                            &redactor.mask(&closed.content),
+                            &redactor.mask(file),
+                        ))
                     }
                     _ => None,
                 };
@@ -353,7 +386,8 @@ impl MemoryVerbs for Store {
                     rows.history(&["profile", "projects"])?
                         .into_iter()
                         .map(|row| {
-                            let first = row.text.lines().next().unwrap_or_default().to_owned();
+                            let text = redactor.mask(&row.text);
+                            let first = text.lines().next().unwrap_or_default();
                             format!("{} ({}): {first}", row.kind, row.item)
                         })
                         .collect()
@@ -396,15 +430,19 @@ impl MemoryVerbs for Store {
                     .map(|(index, record)| ProfileSession {
                         id: record.id.to_string(),
                         project: record.project.to_string(),
-                        date: crate::record::nullable_date::format(record.updated.date()),
+                        date: scribe_store::record::nullable_date::format(record.updated.date()),
                         title: record.title.clone(),
                         summary: cut(
-                            &format!("{}\nGoals: {}", record.summary.trim(), record.goals.trim()),
+                            &redactor.mask(&format!(
+                                "{}\nGoals: {}",
+                                record.summary.trim(),
+                                record.goals.trim()
+                            )),
                             REFRESH_SUMMARY_CHARS,
                         ),
                         verbatim: verbatim
                             .contains(&index)
-                            .then(|| cut(&texts[index], REFRESH_VERBATIM_CHARS)),
+                            .then(|| cut(&redactor.mask(&texts[index]), REFRESH_VERBATIM_CHARS)),
                     })
                     .collect();
                 let cursor_to = due.last().map(|record| (record.updated, record.id.clone()));
@@ -415,10 +453,19 @@ impl MemoryVerbs for Store {
                     .partition(|item| memory::settles(item, today));
                 let preferences = entries
                     .iter()
+                    // Only preferences the user backs (`entry list --user-backed`,
+                    // §16.6): an agent note never reaches the profile or `brief`.
                     .filter(|entry| {
-                        entry.status == EntryStatus::Active && entry.tag.as_str() == "preferences"
+                        entry.status == EntryStatus::Active
+                            && entry.tag.as_str() == "preferences"
+                            && entry.is_user_backed()
                     })
-                    .map(|entry| (entry.id.to_string(), cut(&one_line(&entry.said), 160)))
+                    // The statement, not `said`: an approved claim's `said`
+                    // is its approval command (ORB-38133).
+                    .map(|entry| {
+                        let content = one_line(&redactor.mask(&entry.content));
+                        (entry.id.to_string(), cut(&content, 160))
+                    })
                     .collect();
                 let inputs = ProfileInputs {
                     profile: current,
@@ -501,7 +548,7 @@ impl MemoryVerbs for Store {
                 return Err(bad.error);
             }
             let records = loaded.records;
-            let masks = |text: &str| redactor.mask(text) != text;
+            let mask = |text: &str| redactor.mask(text);
             let (written, journal) = tx.memory().commit(now, |rows, files| {
                 let (latest, closed) = rows.revisions()?;
                 let basis = Basis {
@@ -549,7 +596,7 @@ impl MemoryVerbs for Store {
                         cursor_to: cursor_to.as_ref(),
                     },
                     request,
-                    &masks,
+                    &mask,
                     guard,
                     now,
                 )
@@ -663,13 +710,14 @@ fn check_refresh_sessions(
 }
 
 fn plan_refresh_commit(
-    rows: &crate::repository::MemoryRows<'_>,
+    rows: &crate::store::repository::MemoryRows<'_>,
     state: RefreshCommitState<'_>,
     request: &ApplyRefreshRequest,
-    masks: &dyn Fn(&str) -> bool,
+    mask: &dyn Fn(&str) -> String,
     guard: &memory::Guard,
     now: OffsetDateTime,
 ) -> Result<(MemoryCommit, RefreshWritten)> {
+    let masks = |text: &str| mask(text) != text;
     let RefreshCommitState {
         files,
         latest,
@@ -688,7 +736,10 @@ fn plan_refresh_commit(
     } else {
         format!("{}\n", answer.profile)
     };
-    profile::check(&text, pinned, tags, known, masks).map_err(|profile_refusal| {
+    // `prepare` sent Pinned masked; a faithful copy of that masked body
+    // writes the user's own Pinned back unchanged.
+    let text = profile::unmask_pinned(&text, pinned, mask);
+    profile::check(&text, pinned, tags, known, &masks).map_err(|profile_refusal| {
         let kind = match profile_refusal {
             profile::ProfileRefusal::Shape => WriteRefusal::ProfileShape,
             profile::ProfileRefusal::Pinned => WriteRefusal::ProfilePinned,
@@ -731,20 +782,19 @@ fn plan_refresh_commit(
         };
         let title = one_line(&profile_milestone_answer.title);
         let body = one_line(&profile_milestone_answer.text);
-        let date =
-            crate::record::parse_day(profile_milestone_answer.date.trim()).map_err(|_| bad())?;
+        let date = crate::parse_day(profile_milestone_answer.date.trim()).map_err(|_| bad())?;
         if title.is_empty()
-            || title.chars().count() > memory::TITLE_CHARS
+            || title.chars().count() > crate::store::TITLE_CHARS
             || body.is_empty()
-            || body.chars().count() > memory::TEXT_CHARS
+            || body.chars().count() > crate::store::TEXT_CHARS
             || !memory::plausible_date(date, now.date())
         {
             return Err(bad());
         }
         if masks(&title)
             || masks(&body)
-            || memory::finance_word(&title)
-            || memory::finance_word(&body)
+            || scribe_tools::text::finance_word(&title)
+            || scribe_tools::text::finance_word(&body)
         {
             return Err(refusal(
                 WriteRefusal::ProfileSensitive,

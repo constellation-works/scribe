@@ -55,20 +55,6 @@ pub struct MessageSearch {
     pub read_only_copy: bool,
 }
 
-/// One of the user's own typed turns as the store holds it (redacted), for
-/// the portrait's sample (docs/design/portrait/2_design.md §1).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredTurn {
-    /// The session it belongs to.
-    pub session: SessionId,
-    /// The provider's message id (the transcript line's `uuid`).
-    pub message: String,
-    /// When the provider wrote it.
-    pub at: OffsetDateTime,
-    /// Its stored text.
-    pub text: String,
-}
-
 /// A range in one revision of retained message text, in UTF-8 bytes.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PassageSpan {
@@ -146,6 +132,21 @@ pub struct MessageCoverage {
     pub order_unavailable: bool,
     /// The whole processed range cannot be read as exact provider text.
     pub text_unavailable: bool,
+    /// Every message of that snapshot as it was parsed, by id. Stored
+    /// positions move to these: a later parser may keep other lines. Not
+    /// stored with the coverage, so a read returns none.
+    pub turns: std::collections::BTreeMap<String, SnapshotTurn>,
+}
+
+/// One message's place and identity in a parsed transcript.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotTurn {
+    /// Its index in the parsed transcript.
+    pub position: i64,
+    /// Whose words it holds.
+    pub role: Speaker,
+    /// When the provider recorded it.
+    pub at: OffsetDateTime,
 }
 
 /// Filters applied together when listing eligible messages.

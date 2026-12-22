@@ -1,9 +1,10 @@
 //! A pass window's memory: the drafts a session pass hands the memory, and
 //! the plan the store runs inside the window's transaction
-//! ([`crate::repository::Sessions::commit_window`]).
+//! ([`scribe_store::repository::Sessions::commit_window`]).
 
-use crate::memory::{Draft, Guard, PassChange, Refusal, plan};
-use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, PendingRow};
+use super::rule::{Draft, Guard, PassChange, plan};
+use crate::store::Refusal;
+use crate::store::repository::{MemoryCommit, MemoryFiles, MemoryRows, PendingRow};
 use crate::{MILESTONES_DIR, MemoryStep, MemoryWritten, NOW_DIR, Result, SessionId, SessionRecord};
 
 /// The memory a pass window writes with its record.
@@ -68,7 +69,7 @@ impl WindowMemoryTestWrites for crate::Store {
 /// crash left open is applied; otherwise the drafts (already checked
 /// against the redactor, `sensitive` the refusals that check made,
 /// reported first) are planned against the current files and this
-/// session's pending candidates ([`plan`]) under the store's lock. A file
+/// session's pending candidates (`plan`) under the store's lock. A file
 /// whose content would not change is not written, so a replayed window
 /// writes nothing. The final pass drops the session's pending candidates.
 pub fn plan_window<'a>(

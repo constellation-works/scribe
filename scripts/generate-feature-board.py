@@ -2,9 +2,10 @@
 """Render the feature board from the single-line entry document fields."""
 
 import argparse
-from datetime import date
 from pathlib import Path
 import re
+
+import generated_document
 
 DESIGN = Path(__file__).resolve().parent.parent / "docs" / "design"
 STAGES = ("idea", "designing", "building", "shipped", "parked")
@@ -85,36 +86,6 @@ def render():
 SUMMARY = "Every feature under docs/design/ by delivery stage, with its owner and next step."
 
 
-def with_frontmatter(body, created, updated):
-    """The board: its frontmatter (STD-09 R15, R29), then the body."""
-    return "\n".join(
-        [
-            "---",
-            "type: design",
-            f"summary: {SUMMARY}",
-            f"created_date: {created}",
-            f"updated_date: {updated}",
-            "---",
-            "",
-            body,
-        ]
-    )
-
-
-def existing(board):
-    """The committed board's body and its two dates, or None."""
-    if not board.is_file():
-        return None
-    text = board.read_text(encoding="utf-8")
-    match = re.match(
-        r"---\n(?:.*\n)*?created_date: (\S+)\n(?:.*\n)*?updated_date: (\S+)\n(?:.*\n)*?---\n\n",
-        text,
-    )
-    if not match:
-        return None
-    return text[match.end() :], match.group(1), match.group(2)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -126,19 +97,14 @@ def main():
     except ValueError as error:
         raise SystemExit(error) from error
     board = DESIGN / "FEATURES.md"
-    current = existing(board)
+    current = generated_document.existing(board, r"\S+")
     if args.check:
         if current is None or current[0] != expected:
             raise SystemExit("docs/design/FEATURES.md is stale: run make feature-board")
     else:
-        today = date.today().isoformat()
-        if current is None:
-            created, updated = today, today
-        else:
-            body, created, updated = current
-            if body != expected:
-                updated = today
-        board.write_text(with_frontmatter(expected, created, updated), encoding="utf-8")
+        board.write_text(
+            generated_document.render(expected, current, "design", SUMMARY), encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":

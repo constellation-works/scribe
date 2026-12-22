@@ -1,9 +1,9 @@
 //! The `update` app: `scribe update`, which installs a published release of
 //! scribe over the running executable and then converges the projects
-//! `scribe init` scaffolded, through the new binary's own `init`
-//! (docs/guide/update.md; docs/design/0-scribe/4_decisions.md, "`scribe
-//! update` runs supervised children"). Like `init`, it writes host files, not
-//! the store.
+//! `scribe init` recorded in the scribe root, through the new binary's own
+//! `init` (docs/guide/update.md; docs/design/0-scribe/4_decisions.md,
+//! "`scribe update` runs supervised children"). It writes host files, not
+//! the store; it only reads the store's record of initialized projects.
 //!
 //! It calls no other app: the convergence runs the new binary as a child,
 //! because only the new binary embeds the new skill (`child.rs`).
@@ -84,6 +84,9 @@ pub enum BinaryStatus {
     Current,
     /// `--check`: the release differs from the running executable.
     Available,
+    /// `--check` without `--version`: the newest published release is older
+    /// than the running executable, which `update` keeps.
+    Newer,
     /// The verified release replaced the executable.
     Replaced,
     /// `npm install -g` upgraded the package.
@@ -113,6 +116,17 @@ pub struct Project {
     pub status: ProjectStatus,
 }
 
+/// A `scribe init` receipt in the target directory for a project this
+/// scribe root has no record of `scribe init` setting up: `update` reports
+/// it and leaves the project as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Unrecorded {
+    /// The provider whose receipt was found.
+    pub provider: Provider,
+    /// The project directory.
+    pub target: PathBuf,
+}
+
 /// What `update` found and did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct UpdateReport {
@@ -126,8 +140,12 @@ pub struct UpdateReport {
     pub executable: PathBuf,
     /// What happened to the executable.
     pub binary: BinaryStatus,
-    /// The scaffolded projects found in the target directory.
+    /// The scaffolded projects found in the target directory that
+    /// `scribe init` recorded in this scribe root: the ones converged.
     pub projects: Vec<Project>,
+    /// The receipts found in the target directory for projects this scribe
+    /// root has no record of: reported, never converged.
+    pub unrecorded: Vec<Unrecorded>,
     /// Whether anything changed: the executable or a project's files.
     pub changed: bool,
     /// The steps left to the user.

@@ -11,8 +11,8 @@ use crate::SessionId;
 
 /// Guidance for an Antigravity CLI request that would need an Orbit activity.
 pub(crate) const ANTIGRAVITY_ORBIT_JOBS: &str = "antigravity is a transcript-only provider; run \
-    model work through the Orbit jobs scribe-session-pass, scribe-session-catalog, \
-    scribe-session-rebuild or scribe-memory-refresh";
+    model work through the Orbit jobs scribe-session-pass, scribe-session-catalog \
+    or scribe-memory-refresh";
 
 /// Why a read did not run.
 #[derive(Debug)]
@@ -102,6 +102,14 @@ pub enum CommandError {
     /// Arguments that each parse but together make no sense; exits 2.
     #[error("{0}")]
     Usage(String),
+    /// A provider message id that several visible sessions hold; exits 2.
+    #[error("message id {message:?} is in {} sessions; name one with --session", .sessions.len())]
+    MessageAmbiguous {
+        /// The id as given.
+        message: String,
+        /// Every visible session that holds it.
+        sessions: Vec<crate::SessionId>,
+    },
     /// No data directory could be resolved.
     #[error("no data directory: pass --root <dir> or set SCRIBE_ROOT (HOME is not set either)")]
     NoDataDir,
@@ -137,8 +145,8 @@ pub enum CommandError {
     #[error("{message}")]
     Update {
         /// Stable error code: `update_failed`, `checksum_mismatch`,
-        /// `binary_unowned`, `npm_required`, `npm_not_upgraded` or
-        /// `npm_binary_missing`.
+        /// `binary_unowned`, `update_downgrade_refused`, `npm_required`,
+        /// `npm_not_upgraded` or `npm_binary_missing`.
         code: &'static str,
         /// What failed and what to do.
         message: String,
@@ -159,27 +167,12 @@ pub enum CommandError {
         /// How many segments the log has.
         count: usize,
     },
-    /// Rebuilding replaces the visible record and requires explicit confirmation.
-    #[error(
-        "session {id} has {segments} segment(s) and {passes} pass(es) to replace; pass --confirm to rebuild it"
-    )]
-    ConfirmRequired {
-        /// The session.
-        id: crate::SessionId,
-        /// Its segments.
-        segments: usize,
-        /// Its passes.
-        passes: u32,
-    },
     /// `entry forget` cannot be undone and requires explicit confirmation.
     #[error(
         "forgetting {0} blanks its text for good and cannot be undone; pass --confirm to forget it"
     )]
     ForgetConfirmRequired(String),
-    /// No transcript is available for rebuilding this record.
-    #[error("no transcript for session {0}; its record is unchanged")]
-    TranscriptMissing(crate::SessionId),
-    /// A rebuild's transcript failed the same provenance check as a pass.
+    /// A transcript failed the same provenance check as a pass.
     #[error("transcript for session {id} refused: {reason}")]
     TranscriptRefused {
         /// The session.
@@ -190,7 +183,7 @@ pub enum CommandError {
     /// `session catalog` found a record without a resumable catalog switch,
     /// or a switch that is not still on and due with `cataloged_by` set.
     #[error(
-        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session, or 'scribe session rebuild {0} --author <name> --confirm'"
+        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session"
     )]
     SessionCataloged(crate::SessionId),
     /// No Claude Code transcript has this id.
@@ -211,6 +204,7 @@ impl CommandError {
             Self::Kit(source) => source.code(),
             Self::Core(error) => error.code(),
             Self::Usage(_) => "usage_error",
+            Self::MessageAmbiguous { .. } => "id_ambiguous",
             Self::NoDataDir => "no_data_dir",
             Self::RedactEnvUnset(_) => "redact_env_unset",
             Self::HookPayload(_) => "hook_payload_invalid",
@@ -219,8 +213,7 @@ impl CommandError {
             Self::Update { code, .. } => code,
             Self::SessionNotOn(_) => "session_not_on",
             Self::SegmentNotFound { .. } => "segment_not_found",
-            Self::ConfirmRequired { .. } | Self::ForgetConfirmRequired(_) => "confirm_required",
-            Self::TranscriptMissing(_) => "transcript_missing",
+            Self::ForgetConfirmRequired(_) => "confirm_required",
             Self::TranscriptRefused { .. } => "provenance_failed",
             Self::SessionCataloged(_) => "session_cataloged",
             Self::TranscriptNotFound { .. } => "transcript_not_found",

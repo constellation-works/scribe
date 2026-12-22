@@ -16,7 +16,7 @@ pub enum Shown {
         /// The session.
         id: SessionId,
         /// Its switch, when it has one.
-        control: Option<crate::session::SessionControl>,
+        control: Option<crate::SessionControl>,
         /// The active handoffs that reference it, newest first.
         handoffs: Vec<crate::Entry>,
     },

@@ -6,6 +6,7 @@ Options:
       --tag <TAG>                 Only entries filed under this tag's name or alias [default: any]
       --status <STATUS>           Only entries with this status [default: any] [possible values: active, superseded, retired, forgotten]
       --project <PROJECT>         Only entries recorded in this project (a repository slug, or global) [default: any]
+      --current-project           Only entries in the current directory's discovered project
       --review-project <PROJECT>  Select this project (a repository slug, or global) for open-item review cues without filtering entries [default: --project, else the current directory's project]
       --group <ID>                Only entries of member sessions in this group (id, unique prefix, or project group slug)
       --topic <TOPIC>             Only entries carrying this topic; repeat it to require every one [default: any]
@@ -16,20 +17,21 @@ Options:
       --window                    Include each entry's transcript window (an action entry's chat before its #scribe line) [default: left out]
       --author <NAME>             Only entries written under this author name, such as user or an agent's --author [default: any]
       --author-kind <KIND>        Only entries written through this channel: user (a #scribe line or an approval), agent (entry add) or scribe (an idea the session pass captured) [default: any] [possible values: user, agent, scribe]
+      --user-backed               Only entries the user backs: typed or approved by them, or carrying their words as a quote scribe verified; leaves out agent notes and unapproved session-pass entries [default: any]
       --state <STATE>             Only open items in this derived state; repeat it to accept any of them [default: any entry] [possible values: open, answered, closed, withdrawn]
       --limit <N>                 Show at most this many of the matching entries, 1 or more; --json reports the total and whether the list was cut; do not advance an intake cursor from a cut list [default: all]
   -h, --help                      Print help
   -V, --version                   Print version
 
 Global options:
-      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
-      --json                 Shorthand for --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe entry list
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry list --topic ci --limit 10
   scribe entry list --since 2026-10-01 --until 2026-10-31 --author-kind user
   scribe entry list --related task:<id> --related pr:<owner>/<repo>#<n>

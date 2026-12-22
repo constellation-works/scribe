@@ -34,6 +34,72 @@ fn now_file(fx: &Fixture, stem: &str, extra: &str, body: &str) -> std::path::Pat
 }
 
 #[test]
+fn unmigrated_file_store_refusal_preserves_the_database_for_an_older_build() {
+    for existing_db in [false, true] {
+        for args in [
+            &["store", "migrate", "--json"][..],
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "text",
+                "--json",
+            ][..],
+        ] {
+            let fx = Fixture::new();
+            let entries = fx.root().join("entries/preferences");
+            let sessions = fx.root().join("sessions/2026/11");
+            fx.create_private_dir_all(&entries);
+            fx.create_private_dir_all(&sessions);
+            let entry = entries.join("preferences-1.md");
+            let session = sessions.join("s-1.md");
+            let control = fx.root().join("control.json");
+            for (path, contents) in [
+                (
+                    &entry,
+                    "---\nid: preferences-1\ntag: preferences\n---\nKeep outputs concise.\n",
+                ),
+                (&session, "---\nid: s-1\n---\nLegacy session body.\n"),
+                (
+                    &control,
+                    "{\"format\":25,\"sessions\":{\"s-1\":{\"on\":false}}}",
+                ),
+            ] {
+                std::fs::write(path, contents).unwrap();
+                support::make_private(path);
+            }
+            let db = fx.root().join("scribe.db");
+            if existing_db {
+                let conn = rusqlite::Connection::open(&db).unwrap();
+                conn.execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     CREATE TABLE legacy (value TEXT); INSERT INTO legacy VALUES ('preserved');
+                     PRAGMA user_version = 2;",
+                )
+                .unwrap();
+                drop(conn);
+                support::make_private(&db);
+            }
+            let before = existing_db.then(|| std::fs::read(&db).unwrap());
+            let out = fx.check(Cli(args), Code(1));
+            let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(err["code"], "store_corrupt", "{args:?}: {err}");
+            assert!(
+                std::fs::read(&db).ok() == before,
+                "{args:?}, existing={existing_db}"
+            );
+            for sidecar in ["scribe.db-wal", "scribe.db-shm"] {
+                assert!(!fx.root().join(sidecar).exists(), "{args:?}: {sidecar}");
+            }
+            assert!(entry.exists() && session.exists() && control.exists());
+        }
+    }
+}
+
+#[test]
 fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte() {
     let fx = Fixture::seeded();
     let cwd = fx.elsewhere("project");
@@ -112,7 +178,7 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        29
+        31
     );
     let audit = support::audit_lines(&fx.root());
     assert_eq!(audit.len(), 1, "{audit:?}");
@@ -263,6 +329,48 @@ fn migrate_and_its_success_audit_commit_or_roll_back_together() {
 }
 
 #[test]
+fn newer_stamp_without_database_refuses_exports_and_reads() {
+    let fx = Fixture::new();
+    fx.create_private_dir_all(&fx.root());
+    let control = fx.root().join("control.json");
+    std::fs::write(&control, b"{\"format\":999}\n").unwrap();
+    support::make_private(&control);
+    assert!(!fx.root().join("scribe.db").exists());
+
+    for format in ["markdown", "jsonl"] {
+        let parent = fx.elsewhere(format);
+        let target = parent.join("missing/export");
+        let args = if format == "markdown" {
+            vec!["export", target.to_str().unwrap(), "--json"]
+        } else {
+            vec![
+                "export",
+                "--as",
+                "jsonl",
+                target.to_str().unwrap(),
+                "--json",
+            ]
+        };
+        let out = fx.check(Cli(&args), Code(1));
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "store_too_new", "{format}: {error}");
+        assert!(!parent.exists(), "{format} created a target parent");
+    }
+
+    for args in [
+        &["entry", "list", "--json"][..],
+        &["proposal", "list", "--json"],
+        &["tag", "list", "--json"],
+        &["session", "list", "--json"],
+    ] {
+        let out = fx.check(Cli(args), Code(1));
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "store_too_new", "{args:?}: {error}");
+    }
+    assert!(!fx.root().join("scribe.db").exists());
+}
+
+#[test]
 #[cfg(unix)]
 fn refused_store_exports_leave_missing_targets_and_parents_untouched() {
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -372,6 +480,146 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
     );
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "export_target_exists", "{err}");
+}
+
+#[test]
+#[cfg(unix)]
+fn export_accepts_an_existing_directory_only_when_it_is_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for format in ["markdown", "jsonl"] {
+        for (bits, accepted) in [
+            (0o700, true),
+            (0o750, false),
+            (0o755, false),
+            (0o777, false),
+        ] {
+            let target = fx.elsewhere(&format!("{format} it's {bits:o}"));
+            std::fs::create_dir(&target).unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(bits)).unwrap();
+            let shown = target.to_str().unwrap();
+            let args = ["export", "--as", format, shown, "--json"];
+            if accepted {
+                let out = json(&fx.check(Cli(&args), Success));
+                assert_eq!(out["sessions"], 3, "{format} {bits:o}: {out}");
+            } else {
+                let out = fx.check(Cli(&args), Code(1));
+                let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+                assert_eq!(error["code"], "export_target_exists", "{bits:o}: {error}");
+                assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "{bits:o}");
+                assert_eq!(mode(&target), bits, "{format}: the mode stays as it was");
+
+                // The printed command makes this directory acceptable.
+                let message = error["error"].as_str().unwrap();
+                let (_, advice) = message.split_once("fix with: ").unwrap();
+                let (command, other) = advice.split_once("; or ").unwrap();
+                assert_eq!(other, "export into a new directory");
+                let mut shell = std::process::Command::new("/bin/sh");
+                assert!(shell.args(["-c", command]).status().unwrap().success());
+                fx.check(Cli(&args), Success);
+            }
+            assert_eq!(mode(&target), 0o700, "{format} {bits:o}");
+        }
+        let created = fx.elsewhere(&format!("{format}-new"));
+        let args = [
+            "export",
+            "--as",
+            format,
+            created.to_str().unwrap(),
+            "--json",
+        ];
+        fx.check(Cli(&args), Success);
+        assert_eq!(mode(&created), 0o700, "{format}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn export_refuses_a_target_that_leads_to_an_existing_directory() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let fx = Fixture::seeded();
+    let base = fx.elsewhere("base");
+    let other = base.join("other");
+    let private = fx.elsewhere("private");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::create_dir(&private).unwrap();
+    for (path, bits) in [(&base, 0o755), (&other, 0o755), (&private, 0o700)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+    }
+    symlink(&private, fx.elsewhere("link")).unwrap();
+    symlink(&base, fx.elsewhere("full-link")).unwrap();
+    let before = [support::snapshot(&base), support::snapshot(&private)];
+
+    for format in ["markdown", "jsonl"] {
+        for (target, reason) in [
+            ("base/other/missing/..", "goes back up with `..`"),
+            ("base/missing/../other", "goes back up with `..`"),
+            ("base/other/missing/../new", "goes back up with `..`"),
+            ("link", "is not a directory"),
+            ("link/", "is not a directory"),
+            ("full-link/", "is not a directory"),
+        ] {
+            let target = format!("{}/{target}", fx.elsewhere("").display());
+            let out = fx.check(Cli(&["export", "--as", format, &target, "--json"]), Capture);
+            assert_eq!(out.status.code(), Some(1), "{format} {target}");
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "export_target_exists", "{target}: {error}");
+            let message = error["error"].as_str().unwrap();
+            assert!(message.contains(reason), "{target}: {message}");
+            let after = [support::snapshot(&base), support::snapshot(&private)];
+            assert_eq!(after, before, "{format} {target}: nothing is created");
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn export_creates_a_new_directory_at_any_ordinary_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    let cwd = fx.elsewhere("work");
+    std::fs::create_dir(&cwd).unwrap();
+    for (target, created) in [
+        ("../beside", "beside"),
+        ("../missing/new", "missing/new"),
+        ("deep/er/new/", "work/deep/er/new"),
+        ("./here", "work/here"),
+        ("-dash", "work/-dash"),
+    ] {
+        let args = ["export", "--json", "--", target];
+        let mut command = fx.cmd(&args);
+        let input = support::command::Input::Prepared(command.current_dir(&cwd));
+        let out = json(&fx.check(input, Success));
+        assert_eq!(out["sessions"], 3, "{target}: {out}");
+        let created = fx.elsewhere(created);
+        let mode = std::fs::metadata(&created).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{target}");
+        assert!(created.join("control.json").is_file(), "{target}");
+    }
+
+    // An existing directory whose name starts with a dash: the printed
+    // command takes the name as a name.
+    let dash = cwd.join("-open");
+    std::fs::create_dir(&dash).unwrap();
+    std::fs::set_permissions(&dash, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let args = ["export", "--json", "--", "-open"];
+    let mut command = fx.cmd(&args);
+    let input = support::command::Input::Prepared(command.current_dir(&cwd));
+    let out = fx.check(input, Code(1));
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    let message = error["error"].as_str().unwrap();
+    let (_, advice) = message.split_once("fix with: ").unwrap();
+    let (fix, _) = advice.split_once("; or ").unwrap();
+    let mut shell = std::process::Command::new("/bin/sh");
+    let status = shell.args(["-c", fix]).current_dir(&cwd).status().unwrap();
+    assert!(status.success(), "{fix}");
+    let mode = std::fs::metadata(&dash).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "{fix}");
 }
 
 #[test]

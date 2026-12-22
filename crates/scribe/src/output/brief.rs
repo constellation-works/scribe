@@ -76,6 +76,8 @@ pub(crate) struct BriefPayload {
     pub(crate) sessions: Vec<BriefSessionPayload>,
     /// How many open claims `claims` holds.
     pub(crate) claim_count: usize,
+    /// Total open and answered items, including those beyond the display cap.
+    pub(crate) open_item_count: usize,
     /// Open and answered items, in display order.
     pub(crate) open_items: Vec<scribe_core::brief::OpenItem>,
     /// The open claims, grouped by tag.
@@ -109,6 +111,7 @@ impl BriefPayload {
                 })
                 .collect(),
             claim_count: brief.claim_count(),
+            open_item_count: brief.open_items.len(),
             open_items: brief.open_items.iter().take(10).cloned().collect(),
             claims: brief
                 .claims

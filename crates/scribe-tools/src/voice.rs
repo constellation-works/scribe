@@ -99,6 +99,7 @@ pub struct Voice {
 impl Voice {
     /// The instruction text to send: the configured one, or `shipped`, with
     /// the user's name filled in.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn instructions(&self, shipped: &str) -> String {
         self.user

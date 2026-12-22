@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
+use super::rule::instruction;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
-use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal, instruction};
+use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal};
 
 /// A user's typed turns in one session: each turn's time and words.
 pub type TypedTurns = Vec<(OffsetDateTime, String)>;
@@ -92,15 +93,9 @@ pub(crate) fn quote<E: PortError>(
             return Ok(false);
         }
         match ctx.transcripts.read(provider, &path) {
-            Ok(bytes) => {
-                let messages = crate::transcript::parse(&bytes);
-                // Pasted text is his only in a turn the provider's origin
-                // checks admit as human; his own typing needs no more.
-                Ok(crate::action::quote_found(&messages, quote)
-                    || verified_words(provider, id, &bytes)
-                        .iter()
-                        .any(|words| crate::verbatim::contains(words, quote)))
-            }
+            Ok(bytes) => Ok(verified_words(provider, id, &bytes)
+                .iter()
+                .any(|words| crate::verbatim::contains(words, quote))),
             Err(err) => {
                 tracing::warn!(path = %path.display(), %err, "cannot read the transcript");
                 Ok(false)
@@ -143,7 +138,7 @@ pub(crate) fn self_refresh<E: PortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
     related: &[Related],
-    mode: Option<crate::handoff::Mode>,
+    mode: Option<scribe_store::handoff::Mode>,
     current: Option<&str>,
 ) -> Result<(), WriteError<E>> {
     let refuse = |kind, message: &str| -> WriteError<E> { refusal(kind, message.to_owned()) };
@@ -387,13 +382,17 @@ fn verified_words(provider: Provider, session: &SessionId, bytes: &[u8]) -> Vec<
     match provider {
         Provider::ClaudeCode => instruction::claude_session_conversation_raw_typed(bytes, session)
             .into_iter()
-            .filter(|turn| turn.interactive || turn.entrypoint.is_none())
+            .filter(|turn| {
+                turn.interactive
+                    || turn.entrypoint.is_none()
+                    || turn.entrypoint.as_deref() == Some("claude-vscode")
+            })
             .filter_map(|turn| turn.typed)
             .flat_map(|typed| instruction::own_word_segments(&typed))
             .collect(),
         Provider::Antigravity | Provider::Codex => typed_turns(provider, session, bytes)
             .into_iter()
-            .map(|(_, words)| words)
+            .flat_map(|(_, words)| instruction::own_word_segments(&words))
             .collect(),
     }
 }

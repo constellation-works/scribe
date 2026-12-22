@@ -15,7 +15,7 @@ use crate::output::Output;
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:
   scribe entry list
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry list --topic ci --limit 10
   scribe entry list --since 2026-10-01 --until 2026-10-31 --author-kind user
   scribe entry list --related task:<id> --related pr:<owner>/<repo>#<n>
@@ -38,6 +38,10 @@ pub(crate) struct ListArgs {
     /// Only entries recorded in this project (a repository slug, or global) [default: any]
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
+
+    /// Only entries in the current directory's discovered project
+    #[arg(long, conflicts_with = "project")]
+    pub(crate) current_project: bool,
 
     /// Select this project (a repository slug, or global) for open-item review cues without
     /// filtering entries [default: --project, else the current directory's project]
@@ -82,6 +86,11 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "KIND", value_enum)]
     pub(in crate::command) author_kind: Option<AuthorKindArg>,
 
+    /// Only entries the user backs: typed or approved by them, or carrying their words as a quote
+    /// scribe verified; leaves out agent notes and unapproved session-pass entries [default: any]
+    #[arg(long)]
+    pub(crate) user_backed: bool,
+
     /// Only open items in this derived state; repeat it to accept any of them [default: any entry]
     #[arg(long, value_name = "STATE", value_parser = state_parser())]
     pub(crate) state: Vec<ItemState>,
@@ -93,7 +102,14 @@ pub(crate) struct ListArgs {
 }
 
 pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
-    let input = list_input(&args, ctx);
+    let project = if args.current_project {
+        Some(ctx.cwd_project().ok_or_else(|| {
+            CliError::Usage("cannot discover the current directory's project".into())
+        })?)
+    } else {
+        args.project.clone()
+    };
+    let input = list_input(&args, ctx, project);
     let outcome = exec(ctx, Command::List(Box::new(input)))?;
     let display = output::ListDisplay {
         related: &args.related,
@@ -105,18 +121,19 @@ pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
     Ok(output::output(outcome, false, Some(display), ctx))
 }
 
-fn list_input(args: &ListArgs, ctx: &Context) -> entry::ListInput {
+fn list_input(args: &ListArgs, ctx: &Context, project: Option<Project>) -> entry::ListInput {
     entry::ListInput {
         filter: EntryFilter {
             tag: args.tag.clone(),
             status: args.status,
-            project: args.project.clone(),
+            project: project.clone(),
             topics: args.topic.clone(),
             related: args.related.clone(),
             dates: scribe_core::DateRange::default(),
             after: args.after,
             author: args.author.clone().map(scribe_core::AuthorName::current),
             author_kind: args.author_kind.map(AuthorKind::from),
+            user_backed: args.user_backed,
             states: args.state.clone(),
             limit: args.limit,
         },
@@ -126,7 +143,7 @@ fn list_input(args: &ListArgs, ctx: &Context) -> entry::ListInput {
         cue_project: args
             .review_project
             .clone()
-            .or_else(|| args.project.clone())
+            .or(project)
             .or_else(|| ctx.cwd_project()),
         provider: ctx.provider(),
     }

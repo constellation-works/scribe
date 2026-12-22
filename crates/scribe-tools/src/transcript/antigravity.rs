@@ -175,13 +175,18 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
             return Err(bad("duplicate message step index"));
         }
         messages.push(Message {
-            uuid: format!("antigravity-{}", row.step_index),
+            uuid: message_id(row.step_index),
             role,
             at,
             blocks: vec![text],
         });
     }
     Ok(messages)
+}
+
+/// The id of the message a step holds.
+pub(super) fn message_id(step_index: u64) -> String {
+    format!("antigravity-{step_index}")
 }
 
 /// Collect text from one top-level request. Track recognized wrappers even

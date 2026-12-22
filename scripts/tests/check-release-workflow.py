@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify .github/workflows/release.yml and release-note extraction (STD-16 R2-R7)."""
+"""Verify .github/workflows/release.yml and release-note extraction (STD-16 R2-R7, STD-05 R1)."""
 
 import fnmatch
 import hashlib
@@ -99,15 +99,41 @@ def extract_mapping_child(text, parent_key, child_key):
     return "\n".join(lines[child_start:child_end])
 
 
-def extract_publish_script(workflow_text):
-    """Run the three release phases in independent shells, as Actions does."""
+ANCESTRY_STEP = "Require the tagged commit on agent-main or main"
+
+
+def extract_publish_steps(workflow_text):
+    """Return (header, script) for each named run step of the publish job, in order."""
     publish = extract_block(workflow_text, r"^  publish:\s*$")
-    steps = re.split(r"^      - name: ", publish, flags=re.MULTILINE)[1:]
+    steps = re.split(r"^      - ", publish, flags=re.MULTILINE)[1:]
     phases = []
     for step in steps:
+        if not step.startswith("name: "):
+            continue
         header, body = step.split("        run: |\n", 1)
         phases.append((header, textwrap.dedent(body)))
     return phases
+
+
+def extract_ancestry_script(workflow_text):
+    """Return the publish job's tagged-commit ancestry gate."""
+    matches = [
+        script
+        for header, script in extract_publish_steps(workflow_text)
+        if header.startswith(f"name: {ANCESTRY_STEP}\n")
+    ]
+    if len(matches) != 1:
+        raise AssertionError(f"expected one {ANCESTRY_STEP!r} step, found {len(matches)}")
+    return matches[0]
+
+
+def extract_publish_script(workflow_text):
+    """Run the three release phases in independent shells, as Actions does."""
+    return [
+        (header, script)
+        for header, script in extract_publish_steps(workflow_text)
+        if not header.startswith(f"name: {ANCESTRY_STEP}\n")
+    ]
 
 
 def parse_yaml_scalar(text):
@@ -260,6 +286,15 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
         publish_block = extract_block(self.workflow, r"^  publish:\s*$")
         self.assertIn("needs: build", publish_block)
+        self.assertRegex(publish_block, r"(?m)^    environment: release$")
+        # The ancestry gate is the first named step: it runs before the job
+        # downloads, signs or publishes anything.
+        steps = extract_publish_steps(self.workflow)
+        self.assertTrue(steps[0][0].startswith(f"name: {ANCESTRY_STEP}\n"))
+        self.assertLess(
+            publish_block.index(ANCESTRY_STEP),
+            publish_block.index("actions/download-artifact@"),
+        )
         self.assertIn("contents: write", publish_block)
         self.assertIn("github.ref_type == 'tag'", publish_block)
         self.assertIn("github.event_name == 'push'", publish_block)
@@ -321,6 +356,73 @@ class ReleaseWorkflowTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(AssertionError, "Cargo.toml"):
             check_pull_request_filter(mutated)
+
+    def test_ancestry_gate_admits_only_commits_on_agent_main_or_main(self):
+        script = extract_ancestry_script(self.workflow)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": str(tmp),
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            }
+            origin = tmp / "origin.git"
+            work = tmp / "work"
+
+            def git(*args, cwd=work):
+                return subprocess.run(
+                    ["git", *args], cwd=cwd, env=env, text=True, capture_output=True, check=True
+                ).stdout.strip()
+
+            def commit(message):
+                git("commit", "--allow-empty", "-q", "-m", message)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q", "--bare", str(origin), cwd=tmp)
+            git("init", "-q", str(work), cwd=tmp)
+            git("checkout", "-q", "-b", "main")
+            base = commit("base")
+            git("checkout", "-q", "-b", "agent-main")
+            released = commit("released")
+            tip = commit("agent-main tip")
+            git("checkout", "-q", "main")
+            hotfix = commit("hotfix on main")
+            git("checkout", "-q", "-b", "elsewhere", base)
+            elsewhere = commit("not on agent-main or main")
+            git("remote", "add", "origin", str(origin))
+            git("push", "-q", "origin", "main", "agent-main", "elsewhere")
+            # Actions checks out the tag: start detached with no remote-tracking
+            # refs, so the step must fetch both branches itself.
+            git("checkout", "-q", "--detach", elsewhere)
+            for ref in git("for-each-ref", "--format=%(refname)", "refs/remotes").split():
+                git("update-ref", "-d", ref)
+
+            cases = (
+                ("agent-main tip", tip, True),
+                ("agent-main ancestor", released, True),
+                ("main hotfix", hotfix, True),
+                ("off both branches", elsewhere, False),
+                ("unknown commit", "0" * 40, False),
+            )
+            for label, sha, admitted in cases:
+                with self.subTest(label=label):
+                    result = subprocess.run(
+                        ["bash", "-c", script],
+                        cwd=work,
+                        env={**env, "GITHUB_SHA": sha},
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, admitted, result.stderr)
+                    if not admitted:
+                        self.assertNotIn("is on agent-main", result.stdout)
+                        self.assertNotIn("is on main", result.stdout)
 
     def prepare_fixture(self, tmp_dir, version="0.5.0"):
         root = Path(tmp_dir) / "repo"

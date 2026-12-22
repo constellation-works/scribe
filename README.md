@@ -1,4 +1,4 @@
-<p align="center"><a href="https://scribe.constellation-works.com"><img src="assets/logo.svg" alt="scribe" width="96" height="96" /></a></p>
+<p align="center"><a href="https://scribe.constellation-works.com"><img src="docs/assets/logo.svg" alt="scribe" width="96" height="96" /></a></p>
 
 <h1 align="center"><a href="https://scribe.constellation-works.com">scribe</a></h1>
 
@@ -43,7 +43,7 @@ The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe 
 npm install -g @orbit-tools/scribe
 scribe init --provider claude-code --target /absolute/path/to/project
 scribe brief
-scribe entry list --tag preferences --status active
+scribe entry list --tag preferences --status active --user-backed
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
@@ -51,6 +51,14 @@ scribe entry list --tag preferences --status active
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
+
+Shell completions come from scribe itself. To load them in zsh, add this line to your `.zshrc`:
+
+```sh
+eval "$(scribe completions zsh)"
+```
+
+The other shells print with `scribe completions bash` and `scribe completions fish`.
 
 To mark a sentence or catalog a session in chat, install the Claude Code, Codex or Antigravity package from the [documentation](docs/README.md). Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead of `scribe init`.
 

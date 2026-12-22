@@ -16,7 +16,7 @@ use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::Provider;
 use crate::app::update::child::Supervised;
 use crate::app::update::flow::{
-    ChildError, Children, Executable, Fetch, Request, replace_after_check, shell_word,
+    ChildError, Children, Executable, Fetch, Place, Request, replace_after_check, shell_word,
     take_legacy_lock, update,
 };
 use crate::app::update::release::{self, Version};
@@ -251,10 +251,23 @@ impl Host {
         Self::executable(self.write(&format!("{package}/binaries/scribe"), b"old binary"))
     }
 
-    /// A project with a Claude Code `init` receipt.
+    /// A project with a Claude Code `init` receipt, recorded in the root as
+    /// `init` records it.
     fn project(&self) -> PathBuf {
         self.write("project/.claude/scribe-init.json", b"{}");
-        std::fs::canonicalize(self.path("project")).unwrap_or_else(|error| panic!("{error}"))
+        let project =
+            std::fs::canonicalize(self.path("project")).unwrap_or_else(|error| panic!("{error}"));
+        self.record(&project);
+        project
+    }
+
+    /// Record `project`'s Claude Code `init` in the root, as `init` does.
+    fn record(&self, project: &Path) {
+        let project = std::fs::canonicalize(project).unwrap_or_else(|error| panic!("{error}"));
+        self.ctx()
+            .store()
+            .write(|tx| tx.init_targets().record(Provider::ClaudeCode, &project))
+            .unwrap_or_else(|error: crate::Error| panic!("{error}"));
     }
 
     fn ctx(&self) -> Context {
@@ -558,13 +571,21 @@ fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
     let package = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR)).unwrap();
+    let root = shell_word(&host.path("root")).unwrap();
     let shim = shell_word(&package.join("bin/scribe.js")).unwrap();
     let target = shell_word(&project).unwrap();
+    let binary = shell_word(&exe.resolved).unwrap();
     assert!(
         text.contains(&format!(
-            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} update --version {NEWEST} --target {target}`"
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} --root {root} update --version {NEWEST} --target {target}`"
         )),
-        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes both paths as shell words: {text}"
+        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes all paths as shell words: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "then `{binary} --root {root} update --version {NEWEST} --target {target}`"
+        )),
+        "the approved-postinstall follow-up keeps the selected root: {text}"
     );
     assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
@@ -618,9 +639,10 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
     );
     assert!(
         text.contains(&format!(
-            "then `{quoted_binary} update --version {NEWEST} --target {quoted}`"
+            "then `{quoted_binary} --root {} update --version {NEWEST} --target {quoted}`",
+            shell_word(&host.path("root")).unwrap()
         )),
-        "the executable is one shell word: {text}"
+        "the executable and selected root are shell words: {text}"
     );
     #[cfg(unix)]
     {
@@ -648,7 +670,8 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         assert_eq!(
             String::from_utf8(output.stdout).unwrap(),
             format!(
-                "update\n--version\n{NEWEST}\n--target\n{}\n",
+                "--root\n{}\nupdate\n--version\n{NEWEST}\n--target\n{}\n",
+                host.path("root").display(),
                 project.display()
             )
         );
@@ -666,16 +689,55 @@ fn non_utf8_npm_or_project_path_gets_native_recovery_advice() {
     // APFS rejects invalid UTF-8 names. The diagnostic uses Path values only.
     let invalid = Path::new(OsStr::from_bytes(b"invalid\xff"));
     let valid = Path::new("valid");
+    let control = Path::new("ctrl\nroot");
+    let backtick = Path::new("root`tick");
     let release = NEWEST.parse::<Version>().unwrap();
-    assert!(non_utf8_npm_recovery(valid, valid, release).is_none());
-    for (package, project) in [(invalid, valid), (valid, invalid)] {
-        let (text, code) = message(non_utf8_npm_recovery(package, project, release).unwrap());
+    assert!(
+        non_utf8_npm_recovery(
+            valid,
+            Place {
+                target: valid,
+                root: valid,
+            },
+            release,
+        )
+        .is_none()
+    );
+    for (package, target, root, expects_root) in [
+        (invalid, valid, valid, Some("valid")),
+        (valid, invalid, valid, Some("valid")),
+        (invalid, valid, backtick, Some("'root`tick'")),
+        (valid, valid, invalid, None),
+        (invalid, valid, control, None),
+    ] {
+        let (text, code) =
+            message(non_utf8_npm_recovery(package, Place { target, root }, release).unwrap());
         assert_eq!(code, "npm_binary_missing");
         assert!(text.contains("not UTF-8"), "{text}");
         assert!(text.contains("--target ."), "{text}");
         assert!(text.contains("shell completion"), "{text}");
         assert!(!text.contains('\u{fffd}'), "{text}");
         assert!(!text.contains("node "), "{text}");
+        assert!(!text.contains("$'"), "{text}");
+        match expects_root {
+            Some(root_word) => {
+                assert!(
+                    text.contains(&format!(
+                        "<absolute-UTF-8-directory>/scribe --root {root_word} update --version {NEWEST} --target ."
+                    )),
+                    "{text}"
+                );
+            }
+            None => {
+                assert!(
+                    text.contains(&format!(
+                        "`<absolute-UTF-8-directory>/scribe update --version {NEWEST} --target .`"
+                    )) && text.contains("with --root naming the data directory this update read"),
+                    "{text}"
+                );
+                assert!(!text.contains("ctrl\nroot"), "{text}");
+            }
+        }
     }
 }
 
@@ -741,6 +803,13 @@ fn native_recovery_preserves_paths_on_a_non_utf8_filesystem() {
         );
         assert_eq!(code, "npm_binary_missing");
         assert!(text.contains("--target ."), "{text}");
+        assert!(
+            text.contains(&format!(
+                "--root {} update --version {NEWEST} --target .",
+                shell_word(&host.path("root")).unwrap()
+            )),
+            "{text}"
+        );
     }
 }
 
@@ -900,7 +969,10 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
                 old_digest_ref,
                 b"first",
                 version,
-                target,
+                Place {
+                    target,
+                    root: target,
+                },
                 || {
                     checked_tx.send(()).unwrap();
                     resume_rx
@@ -924,7 +996,10 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
                 second_old_digest,
                 b"second",
                 version,
-                second_target,
+                Place {
+                    target: second_target,
+                    root: second_target,
+                },
                 || {},
             )
         });
@@ -969,7 +1044,10 @@ fn preceding_generation_lock_excludes_replacement() {
             &digest,
             b"new binary",
             NEWEST.parse().unwrap(),
-            host.dir.path(),
+            Place {
+                target: host.dir.path(),
+                root: host.dir.path(),
+            },
             || panic!("checked under old lock"),
         );
         assert!(result.is_err());
@@ -1078,7 +1156,10 @@ fn the_installation_lock_needs_no_write_access_above_the_install_directory() {
         &digest,
         b"new binary",
         version,
-        host.dir.path(),
+        Place {
+            target: host.dir.path(),
+            root: host.dir.path(),
+        },
         || {
             // The lock is held now; the aliased path reaches the same file.
             let through_alias = alias.join(".scribe-install.lock");
@@ -1124,7 +1205,8 @@ fn without_npm_the_exact_commands_are_reported() {
     );
     assert!(
         text.contains(&format!(
-            "`scribe update --version {NEWEST} --target {}`",
+            "`scribe --root {} update --version {NEWEST} --target {}`",
+            shell_word(&host.path("root")).unwrap(),
             shell_word(&project).unwrap()
         )),
         "{text}"
@@ -1195,8 +1277,9 @@ fn an_init_refusal_ends_update_with_the_command_to_rerun() {
     assert!(text.contains("user-modified"), "{text}");
     assert!(
         text.contains(&format!(
-            "{} --provider claude-code init --target {}",
+            "{} --root {} --provider claude-code init --target {}",
             exe.invoked.display(),
+            host.path("root").display(),
             project.display()
         )),
         "{text}"
@@ -1341,6 +1424,7 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
         std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
         std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
         let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+        host.record(&canonical_target);
 
         let replies = [
             Err(String::from("invalid installation receipt")),
@@ -1359,8 +1443,9 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
             );
             assert_eq!(code, "update_failed");
             let expected_cmd = format!(
-                "{} --provider claude-code init --target {}",
+                "{} --root {} --provider claude-code init --target {}",
                 shell_word(&exe.invoked).unwrap(),
+                shell_word(&host.path("root")).unwrap(),
                 shell_word(&canonical_target).unwrap()
             );
             assert_eq!(
@@ -1428,6 +1513,8 @@ fn converge_failures_quote_executable_and_target_paths_literally() {
                 assert_eq!(
                     args,
                     vec![
+                        "--root",
+                        host.path("root").to_str().unwrap(),
                         "--provider",
                         "claude-code",
                         "init",
@@ -1454,6 +1541,7 @@ fn converge_failures_omit_path_commands_for_control_character_paths() {
     std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
     std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
     let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+    host.record(&canonical_target);
 
     for reply in [
         Err(String::from("invalid installation receipt")),
@@ -1494,7 +1582,10 @@ fn converge_failures_omit_path_commands_for_control_character_paths() {
             .unwrap(),
     );
     assert!(
-        text.contains("`scribe --provider claude-code init --target .`"),
+        text.contains(&format!(
+            "`scribe --root {} --provider claude-code init --target .`",
+            shell_word(&host.path("root")).unwrap()
+        )),
         "expected directory-relative fallback command: {text}"
     );
 }
@@ -1529,7 +1620,8 @@ fn unowned_manual_guidance_quotes_executable_dir_and_target_paths() {
         shell_word(canonical_bin_dir).unwrap()
     );
     let expected_rerun = format!(
-        "`` scribe update --version {NEWEST} --target {} ``",
+        "`` scribe --root {} update --version {NEWEST} --target {} ``",
+        shell_word(&host.path("root")).unwrap(),
         shell_word(&canonical_target).unwrap()
     );
     assert!(
@@ -1575,7 +1667,8 @@ fn unowned_manual_guidance_falls_back_for_control_character_paths() {
     );
     assert!(
         text.contains(&format!(
-            "change to the project directory and run `scribe update --version {NEWEST} --target .`"
+            "change to the project directory and run `scribe --root {} update --version {NEWEST} --target .`",
+            shell_word(&host.path("root")).unwrap()
         )),
         "expected directory-relative fallback rerun for control-char target: {text}"
     );
@@ -1606,19 +1699,74 @@ fn npm_missing_binary_guidance_falls_back_for_control_character_target() {
     );
 
     assert_eq!(code, "npm_binary_missing");
+    let root = shell_word(&host.path("root")).unwrap();
     assert!(
         text.contains(&format!(
-            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js update --version {NEWEST} --target .`"
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js --root {root} update --version {NEWEST} --target .`"
         )),
-        "expected safe directory-relative shim guidance: {text}"
+        "expected safe directory-relative shim guidance with selected root: {text}"
     );
     assert!(
         text.contains(&format!(
-            "`<scribe-binary> update --version {NEWEST} --target .`"
+            "`<scribe-binary> --root {root} update --version {NEWEST} --target .`"
         )),
-        "expected safe directory-relative follow-up guidance: {text}"
+        "expected safe directory-relative follow-up guidance with selected root: {text}"
     );
     assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
+}
+
+#[test]
+fn npm_missing_binary_guidance_refers_to_unquotable_root_by_reference() {
+    let host = Host::new();
+    let package = NPM_PACKAGE_DIR;
+    host.write(
+        &format!("{package}/package.json"),
+        br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    );
+    let exe = Host::executable(host.write(&format!("{package}/binaries/scribe"), b"old binary"));
+    let project = host.project();
+    let fake = Fake {
+        npm_blocks_scripts: Some(host.path(package)),
+        ..Fake::default().publish(b"binary", None)
+    };
+    let awkward_root = host.path("ctrl\nroot");
+    let ctx = Context::at(awkward_root, None);
+    let version = NEWEST.parse::<Version>().unwrap();
+
+    let (text, code) = message(
+        update(
+            &ctx,
+            &fake,
+            &exe,
+            Request {
+                version: Some(version),
+                check: false,
+                target: Some(&project),
+            },
+            || Ok(Some(TEST_SIGNING_PUB.to_owned())),
+            |_| Ok(()),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("expected npm_binary_missing")),
+    );
+
+    assert_eq!(code, "npm_binary_missing");
+    assert!(
+        text.contains(&format!(
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js update --version {NEWEST} --target .` with --root naming the data directory this update read"
+        )),
+        "expected shim guidance referring to root by reference: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "`<scribe-binary> update --version {NEWEST} --target .` with --root naming the data directory this update read"
+        )),
+        "expected follow-up guidance referring to root by reference: {text}"
+    );
+    assert!(
+        !text.contains("ctrl\nroot") && !text.contains("$'"),
+        "unquotable root or ANSI-C quoting leaked: {text}"
+    );
 }
 
 #[test]

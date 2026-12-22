@@ -3,7 +3,7 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-12
+updated_date: 2026-12-19
 last_validated: 2026-12-12
 status: Draft
 stage: building
@@ -167,7 +167,6 @@ Two things the principle asks for that no task covers yet:
 | `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Orbit job's crew |
 | `scribe search` | Ranks entries, session headers and log segments. `--kind message` searches stored turns. Search reads the local store and makes no model or Orbit call. | None |
 | `entry`, `proposal`, `memory`, `group` and `brief` | Read and manage entries (including decisions and open items), proposals, memory, session groups and the session-start page. | Depends on the command |
-| `consistency scan` | Reapplies approved proposals, opens proposals for stale entries, closes candidates for retired tags, and deactivates aged sessions. It does not judge entry pairs or infer feature removal. | None |
 | Orbit plugin | Its jobs call the plugin's prepare/apply tools; the manifest sets every tool's `mcp_scope` to `none`. | Orbit runner |
 | Backfill by name | `scribe transcript list --since 2026-12-01` lists uncataloged provider transcripts whose span reaches that day or later (`--since` is required). Daniel catalogs his pick by typing `/scribe catalog <id>` in a Claude Code or Antigravity prompt, which records him as the author. An agent catalogs one with `scribe session catalog <id> --author <NAME>`; the CLI requires the author name. | Orbit job's crew |
 
@@ -211,17 +210,17 @@ can override.
 ## 5. At a glance
 
 This folder is the design for scribe as a whole (`DS-00`). Every mechanism built so
-far is designed here, except the portrait's. Where it is heading is in [3_vision.md](./3_vision.md).
+far is designed here. The withdrawn portrait is archived and is not part of the
+product. Where it is heading is in [3_vision.md](./3_vision.md).
 
 Feature folders:
 
 - [Context catalog](../context-catalog/1_overview.md) proposes linking subjects
   across conversations, stored messages and entries so a reader can trace how
   an idea developed and check the original evidence.
-- [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
-  messages, ending in a few lines on what an agent should do differently. Shipped as
-  manual-only Stage 1 (`scribe-portrait`, `memory/portrait.md`, `scribe memory show
-  portrait`); Stages 2–3 are retired.
+- [portrait](../_archived/portrait/1_overview.md) (withdrawn, 2026-12-19): a model's
+  cold read of the user's own typed messages. The job, the plugin tools and
+  `memory show portrait` are removed. The design history stays in the archive.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
@@ -229,12 +228,11 @@ Feature folders:
 | `#scribe` markers and capture | `crates/scribe-core/src/app/hook/`, `crates/scribe/src/command/hook/` | S2, S3, §14 |
 | `/scribe on`, catalog and session passes | `crates/scribe-core/src/app/{session,hook}/`, `crates/scribe-tools/src/transcript/`, `crates/scribe/src/command/session/` | S4, S14 |
 | Session links (`spawned_from`, `continues`) | `crates/scribe-core/src/app/session/rule/control.rs`, `app/hook/scribe_command.rs`, `crates/scribe-store/`, `command/session/` | ORB-23849 |
-| Consistency scan | `crates/scribe-core/src/app/consistency/`, `crates/scribe/src/command/consistency.rs` | S6 |
 | Orbit plugin tree | `plugin/.orbit-plugin/` | S5 |
 | Claude Code hooks package | `plugin/claude-code/` | S2 |
 | Store format 4: session header and log, `active`, authors (the tags store is S12) | `crates/scribe-store/src/contract/{session,record}.rs`, `app/session/rule/activity.rs`, `crates/scribe-store/` | S8 |
-| Segment-writing passes, `session rebuild` | `crates/scribe-core/src/app/session/rule/pass.rs`, `command/session/rebuild.rs` | S9 |
-| Deactivation routes | `crates/scribe-core/src/app/session/activity.rs`, `app/consistency/`, `command/session/activity.rs` | S10 |
+| Segment-writing passes (`session rebuild` removed) | `crates/scribe-core/src/app/session/rule/pass.rs` | S9 |
+| Deactivation routes | `crates/scribe-core/src/app/session/activity.rs`, `command/session/activity.rs` | S10 |
 | `scribe search`, filters and id prefixes | `crates/scribe-core/src/app/search/`, `crates/scribe-store/src/repository/id.rs`, `crates/scribe/src/command/search.rs` | S11 |
 | Agent write verbs, groups and authorship | `crates/scribe-core/src/app/{entry,tag,proposal,group}/`, `crates/scribe/src/command/` | S12, later slices |
 | The `scribe` skill | `skills/scribe/`, synced to `plugin/claude-code/skills/scribe/` | S13 |
@@ -246,6 +244,7 @@ Feature folders:
 - [ORB-34327] — designed expectations, the first feature folder, since withdrawn.
 - [ORB-34427] — designed the portrait, which replaced expectations.
 - [ORB-35959] — retired portrait Stages 2–3, leaving Stage 1 manual-only.
+- [ORB-38977] — withdrew the portrait: the job, the plugin tools and `memory show portrait`.
 - [ORB-21744] — the orbit-office scribe redesign this plugin supersedes (archived).
 - [ORB-21404] — the on-call task the scribe redesign was spawned from.
 - [ORB-23849] — session links between session records.

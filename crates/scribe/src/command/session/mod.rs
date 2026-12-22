@@ -7,18 +7,15 @@
 //! table of contents, `--log` every segment's text, and `--segment <n>` (or
 //! the id written as the cite `session:<id>#<n>`) one segment. `list` and `show`
 //! read only and make one store call each (STD-02 R2); `pass`, run by the
-//! enabled routine or by hand, lives in `pass.rs`; `rebuild` checks a
-//! rebuild and names the `scribe-session-rebuild` job, which replaces a
-//! record from its transcript with resumable private checkpoints, in
-//! `rebuild.rs`; `catalog` writes a catalog switch and names the
-//! `scribe-session-catalog` job in `catalog.rs`;
+//! enabled routine or by hand, lives in `pass.rs`; `catalog` writes a
+//! catalog switch and names the `scribe-session-catalog` job in
+//! `catalog.rs`;
 //! `deactivate` and `activate`, the `manual` route of the `active` flag, in
 //! `activity.rs`.
 
 pub(in crate::command) mod activity;
 pub(in crate::command) mod catalog;
 pub(in crate::command) mod pass;
-pub(in crate::command) mod rebuild;
 
 use clap::{Args, Subcommand};
 use scribe_core::app::session::{self as app, Command, Outcome, Shown, exec};
@@ -86,26 +83,23 @@ pub(crate) enum SessionCommand {
     ///
     /// Reads a selection and optional continuation as JSON on stdin. Writes a prepared window,
     /// settlement, or completion as JSON.
+    #[command(hide = true)]
     PassPrepare,
     /// Verify a supplied session answer and apply it or request a retry
     ///
     /// Reads the prepared basis, cursor and answer as JSON on stdin. Writes the apply status,
     /// cursor and any retry instructions as JSON.
+    #[command(hide = true)]
     PassApply,
-    /// Check a session rebuild and name the job that runs it
-    ///
-    /// Checks that a session record can be rebuilt from its transcript and prints the Orbit job
-    /// command that rebuilds it, resuming interrupted windows.
-    #[command(after_help = rebuild::EXAMPLES)]
-    Rebuild(rebuild::RebuildArgs),
     /// Hide an outdated session with a reason
     ///
     /// Hides a session whose content no longer describes something current, with a reason.
     #[command(after_help = activity::DEACTIVATE_EXAMPLES)]
     Deactivate(activity::DeactivateArgs),
-    /// Show an inactive session or pin it against hiding
+    /// Show an inactive session again, or set or clear its pin
     ///
-    /// Shows an inactive session again, or pins or unpins it against automatic deactivation.
+    /// Shows an inactive session again, or sets or clears keep_active, which marks a session to
+    /// keep.
     #[command(after_help = activity::ACTIVATE_EXAMPLES)]
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging
@@ -215,7 +209,6 @@ pub(super) fn run(command: SessionCommand, ctx: &Context) -> Result<Output, CliE
     match command {
         SessionCommand::List(args) => list(args, ctx),
         SessionCommand::Show(args) => show(&args, ctx),
-        SessionCommand::Rebuild(args) => rebuild::run(&args, ctx),
         SessionCommand::Pass(args) => pass::run(args, ctx),
         SessionCommand::PassPrepare => pass::step_stdin("session-pass-prepare", ctx),
         SessionCommand::PassApply => pass::step_stdin("session-pass-apply", ctx),
@@ -412,16 +405,13 @@ pub(in crate::command) fn output(outcome: Outcome, view: View<'_>, ctx: &Context
         Outcome::PassPrepared(_)
         | Outcome::PassApplied(_)
         | Outcome::PassFailed(_)
-        | Outcome::CatalogBegun(_)
-        | Outcome::RebuildPrepared(_)
-        | Outcome::RebuildApplied(_)
-        | Outcome::RebuildFinished(_) => {
+        | Outcome::CatalogBegun(_) => {
             unreachable!("job steps use their JSON handler")
         }
     }
 }
 
-/// A `pass`, `catalog` or `rebuild` outcome as its output.
+/// A `pass` or `catalog` outcome as its output.
 fn passed(outcome: Outcome, ctx: &Context) -> Output {
     output(outcome, View::default(), ctx)
 }

@@ -3,17 +3,18 @@
 //! for the hooks.
 
 mod list;
-pub mod rule;
+pub(crate) mod rule;
 mod verb;
 
 use time::OffsetDateTime;
 
-use crate::annotation::MarkRecord;
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
+use crate::store::MarkRecord;
 use crate::{Provider, SessionId, Store};
 
+pub(crate) use rule::record_tag_refusal;
 pub use verb::{MarkChange, MarkKey, MarkResult};
 
 #[cfg(any(test, feature = "test-support"))]

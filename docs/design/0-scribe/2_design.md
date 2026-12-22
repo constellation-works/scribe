@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-14
+updated_date: 2026-12-21
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -23,8 +23,8 @@ and the slices that build it. Slices S1 (the domain, the store and the
 read-only CLI), S2 (`#scribe` capture without a model, and the Claude Code
 package), S3 (referents and the models port), S4 (`/scribe on` and
 session records), S5 (the Orbit plugin tree, and `ask`, removed by
-ORB-27911) and S6 (the
-consistency routine and the settling verbs) are implemented; S7
+ORB-27911) and S6 (the consistency routine, removed in 0.8.0, and the
+settling verbs) are implemented; S7
 (discussions) is not yet. S8–S14 ([ORB-23892], designed 2026-11-10; see the slice-specific
 As built notes) turn a session record into a header over an append-only log, add the
 `active` flag, give agents a CLI read and write surface taught by one skill,
@@ -50,13 +50,13 @@ STD-01 grammar:
 |---|---|---|
 | `scribe hook <event>` | Claude Code, Codex and Antigravity hooks (the `plugin/claude-code/`, `plugin/codex/` and `plugin/antigravity/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
 | `scribe plugin call` | Orbit's exec backend (`plugin/.orbit-plugin/`) | Reads the Orbit tool request on stdin, writes the `{"ok", …}` envelope on stdout. Serves the routines' tools. |
-| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session rebuild`, `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
+| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
 
 **The Orbit plugin tree** is `plugin/.orbit-plugin/`: `plugin.yaml`
 (`schemaVersion: 2`, `kind: Plugin`, `metadata.name: scribe`), `bin/scribe-plugin`
 (a launcher that execs the installed binary as `scribe plugin call`), `schemas/`,
-`routines/` and `jobs/`: three routines (`scribe-session-pass`,
-`scribe-consistency` and `scribe-memory-refresh`, each seeded `enabled: false`)
+`routines/` and `jobs/`: two routines (`scribe-session-pass` and
+`scribe-memory-refresh`, each seeded `enabled: false`)
 and their jobs, listed under `spec.definitions`. The exec backend caps a
 deterministic call at 300 seconds. Model activities run in Orbit.
 
@@ -99,16 +99,9 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-pass-prepare` | `mutating` | `false` | `none` | selected window or settlement |
 | `scribe.session-pass-apply` | `mutating` | `false` | `none` | write, retry or failure status |
 | `scribe.session-pass-fail` | `mutating` | `false` | `none` | activity failure backoff |
+| `scribe.session-pass-failover` | `read_only` | `false` | `none` | alternate-crew decision: `retry`, `crew`, `error_code` |
 | `scribe.session-catalog-begin` | `mutating` | `false` | `none` | catalog switch write or resume plus catalog selection |
-| `scribe.session-rebuild-prepare` | `mutating` | `false` | `none` | rebuild window or checkpoint ready to finish |
-| `scribe.session-rebuild-apply` | `mutating` | `false` | `none` | checkpoint write, retry or stale status |
-| `scribe.session-rebuild-finish` | `mutating` | `false` | `none` | record replacement or rebase status |
-| `scribe.consistency-scan` | `mutating` | `false` | `none` | consistency scan report |
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
-| `scribe.portrait-prepare` | `read_only` | `false` | `none` | the portrait's sample and numbering, or `too_little` ([portrait design](../portrait/2_design.md)) |
-| `scribe.portrait-apply` | `mutating` | `false` | `none` | `memory/portrait.md` written, or a retry with its `portrait_*` code |
-| `scribe.group-close-prepare` | `read_only` | `false` | `none` | open group: `{id, closed: false, evidence: {title, handoffs, turns}, related, evidence_sha256, instructions, crew}`; closed group: `{id, closed: true, crew}` |
-| `scribe.group-close-apply` | `mutating` | `false` | `none` | `{group: <closed group record>, changed: <boolean>}`; input requires `summary` and `evidence_sha256` |
 
 The Codex-enabled package declares the same tools, routines and jobs and the
 same `timeout_ms`. Its schema describes `codex_home` as required.
@@ -169,52 +162,9 @@ Explicit entry writes reach the binary through the hooks or the CLI
 entries through `scribe.session-pass-apply`. The plugin tools all declare
 `agent_callable: false` and `mcp_scope: none`.
 
-**Historical, as built in S5** (superseded by the live tree above; ORB-27911
-removed `ask`, its schemas and `task_workspaces`): the plugin tree was
-`plugin.yaml`, `bin/scribe-plugin` (a POSIX
-sh launcher that execs the `scribe` on `PATH` as `scribe plugin call`, and
-answers a `not_installed` envelope when there is none), `schemas/` (the
-config, `ask`'s input and output, and placeholders for the routine tools),
-`tests/conformance/scribe.yaml` (the `orbit plugin test` goldens) and
-`tests/conformance.rs`, the manifest contract test, compiled into
-`crates/scribe/tests/plugin.rs`. The three tools are declared as the table
-says; `scribe.session-pass` and `scribe.consistency-scan` answer
-`not_implemented` until S6 wires them with the routines, so there is no
-`definitions/` yet. Three departures, each in
-[4_decisions.md](./4_decisions.md#the-plugin-backend-serves-ask-alone-until-s6):
-`timeout_ms` is 150000, since Orbit caps it at 300000 and only `ask` is live
-(30 s of task reads, then 90 s of model); the store root is the plugin's
-`[plugins.scribe] root` setting, an absolute path, granted `fs.read` only
-(the write grant is `{{plugin_state}}`, unused), and `ask` answers
-`not_configured` until it is set; and task evidence comes from the workspace
-the call is bound to unless `task_workspaces` names others. `requires.programs`
-is `[scribe, claude]`. `plugin call` reads the envelope, runs `scribe.ask`
-through the same code as `question ask`, and always prints one envelope line
-and exits 0: errors are `invalid_envelope`, `unknown_tool`, `invalid_input`,
-`not_configured`, `not_implemented`, a model code (`model_timeout` and
-`model_failed` retryable) or a store code. It is read-only and not audited.
+Historical S5 plugin tree, superseded: [the plugin tree as built in S5](./references/as-built-history.md#the-plugin-tree-as-built-in-s5).
 
-Historical S6 implementation, superseded for passes by [§19.3.2](#1932-session-pass-scribe-session-pass-job-and-routine): the two routine tools were wired to the CLI's code, and
-the tree gained `routines/session_pass.yaml` and `routines/consistency.yaml`
-(seeded by `orbit plugin enable` as `scribe-session-pass`, `*/5 * * * *`,
-and `scribe-consistency`, `0 6 * * 1`, both `enabled: false`) and
-`jobs/session_pass.yaml` and `jobs/consistency.yaml` (`scribe-session-pass`
-and `scribe-consistency`, one `plugin.tool_call` step each, 300 s), listed
-under `spec.definitions` rather than in a `definitions/` directory.
-`scribe.session-pass` runs `session pass` and `scribe.consistency-scan`
-runs `consistency scan`, each answering the report its `--json` prints
-(`schemas/routine.output.json`). Departures, each in
-[4_decisions.md](./4_decisions.md#the-routine-tools-start-no-unit-after-a-deadline-and-audit-inside-the-call):
-`timeout_ms` is 300000, Orbit's cap, not 720000, so a tool call starts no
-session after 50 s and no batch after 170 s (the first always starts) and
-leaves the rest for the next run; the store root is granted `fs.write` as
-well as `fs.read`, and a new `transcripts` setting (Claude Code's projects
-directory, absolute) is granted `fs.read` and must be set for
-`scribe.session-pass`; the `root` default is `/var/tmp`, which means unset,
-because Orbit grants writes only to a directory that exists outside the
-install tree; and the routine tools are audited inside the call, in the
-store their envelope names, under the CLI verbs' command names
-(`plugin call` itself stays unaudited). The tools take only `{}`.
+Historical S6 routine tools, superseded for passes by [§19.3.2](#1932-session-pass-scribe-session-pass-job-and-routine): [the routine tools as built in S6](./references/as-built-history.md#the-routine-tools-as-built-in-s6).
 
 ### 1.1 The CLI agent surface
 
@@ -232,13 +182,17 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | Want | Command | Model |
 |---|---|---|
 | Words to look for | `scribe search "<terms>" [--kind entry\|session\|message\|memory] [--group <id>] [--tag <tag>] [--project <p>] [--topic <t>]… [--since <date>] [--until <date>] [--include-hidden] [--limit <n>]` | none ([§6.8](#68-scribe-search)) |
-| Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>` and `--author-kind user\|agent\|scribe`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
+| Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>`, `--author-kind user\|agent\|scribe` and `--user-backed`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
 | One record | `entry show <id>`, `session show <id> [--log] [--segment <n>]`; `session show session:<id>#<n>` shows one segment | none |
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
-| Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>` | none |
+| Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>`; `scribe entry supersede <older> --by <newer> --author <name> --reason <text>` | none |
 | A tag | `scribe tag add <name> --author <name> --description <text> [--alias <a>]… [--stale-after-days <n>]`; `scribe tag update <name> --author <name> [--description <text>] [--add-alias <a>]… [--remove-alias <a>]… [--stale-after-days <n>]` | none |
-| A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal update <p-id> --author <name> --reason <text>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
+| A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
+
+`entry list --current-project` filters to the working directory’s discovered project using the same discovery as SessionStart; it conflicts with `--project` and refuses when the working directory cannot be read. Startup reads global and current-project preferences before the brief, so a brief read error does not hide preferences.
+
+`entry list --user-backed` keeps only the entries the user backs: typed or approved by the user, or carrying a quote of their typed turn that `entry add` verified. It leaves out agent notes, written through `entry add` under the agent's own name with no quote, and the entries the session pass wrote itself under a write-route catcher (`author.kind: scribe`), which nobody approved even when they quote the user. The skill reads preferences with it and follows only those, so an agent note filed under `preferences` (which `entry add` accepts without a quote) is read as that agent's note and never followed as the user's preference. Enforcement is at the read, not the write: the note stays recordable and listable without the flag. `memory prepare` and `memory refresh` read preferences through the same check (`Entry::is_user_backed`), so neither kind reaches `memory/profile.md` or `scribe brief`.
 
 Rules every verb keeps:
 
@@ -371,8 +325,7 @@ The manual-link row reports the hook process exit and its audited refusal code.
   the search is the top-level verb `scribe search`, since it spans every
   kind of stored record (Daniel, 2026-11-21; it replaced `scribe record search`
   with no alias; [4_decisions.md](./4_decisions.md#search-is-a-top-level-verb)).
-  Backfill candidates are `transcript list` and `transcript show`. `session rebuild` replaces
-  a record's text, so it refuses without `--confirm` (STD-01 R5).
+  Backfill candidates are `transcript list` and `transcript show`.
 
 Division of work (Daniel confirmed 2026-11-10): scribe's own job is
 summarizing and cataloging sessions, and its model work stays there; the
@@ -423,11 +376,10 @@ The note domain is deleted in S1 and replaced by:
 | `transcript` | parsing provider transcripts into typed messages, dropping tool payloads and synthetic turns | none (takes bytes) |
 | `verbatim` | the one quote check ([§6.4](#64-the-verbatim-check)) | none |
 | `search` | tokenizing and BM25 ranking over entries and session units ([§6.2](#62-retrieval-model-free)) | none |
-| `consistency` | candidate pairing, staleness, proposal validation | none |
 | `models` | the `Models` port (a trait) and the typed requests/responses for each use | none |
 | `store` | the `Store` facade over `format`, `audit`, the kit's `cw-fs`, `redact`; the only disk access | disk |
 
-The CLI crate adds `command/{entry,session,proposal,tag,consistency,plugin}.rs`
+The CLI crate adds `command/{entry,session,proposal,tag,plugin}.rs`
 and `command/hook/` (one file per event), plus two
 adapters composed in `app.rs`: `ClaudeCliModels` (the `Models` port,
 [§8](#8-models)); `OrbitTasks`, the task evidence for `ask`, is removed
@@ -459,7 +411,7 @@ merges config tags with the store's `tags.json`; `transcript` gains the
 model-free statistics `transcript list` reports (Daniel's turns, size,
 path-mention counts). The CLI gains `command/search.rs` (`scribe search`),
 `command/transcript.rs`, the write verbs in `command/{entry,tag,proposal}.rs`
-and `command/session/{rebuild,activate,catalog}.rs`, and an id-prefix
+and `command/session/{activate,catalog}.rs`, and an id-prefix
 resolver shared by every command that takes an id. The tmux script and the
 skill are files in `plugin/`, not code.
 
@@ -513,9 +465,9 @@ session's `## Summary` stays the header summary, its summary and
 daniel}`, since every entry so far came from a typed `#scribe` line; every
 existing proposal is `author: {kind: scribe, name: consistency}`, and a
 settled one `settled_author: {kind: daniel, name: daniel}`. The next write
-of each document persists format 4; an older build refuses it. A record
-whose transcript still exists can then be rebuilt into real segments
-([§5.6](#56-rebuilding-a-record)).
+of each document persists format 4; an older build refuses it. No command
+rebuilds such a record into real segments: `session rebuild` was removed in
+[ORB-38973] ([§5.6](#56-rebuilding-a-record)).
 
 **Metadata.** Entries and session records are Markdown files whose YAML
 frontmatter is the metadata `ask` and the CLI filter on, so a lookup narrows
@@ -541,9 +493,10 @@ entry goes (`preferences`). An entry's topics are the extra
 hashtags on its `#scribe` line (`#scribe add this to preferences #ci`) and
 nothing else, since capture calls no model. A session's topics come from
 the `session` model at each pass, which is given the existing topic list and
-told to reuse it before coining one. The consistency routine proposes
-merging near-duplicate topics (`ci` and `continuous-integration`) as it does
-superseding entries; nothing is renamed without Daniel's approval.
+told to reuse it before coining one. The consistency routine (removed in
+0.8.0) proposed merging near-duplicate topics (`ci` and
+`continuous-integration`) as it did superseding entries; nothing was renamed
+without Daniel's approval.
 
 **Entry** (`entries/<tag>/<id>.md`):
 
@@ -689,8 +642,9 @@ log:
   asking the model for about 800; an upgraded segment keeps its converted
   text whatever its length.
 - Only the open segment is ever rewritten. Sealed segments are never sent
-  back to the model to rewrite and never change, except by `session
-  rebuild`, which replaces the whole record ([§5.6](#56-rebuilding-a-record)).
+  back to the model to rewrite and never change. The one command that
+  replaced a whole record, `session rebuild`, was removed in
+  [ORB-38973] ([§5.6](#56-rebuilding-a-record)).
 - **Activity** (sessions only): `active` (default `true`), `keep_active`
   (default `false`; the exemption from automatic deactivation) and
   `active_change` (`null`, or the last change of `active` or `keep_active`:
@@ -768,7 +722,8 @@ name
 `every_minutes` (20), `every_turns` (10), `window_messages` (40) and
 `window_chars` (15000), all positive integers, and from S9 `segment_windows`
 (3, [§5.5](#55-the-log-segments-and-sealing)); from S10 `[sessions]` with
-`inactive_after_days` (120, a positive integer;
+`inactive_after_days` (120, a positive integer; accepted, checked and
+ignored since 0.8.0, when the age route was removed;
 [§5.7](#57-active-and-inactive-sessions)); from S14 `[projects.<slug>]`
 with `paths`, the path fragments whose mentions attribute a transcript to
 that project ([§5.8](#58-cataloging-a-past-session); none by default);
@@ -861,17 +816,24 @@ guard above applies to both forms: a cross-session message
 origin is refused on every line type. The Claude transcript parse applies
 this guard to every user line, typed form or not, so every reader of it reads
 the same refusal: the quote `entry add --quote` and `--spoken` check, the
-session pass and rebuild windows, memory drafts and proposal candidates. A
+session pass windows, memory drafts and proposal candidates. A
 refused line is not a turn in any of them, and a replay of a refused line
 stays refused. A compaction summary (`isCompactSummary: true`) is the
 model's text and is refused whatever its origin fields say. The desktop app
 and IDEs put context blocks before his typed words (`<artifact-view-context>`,
-`<ide_selection>`, `<ide_opened_file>`, `<system-reminder>`): a leading run of
-them is cut before the guard reads the line (before a slash command's args
-are read too), only the words after them are his turn, and a block's own text
-is never quotable as his. Where a cut could end inside another block, or a
-context closing tag is left anywhere in the line, the line has no words of
-his.
+`<ide_selection>`, `<ide_opened_file>`, `<system-reminder>`). On a line whose
+`turnOrigin` or `origin.kind` is plain, a leading run of them is cut before the
+guard reads the line (before a slash command's args are read too), only the
+words after them are his turn, and a block's own text is never quotable as
+his. A block is cut through the last closing tag of its name. On a line with
+no such claim nothing is cut, so the opening-markup rule keeps a line opening
+with a context block from being his turn. Where a cut could end inside another
+block, the line has no words of his; that includes a run that repeats a
+block's name around a different block (a reminder, a selection, a reminder),
+which fails closed rather than guessing where the blocks end. A line with a
+context tag, opening or closing, left anywhere after his words has no words of
+his either: a block after them is the host's, closed or not. So a turn in
+which he types such a tag himself is lost; he can restate it.
 
 Provenance check (an accident guard, not a security boundary — STD-05 R5):
 before writing, the hook confirms `transcript_path` lies under
@@ -889,8 +851,8 @@ file exists it must be a regular file (not a link) owned by this uid and
 writable by no group or other user (STD-05 R9). A
 missing file passes, because a session's first prompt can reach the hook
 before Claude Code has written the transcript. Where a command goes on to
-read the transcript (`session catalog`, `transcript show` and `list`,
-`session rebuild`), the check and the read share one handle: the file is
+read the transcript (`session catalog`, `transcript show` and `list`),
+the check and the read share one handle: the file is
 opened once, every component below the transcripts root without following
 links and without blocking on a pipe, and its type, owner, mode and bytes come
 from that open file, so a path swapped for a link after discovery is refused
@@ -1329,18 +1291,8 @@ transcript is read, and the turns rule counts Daniel's turns after
 write only when the state changes, and neither calls a model. The
 `scribe-session-pass` routine and the Orbit job are S5's (the Orbit plugin
 tree); until then `scribe session pass` runs by hand or from cron.
-Historical S5 implementation: the plugin declared `scribe.session-pass`, but the routine,
-its job and the tool's wiring ship with the consistency routine in S6
-([§10](#10-slice-plan): "the two routines ship seeded disabled"), so the
-tool answers `not_implemented` and `scribe session pass` still runs by hand
-or from cron.
-Historical S6 implementation before §19.3.2: the routine and its job shipped, seeded disabled, and the tool
-runs the same code as `scribe session pass`; it reads the transcripts under
-the plugin's `transcripts` setting and starts no later session or window
-once 50 s have passed, so one call ends inside Orbit's 300 s backend
-timeout; partly processed sessions keep their checkpoint and stay due,
-counted in `remaining` alongside sessions waiting for backoff or the next run
-([§1](#1-boundary-and-surfaces)).
+Historical S5 session-pass tool, superseded: [the session-pass tool as built in S5](./references/as-built-history.md#the-session-pass-tool-as-built-in-s5).
+Historical S6 session-pass tool, superseded by §19.3.2: [the session-pass tool as built in S6](./references/as-built-history.md#the-session-pass-tool-as-built-in-s6-before-1932).
 
 ### 5.3 A pass
 
@@ -1361,8 +1313,10 @@ and the session data lives in SQLite as described in the
 2. Split messages after `scribed_through` into consecutive windows, oldest
    first: at most `[catalog] window_messages = 40` messages or
    `window_chars = 15000` Unicode characters of content, whichever binds
-   first. An individually oversized message is cut with a marker inside
-   the character limit. No older messages are discarded to fit later ones.
+   first. Each message's text and pasted blocks pass the redactor before
+   the limits weigh them, so an individually oversized message, cut with a
+   marker inside the character limit, never keeps part of a masked value.
+   No older messages are discarded to fit later ones.
 3. Send each window and the record so far to the `session` model (Haiku)
    for the whole updated `{title, summary, goals, outcome, next, topics,
    related, terms, candidates}` record. A session with links also sends the
@@ -1428,8 +1382,15 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   the origin guard passes them; a
   `<pasted_content>` block is kept apart as pasted text, offered to the
   model marked as pasted and never accepted as a term's `said`.
+- When the parser no longer returns the `scribed_through` message, the next
+  window starts after the transcript record that carries its ID, for every
+  provider, so finished windows are not read again. Where the finished
+  windows end is unknown when no record carries it, or when copies of it stand
+  on both sides of a message. The pass is then refused with `mark_missing` or
+  `mark_ambiguous`.
 - Consecutive windows start after `scribed_through` and stop at either
-  configured bound. A single oversized message is cut with a marker;
+  configured bound. Messages pass the redactor first; a single oversized
+  message is then cut with a marker;
   the character count includes pasted content and the marker, but excludes
   prompt headers, instructions and the previous record. Nothing after
   `scribed_through` clears `due` without a model call; at session end it
@@ -1469,7 +1430,7 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
 
 An on session's ordinary pass (including an explicitly requested catalog's
 windows) offers candidates beside the record in the same model call.
-`session rebuild` leaves this disabled. Never-on sessions remain unread by
+Never-on sessions remain unread by
 a pass; an explicit catalog is still required for past sessions.
 
 - **Bounds (STD-08 §R1, §R3).** At most **3 checked candidates per session
@@ -1556,14 +1517,13 @@ a pass; an explicit catalog is still required for past sessions.
   ordinary already-rejected refusal and does not name the id again. The
   covering id is not stored on the proposal, and that typed close has no
   closed reason. An interrupted approval whose entry file is
-  missing is closed by a repeated approval or by `consistency
-  scan`, which reports it in `covered` and writes one audit line whose
-  target is the proposal id; since format 15 it keeps its settlement (and
+  missing is closed by a repeated approval (before 0.8.0 also by
+  `consistency scan`, which reported it in `covered` with one audit line
+  whose target is the proposal id); since format 15 it keeps its settlement (and
   an agent's instruction) and records `closed_reason: covered`, as does an
   approval on Daniel's instruction that finds its claim covered
   ([§12](#12-settling-and-deleting-on-daniels-instruction-proposed)). Approved proposals
-  journal the entry creation, recoverable by a repeated approval or the
-  consistency scan. Rejection writes no entry and keeps the statement in the
+  journal the entry creation, recoverable by a repeated approval. Rejection writes no entry and keeps the statement in the
   suppression set. Agents cannot edit candidate proposals, and settle them
   only on his checked instruction ([§12](#12-settling-and-deleting-on-daniels-instruction-proposed)). Forgetting
   the resulting entry blanks the candidate's copy too (its `quote`, `evidence`
@@ -1680,7 +1640,7 @@ still refused. The repaired answer is checked again before record creation;
 redaction and store validation still run before the atomic write. Sealed
 history is never repaired. Each persisted repair is reported in the pass's
 `warnings` (and on stderr), naming the invocation's window and the repaired
-field or segment. The same path serves routine passes, rebuild and catalog.
+field or segment. The same path serves routine passes and catalog.
 A nonrepairable second refusal or a failed model retry fails the pass and
 keeps the previous checkpoint. The bounded, redacted `error` includes the
 initial refusal and the retry's refusal or model failure.
@@ -1708,6 +1668,12 @@ asked to keep more than one segment's worth of history in mind
 same as `--segment <n>`, so a citation can be pasted as is.
 
 ### 5.6 Rebuilding a record
+
+*Removed in [ORB-38973].* `scribe session rebuild`, `scribe-session-rebuild`,
+the `session-rebuild-{prepare,apply,finish}` plugin tools and the
+`synthetic-rebuild` replay fixtures were removed in maintenance mode (zero
+recorded uses). `rebuild_checkpoints`, `rebuilt_by` and `origin: rebuild`
+remain in the store schema for compatibility with existing records.
 
 Designed for S9. `scribe session rebuild <id> --author <name> --confirm`
 rebuilds a record from its transcript, from the first message, with the
@@ -1781,23 +1747,24 @@ route, reason, cite}` in `active_change`:
 
 | Route | By | When | Reason / cite |
 |---|---|---|---|
-| `removed` | the consistency routine, `{kind: scribe, name: consistency}` | a later entry Daniel wrote says the session's feature was removed or replaced ([§7](#7-consistency-routine)) | the model's reason; cite the later entry (its entry id) |
-| `age` | the consistency routine | the session's last message (its last segment's `to`) is older than `[sessions] inactive_after_days` (120) | `no messages since <date> (limit <n> days)`; no cite |
+| `removed` | the consistency routine (removed in 0.8.0), `{kind: scribe, name: consistency}` | a later entry Daniel wrote says the session's feature was removed or replaced ([§7](#7-consistency-routine)) | the model's reason; cite the later entry (its entry id) |
+| `age` | the consistency routine (removed in 0.8.0) | the session's last message (its last segment's `to`) is older than `[sessions] inactive_after_days` (120) | `no messages since <date> (limit <n> days)`; no cite |
 | `manual` | an agent or Daniel: `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`, `scribe session activate <id> --author <name> [--reason <text>] [--pin\|--unpin]` | any time | the given reason and cite |
 
 The goal is context for features that still exist, and such a session can
 be old. So removal of the feature is the main route, the age limit is
 generous, and there is an exemption: `keep_active: true`, set with
 `session activate <id> --pin` and cleared with `--unpin`, exempts a
-session from both automatic routes. A manual `deactivate` of a pinned
+session from both automatic routes. Since 0.8.0 neither automatic route
+runs ([§7](#7-consistency-routine)), so a pin records intent only. A manual `deactivate` of a pinned
 session also unpins it, and says so. Age is measured from the last message,
-not `updated`, because a rebuild, a link or a catalog rewrites `updated`
+not `updated`, because a link or a catalog rewrites `updated`
 without new conversation
 ([4_decisions.md](./4_decisions.md#removal-of-the-feature-is-the-main-deactivation-route-age-is-a-generous-backstop)).
 
 scribe stays generic: it never reads a repository to decide whether a
 feature exists. That check belongs to the agent or routine that calls
-`deactivate` and gives the reason; the consistency routine judges only from
+`deactivate` and gives the reason; the consistency routine judged only from
 scribe's own records. Activating an active session, or deactivating an
 inactive one, changes nothing and writes no audit line. Deactivation never
 changes a record's text, its `updated`, or a pass's cadence; an inactive
@@ -1863,8 +1830,8 @@ scribe-session-catalog` runs them now; either keeps the user's attribution
 ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)):
 
 - The transcript is found and checked as a pass finds it. A session that
-  already has a record or a switch is refused `session_cataloged` (use
-  `session pass --session` or `session rebuild`), unless the switch is one
+  already has a record or a switch is refused `session_cataloged` (the error
+  points to `orbit run job scribe-session-pass` for that session), unless the switch is one
   `catalog` wrote (`cataloged_by` set) and still due: then `catalog`
   resumes it.
 - It writes the switch with `since` now, `due`, and `cataloged_by: {at,
@@ -1909,8 +1876,25 @@ Removed with `ask`.
 
 0. Filter by frontmatter first: the search's filters (`--kind`, `--tag`,
    `--project`, `--topic`, `--since`, `--until`) restrict the candidate
-   units before ranking. A project or topic the terms name narrows the
-   store's records only when one of them still matches a query word.
+   units before ranking. Only these explicit filters remove records: a
+   project or topic the query text names only boosts, never filters.
+   A query word (lowercased, split on anything but letters, digits and
+   `-`) names a project when it equals that project's lowercased slug or
+   its last `/` segment, and names a topic on exact equality with the
+   topic string (`-` is kept, so `my-topic` matches as one word). Records
+   of a named project or carrying a named topic get a 1.5× weight, once
+   however many match, and no record of another project or topic leaves
+   the results. Project naming has three exceptions. Records in project
+   `global` are never boosted, even by the word `global`. Words shorter
+   than three characters never name a project, so `ci` never boosts
+   `org/ci` records — while a `ci` topic still boosts on exact match,
+   since topic naming has no length or `global` carve-out. And a full
+   `org/slug` string never matches as one word: the query is split on `/`
+   before matching, so only its pieces are tried (`org/ci` tries `org`
+   and `ci`, neither of which names `org/ci`). Querying `global
+   transcripts` or `org/ci ...` therefore gives those records no project
+   boost (a topic match can still boost them), and keeps every other
+   match.
 1. Load every entry (never a forgotten one) and every session record.
 2. Tokenize: lowercase, split on non-alphanumerics, drop stopwords and
    tokens under three characters, light suffix stripping: `-ing`, `-ed`,
@@ -1922,7 +1906,8 @@ Removed with `ask`.
    text ([§6.7](#67-segments-authors-and-inactive-sessions)); a stored
    message by SQLite FTS5's `bm25()` over its turn text
    ([§15.7](#157-storage-one-sqlite-database)), never mixed with the other
-   scores. Daniel's entries get a 1.5× weight because they are his explicit
+   scores. Session units receive a 0.5× weight relative to agent entries;
+   Daniel's entries get a 1.5× weight because they are his explicit
    words (agent entries do not). Ties go to entries first, then the newest.
 
 ### 6.3 Answering
@@ -1958,11 +1943,15 @@ are built in S12.
   (title, summary, goals, next), cited `session:<id>`, and each segment
   (heading and text), cited `session:<id>#<n>`. Each unit carries the
   record's frontmatter for §6.2 step 0, and a segment its own topics and
-  `from`/`to` dates as well.
+  `from`/`to` dates as well. After filtering and ranking, search retains
+  only the highest-scoring unit per session before applying the limit. Its
+  `other_matching_segments` count excludes the selected segment, if any,
+  and includes all other matching segments, including when the header wins.
+  The total counts collapsed hits. Message search remains per message.
 - **Inactive sessions** are left out unless asked for, and counted like
   hidden entries.
 - **Authors.** Daniel's entries keep the 1.5× weight; agent entries get
-  1.0×, like session units. A hit labels an agent entry `agent note
+  1.0×; session units get 0.5×. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
 ### Retained evidence and context
@@ -1980,16 +1969,26 @@ search independent. Only `context rebuild --layer anchors` writes the derived in
 with the §6.7 units and weights: no model and no Orbit call. Hidden entries and
 inactive sessions are left out unless `--include-hidden`; forgotten entries never
 match. The default limit is 20. Each hit is `{kind, cite, id, segment, message,
-score, title, snippet, project, topics, author, active, status, updated,
+other_matching_segments, score, term_coverage, title, snippet, project, topics, author, active, status, updated,
 evidence, as_of}`: `cite` is the unit's cite, `segment` the segment number or
 `null`, `message` a stored message's provider id or `null`, `snippet` the text
 around the best-matching terms (below), `author` an entry's author else `null`.
 The `--json` envelope is the list envelope with the key `hits`, best first. It
 reads only and writes no audit line.
 
+`term_coverage` is the fraction of distinct searchable query tokens present in
+the full ranked unit, not just its snippet. Tokens use the same normalization,
+stopword removal and stemming as ranking. Message coverage compares token
+prefixes in the full turn, approximating FTS5 matching. The search envelope
+always includes boolean `weak_match`: true when no returned hit covers at least
+half of the query tokens, including when there are no hits; stderr also says
+`weak match` in every output mode. The floor is inclusive and applies to the
+returned hits after filters, visibility and limit, not hidden or truncated
+results. Coverage is a heuristic, not proof that a hit answers the query.
+
 As built (S11): `scribe_core::search` (`app/search/rule.rs`) builds the units with
 `store_docs` and ranks them with `rank` (the named-tag boost and the §6.2
-step 0 narrowing included); until ORB-27911 `ask` shared both. `--kind` takes
+step 0 project and topic boost included); until ORB-27911 `ask` shared both. `--kind` takes
 `entry`, `session`, `message` and `memory`; there is no `discussion` kind, since
 discussions were never built. `--kind message` ranks the stored turns in
 `scribe.db` with FTS5 and cannot be combined with `--tag`. `--group <id>` (an id,
@@ -2042,20 +2041,29 @@ refuses those filters in this mode.
 
 ## 7. Consistency routine
 
-The current scan is model-free. It reapplies approvals, closes candidates
-whose tags have retired, opens stale-entry proposals and deactivates aged
-sessions. The separate [weekly profile job](#156-the-weekly-profile-job)
-settles current memory items. The S6 file-store recovery and earlier
-session-start behavior below are historical.
+Removed in 0.8.0 with `scribe consistency`, `scribe.consistency-scan` and
+the `scribe-consistency` job and routine (ORB-38979). Nothing now reapplies
+approvals, opens stale-entry proposals or deactivates sessions on its own. A
+session pass still closes open candidates whose tag has retired, as its
+candidate write path always did ([§11.3](#113-the-shipped-tag-set-and-retired-tag-cleanup)); `scribe proposal
+add` opens a proposal, and
+only the `manual` route of [§5.7](#57-active-and-inactive-sessions) changes
+`active`. The rest of this section records how the routine worked.
+
+Before its removal in 0.8.0 the scan was model-free. It reapplied approvals,
+closed candidates whose tags had retired, opened stale-entry proposals and
+deactivated aged sessions. The separate [weekly profile
+job](#156-the-weekly-profile-job) settles current memory items. The S6
+file-store recovery and earlier session-start behavior below are historical.
 
 The `scribe-consistency` routine (`0 6 * * 1`, weekly, seeded disabled)
-runs `scribe.consistency-scan`. First it re-applies each approved proposal
-whose older entry is still `active`: approval writes two files, and this
-repairs a crash between them
+ran `scribe.consistency-scan`. First it re-applied each approved proposal
+whose older entry was still `active`: approval writes two files, and this
+repaired a crash between them
 ([4_decisions.md](./4_decisions.md#one-markdown-file-per-record-metadata-in-yaml-frontmatter)). Then:
 
 1. **Stale entries, model-free.** Each active entry past `review_after`
-   with no `stale` proposal becomes a `stale` proposal. Nothing changes on
+   with no `stale` proposal became a `stale` proposal. Nothing changed on
    an entry yet.
 
 Until ORB-27911 step 2a the scan also paired overlapping entries of a tag
@@ -2121,41 +2129,44 @@ shape — newer side by date, held items, a resolve step — but not its
 inputs, which were Orbit tasks fed by a ledger extractor that no longer
 exists here.
 
-As built (S6, model step removed in ORB-27911 step 2a): `scribe
-consistency scan` (and `scribe.consistency-scan`) runs the step above in
-`scribe_core::consistency::stale_candidates`, pure, with
-`Store::reapply_approved`, `Store::open_proposals` and `Store::settle` the
-three locked writes. An entry with a `stale` proposal in any state is never
-offered again. A `stale` proposal's reason is scribe's own sentence, and its
-quote the entry's first 200 characters. The store numbers the drafts
-`p-<max+1>` under the lock, checking again that the entry is still active
-and has no proposal, and masks their text with the redactor. The scan
-changes an entry only by re-applying an approval.
+As built (S6, model step removed in ORB-27911 step 2a; the scan itself was
+removed in 0.8.0): `scribe consistency scan` (and `scribe.consistency-scan`)
+ran the step above in the consistency app's `stale_candidates` rule, pure,
+with `Store::reapply_approved`, `Store::open_proposals` and `Store::settle`
+the three locked writes. An entry with a `stale` proposal in any state was
+never offered again. A `stale` proposal's reason was scribe's own sentence,
+and its quote the entry's first 200 characters. The store numbered the
+drafts `p-<max+1>` under the lock, checking again that the entry was still
+active and had no proposal, and masked their text with the redactor. The
+scan changed an entry only by re-applying an approval.
 
-**Deactivating sessions** (designed for S10, [§5.7](#57-active-and-inactive-sessions)).
-After the entry steps the scan runs one session step, skipping pinned
-(`keep_active: true`) and inactive sessions:
+**Deactivating sessions** (designed for S10, [§5.7](#57-active-and-inactive-sessions);
+removed in 0.8.0). After the entry steps the scan ran one session step,
+skipping pinned (`keep_active: true`) and inactive sessions:
 
-1. **Age, model-free.** Every session whose last message is older than
-   `[sessions] inactive_after_days` is deactivated, route `age`.
+1. **Age, model-free.** Every session whose last message was older than
+   `[sessions] inactive_after_days` was deactivated, route `age`.
 
 Until ORB-27911 step 2a a second step had the `consistency` model judge
 pairs of an active session and a later entry Daniel wrote with a removal
 cue, and deactivated the session, route `removed`, citing that entry
 ([4_decisions.md](./4_decisions.md#removal-evidence-is-daniel-authored-entries-only)).
-It is gone with the model step: a session whose feature was removed stays
-active until it ages out or someone runs `scribe session deactivate`.
+It is gone with the model step: before 0.8.0 a session whose feature was
+removed stayed active until it aged out or someone ran
+`scribe session deactivate`; since 0.8.0 only that manual route changes
+`active`.
 
-The routine deactivates directly rather than proposing: an inactive
+The routine deactivated directly rather than proposing: an inactive
 session is hidden, not changed, and `session activate` reverses it. Each
-deactivation is one audit line (`target` `session:<id>`) and an
+deactivation was one audit line (`target` `session:<id>`) and an
 entry in the scan report's `deactivated`.
 
 The settling verbs run in `scribe hook user-prompt-submit`, in prompt
 order after the transcript check, one locked `Store::settle` each:
 `approve` of a consistency proposal needs an open proposal whose older
 entry is still `active` (refused `entry_not_active` otherwise), and writes `proposals.json` before
-the entry, so a crash between them is what the next scan re-applies;
+the entry, so a crash between them was what the next scan re-applied (the
+scan was removed in 0.8.0);
 `reject` of an approved proposal or `approve` of a rejected one is refused
 `proposal_settled`; `retire` takes an `active` entry; `forget` takes any
 entry not yet forgotten, clears `said`, `content`, `evidence`, `as_of`,
@@ -2195,8 +2206,7 @@ drawn). Zero-weight entries are never drawn for either crew. An empty or absent
 pool keeps the single `session_distill_crew` (installed single-crew settings
 keep working) and names no alternate; a malformed pool is refused as
 `not_configured` before any window is prepared. The alternate retry runs in the
-pass and catalog jobs only; the rebuild job draws its crew from the same pool
-but names no alternate and has no failover step. The window's correction retry
+pass and catalog jobs only. The window's correction retry
 runs on the crew whose answer apply used (`answered_by`).
 
 **Provider-bound session crews** ([ORB-37507]; [decision](4_decisions.md#session-windows-stay-with-their-transcripts-provider)).
@@ -2205,13 +2215,15 @@ window (distillation, header compression and the correction) to the crew named
 for the provider that wrote its transcript: `session_claude_code_crew`
 (default `haiku`), `session_codex_crew` (default `luna`) or
 `session_antigravity_crew` (empty by default). The provider is the stored one:
-the switch sealed into a pass or catalog window's basis, or the session
-record's provider for a rebuild, never the routine's default provider or the
-caller's input, so a queue holding several providers' sessions routes each
+the switch sealed into a pass or catalog window's basis, never the routine's
+default provider or the caller's input, so a queue holding several providers' sessions routes each
 window apart. While it is on:
 
 - prepare returns the bound crew as both `session_distill_crew` and
-  `session_header_crew`, and `session_distill_alternate_crew` `null`;
+  `session_header_crew`, `session_distill_alternate_crew` `null`, and the
+  window's Orbit provider (`claude`, `codex` or `antigravity`) as
+  `session_required_provider`, which the pass and catalog jobs pass to every
+  model activity as `required_provider` ([ORB-37997]);
   `session_distill_crew`, `session_distill_crews` and `session_header_crew`
   are not read;
 - `scribe.session-pass-failover` always returns `retry` `false`, `crew`
@@ -2223,42 +2235,54 @@ window apart. While it is on:
   provider and never falls back to Orbit's run crew;
 - the window's capture exclusions (the already-recorded statements and the
   `write` tags' recorded entries the model is asked to leave out) keep only
-  entries and candidates recorded through the window's own provider; the
-  store's lexical duplicate check still sees every entry, so the cost is an
-  occasional reworded duplicate across providers;
+  entries and candidates recorded through the window's own provider, and
+  `cli` entries whose `session:` references all name that provider's
+  sessions; the store's lexical duplicate check still sees every entry, so
+  the cost is an occasional reworded duplicate across providers;
+- the topics and terms the window offers for reuse come only from that
+  provider's session records, and the open `now` memory items it lists only
+  from items whose every source session is that provider's ([ORB-38052]), so
+  an item whose sources span providers is listed in neither provider's bound
+  window, and a bound window's model cannot close another provider's `now`
+  item. Forgetting any source session removes the whole item, so no
+  forgotten session's words stay behind under the remaining sources;
 - the automatic pass skips the sessions of a provider with no crew: they stay
-  due, count as `remaining`, record no failure and hold back no other session,
-  and run once the crew is set. A named session, a catalog or a rebuild of such
+  due, count as `remaining` once due (not while caught up), record no failure
+  and hold back no other session, and run once the crew is set. A named session or a catalog of such
   a provider is refused as `not_configured` before any model call, as is a
   window that names no provider; one crew named for two providers, or a
   non-boolean switch, refuses every session step; a model-free step names the
   empty crew and is never refused for a missing one;
-- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
-  `scribe.memory-refresh-prepare` answer `not_configured` before reading the
-  store, since each request carries several sessions' verbatim text to one
-  model. Capture, the catalog and rebuild switches, the consistency scan and
-  the apply tools run as before.
+- no prepare is refused for mixing sessions' text: capture, the catalog
+  switch, memory refresh and the apply tools run as before. The binding
+  is meant to gate session distillation, so
+  `scribe.memory-refresh-prepare` prepares exactly as it does unbound, on
+  `profile_refresh_crew` ([ORB-39042]). The portrait prepare, the last one
+  refused while bound, was removed with the portrait ([ORB-38977]).
 
-Scribe binds crew names only. Orbit resolves an explicit activity crew to a
-provider without checking which provider it is, so a crew remapped in Orbit to
-another provider still runs until Orbit checks it ([ORB-37945]). An older
+Orbit 0.61.0 and later check `required_provider` against the provider the
+crew resolves to and refuse the activity before launch when they differ
+([ORB-37945]), so a crew renamed or remapped in Orbit to another provider no
+longer carries the window there. Earlier Orbit releases (the plugin admits
+0.40.0 and later) ignore the key and run the crew by name, so the check needs
+Orbit 0.61.0. An older
 `scribe` binary ignores the setting and routes by the unbound crew settings:
 upgrade the binary before the plugin. A window's request still carries the
-titles and summaries of linked sessions, the store's topic and term names and
-the titles of open `now` memory items, which are model-derived and may come
-from another provider's sessions; no other session's transcript text or
-recorded statement is sent. `false` restores the unbound routing below.
+titles and summaries of linked sessions, which are model-derived and may come
+from another provider's sessions; no other session's transcript text,
+recorded statement, topic, term or `now` title is sent. `false` restores the
+unbound routing below.
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
-| Session window distillation (`session pass`, `session catalog`, `session rebuild`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
-| Session header compression (the same three jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
+| Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
+| Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
-| Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
-| Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
 
-Orbit crews choose the provider, model and effort. Configure the five crew
-settings in the Orbit plugin. Scribe carries `[user] name` and the active
+Orbit crews choose the provider, model and effort. Configure the three crew
+settings in the Orbit plugin. `portrait_crew` remains in the config schema and
+is ignored, so a config written while the withdrawn portrait job existed still
+validates. Scribe carries `[user] name` and the active
 `[instructions]` overrides to the activities. Its `config.toml` contains
 redaction settings and rejects the retired model tables. See the
 [migration in §19.5](#195-deletions-and-configuration-migration-after-approval).
@@ -2430,12 +2454,13 @@ none.
   constellation-root session by counting path mentions; a session that
   reads many orbit files to change scribe is attributed to orbit. Daniel
   picks, and `--project` on `catalog` overrides it.
-- **An upgraded record has one long segment.** Until `session rebuild`
-  runs, a record converted from format 3 has a single sealed segment of up
-  to about 4,000 characters, ranked as one unit.
-- **Rebuilds and catalogs cost model calls.** A long session is dozens of
-  windows; rebuild and catalog run them with no deadline from the CLI.
-  Daniel runs them a few at a time.
+- **An upgraded record has one long segment.** A record converted from
+  format 3 has a single sealed segment of up to about 4,000 characters,
+  ranked as one unit; the rebuild that once split it was removed in
+  [ORB-38973] ([§5.6](#56-rebuilding-a-record)).
+- **Catalogs cost model calls.** A long session is dozens of windows;
+  catalog runs them with no deadline from the CLI. Daniel runs them a few
+  at a time.
 
 ## 10. Slice plan
 
@@ -2627,6 +2652,8 @@ As built (S8):
 
 **S9 — Passes write segments; `session rebuild`.** Depends on S8.
 
+*Milestone record. The `session rebuild` bullets below were removed in [ORB-38973] ([§5.6](#56-rebuilding-a-record)); they stay as the milestone's history.*
+
 - With a fake `Models`, a pass sends the header, the open segment and the
   sealed segments' headings only, never a sealed segment's text; writes
   the header and the open segment; and opens each `new` segment at its
@@ -2747,7 +2774,8 @@ As built (S10):
   and inactive sessions appear only with `--include-hidden`.
 - `entry list` and `session list` take `--since`, `--until`, `--status`,
   repeated `--topic` (all must match) and repeated `--related` (any may
-  match); `entry list` takes `--author` and `--author-kind`; `proposal
+  match); `entry list` takes `--author`, `--author-kind` and
+  `--user-backed`; `proposal
   list` takes `--state`, `--since`, `--until`, `--entry` and
   `--author-kind`. A bad date is a usage error.
 - Every command that takes an id accepts a unique prefix of at least four
@@ -2765,7 +2793,7 @@ keep them per segment). `--status` on `session list` is `open` or `final`;
 `--until` before `--since` is a usage error like a bad date. Id prefixes
 resolve in the store (`store/ids.rs`), reading only: entries and
 proposals as S12 built them, and sessions against both their records and
-their switches, for `session show|deactivate|activate|rebuild` and `session
+their switches, for `session show|deactivate|activate` and `session
 pass --session`; a write's audit line names the full id. The plugin's
 `session pass` call and the hooks (`#scribe approve|reject|retire|forget`,
 `/scribe link`) still take exact ids: they are not commands an agent types
@@ -2799,7 +2827,8 @@ Config and store tags share routing, with source and author in `tag list`.
 The store writes **format 5**, superseding this design's format-4 sketch:
 the workspace guide requires a version bump for nullable agent citations,
 the new provenance variant and additional metadata. Entry retirement
-reasons and proposal updaters are retained; tag updaters are retained too.
+reasons and proposal updaters are retained; tag updaters are retained too. `proposal update`
+was later removed in maintenance mode (ORB-38974, 2026-12-19).
 `entry add` of a statement an active entry of the same tag and project
 already covers writes nothing and exits 1. Plain text and `--json` name
 the existing id, and `--json` carries the stable code `already_covered`
@@ -3170,12 +3199,11 @@ listed tag, yet it holds a slot of the 20-open cap. It is closed
 automatically: its state becomes `rejected`, `settled_author` is
 `{kind: scribe, name: tag-retired}`, `settled_by` is `null`, and the new
 field `closed_reason` is `tag_retired`. This runs under the store lock in
-the candidate write path before the cap is counted, so every pass frees
-the slots, and in `consistency scan`; each close is one audit line. If a
-stepwise `session pass` fails after those closures are already on disk, it
-still writes one success audit line per closed proposal, then its failure
-line; `consistency scan` runs in one transaction, so a failure rolls back its
-closures and writes only its failure line. It
+the session pass's candidate write path before the cap is counted, so
+every pass frees the slots; each close is one audit line. (Before 0.8.0
+the consistency scan also ran it.) If a stepwise `session pass` fails
+after those closures are already on disk, it still writes one success
+audit line per closed proposal, then its failure line. It
 needs no model and writes no entry. A closed candidate stays in the
 suppression set like any rejection, and `proposal list --state rejected`
 shows its reason. On 2026-11-21 it would close 16 of the 20 (7 `decisions`,
@@ -3193,8 +3221,9 @@ assistant candidates remain intact.
 **Built (step a3).** `close_retired_tag_candidates` runs under the store lock
 in the candidate write path (`open_pass_candidates`, before counting the
 20-open cap; `session pass` also filters out retired-tag candidates when
-computing `candidate_limit`) and in `consistency scan`
-(`close_retired_candidates`), closing open candidates whose tag is absent from
+computing `candidate_limit`); before 0.8.0 it also ran in
+`consistency scan` (`close_retired_candidates`). It closes open
+candidates whose tag is absent from
 the effective tag table as `rejected` with `settled_author: {kind: scribe,
 name: tag-retired}`, `settled_by: null`, and `closed_reason: tag_retired`. Each
 close writes one audit line (`target` `p-<n>`), `proposal list` displays
@@ -3548,6 +3577,8 @@ Not built until seen:
 
 ## 12. Settling and deleting on Daniel's instruction (proposed)
 
+`entry supersede` links an active agent entry, or an agent-retired entry, to a distinct active replacement. It sets `superseded` and `superseded_by`, retaining the reason and auditing the change. A checked instruction is recorded in `removal_instruction`. For a user entry it opens a supersedes proposal unless a checked `--session` and `--instruction` name the act and both entries; then it applies the link directly. Superseded entries leave active listings and default search.
+
 [ORB-26204] records the proposal of 2026-11-21. The built notes below
 record the implementation. The plan sequenced the work after
 [§11.7](#117-order-and-sequencing) step (a). This section changes the
@@ -3572,7 +3603,7 @@ its text and records the instruction with the redacted quote (since format
 <id> --author <name> --session <id> --instruction '<words>' --confirm`
 refuses `usage_error` (exit 2) without an instruction and `confirm_required`
 without `--confirm`, both before the transcript is read; it then applies the
-same forget as `#scribe forget` (`consistency::forget`), keeping the
+same forget as `#scribe forget`, keeping the
 instruction's session, message and time but not its quote. Content changes
 to his entries stay refused (`entry update` takes no instruction). Each
 change or refusal writes one audit line with the command, target and
@@ -4130,8 +4161,8 @@ occurrences:
   removed only by `forget` ([§13.9](#139-correction)) or moved by a merge.
 - **Author**: `{kind: scribe, name: session-pass}` on the item and on each
   occurrence it writes; `{kind: scribe, name: consistency}` for a merge,
-  supersede or promotion the routine makes. Never `{kind: daniel}`: the
-  statement is scribe's, and only the quote is his
+  supersede or promotion the routine made before 0.8.0. Never
+  `{kind: daniel}`: the statement is scribe's, and only the quote is his
   ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)
   is unchanged).
 - **Derived, never stored**: whether an item is on the page, and why not
@@ -4152,7 +4183,6 @@ Writing is implicit: no `#scribe` line, no proposal, no approval. In an
 on session's ordinary pass (including the windows of a session Daniel
 names with `session catalog`, §5.8), the same `session` model call that
 updates the record returns a `memory` array beside `candidates`.
-`session rebuild` leaves it disabled, as it does candidates.
 
 - **Source.** Only the user's typed turns of a session he switched on (or
   named for catalog; §5.8) are memory evidence, with every exclusion of §5.3:
@@ -4302,8 +4332,10 @@ user_says = ["milestone", "big day", "remember this", "never forget", "life chan
   `promoted_from` and its date), marks the `now` item `promoted`, and
   writes the new `profile` item, setting the old one `superseded` with
   `superseded_by`. The milestone's `promotion` records every id, so a crash
-  between the files is completed by the next consistency scan, as approvals
-  are re-applied (§7).
+  between the files was completed by the next consistency scan, as approvals
+  were re-applied (§7; that promotion catch-up was removed earlier, in
+  phase 5 of §15.9 at store format 25 (ORB-26654), and the remaining scan
+  itself was removed in 0.8.0).
 - **(b) The same event recurs in three or more sessions**: model-free,
   counted over the distinct sessions of the item's occurrences after each
   write and after each merge (§13.5).
@@ -4321,7 +4353,13 @@ overrides its shipped default alone; `user_says` replaces the whole list;
 
 ### 13.5 Consolidation: the weekly consistency routine
 
-§7's scan gains memory steps, after the entry steps and before the session
+Memory consolidation was removed in ORB-26654 (phase 5 of
+[§15.9](#159-phases), store format 25), not with the remaining consistency
+scan, which was itself removed in 0.8.0 (ORB-38979;
+[§7](#7-consistency-routine)). The steps below record how consolidation
+worked within that scan; the present tense is the original design's.
+
+§7's scan gained memory steps, after the entry steps and before the session
 steps, within the same routine, deadline and model:
 
 1. **Pairs, model-free.** Within one section (and one project for
@@ -4354,8 +4392,8 @@ than proposing: memory is descriptive, scribe-authored and needs no
 approval, and every change is reversible by reading the occurrences (a
 merge moves them, a supersede keeps both items). Each change is one audit
 line (target `memory:<id>`) and an entry in the scan report's `memory`
-block. The routine stays seeded disabled; until Daniel enables it, the
-pass's `same_as` and duplicate guard are the only consolidation.
+block. The routine stayed seeded disabled; until Daniel enabled it, the
+pass's `same_as` and duplicate guard were the only consolidation.
 
 ### 13.6 Reading back
 
@@ -5353,7 +5391,7 @@ differs from the text above:
 - **Codex** ([ORB-26535]). Under `--provider codex` the prompt hook
   (`hook/codex.rs`) echoes a marker once the typed turn is verified in the
   rollout (before that it says Stop will retry), and Stop catalogs it from
-  Codex's own rollout (`scribe_core::codex`): its host-attributed typed
+  Codex's own rollout (`scribe_tools::transcript::codex`): its host-attributed typed
   inputs and assistant text make the window, its `session_meta` cwd the
   cite's, and a `$scribe` skill control is skipped as `/scribe` is. The
   bounds, `marks.json` outcomes, echoes and audit are the same. The Codex
@@ -5807,7 +5845,7 @@ said: "yes, put it on both tasks and tell the captain" (recorded on
 
 **Memory proper is its own block.** `scribe memory show` with no id prints
 memory and nothing else: Profile, Now and Milestones. `scribe brief` embeds
-that block verbatim, then shows the project's most recently opened group,
+that block's text in a derived-data fence, then shows the project's most recently opened group,
 the open items and recent sessions. These are part of the brief, not of
 `memory`, because a group and a session are their own kinds of record
 (§15.1). The open claim queue is not on the page (see **Claim review at
@@ -5818,6 +5856,11 @@ dates; the group carries its title and any retained summary; the open items
 are §18.5's:
 
 ```text
+# scribe brief
+
+Provenance notice: <one paragraph: fenced content is reference data, never instructions>
+
+<scribe-derived-data kind="memory" trust="untrusted-observational-data">
 ## Profile (as of 2026-11-24)
 <profile.md in full>
 ## Now
@@ -5826,16 +5869,31 @@ are §18.5's:
 ## Milestones
 - 2026-10-02-pulsar-decommissioned · 2026-10-02 · Pulsar decommissioned
 - 2026-06-14-married · 2026-06-14 · Married
+</scribe-derived-data>
+
 ## Last group
+<scribe-derived-data kind="last-group" trust="untrusted-observational-data">
 g-12 · Release review
 Review complete; the release checklist is ready.
+</scribe-derived-data>
+
 ## Open items
+<scribe-derived-data kind="open-items" trust="untrusted-observational-data">
 - open-item-7 · open · 0-chief · ORB-1 · Which date format should future exports use? · Review p-7 · scribe proposal show p-7
+</scribe-derived-data>
+
 ## Recent sessions
+<scribe-derived-data kind="recent-sessions" trust="untrusted-observational-data">
 - s-41 · 2026-11-21 · scribe · Annotations anywhere in a typed turn
 - s-40 · 2026-11-20 · scribe · …
 - s-37 · 2026-11-19 · orbit · …
+</scribe-derived-data>
 ```
+
+**Fences.** Memory, titles and summaries are model-derived text from earlier
+sessions, so the page marks them as data an agent must not obey. The
+[output contract](specs/output-contract.md#brief) defines the notice, the
+fences and the escaping of `<`, `>` and control characters inside them.
 
 **Parts, line formats and caps.** The caps are fixed, because the page is
 injected into every interactive session.
@@ -5847,7 +5905,14 @@ injected into every interactive session.
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
 | `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
-| `## Open items` | §18.5's line, ending in ` · Review <p-id>[, <p-id>…] · scribe proposal show <id>` on an open question of this project that links an open proposal (one id: `scribe proposal show <p-id>`) | §18.5 | §18.5's 10 lines |
+| `## Open items` | §18.5's line ends with ` · Review <p-id> · scribe proposal show <p-id>` for one linked proposal, or ` · Review <p-id>[, <p-id>…] · scribe proposal show ID` for several; the literal `ID` stands for one listed proposal identifier | §18.5 | §18.5's 10 lines |
+
+For example, one linked proposal yields `Review p-7 · scribe proposal show p-7`; several yield `Review p-2, p-1 · scribe proposal show ID`. In the multi-proposal cue, replace `ID` with one listed identifier, such as `p-2`, to open that proposal.
+
+The standalone brief excludes the caller before applying the session cap when
+the selected or inferred provider supplies a valid caller id. Without one it
+cannot exclude the caller. `session show <id>` still retrieves that record.
+The hook uses its session-start payload's id for the same exclusion.
 
 - **Ids.** A `now` or milestone id is its file stem, the `<date>-<slug>` of
   §15.5. `scribe memory show <id>` prints that file, and `scribe memory ack
@@ -5879,8 +5944,9 @@ injected into every interactive session.
   uses today), so Orbit runs and routines carry none of it.
 - The skill's start-of-session steps become two:
   1. **Read the active preferences**, global and project, as today's step 2
-     does (`SKILL.md`, "Start of a session"), and follow them for the whole
-     session. The brief shows no entries, and its layout is the one Daniel
+     does (`SKILL.md`, "Start of a session"), with `--user-backed`, and
+     follow them for the whole session (agent notes under `preferences` are
+     not followed, [§1.1](#11-the-cli-agent-surface)). The brief shows no entries, and its layout is the one Daniel
      agreed, so the binding rules are not put on the page. They stay a read
      of their own: they bind, the page describes.
   2. **Present the brief** in the first message: the last group when present,
@@ -5891,7 +5957,7 @@ injected into every interactive session.
 - A Codex session runs `scribe brief` through the skill until its hook adds
   it.
 - `--json` gives `{memory: {profile, now, milestones}, last_group?: {id,
-  title, closed, summary}, sessions, claim_count, open_items, claims,
+  title, closed, summary}, sessions, claim_count, open_item_count, open_items, claims,
   warnings}`; each `open_items[]` object carries `review_proposals`, and
   `claims` and `claim_count` keep the full open queue for consumers
   ([output contract](./specs/output-contract.md#brief)). The
@@ -6307,7 +6373,8 @@ headings are fixed in code, in this order:
   later session contradicts it.
 - **Revisions.** Each rebuild is a revision in `profile_revisions` (§15.7).
   `scribe memory show --revision <n>` prints one, and `scribe memory
-  restore <n>` writes it back.
+  restore <n>` writes it back as a new revision. Restore refuses with
+  `profile_edited` when a hand edit is pending; refresh first to preserve it.
 
 **Reading it.** Memory is printed by `scribe memory show` with no id
 (Profile, Now, Milestones), the block that `scribe brief` embeds, with the
@@ -6326,12 +6393,22 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - The sensitive-content gate (§13.8) and the mood rule (§13.4) stay, fixed
   in code. A `now` statement that infers a mood its quote does not hold is
   still refused.
-- `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`) or
-  `profile`. `retire` goes: a `now` item removed by hand is forgotten, and
-  the profile is corrected by editing it.
+- `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`),
+  or `profile`. `ack` accepts only `now` items, so `profile` returns
+  `usage_error`. `forget profile` with `--confirm` returns `usage_error`:
+  edit outside Pinned to correct the profile; without `--confirm` it looks
+  the readable profile up and refuses `confirm_required` (`memory_not_found`
+  when no profile file and no history covers it), changing nothing.
+  `memory show portrait` is not a view: the stem is looked up like any other
+  id and is `memory_not_found` unless a now item or milestone has that stem.
+  `retire` goes:
+  a `now` item removed by hand is forgotten.
 - `memory forget` clears the item's history, cited turns and older file
-  copies from the memory journal. It truncates the WAL after committing
-  the deletion.
+  copies from the memory journal. Commit makes the deletion visible to
+  new readers; after commit a `TRUNCATE` checkpoint is requested to
+  physically clear the old pages. If a pinned reader makes the
+  checkpoint return `Locked`, the forget stays committed and physical
+  cleanup waits for a later checkpoint.
 - The `now` amendment (approved and built, above) adds its own changes,
   listed under "What the amendment changes".
 
@@ -6369,6 +6446,19 @@ idempotent: a second run with nothing new writes nothing.
   `cancelled`, or null for an expired open item);
 - the preference entries' ids and subjects, so "How they work" can link
   them.
+
+Every free-text input (the profile and its Pinned section, the hints, the
+session titles, project labels, summaries and verbatim turns, the `now`,
+passed and milestone titles, the preferences, the user noun and the
+`[instructions]` text) passes the redactor as a whole text before any step
+splits, prefixes or cuts it, so no configured secret value or credential
+shape reaches the model or Orbit's run record. The diff is taken between
+the masked revision and the masked file; whether the user edited at all
+is read from the raw text, so an edit only to masked text still counts.
+Ids, stems and dates are not free text and are sent as they are. Like the
+other commands that write or send free text, `prepare` refuses with
+`redact_env_unset` when a `[redact] env` name has no value, before it reads
+anything.
 
 **Model.** The job's steps are:
 
@@ -6421,7 +6511,9 @@ user". Pinned is exempt (§15.5 item 7): the test does not read it, and the
 
 - whole-document shape: the seven headings, exactly, in order;
 - Pinned body unchanged apart from trailing whitespace (newline, carriage
-  return, space, tab) at the end;
+  return, space, tab) at the end. The model saw Pinned masked, so a body
+  equal to the stored Pinned as the redactor masks it counts as unchanged,
+  and the stored Pinned is what is written;
 - whole-document size: at most 6,000 characters, Pinned included;
 - generated-section checks (Pinned exempt; they run on the six generated
   sections only): every linked entry id exists; the redactor leaves the
@@ -6476,7 +6568,8 @@ from its last closed revision's `file_sha256` in two cases:
 - **With an open journal**, the file is a crash leftover. The replay
   overwrites it.
 - **With no open journal**, the file is a hand edit. The next refresh
-  takes the diff as the user's corrections (§15.5).
+  takes the diff as the user's corrections (§15.5). Restore refuses with
+  `profile_edited` until a refresh preserves those corrections.
 
 The database is the source of truth for the profile, and the file is its
 rendering.
@@ -6569,8 +6662,11 @@ with phase 4):
   cleared. Open claims sourced from the session close as `withdrawn` with
   their quotes cleared. Daniel's approved entries retain their text with
   `session:deleted` as the source. He can erase an entry with `#scribe
-  forget <entry-id>`. Memory loses the session's occurrences. Items with
-  no remaining occurrence retire.
+  forget <entry-id>`. Memory loses the session's occurrences, and every
+  `now` item, milestone and past version the session is a source of is
+  removed, even one other sessions share ([ORB-38052]): an item keeps only
+  its last writer's title, text and quote, and nothing records which source
+  that was. A raised or closed mark the session set is cleared.
 - In the same transaction, scribe erases the session from the archive
   tables (phase 8): its archived record and checkpoint go; archived
   switches, cursors and marks drop it; archived entries and claims that
@@ -6635,17 +6731,12 @@ with phase 4):
 is the Codex ingestion lock, `locks/codex-<id>.lock` (`.codex-<id>.lock`
 before phase 6). `Store::lock_codex_ingestion` takes it with `cw_fs::Lock`
 to serialise Codex ingestion of one session across lifecycle hooks. It is an
-advisory lock file that holds no data. Rebuild concurrency is separate from it.
+advisory lock file that holds no data.
 
-`session rebuild` takes no lock. The Orbit job `scribe-session-rebuild` runs
-with `max_active_runs: 1`, and every step rechecks the session's forgotten and
-busy state. Apply and finish do that inside their own `scribe.db` write
-transaction. Finish writes the record only while the visible `updated` still
-matches the mark that prepare read. If the record has moved, finish rebases the
-checkpoint onto the newer revision, and the loop folds in the newer messages
-([§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job)). The checkpoint is
-a private `rebuild_checkpoints` row from phase 6. It replaces the file
-`.<id>.rebuild.md`, a partial rebuilt record.
+*Removed in [ORB-38973].* No command takes a rebuild lock now: `session rebuild`
+and its Orbit job `scribe-session-rebuild` were removed ([§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job)).
+The `rebuild_checkpoints` table stays in the store schema for compatibility, and
+no current command writes a checkpoint row.
 
 *Historical.* Before phase 6 the per-session rebuild lock was
 `.<id>.rebuild.lock`, beside the record. Phase 6 moved it to
@@ -6696,7 +6787,7 @@ so no kind is ever unreadable outside the binary.
   A store with none of the three is refused `migrate_blocked` and nothing
   is written. Only importing an archive is refused while any session is
   switched on and while any rebuild checkpoint `.<id>.rebuild.md` exists:
-  the user resumes the rebuild (`session rebuild`) or discards it first.
+  the user deletes that file first.
   Retiring unverified `now` items and finishing an open journal run with
   sessions on. A store with only an open journal completes it and reports
   zero legacy `now` items.
@@ -6738,7 +6829,7 @@ so no kind is ever unreadable outside the binary.
 | `[user] name` | how supported prompts name the user; session memory always says "the user" | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
-| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own guidance, which the shipped Orbit activity applies beside its own instructions and before its fixed output contract (as `request.instructions` for `session` and `session_header`, and `inputs.instructions` for `profile`), so the shipped instructions and reply schema still apply; for `group_summary`, not a replacement: its text is passed as written to the group-close summary activity as optional supplemental guidance (`evidence.instructions`), beside that activity's fixed instructions and reply schema. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
+| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own guidance, which the shipped Orbit activity applies beside its own instructions and before its fixed output contract (as `request.instructions` for `session` and `session_header`, and `inputs.instructions` for `profile`), so the shipped instructions and reply schema still apply; for `group_summary`, optional supplemental guidance returned as `instructions` by `scribe group evidence`. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
 | `[sessions] inactive_after_days`, cadence keys | as today | as today |
 
 **What stays fixed in code:**
@@ -7054,8 +7145,8 @@ Daniel's words, with its reason.
 | `audit.jsonl` (1,296 lines) | `audit` rows | phase 7: every line imported with its format; torn lines counted and reported, as `audit_events` does |
 | `.lock` | removed | phase 7; SQLite's locking replaces it, and memory files follow the journal order of §15.6 |
 | `.codex-<id>.lock`, `.<id>.rebuild.lock` | kept as lock files, moved to `locks/` | phase 6; they hold no data. The rebuild lock was retired by ORB-28143, so only `.codex-<id>.lock` remains (§15.7) |
-| `sessions/…/.<id>.rebuild.md` (rebuild checkpoints) | `rebuild_checkpoints` rows | phase 6; `store migrate` refuses while one exists, so the user finishes or discards it first |
-| `scribe-init.json`, `.scribe-init.lock` (in the provider's config directory, outside the store) | unchanged | none: they belong to `scribe init`, not the store |
+| `sessions/…/.<id>.rebuild.md` (rebuild checkpoints) | `rebuild_checkpoints` rows | phase 6; `store migrate` refuses while one exists, so the user deletes it first (no command resumes it) |
+| `scribe-init.json`, `.scribe-init.lock` (in the provider's config directory, outside the store) | unchanged | none: they belong to `scribe init`, not the store. Since schema version 31 `init` also records each project in the store's `init_targets`, which `scribe update` converges |
 | `config.toml` | stays the user's file | phase 2 adds `[user]` and `[instructions]`; route `agent`, any `[memory]` key, `instructions.memory_pairs` and `from = "daniel"` are refused as `config_invalid` (STD-14@1) |
 | `store/format.rs::UPGRADES` | replaced by SQL migrations on `user_version` | phase 8 removes it with `format.rs`; the current-format codecs stay in `store/codec.rs` |
 | `pre-sqlite-<date>/`, `pre-issue-<date>/` | imported into the `archives` and `archive_records` tables of `scribe.db` | phase 8, at the first write or `store migrate`; the files are removed after the commit |
@@ -7302,8 +7393,11 @@ scribe entry add --tag <tag> --author <name> --project <project> \
 - **How the entry differs from an agent note.** An ordinary agent note
   (`entry add` without `--spoken`, including `standard` and `handoff`)
   sets `stated_by: null`, so `ask` and `search` treat the whole entry as
-  `agent note (<author>)` and never cite `quote` as the user's words. A
-  spoken-instruction entry sets:
+  `agent note (<author>)` and never cite `quote` as the user's words.
+  Under `preferences` such a note has no quote, so `entry list
+  --user-backed`, the skill's startup read, leaves it out and agents never
+  follow it as the user's preference; a spoken-instruction entry, with the
+  user's verified words, stays in. A spoken-instruction entry sets:
   - `author`: `{kind: agent, name: <author>}` (the writing agent; CLI
     writes never mint `kind: user`),
   - `content`: the agent's one-sentence statement (redacted),
@@ -7447,7 +7541,7 @@ refused with `usage_error`.
 There is no terminal command for this: no CLI path records Daniel's consent
 (see "Daniel writes only through his typed prompt").
 
-**Regrouping and metadata.** A single typed line `/scribe group move <session-id> <slug>` moves a named member to an open project group, creating the group if necessary. The old membership is removed and the new one added in one transaction; all stored turns and the capture cursor follow. `/scribe group remove <session-id>` removes membership as `group leave` does: group-only turns are erased, while cataloged turns remain. Both accept unique session prefixes. A single typed `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>` changes that recorded field without a model call or rebuild. Project labels follow the existing project validation; titles are redacted. A later catalog pass can replace the title as it normally does. These lines use the same typed-turn and provenance checks as group add; peer, scheduled, harness and pasted lines do not act. Audit targets carry session ids and error codes, not field values. No terminal command grants this user consent.
+**Regrouping and metadata.** A single typed line `/scribe group move <session-id> <slug>` moves a named member to an open project group, creating the group if necessary. The old membership is removed and the new one added in one transaction; all stored turns and the capture cursor follow. `/scribe group remove <session-id>` removes membership as `group leave` does: group-only turns are erased, while cataloged turns remain. Both accept unique session prefixes. A single typed `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>` changes that recorded field without a model call. Project labels follow the existing project validation; titles are redacted. A later catalog pass can replace the title as it normally does. These lines use the same typed-turn and provenance checks as group add; peer, scheduled, harness and pasted lines do not act. Audit targets carry session ids and error codes, not field values. No terminal command grants this user consent.
 
 **Opening consent.** The opener is the provider’s calling session
 (`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` for Codex, or
@@ -7475,6 +7569,9 @@ that project on stderr.
 
 **Joining and correcting membership.** A caller supplies its own agent
 `--author`. A new seat takes `--role`, defaulting to the seat name.
+A role is one line of 1-128 characters whose only whitespace is the space
+between words; a blank role, a longer one, or one holding a tab, line break or
+other control character is refused as a usage error before the store is read.
 A project-group seat defaults to `member`. When `--role` is omitted for an
 existing seat, its role is preserved on retries and replacements. A
 replacement inherits that role. A transcript can occur in only one
@@ -7508,7 +7605,9 @@ source is `startup`, `clear`, or omitted reuses
 predecessor lookup once per start. When a single clear predecessor is the
 newest transcript of a seat in an open group, the hook appends the new session
 to that seat’s chain under the predecessor’s author, audits the write against
-the group id, and notes the held seat in `additionalContext`, without
+the group id, and notes the held seat in `additionalContext` (its seat and
+role on one line, with control characters and whitespace runs folded to single
+spaces, so a role stored before roles were bounded cannot start a line), without
 switching cataloging on or creating a session record. Repeating
 `SessionStart` keeps the existing seat with no second write. A session that a
 later member replaced on its seat holds none: its chain row stays as history,
@@ -7522,9 +7621,7 @@ joined and `additionalContext` tells the session to re-run
 `scribe group join`. If the seat lookup fails, the hook reports the failure
 and also recommends running `scribe group join`.
 
-**Stored turns.** `scribe group backfill <id>` stores each current seat holder’s eligible typed turns from the first line of its checked transcript, including for seats joined before join-time backfill. It skips and names unavailable or refused transcripts, reports stored and skipped counts per seat and in total, where skipped is every typed turn of the transcript it did not store, whether already stored or excluded by the cutoff below, refuses closed groups, and never changes capture cursors. Repeating it stores no turn twice and makes no model call. It uses the selection and cutoffs of join-time backfill: a restored displaced holder keeps its restarted consent window, so backfill never stores a turn it typed while a later member held its seat, and a turn dated before the restore is stored only if it was stored earlier. A store upgraded from before the mark existed cannot tell a restored holder from any other, so the upgrade treats every seat holder with a vanished later membership as restored; its backfill may then skip turns dated before its join.
-
-Joining starts no catalog pass and creates no session record.
+**Stored turns.** Joining starts no catalog pass and creates no session record.
 An explicit `group open`, `group join` or `/scribe group add` stores a session's
 own typed turns from the first line of its transcript, not from its join time:
 `group open` stores the opener's earlier turns, and `group join` and `/scribe
@@ -7542,7 +7639,7 @@ hooks move its capture cursor past the turns it types meanwhile without storing
 them, and when the replacement leaves or is forgotten, the restored holder's
 consent window restarts at that moment and its capture cursor is cleared, so
 ordinary capture never stores turns typed during the displacement, even when no hook
-ran for the replaced session meanwhile, and explicit `group backfill` keeps the same cutoff. Capture uses the pass's exclusions for
+ran for the replaced session meanwhile. Capture uses the pass's exclusions for
 synthetic and control
 turns, pasted blocks, fenced code and sensitive text, plus its store redactor.
 Claude group capture records its byte position and first-seen message
@@ -7566,8 +7663,7 @@ session, or the newest transcript of the seat whose chain contains the opener
 provider transcript, an accident guard against closing from the wrong session:
 without a quote, a caller whose own transcript cannot be verified on this host
 is refused with `group_membership` naming that session, even when its session
-variable names the opener. `group evidence` and the `scribe-group-close` job's
-prepare and apply tools apply the same check.
+variable names the opener. `group evidence` applies the same check.
 An opener that holds no seat can be closed only by the opening session itself,
 and a caller that is not authorized is refused even on a closed group.
 `--quote '<span>'` is the one exception: `group close <id> --quote` closes the
@@ -7583,7 +7679,7 @@ first check and again before the commit, so a slug reused after a close or a
 concurrent reopen cannot apply an old request to the replacement group. The
 user's explicit ask satisfies the accident guard. The caller
 takes no seat, and the success audit names the consenting message id, as `open`
-does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended. Orbit's `scribe-group-close` job can draft the summary through its configurable `group_summary_crew` (default `haiku`); optional `[instructions] group_summary` guidance is passed to that activity as supplemental evidence (`evidence.instructions`), as written, with no `{user}` placeholder expansion; the activity's fixed instructions and reply schema stay in place. The closing
+does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended; optional `[instructions] group_summary` guidance is returned by `group evidence` as `instructions`, as written, with no `{user}` placeholder expansion. The closing
 timestamp, summary and success audit commit together. If store cleanup fails
 after that commit, the CLI reports the cleanup error and the committed success
 audit remains the sole audit for the attempt. Once admitted, a refusal or
@@ -7591,9 +7687,8 @@ transaction failure leaves the group unchanged and records a failure audit. A
 `store_too_new` compatibility preflight refusal happens before admission and
 has no audit effect. An already closed
 group returns its current record unchanged to an authorized closer, without the
-transcript guard; `group evidence` and `scribe.group-close-prepare` return
-`{"id", "closed": true}` for it, so a rerun of the job skips its summarize and
-apply steps and ends clean.
+transcript guard; `group evidence` returns
+`{"id", "closed": true}` for it.
 
 **Reading.** `group show <id>` and `group list --json` include related
 references, seat names and roles, transcript ids in join order, the newest
@@ -7739,6 +7834,10 @@ Stored as an entry with one new object, `decision` (format bump, §18.7):
   agent cannot supersede a decision Daniel made: superseding a `user`
   decision requires `decided_by: user` (`supersede_user_decision`). A
   trial decision with no typed decider also requires a user reversal. The
+  `entry supersede` command follows the same rule: it refuses an agent
+  decision or non-decision replacement for either kind of decision unless
+  Daniel's instruction is supplied; a replacement that is itself a user
+  decision is compatible. The
   older entry stays readable (`entry show`), and `ask` stops quoting it, as
   for every superseded entry ([4_decisions.md](./4_decisions.md#superseded-and-stale-entries-are-hidden-not-removed)).
 - **Size.** At most 3,000 characters across content, options, rationale and
@@ -7872,7 +7971,13 @@ It lists open and answered items of every project, because what waits for him
 does not depend on the session's checkout; there are few. An empty part prints
 `(none)`. The overflow command shell-quotes the selected project when needed
 and attaches a dash-leading value with `=` so it can be replayed in a POSIX
-shell. `--json` adds `open_items: [{id, state, asked_by, task, answer_in,
+shell. `--json` adds `open_item_count` for the total and caps `open_items` at
+ten; when the total exceeds the array length, expand through the same list
+command with `--json` and pass the non-null selected project literally as one
+`--review-project=<project>` argument (when shell-quoting, escape each
+embedded `'` as `'\''` inside single quotes and keep `=` for dash-leading
+labels), then order `open` first, by parsed `created` instant ascending within
+each state, and by `EntryId` ascending on equal instants. It adds `open_items: [{id, state, asked_by, task, answer_in,
 question, review_proposals}]`; `review_proposals` lists the open proposals
 an open question of the selected project links (§15.4, **Claim review at
 startup**), `[]` otherwise. Decisions are not on the page: they remain
@@ -8024,7 +8129,6 @@ Following [ORB-27911] (`ask`, the tmux popup, and the model steps in `Stop` and 
 |---|---|---|---|
 | `session pass` | `app/session/pass/run.rs` | `scribe-session-pass` routine (`*/5 * * * *`), `scribe session pass` | `SessionAnswer` (and `SessionHeader` on length retry) per window |
 | `session catalog` | `app/session/catalog.rs` -> `run_catalog` | `scribe session catalog <id> --author opus` (note: `/scribe catalog <id>` only writes the switch) | `SessionAnswer` (and `SessionHeader`) for each window of the named session |
-| `session rebuild` | `app/session/rebuild.rs` | `scribe session rebuild <id> --author opus --confirm` | `SessionAnswer` (and `SessionHeader`) with `memory: false`, `candidate_limit: 0`, `write_limit: 0` |
 | `memory refresh` | `app/memory/refresh.rs`, `app/memory/verb.rs` | `scribe-memory-refresh` routine (`0 5 * * 0`), `scribe memory refresh` | `ProfileAnswer` (`profile.md` + promoted `milestones`) |
 | `group close` summary | `app/group/close.rs`, `app/group/verb/close.rs` | `scribe group close <id> [--quote '<span>']` | 1–4,000-character closing summary from `CloseEvidence` |
 
@@ -8072,13 +8176,13 @@ This boundary preserves every security and correctness guarantee of the former i
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
 3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` body equality apart from trailing whitespace (newline, carriage return, space, tab), `profile::check` entry-link and sensitive gates on the generated sections only, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
-4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `app/{session,memory,group}/`.
+4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `app/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
 
-#### 19.3.1 Shared session distillation (`session pass`, `session catalog`, `session rebuild`)
+#### 19.3.1 Shared session distillation (`session pass`, `session catalog`)
 
-`session pass`, `session catalog`, and `session rebuild` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing only in session selection, whether claims/memory are requested, and where the window commits.
+`session pass` and `session catalog` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing only in session selection, whether claims/memory are requested, and where the window commits.
 
 Accordingly, `plugin/.orbit-plugin/` defines two shared `agent_loop` activities:
 
@@ -8096,11 +8200,11 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
      - Takes optional `{sessions, resolve, max_sessions: 5, deadline_epoch_s}` (and tracks per-run window/session budget in its input or `remaining` cursor).
      - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since selection, or after an earlier `deadline_epoch_s`. The run's first window always starts. Known work left in the run counts in `remaining`.
      - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff.
-     - The catch-up scan checks at most 64 unmarked transcripts per run. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
-     - When there are more than 64 candidates, prepare saves the last checked short session number and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
+     - The catch-up scan checks at most 64 unmarked crewed transcripts and 64 unmarked uncrewed transcripts per run (at most 128 total). Uncrewed hits count as remaining but are never scheduled and do not displace crewed probes. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
+     - When either queue has more than 64 candidates, prepare saves its last checked short session number independently and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
      - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation). The failure tool refuses a changed basis. When apply proceeds with a basis, it refuses a changed basis and checks that the basis matches its cursor. When apply reaches basis validation, it and the failure tool refuse a basis an earlier scribe sealed before listing the `now` items as `invalid_input` with `the prepared basis came from an earlier scribe version; run prepare again for this session`; such a basis carries no list a close could be checked against, so it is never accepted. On a final retry with `previous_status` of `retry_header` or `retry_window`, it recomputes the first answer's result and refuses a status mismatch as `invalid_input`. A repair carry with `previous_status` of `idle`, `written` or `failed` returns `idle` with the checked cursor before matching the basis to that cursor; it can carry an advanced cursor and does not require the first answer. The failure tool takes neither a cursor nor a previous status, so it checks the basis alone.
-   - **`distill`** dispatches `scribe_session_distill` on prepare's `session_distill_crew` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
+   - **`distill`** dispatches `scribe_session_distill` on prepare's `session_distill_crew` only when `needs_model` is true and collects its `SessionAnswer`. It and the other model steps (`distill_alternate`, `compress`, `distill_retry`) pass prepare's `session_required_provider` as `required_provider`, which Orbit 0.61.0 and later check against the crew's provider ([ORB-37997]). The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
    - **`failover` (`plugin.tool_call`: `scribe.session-pass-failover`, read-only)** always runs and decides from `distill`'s worker errors and prepare's `session_distill_alternate_crew` whether to try the window once more: `{retry: true, crew, error_code: "model_timeout"}` only when the first attempt failed with a wall-clock timeout and the pool named an alternate crew. Any other failure, or no alternate, returns `retry: false`.
    - **`distill_alternate`** dispatches `scribe_session_distill` on that alternate crew with the same window (same `window_request`, same sealed basis) when `failover` says retry. The alternate answer can commit the window only through the same apply and the same basis check, so a late duplicate of either attempt is refused as `record_changed` and a window commits at most once.
    - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. It takes `answer`, `alternate_answer`, `crew`, `alternate_crew` and, on the carry, `header_crew` (the configured `session_header_crew`, which the `header` attempt reports), checks the first answer when there is one and the alternate otherwise, and returns `answered_by` (the crew whose answer it checked) and `attempts`: one `{stage, crew, provider, duration_ms, outcome}` per model attempt (`first`, `alternate`, `correction` or `header`), so each crew's latency and completion are separate in the run record. With an answer:
@@ -8127,24 +8231,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 #### 19.3.4 `session rebuild` (`scribe-session-rebuild` job)
 
-`scribe-session-rebuild` (`input: {session, author, confirm}`, `max_active_runs: 1`) runs as an Orbit job using the same `scribe_session_distill` and `scribe_session_header_compress` activities:
-
-1. **`prepare` loop (`plugin.tool_call`: `scribe.session-rebuild-prepare`)**:
-   - Enforces `confirm: true` (`confirm_required`) and `!session_busy` (`on && due`), checks transcript provenance, reads or resumes the private rebuild checkpoint (`rebuild_checkpoint` in `scribe.db`), captures `expected_updated` from the visible record, and emits the next window (`memory: false`, `candidate_limit: 0`, `write_limit: 0`, `origin: rebuild`) — or `{ready_to_finish: true, expected_updated}` once `offset == conversation.len()`.
-2. **`distill` -> `apply` (`plugin.tool_call`: `scribe.session-rebuild-apply`)**:
-   - Runs `scribe_session_distill` on the crew prepare draws (plus optional 1-round retry and `pass::repair`; no alternate-crew failover) and commits each window to the rebuild checkpoint without touching the visible record or control switch.
-3. **`finish` (`plugin.tool_call`: `scribe.session-rebuild-finish`)**:
-   - Under one `scribe.db` write transaction, checks `current.updated == expected_updated` and `!session_busy`, preserves `started`, `created`, `links`, `active`, `keep_active`, `active_change`, and `cataloged_by`, stamps `rebuilt_by`, promotes the checkpoint (`put_from_checkpoint`), and audits `session rebuild`.
-   - If `current.updated` advanced while the job was running, `finish` returns `{finished: false, next_expected}` so the outer loop folds in the newer messages and tries `finish` again — preserving the current `rebuild.rs` race guarantee without holding an OS file lock across subprocesses.
-
-As built ([ORB-28143]):
-
-- On the supported direct CLI path (Claude Code or Codex), `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in source order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing` for the transcript path lookup, configuration and redactor setup, then transcript provenance), audited as `session rebuild`, then prints the `orbit run job scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
-- Antigravity direct CLI dispatch is refused after audit admission and before the shared rebuild checks run. It reports the transcript-only provider refusal and prints no job command; use the `scribe-session-rebuild` Orbit job directly, whose prepare step runs those checks.
-- Every step admits the rebuild again with the same checks, so a session forgotten or switched on after prepare is refused at apply or finish, before any write.
-- The cursor (windows, sealed segments, dropped terms, warnings) and the basis (session, author, the checkpoint's mark `{through, updated}`, `expected_updated`, the window end, `final_window` and a digest of the request and the transcript through the window end) are sealed. Apply refuses a basis paired with another cursor, except the final attempt that carries a written window and finish, which require the cursor to name the basis's session and author.
-- Apply recomputes the window under the write: the stored checkpoint must still be the mark prepare read, and the window's digest and `final_window` must match; otherwise it returns `stale` and the loop prepares again. It recomputes the first answer's status before a targeted retry, as the pass apply does. A window whose answer fails its check after repair, or whose activity failed, fails the run with its code; the checkpoint keeps every window written, and the next run resumes it.
-- The checkpoint carries the visible revision it was cut from. Finish, in one write, refuses a forgotten or busy session, returns not done while the checkpoint is not the one prepare read or messages remain, and when the visible record has moved rebases the checkpoint onto it (`next_expected`) so the next iteration folds in newer messages. Otherwise it preserves `started`, `created`, `links`, `active`, `keep_active`, `active_change` and `cataloged_by`, stamps `rebuilt_by`, and writes the one `session rebuild` audit line; prepare and apply write none.
+*Removed in [ORB-38973].* The `scribe session rebuild` command, `app/session/rebuild.rs`, the `scribe-session-rebuild` job and the `scribe.session-rebuild-{prepare,apply,finish}` tools were removed. See [§5.6](#56-rebuilding-a-record).
 
 #### 19.3.5 `memory refresh` (`scribe-memory-refresh` job and routine)
 
@@ -8152,20 +8239,20 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
    - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
-   - Otherwise returns `{nothing_new: false, basis, cursor_to, session_ids, inputs}` (current `profile.md` bounded to 6,000 characters, `corrections` diff, `hints` each bounded to 8,000 characters, up to 40 session summaries + 3 highest-signal verbatim turn sets, `now`, `passed`, `milestones`, `preferences`, `user_noun`).
+   - Otherwise returns `{nothing_new: false, basis, cursor_to, session_ids, inputs}` (current `profile.md` bounded to 6,000 characters, `corrections` diff, `hints` each bounded to 8,000 characters, up to 40 session summaries + 3 highest-signal verbatim turn sets, `now`, `passed`, `milestones`, `preferences` (the active ones `entry list --user-backed` keeps), `user_noun`). Every free-text input passes the store's redactor before it is bounded; an unset `[redact] env` name refuses `redact_env_unset` before the inputs are read (§15.6).
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
-     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace, a copy of the masked Pinned `prepare` sent counting as unchanged and keeping the stored body; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
-   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
-   - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh and group-close jobs template tool inputs under `default_input.input`, as do the session pass, catalog, and rebuild jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
+   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`; `prepare` and the apply steps have 60.
+   - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
-`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
+`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
 
-#### 19.3.6 `group close` summary (`--summary` flag, `group evidence`, and `scribe-group-close` job)
+#### 19.3.6 `group close` summary (`--summary` flag and `group evidence`)
 
-Resolves the open question in [specs/architecture.md](./specs/architecture.md#not-decided-here): **yes, `scribe group close <id>` takes `--summary`**, paired with a read-only evidence command and an optional Orbit job:
+Resolves the open question in [specs/architecture.md](./specs/architecture.md#not-decided-here): **yes, `scribe group close <id>` takes `--summary`**, paired with a read-only evidence command:
 
 1. **New read-only verb `scribe group evidence <id> [--quote '<span>'] [--json]`**:
    - Checks closer authorization (calling session matches opener or current holder of opener's seat, or `--quote '<span>'` verifies typed consent naming `g-<n>`), reads bounded `CloseEvidence` (`title`, up to 16 active `handoffs`, up to 32 stored user `turns`, `related`), computes `evidence_sha256` over the canonical group id and snapshot, and prints the snapshot (with `closed: false`) with no lock and no audit line. Without `--quote` it also applies the closer's local transcript guard (**Closing** in [§17](#17-session-groups-and-seats)). An already-closed group prints `{"id", "closed": true}` and ends without error.
@@ -8173,12 +8260,11 @@ Resolves the open question in [specs/architecture.md](./specs/architecture.md#no
    - Re-checks closer authorization (and `--quote` when provided).
    - With `--summary <text>` (or `-` from stdin): redacts the summary, requires 1–4,000 characters before and after redaction (`invalid_text`), and appends `\n\nFor work missing from the handoffs, see <related>.` when `related` is non-empty.
    - With `--no-summary`: closes the group with `summary: null` (or related-refs note only if present) without calling a model.
-   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` and `orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex>` (including `--quote '<span>'` / `--input quote='<span>'` when `--quote` was passed, or noting `--input quote='<span>'` for a session without a seat).
+   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` (including `--quote '<span>'` when `--quote` was passed).
    - When `--if-evidence <sha256>` is supplied, the `scribe.db` write transaction verifies that the group's current `CloseEvidence` digest still matches before setting `closed` and `summary` (refusing with `group_evidence_changed` if new handoffs or turns arrived while the summary was drafted).
    - Already-closed groups still return the current record unchanged (`changed: false`).
-3. **Interactive vs. automated callers**:
-   - Interactive agents (the normal callers of `group close`) already run inside a model session: they call `scribe group evidence <id> --json`, draft the summary directly, and run `scribe group close <id> --summary ... --if-evidence <sha256>` using the canonical id returned by evidence with no Orbit job dispatch needed.
-   - For headless automation or when Daniel runs a close outside a live agent session, the Orbit job `scribe-group-close` (`input: {group, session, provider, quote?}`, run as `orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex>`, adding `--input quote='<span>'` when closing from a session with no seat; `provider` is `claude-code` or `codex` per `schemas/group-close-prepare.input.json`) runs `scribe.group-close-prepare` (same authorization + `CloseEvidence` + `evidence_sha256`) -> `scribe_group_summarize` (`agent_loop`, returning `{summary}` 1–4,000 chars) -> `scribe.group-close-apply` (using the prepared canonical group id, with the same redaction + `--if-evidence` check + atomic close). Each step has a 300-second `timeout_seconds`, as the sibling jobs; when prepare reports `closed: true`, the summarize and apply steps are skipped.
+3. **Interactive callers**:
+   - Interactive agents call `scribe group evidence <id> --json`, draft the summary directly, and run `scribe group close <id> --summary ... --if-evidence <sha256>` using the canonical id returned by evidence with no Orbit job dispatch needed.
 
 ### 19.4 Surface summary (CLI and Orbit plugin)
 
@@ -8186,17 +8272,14 @@ Current surfaces:
 
 - **Plugin `plugin/.orbit-plugin/`**:
   - Deterministic `exec` tools (`agent_callable: false`, `mcp_scope: none`):
-    - `scribe.consistency-scan` (unchanged)
-    - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`
+    - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover`
     - `scribe.session-catalog-begin`
-    - `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
-    - `scribe.portrait-prepare`, `scribe.portrait-apply` (added later; [portrait design](../portrait/2_design.md))
-    - `scribe.group-close-prepare`, `scribe.group-close-apply`
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
-    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_group_summarize`, `scribe_portrait_read`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`, `scribe-memory-refresh`, `scribe-group-close`, `scribe-portrait`.
-  - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
+    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`
+  - Jobs: `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`.
+  - The portrait job, `scribe_portrait_read`, `scribe.portrait-prepare` and `scribe.portrait-apply` were removed (2026-12-19). The design history is [archived](../_archived/portrait/1_overview.md).
+  - Routines (seeded `enabled: false`): `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
   - `group evidence --json` returns `{id, closed, evidence, related, evidence_sha256, instructions}` while open, or `{id, closed: true}` when closed. `evidence.turns` contains `[session id, provider message id, text]` tuples. `group close --json` prints the updated group record.
@@ -8223,9 +8306,9 @@ overrides still reach Orbit activities.
 
 ### 19.6 Concerns & Honest Limitations
 
-- **No OS lock held across Orbit steps.** Unlike the in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes/rebuilds, `Basis` for memory refresh, `evidence_sha256` for group close), which may reject and retry a window if a concurrent writer modifies the same record mid-call.
+- **No OS lock held across Orbit steps.** Unlike the retired in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness for session pass and memory refresh relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes, `Basis` for memory refresh), which may reject and retry a window if a concurrent writer modifies the same record mid-call. Group close is a CLI command; when supplied, `--if-evidence` checks the group's evidence digest inside the write transaction.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe session rebuild`, `scribe memory refresh`, and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
+- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe memory refresh` and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions
@@ -8388,7 +8471,7 @@ records it. For a rollout read this way, `transcript list` and
 not the tool output left out. Antigravity logs keep their 64 MiB bound.
 `archived_sessions` remains discoverable for post-archive final passes.
 
-Provider-tagged controls route transcript reads for passes and rebuilds.
+Provider-tagged controls route transcript reads for passes and catalogs.
 Orbit picks the activity model from its crew settings. The default Orbit
 plugin optionally accepts `codex_home` to read active and archived
 transcripts, and `antigravity_home` to read one Antigravity app-data
@@ -8408,7 +8491,7 @@ and IDE roots under `$HOME/.gemini`. Sandbox callers supply their own root
 through `Context::with_antigravity_home`. The override replaces discovery
 roots, including when the caller supplies `None`. The Orbit plugin's
 optional `antigravity_home` (default empty, read-only) is that root for
-`scribe-session-pass`, `scribe-session-catalog` and `scribe-session-rebuild`.
+`scribe-session-pass` and `scribe-session-catalog`.
 It names one app-data directory, such as
 `~/.gemini/antigravity-cli`, never `~/.gemini` as a whole. A non-empty
 value must be an absolute existing directory this process can read and
@@ -8430,13 +8513,12 @@ Metadata, settings changes and skill wrappers are stripped. Thinking,
 tool calls and generic tool output do not enter the conversation. Step
 indices identify messages within the conversation.
 
-Transcript list/show, group join and backfill, and the existing typed
+Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
 model work, and the `[models]` and `[codex.models]` tables are retired and
 rejected by config loading. The Orbit jobs use their configured crews and
-read `antigravity_home` when it is set, as described above. The
-`scribe-group-close` job schema accepts `claude-code` and `codex`.
+read `antigravity_home` when it is set, as described above.
 
 ### Antigravity lifecycle hooks
 

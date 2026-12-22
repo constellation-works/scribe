@@ -303,6 +303,21 @@ fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
     Ok((session, cwd))
 }
 
+/// The id of the message a `response_item` row holds: the provider's, or one
+/// derived from the whole row.
+pub(super) fn message_id(row: &Value) -> String {
+    row["payload"]["id"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            format!(
+                "codex-{}",
+                scribe_store::digest::prompt_sha256(&row.to_string())
+            )
+        })
+}
+
 fn is_formation_queue_wake(text: &str) -> bool {
     text.trim() == FORMATION_QUEUE_WAKE
 }
@@ -373,16 +388,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         if blocks.is_empty() {
             continue;
         }
-        let uuid = item["id"]
-            .as_str()
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                format!(
-                    "codex-{}",
-                    scribe_store::digest::prompt_sha256(&row.to_string())
-                )
-            });
+        let uuid = message_id(row);
         if !ids.insert(uuid.clone()) {
             return Err(String::from("duplicate Codex message identity"));
         }

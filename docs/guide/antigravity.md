@@ -81,7 +81,7 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 ### Orbit jobs and settings
 
-Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
+Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass` and `scribe-session-catalog`.
 
 A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity and prints no job command.
 
@@ -89,4 +89,4 @@ Orbit jobs run in a sandbox and do not search `$HOME`. Set `antigravity_home` in
 
 The grant is read-only and defaults to empty, leaving Antigravity transcripts out of the plugin.
 
-Antigravity windows run on `session_antigravity_crew`, which is empty by default: until it names an Orbit crew on the Gemini provider, the automatic pass leaves Antigravity sessions waiting, and a named one is refused before any model call. Each window stays on that crew, with no alternate (`session_provider_only`, on by default). Config loading rejects the retired `[models]` and `[codex.models]` tables.
+Antigravity windows run on `session_antigravity_crew`, which is empty by default: until it names an Orbit crew on Orbit's `antigravity` provider (Orbit 0.61.0 and later refuse a crew on any other), the automatic pass leaves Antigravity sessions waiting, and a named one is refused before any model call. Each window stays on that crew, with no alternate (`session_provider_only`, on by default). Config loading rejects the retired `[models]` and `[codex.models]` tables.

@@ -152,17 +152,20 @@ paths = ["codebases/orbit"]
 }
 
 #[test]
-fn sessions_inactive_after_days_defaults_to_120_and_must_be_a_positive_integer() {
+fn sessions_inactive_after_days_is_accepted_checked_and_ignored() {
+    let set = Config::parse("[sessions]\ninactive_after_days = 30\n").unwrap();
+    assert_eq!(set.retired_keys.len(), 1);
+    assert!(set.retired_keys[0].contains("inactive_after_days"));
+    assert!(set.retired_keys[0].contains("scribe session deactivate"));
+    assert!(Config::parse("").unwrap().retired_keys.is_empty());
     assert_eq!(
-        Config::parse("")
-            .unwrap()
-            .sessions
-            .inactive_after_days
-            .get(),
-        120
+        Config {
+            retired_keys: Vec::new(),
+            ..set
+        },
+        Config::parse("").unwrap(),
+        "the key changes nothing else"
     );
-    let config = Config::parse("[sessions]\ninactive_after_days = 30\n").unwrap();
-    assert_eq!(config.sessions.inactive_after_days.get(), 30);
 
     for bad in ["0", "-5", "1.5", "\"ninety\""] {
         let err =

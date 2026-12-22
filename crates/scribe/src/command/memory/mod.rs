@@ -36,10 +36,8 @@ pub(super) const MEMORY_EXAMPLES: &str = "\
 Memory is one fixed shape: memory/profile.md, rebuilt weekly by the
 scribe-memory-refresh Orbit job; memory/now/, dated things the user plans,
 attends or must meet, written by the session pass of a session switched on
-with /scribe on; and memory/milestones/. memory/portrait.md, a model's cold
-read of a sample of the user's typed messages, is written by the
-scribe-portrait Orbit job. Memory describes, it never binds: rules are their
-preferences entries.
+with /scribe on; and memory/milestones/. Memory describes, it never binds:
+rules are their preferences entries.
 
 Examples:
   scribe memory show
@@ -86,13 +84,13 @@ pub(crate) enum MemoryCommand {
     ///
     /// Replays any open memory journal and emits the bounded inputs and basis for
     /// scribe_profile_refresh or an interactive agent.
-    #[command(after_help = prepare::PREPARE_EXAMPLES)]
+    #[command(hide = true, after_help = prepare::PREPARE_EXAMPLES)]
     Prepare(PrepareArgs),
     /// Validate and commit a rebuilt profile answer from stdin JSON
     ///
     /// Checks the optimistic basis, profile rules, redaction and milestone bounds, then commits the
     /// refresh atomically.
-    #[command(after_help = apply::APPLY_EXAMPLES)]
+    #[command(hide = true, after_help = apply::APPLY_EXAMPLES)]
     Apply(ApplyArgs),
 }
 

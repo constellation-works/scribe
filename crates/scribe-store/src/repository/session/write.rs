@@ -3,52 +3,14 @@
 use std::num::NonZeroI64;
 use time::OffsetDateTime;
 
-use super::{Sessions, checkpoint, row};
-use crate::codec::encode_checkpoint;
+use super::{Sessions, row};
 use crate::driver::sqlite::{Conn, db_error, scope, write_error};
-use crate::error::forgotten_refusal;
 use crate::message::{MessageCoverage, NewMessage};
-use crate::repository::tombstone::is_forgotten;
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, ReadWrite, message};
 use crate::session::SessionField;
 use crate::{ControlState, MemoryStep, MemoryWritten, Redactor, Result, SessionId, SessionRecord};
 
 impl Sessions<'_, ReadWrite> {
-    /// Keep `record` as its session's rebuild checkpoint; `false` when the
-    /// session has no row.
-    ///
-    /// # Errors
-    ///
-    /// The store's write errors.
-    pub fn keep_checkpoint(&self, record: &SessionRecord) -> Result<bool> {
-        let text = encode_checkpoint(self.context.read.root, record)?;
-        let id = &record.id;
-        self.sessions_tx(|tx, path| {
-            let fail = |error| write_error("write sessions to", path, tx.started(), error);
-            if is_forgotten(tx, id).map_err(fail)? {
-                return Err(forgotten_refusal(id, "nothing is written to it"));
-            }
-            Ok(
-                checkpoint::put_checkpoint(tx, id, &text, OffsetDateTime::now_utc())
-                    .map_err(fail)?
-                    > 0,
-            )
-        })
-    }
-
-    /// Write a rebuilt `record` and drop its checkpoint, together.
-    ///
-    /// # Errors
-    ///
-    /// The store's write errors.
-    pub fn put_from_checkpoint(&self, record: &SessionRecord) -> Result<()> {
-        self.sessions_tx(|tx, path| {
-            row::put_record(tx, path, record)?;
-            checkpoint::drop_checkpoint(tx, &record.id)
-                .map_err(|error| write_error("write sessions to", path, tx.started(), error))
-        })
-    }
-
     /// Change the switches and write a record in one session transaction:
     /// `operation` changes the state and returns the record to write, if
     /// any. The switches are written only when they changed.
@@ -103,11 +65,14 @@ impl Sessions<'_, ReadWrite> {
         let before = state.clone();
         if let Some(record) = record {
             row::put_record(&tx, path, record)?;
-            message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
             if let Some(coverage) = coverage {
                 if coverage.session != record.id {
                     return Err(crate::Error::MessageCoverage);
                 }
+                message::align_positions_in(&tx, path, coverage)?;
+            }
+            message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
+            if let Some(coverage) = coverage {
                 message::put_coverage_in(&tx, path, coverage)?;
             }
             if !memory_commit.is_empty()
@@ -198,6 +163,26 @@ impl Sessions<'_, ReadWrite> {
         self.sessions_tx(|tx, path| {
             tx.execute(
                 "UPDATE meta SET pass_scan_after = ?1 WHERE id = 1 AND pass_scan_after IS ?2",
+                (through, previous),
+            )
+            .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
+            Ok(())
+        })
+    }
+
+    /// Advance the uncrewed scan only if its position is still current.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn advance_pass_waiting_scan(
+        &self,
+        previous: Option<NonZeroI64>,
+        through: NonZeroI64,
+    ) -> Result<()> {
+        self.sessions_tx(|tx, path| {
+            tx.execute(
+                "UPDATE meta SET pass_waiting_scan_after = ?1 WHERE id = 1 AND pass_waiting_scan_after IS ?2",
                 (through, previous),
             )
             .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;

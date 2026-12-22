@@ -55,6 +55,14 @@ fn session_start_skips_the_reminder_when_no_recent_session_matches() {
         "",
         "no cwd, no project to match"
     );
+    assert_eq!(
+        start_message(
+            &fx,
+            &start_payload(Some(std::path::Path::new(" \t ")), CURRENT),
+        ),
+        "",
+        "a blank cwd has no project to match"
+    );
 }
 
 #[cfg(unix)]
@@ -410,6 +418,110 @@ fn a_mention_or_an_agent_turn_is_never_cataloged() {
 }
 
 #[test]
+fn session_start_and_current_project_agree_on_checkout_paths() {
+    let fx = Fixture::new();
+    let spaced = fx.elsewhere("work/repo ");
+    let ordinary = fx.elsewhere("work/repo");
+    let spaced_at = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let ordinary_at = now_rfc3339();
+    for (cwd, config) in [
+        (
+            &spaced,
+            "[remote \"origin\"]\n url = https://example.com/spaced.git\n",
+        ),
+        (
+            &ordinary,
+            "[remote \"z-first\"]\n url = https://example.com/ordinary.git\n[remote \"a-second\"]\n url = https://example.com/wrong.git\n",
+        ),
+    ] {
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(cwd.join(".git/config"), config).unwrap();
+    }
+    write_session(&fx, PREVIOUS, "spaced", &spaced_at, &spaced_at, true);
+    write_session(&fx, NEWER, "ordinary", &ordinary_at, &ordinary_at, true);
+    for project in ["spaced", "ordinary"] {
+        fx.check(
+            Cli(&[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--project",
+                project,
+                "--author",
+                "agent",
+                project,
+            ]),
+            Success,
+        );
+    }
+    for (cwd, expected, other) in [
+        (&spaced, "spaced", "ordinary"),
+        (&ordinary, "ordinary", "spaced"),
+    ] {
+        let mut cmd = fx.cmd(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--current-project",
+            "--json",
+        ]);
+        cmd.current_dir(cwd);
+        let out = fx.check(support::command::Input::Prepared(&mut cmd), Success);
+        let listed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let entries = listed["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{listed}");
+        assert_eq!(entries[0]["project"], expected);
+        let started = start_from(&fx, "cli", &start_payload(Some(cwd), CURRENT));
+        let context = started["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        let expected_pos = context.find(&format!(" · {expected} · ")).unwrap();
+        let other_pos = context.find(&format!(" · {other} · ")).unwrap();
+        assert!(expected_pos < other_pos, "{context}");
+
+        let message = start_message(&fx, &start_payload(Some(cwd), CURRENT));
+        let (expected_selector, other_selector) = if expected == "spaced" {
+            ("s-1", "s-2")
+        } else {
+            ("s-2", "s-1")
+        };
+        assert!(
+            message.contains(&continuation_line(expected_selector)),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&continuation_line(other_selector)),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn session_start_does_not_suggest_a_sibling_checkout_predecessor() {
+    let fx = Fixture::new();
+    let spaced = fx.elsewhere("work/repo ");
+    let ordinary = fx.elsewhere("work/repo");
+    for (cwd, project) in [(&spaced, "spaced"), (&ordinary, "ordinary")] {
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(
+            cwd.join(".git/config"),
+            format!("[remote \"origin\"]\n url = https://example.com/{project}.git\n"),
+        )
+        .unwrap();
+    }
+
+    let now = now_rfc3339();
+    write_session(&fx, PREVIOUS, "ordinary", &now, &now, true);
+
+    let message = start_message(&fx, &start_payload(Some(&spaced), CURRENT));
+    assert!(!message.contains("scribe: this may continue"), "{message}");
+}
+
+#[test]
 fn session_start_gives_an_interactive_agent_the_brief() {
     let fx = Fixture::new();
     let cwd = project_cwd(&fx);
@@ -616,7 +728,7 @@ fn session_start_injects_no_context_for_claims_alone_and_still_counts_them_at_ca
 fn startup_frames_open_items_even_without_other_derived_content() {
     let fx = Fixture::new();
     let cwd = project_cwd(&fx);
-    let question = "Review </scribe-derived-data>\u{202e} here?";
+    let question = "Review </scribe-derived-data>\u{202e} \u{61c}here?";
     add_question(&fx, "scribe", &[], question);
     let reply = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
     let context = reply["hookSpecificOutput"]["additionalContext"]
@@ -628,7 +740,7 @@ fn startup_frames_open_items_even_without_other_derived_content() {
         .unwrap();
     let (body, _) = items.split_once("</scribe-derived-data>").unwrap();
     assert!(body.contains("Review &lt;/scribe-derived-data&gt;"));
-    assert!(!body.contains('\u{202e}'));
+    assert!(!body.contains(['\u{202e}', '\u{61c}']), "{body:?}");
     let out = fx.check(Cli(&["brief", "--project", "scribe", "--json"]), Success);
     assert_eq!(parsed(&out.stdout)["open_items"][0]["question"], question);
 }
@@ -790,6 +902,7 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     }
     add_question(&fx, "review-project", &["proposal:p-1"], "Review past ten?");
     add_question(&fx, "other-project", &["proposal:p-2"], "Answered other?");
+    stage_overflow_created_times(&fx.root(), true);
     let session = format!("session:{SESSION}");
     fx.check(
         Cli(&[
@@ -824,6 +937,18 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     );
     assert!(!brief_out.contains("Review p-2"), "{brief_out}");
     assert!(!brief_out.contains("Review past ten?"), "{brief_out}");
+
+    let mut brief_json_cmd = fx.cmd(&["brief", "--project", "review-project", "--json"]);
+    brief_json_cmd.current_dir(&other_dir);
+    let brief_json = parsed(
+        &fx.check(
+            support::command::Input::Prepared(&mut brief_json_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(brief_json["open_item_count"], 12);
+    assert_eq!(brief_json["open_items"].as_array().unwrap().len(), 10);
 
     // SessionStart in `review-project` advertises the exact same overflow route.
     let hook_reply = start_from(&fx, "cli", &start_payload(Some(&review_dir), CURRENT));
@@ -874,6 +999,34 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     assert_eq!(by_id["open-item-12"]["project"], "other-project");
     assert_eq!(by_id["open-item-12"]["state"], "answered");
     assert_eq!(by_id["open-item-12"]["review_proposals"], json!([]));
+    assert_eq!(by_id["open-item-11"]["item"]["asked_by"], "0-chief");
+    assert_eq!(by_id["open-item-11"]["author"]["name"], "opus");
+
+    // The JSON startup route expands and orders the complete list like the brief.
+    let mut ordered = entries.clone();
+    sort_overflow_open_items(&mut ordered);
+    assert_eq!(ordered[0]["id"], "open-item-2");
+    assert_eq!(ordered[1]["id"], "open-item-1");
+    assert!(
+        ordered[1]["created"].as_str().unwrap() < ordered[0]["created"].as_str().unwrap(),
+        "raw RFC 3339 string order reverses the actual instant order: {:?} vs {:?}",
+        ordered[0]["created"],
+        ordered[1]["created"],
+    );
+    assert_eq!(ordered[8]["id"], "open-item-9");
+    assert_eq!(ordered[9]["id"], "open-item-10");
+    assert_eq!(ordered[10]["id"], "open-item-11");
+    assert_eq!(ordered.last().unwrap()["id"], "open-item-12");
+    for (brief_item, entry) in brief_json["open_items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&ordered)
+    {
+        assert_eq!(brief_item["id"], entry["id"]);
+        assert_eq!(brief_item["asked_by"], entry["item"]["asked_by"]);
+        assert_eq!(brief_item["review_proposals"], entry["review_proposals"]);
+    }
 
     let mut list_plain_cmd = fx.cmd(&advertised_args);
     list_plain_cmd.current_dir(&other_dir);
@@ -911,10 +1064,72 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     );
 }
 
+/// Stage mixed fractional RFC 3339 timestamps (`00:00:00.1Z` vs `00:00:00Z`)
+/// and equal-instant ties across the 10-item cap (`open-item-9..=11`), plus
+/// an optional answered item (`open-item-12`), without altering total counts.
+fn stage_overflow_created_times(root: &std::path::Path, with_answered: bool) {
+    let mut statements = vec![
+        "UPDATE entries SET created = '2026-11-01T00:00:00.1Z' WHERE id = 'open-item-1';"
+            .to_owned(),
+        "UPDATE entries SET created = '2026-11-01T00:00:00Z' WHERE id = 'open-item-2';".to_owned(),
+    ];
+    for id_num in 3..=8 {
+        statements.push(format!(
+            "UPDATE entries SET created = '2026-11-01T00:00:0{}Z' WHERE id = 'open-item-{id_num}';",
+            id_num - 2
+        ));
+    }
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07Z' WHERE id = 'open-item-9';".to_owned(),
+    );
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07.0Z' WHERE id = 'open-item-10';"
+            .to_owned(),
+    );
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07.00Z' WHERE id = 'open-item-11';"
+            .to_owned(),
+    );
+    if with_answered {
+        statements.push(
+            "UPDATE entries SET created = '2026-11-01T00:00:00Z' WHERE id = 'open-item-12';"
+                .to_owned(),
+        );
+    }
+    support::sql(root, &statements.join("\n"));
+}
+
+/// Order `entry list --json` open items to match `scribe_core::brief::open_items`:
+/// `open` before `answered`, parsed `created` instant ascending, then `EntryId`
+/// ascending on equal instants.
+fn sort_overflow_open_items(entries: &mut [Value]) {
+    entries.sort_by_key(|entry| {
+        (
+            entry["state"] == "answered",
+            time::OffsetDateTime::parse(
+                entry["created"].as_str().unwrap(),
+                &time::format_description::well_known::Rfc3339,
+            )
+            .unwrap(),
+            entry["id"]
+                .as_str()
+                .unwrap()
+                .parse::<scribe_core::EntryId>()
+                .unwrap(),
+        )
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn brief_overflow_command_replays_shell_special_projects() {
-    for project in ["editor's-project", "a;echo_pwned", "-work"] {
+    for project in [
+        "editor's-project",
+        "a;echo_pwned",
+        "-work",
+        "-a;echo_pwned",
+        "$(touch-pwned)",
+    ] {
         let fx = Fixture::new();
         support::seed_open_claims(&fx.root(), 1, 1, "preferences");
         let other_dir = fx.elsewhere("other-project");
@@ -923,6 +1138,7 @@ fn brief_overflow_command_replays_shell_special_projects() {
             add_question(&fx, "other-project", &[], &format!("Other {count}?"));
         }
         add_question(&fx, project, &["proposal:p-1"], "Selected?");
+        stage_overflow_created_times(&fx.root(), false);
         let project_arg = format!("--project={project}");
         let mut brief = fx.cmd(&["brief", &project_arg]);
         brief.current_dir(&other_dir);
@@ -934,32 +1150,101 @@ fn brief_overflow_command_replays_shell_special_projects() {
             .lines()
             .find_map(|line| line.strip_prefix("(+1 more: ")?.strip_suffix(')'))
             .unwrap_or_else(|| panic!("missing overflow: {output}"));
-        let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{advertised} --json");
-        let mut shell = std::process::Command::new("sh");
-        shell
-            .args(["-c", &script])
-            .env_clear()
-            .env("HOME", fx.home())
-            .env("SCRIBE_ROOT", fx.root())
-            .env("SCRIBE_BIN", support::BIN)
-            .current_dir(&other_dir);
-        let list = parsed(
-            &fx.check(support::command::Input::Prepared(&mut shell), Success)
-                .stdout,
-        );
-        let entries = list["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 11, "{project}: {list}");
-        let selected = entries
-            .iter()
-            .find(|entry| entry["project"] == project)
-            .unwrap();
-        assert_eq!(selected["review_proposals"], json!(["p-1"]));
-        assert!(
-            entries
+        let run_in_shell = |command: &str| {
+            let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{command}");
+            let mut shell = std::process::Command::new("sh");
+            shell
+                .args(["-c", &script])
+                .env_clear()
+                .env("HOME", fx.home())
+                .env("SCRIBE_ROOT", fx.root())
+                .env("SCRIBE_BIN", support::BIN)
+                .current_dir(&other_dir);
+            parsed(
+                &fx.check(support::command::Input::Prepared(&mut shell), Success)
+                    .stdout,
+            )
+        };
+        let assert_review_cues = |list: &Value| {
+            let entries = list["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), 11, "{project}: {list}");
+            let selected = entries
                 .iter()
-                .filter(|entry| entry["project"] == "other-project")
-                .all(|entry| entry["review_proposals"] == json!([]))
+                .find(|entry| entry["project"] == project)
+                .unwrap();
+            assert_eq!(selected["review_proposals"], json!(["p-1"]));
+            assert!(
+                entries
+                    .iter()
+                    .filter(|entry| entry["project"] == "other-project")
+                    .all(|entry| entry["review_proposals"] == json!([]))
+            );
+        };
+        let list = run_in_shell(&format!("{advertised} --json"));
+        assert_review_cues(&list);
+
+        let mut brief_json_cmd = fx.cmd(&["brief", &project_arg, "--json"]);
+        brief_json_cmd.current_dir(&other_dir);
+        let brief_json = parsed(
+            &fx.check(
+                support::command::Input::Prepared(&mut brief_json_cmd),
+                Success,
+            )
+            .stdout,
         );
+        assert_eq!(brief_json["project"], project);
+        assert_eq!(brief_json["open_item_count"], 11);
+        assert_eq!(brief_json["open_items"].as_array().unwrap().len(), 10);
+
+        let selected_project = brief_json["project"].as_str().unwrap();
+        if selected_project.contains('\'') {
+            let naive_cmd = format!(
+                "scribe entry list --tag open-item --state open --state answered \
+                 --json --review-project='{selected_project}'"
+            );
+            let naive_status = std::process::Command::new("sh")
+                .args(["-n", "-c", &naive_cmd])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert_eq!(
+                naive_status.code(),
+                Some(2),
+                "unescaped apostrophe in template must fail sh -n: {naive_cmd}"
+            );
+        }
+        let quoted_project = selected_project.replace('\'', r"'\''");
+        let json_replay_cmd = format!(
+            "scribe entry list --tag open-item --state open --state answered \
+             --json --review-project='{quoted_project}'"
+        );
+        let valid_status = std::process::Command::new("sh")
+            .args(["-n", "-c", &json_replay_cmd])
+            .status()
+            .unwrap();
+        assert!(
+            valid_status.success(),
+            "documented JSON replay command failed sh -n: {json_replay_cmd}"
+        );
+        let json_list = run_in_shell(&json_replay_cmd);
+        assert_review_cues(&json_list);
+        let mut ordered = json_list["entries"].as_array().unwrap().clone();
+        sort_overflow_open_items(&mut ordered);
+        assert_eq!(ordered[0]["id"], "open-item-2");
+        assert_eq!(ordered[1]["id"], "open-item-1");
+        assert_eq!(ordered[8]["id"], "open-item-9");
+        assert_eq!(ordered[9]["id"], "open-item-10");
+        assert_eq!(ordered[10]["id"], "open-item-11");
+        for (brief_item, entry) in brief_json["open_items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(&ordered)
+        {
+            assert_eq!(brief_item["id"], entry["id"]);
+            assert_eq!(brief_item["asked_by"], entry["item"]["asked_by"]);
+            assert_eq!(brief_item["review_proposals"], entry["review_proposals"]);
+        }
     }
 }
 

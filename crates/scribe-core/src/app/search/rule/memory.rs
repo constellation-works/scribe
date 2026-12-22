@@ -7,14 +7,14 @@
 //! Memory carries no tag, project or topic, and belongs to no group, so the
 //! caller refuses those filters. No I/O (STD-02 R5).
 
+use scribe_tools::text::tokens;
 use std::collections::BTreeSet;
 use time::{Date, OffsetDateTime};
 
-use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, snippet};
-use crate::memory::{Milestone, NowItem};
-use crate::record::Project;
-use crate::repository::HistoryRow;
-use crate::text::tokens;
+use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, coverage, snippet};
+use crate::Project;
+use crate::store::repository::HistoryRow;
+use crate::store::{Milestone, NowItem};
 
 /// The memory a search ranks, loaded by the caller.
 #[derive(Clone, Copy, Debug)]
@@ -89,7 +89,7 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
     for row in corpus.history {
         let stem_date = row
             .item
-            .parse::<crate::memory::Stem>()
+            .parse::<crate::store::Stem>()
             .ok()
             .and_then(|stem| stem.date());
         let (title, text) = row.text.split_once('\n').unwrap_or((row.text.as_str(), ""));
@@ -127,7 +127,9 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
             id: unit.id.clone(),
             segment: None,
             message: None,
+            other_matching_segments: 0,
             score: (score * 1000.0).round() / 1000.0,
+            term_coverage: coverage(&wanted, &unit.tokens, false),
             title: format!("{} ({}) · {}", unit.id, unit.label, unit.title),
             snippet: snippet(&format!("{}\n{}", unit.title, unit.text), &wanted),
             project: Project::sanitized(Project::GLOBAL),

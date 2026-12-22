@@ -317,9 +317,13 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
         invoke(&fixture, SESSION_A, &["group", "leave"], 0);
     };
     open_project();
-    let input = json!({"group":"close-reuse", "session":SESSION_A, "provider":"claude-code"});
-    let prepared = close_plugin(&fixture, "group-close-prepare", input.clone());
-    assert_eq!(prepared["output"]["id"], "g-1", "{prepared}");
+    let prepared = invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "evidence", "close-reuse"],
+        0,
+    );
+    assert_eq!(prepared["id"], "g-1", "{prepared}");
     invoke(
         &fixture,
         SESSION_A,
@@ -327,43 +331,49 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
         0,
     );
     open_project();
-    let replacement = close_plugin(&fixture, "group-close-prepare", input.clone());
-    assert_eq!(replacement["output"]["id"], "g-2", "{replacement}");
-    assert_eq!(
-        prepared["output"]["evidence"],
-        replacement["output"]["evidence"]
+    let replacement = invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "evidence", "close-reuse"],
+        0,
     );
-    assert_eq!(
-        prepared["output"]["related"],
-        replacement["output"]["related"]
-    );
-    assert_ne!(
-        prepared["output"]["evidence_sha256"],
-        replacement["output"]["evidence_sha256"]
-    );
+    assert_eq!(replacement["id"], "g-2", "{replacement}");
+    assert_eq!(prepared["evidence"], replacement["evidence"]);
+    assert_eq!(prepared["related"], replacement["related"]);
+    assert_ne!(prepared["evidence_sha256"], replacement["evidence_sha256"]);
 
-    let mut apply = input;
-    apply["summary"] = json!("Summary for the original group");
-    apply["evidence_sha256"] = prepared["output"]["evidence_sha256"].clone();
-    let rejected = close_plugin(&fixture, "group-close-apply", apply.clone());
-    assert_eq!(
-        rejected["error"]["code"], "group_evidence_changed",
-        "{rejected}"
+    let digest = prepared["evidence_sha256"].as_str().unwrap();
+    let rejected = invoke(
+        &fixture,
+        SESSION_A,
+        &[
+            "group",
+            "close",
+            "close-reuse",
+            "--summary",
+            "Summary for the original group",
+            "--if-evidence",
+            digest,
+        ],
+        1,
     );
-    apply["group"] = prepared["output"]["id"].clone();
-    let original = close_plugin(&fixture, "group-close-apply", apply);
-    assert_eq!(original["output"]["group"]["id"], "g-1", "{original}");
-    assert_eq!(original["output"]["changed"], false, "{original}");
+    assert_eq!(rejected["code"], "group_evidence_changed", "{rejected}");
+    let original = invoke(
+        &fixture,
+        SESSION_A,
+        &[
+            "group",
+            "close",
+            prepared["id"].as_str().unwrap(),
+            "--summary",
+            "Summary for the original group",
+            "--if-evidence",
+            digest,
+        ],
+        0,
+    );
+    assert_eq!(original["id"], "g-1", "{original}");
     assert!(show_group(&fixture, SESSION_A, "g-2")["closed"].is_null());
-
-    // Both shipped jobs must pass the prepared id to apply after drafting.
-    for job in [
-        include_str!("../../../../plugin/.orbit-plugin/jobs/group_close.yaml"),
-        include_str!("../../../../plugin/orbit-codex/.orbit-plugin/jobs/group_close.yaml"),
-    ] {
-        let apply_step = job.split("    - id: apply\n").nth(1).unwrap();
-        assert!(apply_step.contains("group: \"{{ steps.prepare.output.id }}\""));
-    }
 }
 
 #[test]
@@ -497,7 +507,7 @@ fn old_schema_reads_empty_without_migration_then_upgrades_on_open() {
     };
     assert_eq!(version(), 8);
     open(&fixture);
-    assert_eq!(version(), 29);
+    assert_eq!(version(), 31);
 }
 
 #[test]
@@ -628,6 +638,91 @@ fn desktop_clear_inherits_group_and_seat_without_typing_or_rerunning() {
     assert_eq!(
         show_group(&fixture, SESSION_C, "g-1")["seats"][0]["transcripts"],
         json!([SESSION_A, SESSION_B, SESSION_C])
+    );
+}
+
+#[test]
+fn join_takes_a_role_only_as_one_bounded_line() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    let too_long = "r".repeat(129);
+    for role in [
+        "",
+        "   ",
+        " reviewer",
+        "reviewer ",
+        "reviewer\nsecond line",
+        "reviewer\r\nsecond line",
+        "copy\teditor",
+        "reviewer\u{2028}second line",
+        "reviewer\u{1b}[0m",
+        too_long.as_str(),
+    ] {
+        let error = join(&fixture, SESSION_A, "g-1", &["--role", role], 2);
+        assert_eq!(error["code"], "usage_error", "{role:?}: {error}");
+        let message = error["error"].as_str().unwrap();
+        assert!(message.contains("one line"), "{role:?}: {message}");
+        assert!(!message.contains('\n'), "{role:?}: {message}");
+    }
+    assert_eq!(show_group(&fixture, SESSION_A, "g-1")["seats"], json!([]));
+    let longest = "r".repeat(128);
+    let joined = join(&fixture, SESSION_A, "g-1", &["--role", &longest], 0);
+    assert_eq!(joined["seats"][0]["role"], json!(longest));
+}
+
+#[test]
+fn session_start_states_a_stored_multi_line_role_on_one_line() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
+    // A role stored before join bounded it to one line.
+    support::sql(
+        &fixture.root(),
+        "UPDATE group_seats SET role = 'reviewer' || char(10) || 'second line' || char(13, 9) || 'third';",
+    );
+    let child = cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
+    let context = |reply: &Value| -> String {
+        reply["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    // The inherited seat, then the seat the session already holds.
+    let inherited = context(&session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child),
+        "startup",
+        "claude-desktop",
+    ));
+    let held = context(&session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child),
+        "startup",
+        "claude-desktop",
+    ));
+    for (context, ending) in [
+        (&inherited, format!(" in g-1 (inherited from {SESSION_A})")),
+        (&held, String::from(" in g-1")),
+    ] {
+        let line = format!("holds seat editor (reviewer second line third){ending}");
+        assert!(
+            context.lines().any(|text| text.ends_with(&line)),
+            "{context}"
+        );
+        assert!(
+            !context
+                .lines()
+                .any(|text| text.starts_with("second line") || text.starts_with("third")),
+            "{context}"
+        );
+    }
+    assert_eq!(
+        show_group(&fixture, SESSION_B, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
     );
 }
 

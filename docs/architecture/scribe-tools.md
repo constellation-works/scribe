@@ -4,13 +4,13 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-14
-last_validated: 2026-12-13
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # `scribe-tools`
 
-`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 16 modules and depending only on `scribe-store`.
+`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 14 modules and depending only on `scribe-store`.
 
 ## What it owns
 
@@ -19,9 +19,9 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 - **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole `std::fs` user (opening host files beneath a root without following links); `host.rs` reads host names and shared host files.
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
-- **Orbit activity shapes (`group_close.rs`, `memory_refresh.rs`, `portrait.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities, including the portrait's seeded draw and its file.
+- **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
 - **Anchors (`anchor.rs`):** Deterministic reference spans and stable subject IDs, plus read-only JSON manifests opened only at the caller-named path through `fs.rs`. No repository discovery.
-- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, and triggers.
+- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, and POSIX single-quote shell-word quoting (`shell_word`).
 
 ## Main modules
 
@@ -37,21 +37,19 @@ marker.rs, marker/control.rs     `#scribe` markers, settling lines, `/scribe` co
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       a working directory's project, from git's own files
-group_close.rs                   pure group-close request and answer shapes
 memory_refresh.rs                pure memory-refresh request, answer, basis and apply shapes
-portrait.rs                      the portrait's sample limits, seeded draw, answer checks and file
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
 voice.rs                         the user noun and configurable instruction text for model requests
-text/                            tokens, normalization, verbatim comparison, claims, triggers
+text/                            tokens, normalization, verbatim comparison, claims, triggers, shell_word quoting
 ```
 
 ### In-layer module order
 
-The 16 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
+The 14 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
 
 ```text
-activity_output < fs < anchor < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < portrait < session_distill
+activity_output < fs < anchor < host < origin < text < voice < marker < project < payload < transcript < window < memory_refresh < session_distill
 ```
 
 ## Dependencies
@@ -72,10 +70,10 @@ activity_output < fs < anchor < host < origin < text < voice < marker < project 
 
 ### Test support
 
-`scribe-tools` declares no feature of its own; its dev-dependency on `scribe-store` enables `scribe-store`'s `test-support` feature.
+The `test-support` feature gates prompt text and schema constants that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `session_schema_with_memory`, `MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
 ## Entry points
 
-- `crates/scribe-tools/src/lib.rs`: exports all 16 tool modules (`activity_output`, `anchor`, `fs`, `group_close`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `portrait`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
+- `crates/scribe-tools/src/lib.rs`: exports all 14 tool modules (`activity_output`, `anchor`, `fs`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the catchers spec](../design/0-scribe/specs/catchers.md).

@@ -7,7 +7,7 @@
 //! settled is read. A typed turn is one the shared typed-turn rule keeps
 //! (`instruction::claude_conversation_raw_typed`, §4.1): a plain prompt, a
 //! queued line the user typed while the agent was busy, or a slash command,
-//! whose markers are read from its args (`annotation::turn_marks`). Each
+//! whose markers are read from its args (`marker::turn_marks`). Each
 //! unsettled marker is recorded in one store call (`mark::record_marks`):
 //!
 //! - refused before any handoff (a marker problem, or a decision or open
@@ -26,26 +26,26 @@
 //! line that already has an entry is left alone, so an older transcript
 //! is not handed over twice.
 //!
-//! Under Codex the Stop reads Codex's own rollout (`scribe_core::codex`):
+//! Under Codex the Stop reads Codex's own rollout (`scribe_tools::transcript::codex`):
 //! its user messages are the host-attributed typed inputs, its cwd the
 //! session's, and a `$scribe` skill control is skipped as a `/scribe` one is.
 
+use scribe_tools::marker::control::is_control;
+use scribe_tools::marker::{self, Mark};
+use scribe_tools::text::shell_word;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::reply::{chain, quote};
-use crate::annotation::MODEL_FAILED;
-use crate::annotation::{self, AGENT_HANDOFF, Mark};
+use super::rule::Turn;
 use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::mark;
 use crate::app::mark::{MarkChange, MarkKey, MarkResult};
-use crate::app::session::shell_word;
 use crate::app::tag::ConfigReads;
-use crate::capture::{self, Turn};
-use crate::control::is_control;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, TranscriptState};
+use crate::store::{AGENT_HANDOFF, MODEL_FAILED};
 use crate::transcript::{self, Message};
 use crate::{Label, TagTable};
 use crate::{Provider, SessionId, Speaker};
@@ -164,9 +164,9 @@ pub fn run<E: PortError>(
         .iter()
         .enumerate()
         .filter(|(_, message)| {
-            message.role == Speaker::User && message.text().contains(capture::MARKER)
+            message.role == Speaker::User && message.text().contains(marker::MARKER)
         })
-        .map(|(index, message)| (index, annotation::turn_marks(&message.text())))
+        .map(|(index, message)| (index, marker::turn_marks(&message.text())))
         .filter(|(_, marks)| !marks.is_empty())
         .collect();
     if marked.is_empty() {
@@ -195,7 +195,7 @@ pub fn run<E: PortError>(
     // shares (§4.1): the line's origin claims, then his words (a slash
     // command's args, not its harness tags) free of agent wrappers.
     let typed: BTreeSet<String> = if codex_cwd.is_none() {
-        crate::instruction::claude_conversation_raw_typed(&bytes)
+        crate::app::entry::claude_conversation_raw_typed(&bytes)
             .into_iter()
             .filter(|spoken| spoken.typed.is_some())
             .map(|spoken| spoken.message.uuid)
@@ -221,7 +221,7 @@ pub fn run<E: PortError>(
             }
             None => {
                 if !typed.contains(&message.uuid)
-                    || crate::control::parse(&message.text()).is_some()
+                    || scribe_tools::marker::control::parse(&message.text()).is_some()
                 {
                     continue;
                 }
@@ -240,7 +240,7 @@ pub fn run<E: PortError>(
         }
         // `project` borrows `cwd`, which the literal then moves: bind both
         // values in their original order first.
-        let prompt_sha256 = capture::prompt_sha256(&message.text());
+        let prompt_sha256 = scribe_store::digest::prompt_sha256(&message.text());
         let project = ctx.transcripts.project_of(Path::new(&cwd));
         let turn = Turn {
             session: session.clone(),
@@ -306,7 +306,7 @@ pub fn run<E: PortError>(
             says.push(Say::Silent);
         }
         for mark in &item.open {
-            if let Some(refused) = annotation::record_tag_refusal(mark, &config.tags) {
+            if let Some(refused) = mark::record_tag_refusal(mark, &config.tags) {
                 updates.push((key(mark), MarkChange::Refused(refused.code())));
                 says.push(Say::Reason(refused.message().to_owned()));
             } else {
@@ -351,12 +351,13 @@ fn hints(mark: &Mark, turn: &Turn, tags: &TagTable) -> String {
     );
     // The project comes from the remote or directory name, which someone else
     // may choose: it goes into the command as one quoted shell word.
-    let project = if mark.global {
-        String::from("global")
+    let name = if mark.global {
+        "global"
     } else {
-        shell_word(turn.project.as_str())
+        turn.project.as_str()
     };
-    let separator = if project.starts_with('-') { '=' } else { ' ' };
+    let separator = if name.starts_with('-') { '=' } else { ' ' };
+    let project = shell_word(name);
     out.push_str(&format!(" --project{separator}{project}"));
     for topic in mark.topics.as_slice() {
         out.push_str(&format!(" --topic {topic}"));
@@ -371,9 +372,7 @@ fn spoken(mark: &Mark, tags: &TagTable) -> bool {
     mark.hint(tags)
         .and_then(|name| tags.get(name))
         .is_none_or(|def| {
-            def.action.is_none()
-                && !def.require_evidence
-                && def.name.as_str() != crate::handoff::HANDOFF_TAG
+            def.action.is_none() && !def.require_evidence && def.name.as_str() != crate::HANDOFF_TAG
         })
 }
 
@@ -426,10 +425,10 @@ fn echo(
             // The agent gets the line whole, as typed: its quote must match the
             // user's words character for character. Only the user's echo above
             // is flattened and cut.
-            let provider = if provider == Provider::Antigravity {
-                " --provider antigravity"
-            } else {
-                ""
+            let provider = match provider {
+                Provider::Antigravity => " --provider antigravity",
+                Provider::Codex => " --provider codex",
+                Provider::ClaudeCode => "",
             };
             let context = if evidence {
                 if quote_required {
@@ -481,7 +480,10 @@ fn written_lines<E>(
     let mut written: BTreeSet<u32> = store
         .read()
         .entries()
-        .from_prompt(session, &capture::prompt_sha256(&message.text()))?
+        .from_prompt(
+            session,
+            &scribe_store::digest::prompt_sha256(&message.text()),
+        )?
         .iter()
         .filter_map(|entry| entry.cite.as_ref().map(|cite| cite.line))
         .collect();
@@ -491,7 +493,7 @@ fn written_lines<E>(
             for entry in store
                 .read()
                 .entries()
-                .from_prompt(session, &capture::prompt_sha256(block))?
+                .from_prompt(session, &scribe_store::digest::prompt_sha256(block))?
             {
                 if let Some(cite) = entry.cite {
                     written.insert(offset.saturating_add(cite.line));

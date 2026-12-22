@@ -2,6 +2,7 @@
 //! preserve unrelated hook groups and configuration, and reconcile only artifacts
 //! whose content still matches the previous installation receipt.
 
+use scribe_store::digest::prompt_sha256;
 use scribe_tools::fs::{self as host_fs, Owned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,7 +10,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::capture::prompt_sha256;
 use crate::{Error, Provider, Result};
 
 /// Receipt format this binary writes. Format 2 adds `skill_files`.
@@ -38,6 +38,9 @@ pub struct InitReport {
     pub files: Vec<InitFile>,
     /// Whether any generated artifact changed.
     pub changed: bool,
+    /// Whether this run recorded the project in the scribe root, which
+    /// `scribe update` converges only when it is recorded there.
+    pub recorded: bool,
     /// Exact remaining runtime steps.
     pub next: Vec<String>,
 }
@@ -99,12 +102,20 @@ pub fn integration_hooks(provider: Provider, binary: &Path) -> BTreeMap<String, 
     .collect()
 }
 
+/// Scaffold `provider` in `target`. `recorded` answers whether the scribe
+/// root already records the canonical project directory. A project it does
+/// not record asks the caller to insert that row after this returns; the
+/// report's `recorded` is that request until the caller replaces it with
+/// whether the insert landed. File changes admit their write before they
+/// happen. A missing record alone does not: the caller admits that write
+/// only when the insert lands, so two overlapping inits declare it once.
 pub(super) fn install(
     target: &Path,
     provider: Provider,
     binary: &Path,
     skill: &str,
     skill_files: &[(&str, &str)],
+    recorded: impl FnOnce(&Path) -> Result<bool>,
     admit: impl FnOnce() -> Result<()>,
 ) -> Result<InitReport> {
     let (config_dir, skill_dir, hook_file) = match provider {
@@ -239,6 +250,9 @@ pub(super) fn install(
         (hook_path, hook_bytes, hook_before),
         (receipt_path, receipt_bytes, old),
     ]);
+    let record = !recorded(&target)?;
+    // File bytes are this function's writes. The init-target row is inserted
+    // after the project lock drops, and only the insert that lands is a write.
     if plans
         .iter()
         .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
@@ -290,6 +304,7 @@ pub(super) fn install(
         target,
         files,
         changed,
+        recorded: record,
         next,
     })
 }

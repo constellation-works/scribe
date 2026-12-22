@@ -22,11 +22,11 @@ use std::path::Path;
 use super::reply::{HookPortError, HookReply, USER_PROMPT_SUBMIT_EVENT as EVENT};
 use crate::app::group as group_app;
 use crate::app::group::HookError;
+use crate::app::group::{Added, GroupAddition};
 use crate::app::tag::ConfigReads;
-use crate::group::{Added, GroupAddition};
-use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, Discovered};
+use crate::store::NewMessage;
 use crate::{Provider, SessionId, Store};
 
 /// The most sessions one line may name: each is a transcript read.

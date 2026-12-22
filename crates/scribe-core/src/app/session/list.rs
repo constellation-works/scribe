@@ -22,7 +22,7 @@ pub struct Listed {
     /// The filter as applied.
     pub filter: crate::SessionFilter,
     /// The group it was scoped to.
-    pub group: Option<crate::group::Group>,
+    pub group: Option<crate::store::Group>,
 }
 
 /// `session list`: resolve `--related` (a session prefix becomes the full
@@ -50,7 +50,7 @@ pub fn list<E: crate::runtime::PortError>(
         .as_deref()
         .map(|id| read.groups().get(id))
         .transpose()?;
-    let members = group.as_ref().map(crate::group::Group::members);
+    let members = group.as_ref().map(crate::store::Group::members);
     let found = super::list_sessions(&read, &filter, members.as_ref())?;
     Ok(Listed {
         found,

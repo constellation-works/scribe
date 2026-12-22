@@ -115,13 +115,22 @@ fn provider(crew: &str) -> &'static str {
 }
 
 /// One activity worker and its skipped twin: the fan-in output and errors.
+/// `required` is the activity's `required_provider`: like Orbit 0.61.0 and
+/// later, the stand-in refuses a crew on another provider before launch.
 fn activity(
     model: &mut impl FnMut(&str, &Value) -> Reply,
     calls: &mut Vec<(String, &'static str)>,
-    crew: &str,
+    (crew, required): (&str, &Value),
     request: &Value,
     stage: &'static str,
 ) -> (Value, Value) {
+    if let Some(required) = required.as_str() {
+        assert_eq!(
+            provider(crew),
+            required,
+            "Orbit refuses {stage} on crew {crew}: it requires provider {required}"
+        );
+    }
     calls.push((crew.to_owned(), stage));
     match model(crew, request) {
         Reply::Answer(answer, ms) => {
@@ -170,11 +179,12 @@ fn job_with_draw(
         let needs_model = prepare["needs_model"] == true;
         let mut calls = Vec::new();
         let crew = prepare["session_distill_crew"].as_str().unwrap().to_owned();
+        let required = prepare["session_required_provider"].clone();
         let (distill, distill_errors) = if needs_model {
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &prepare["window_request"],
                 "first",
             )
@@ -191,7 +201,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                failover["crew"].as_str().unwrap(),
+                (failover["crew"].as_str().unwrap(), &required),
                 &prepare["window_request"],
                 "alternate",
             )
@@ -221,7 +231,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &apply["header_request"],
                 "header",
             )
@@ -233,7 +243,7 @@ fn job_with_draw(
             activity(
                 &mut model,
                 &mut calls,
-                &crew,
+                (&crew, &required),
                 &apply["window_request"],
                 "correction",
             )
@@ -1099,6 +1109,7 @@ fn a_bound_window_keeps_its_provider_crew_through_timeout_and_correction() {
     assert_eq!(stalled.len(), 1);
     assert_eq!(stalled[0].prepare["session_distill_crew"], "luna");
     assert_eq!(stalled[0].prepare["session_header_crew"], "luna");
+    assert_eq!(stalled[0].prepare["session_required_provider"], "codex");
     assert_eq!(
         stalled[0].prepare["session_distill_alternate_crew"],
         Value::Null
@@ -1162,12 +1173,20 @@ fn a_mixed_queue_sends_each_window_to_its_own_transcript_provider() {
         seen,
         BTreeSet::from(["haiku".to_owned(), "luna".to_owned()])
     );
+    // Each window names its transcript's provider for Orbit to check the
+    // crew against (ORB-37945).
+    let mut required = BTreeSet::new();
     for iteration in &run {
+        let prepare = &iteration.prepare;
         assert_eq!(
-            iteration.prepare["session_header_crew"],
-            iteration.prepare["session_distill_crew"]
+            prepare["session_header_crew"],
+            prepare["session_distill_crew"]
         );
+        let crew = prepare["session_distill_crew"].as_str().unwrap();
+        assert_eq!(prepare["session_required_provider"], provider(crew));
+        required.insert(provider(crew));
     }
+    assert_eq!(required, BTreeSet::from(["claude", "codex"]));
 }
 
 #[test]
@@ -1249,6 +1268,8 @@ fn an_unbound_provider_or_misbound_crews_stop_before_any_model_call() {
     let prepare = tool(&fixture, &off, "session-pass-prepare", json!({}));
     assert_eq!(prepare["needs_model"], true);
     assert_eq!(prepare["session_header_crew"], "sonnet");
+    // No provider is required of Orbit: the crew settings may name any.
+    assert_eq!(prepare["session_required_provider"], Value::Null);
     assert!(["haiku", "sonnet"].contains(&prepare["session_distill_crew"].as_str().unwrap()));
 }
 
@@ -1292,7 +1313,16 @@ fn claude_said(fixture: &Fixture, id: &str, said: &str) {
 #[test]
 fn a_bound_window_carries_no_words_recorded_through_another_provider() {
     const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    const IDEA: &str = "What if we sharded widget-0 storage by month?";
+    const IDEA: &str = "What if we sharded widget-0 storage by month from 2027-01-04?";
+    // The Claude Code record's own topic, coined term and open `now` title.
+    const TOPIC: &str = "monthly-shards";
+    const TERM: &str = "sharded";
+    const NOW: &str = "Shard widget storage by month";
+    // The Codex session's plan for the same date, under a title of the same
+    // stem, and its own words.
+    const CODEX_NOW: &str = "SHARD widget storage, by month";
+    const CODEX_TEXT: &str = "The user plans monthly shards on disk-7.";
+    const CODEX_SAID: &str = "I will shard widget-0 storage by month from 2027-01-04 on disk-7.";
     let fixture = Fixture::new();
     small_windows(&fixture);
     let path = fixture.root().join("config.toml");
@@ -1313,11 +1343,20 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
             "context": concat!("The user and the agent were planning widget storage. ",
                 "The user suggested sharding it by month."),
             "subject": "widget storage", "outcome": "open"}]);
+            answer["topics"] = json!([TOPIC]);
+            answer["terms"] = json!([{"term": TERM, "said": IDEA, "message": "c-u00"}]);
+            answer["memory"] = json!([{"kind": "now", "title": NOW,
+                "text": "The user may shard widget storage by month.", "quote": IDEA,
+                "message": "c-u00", "date": "2027-01-04", "now_kind": "plan", "update": null,
+                "completes": null, "owner": "user"}]);
+            answer["signal"] = json!(2);
             Reply::Answer(answer, 4_000)
         },
     );
     let listed = fixture.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(listed["entries"][0]["quote"], IDEA, "{listed}");
+    let memory = fixture.check(Cli(&["memory", "show", "--json"]), Json);
+    assert_eq!(memory["now"][0]["title"], NOW, "{memory}");
     // A Codex session in the same project raises a similar idea.
     let mut codex = Codex::new(&fixture);
     codex.rows[0]["payload"]["cwd"] = json!("/synthetic");
@@ -1343,14 +1382,129 @@ fn a_bound_window_carries_no_words_recorded_through_another_provider() {
             json!({"sessions": [ID]}),
         );
         assert_eq!(prepare["needs_model"], true, "{prepare}");
-        prepare["window_request"].to_string()
+        prepare["window_request"].clone()
     };
     // Unbound, the Codex window lists the recorded idea so the model leaves
-    // it out; bound, the Claude session's words never reach the Codex crew.
+    // it out, and reuses the store's topics, terms and open `now` titles;
+    // bound, none of the Claude session's words reach the Codex crew.
     let mut unbound = config.clone();
     unbound["session_provider_only"] = json!(false);
-    assert!(window(&unbound).contains(IDEA));
-    assert!(!window(&config).contains(IDEA));
+    let listed = |request: &Value, field: &str, key: Option<&str>| -> Vec<String> {
+        request[field]
+            .as_array()
+            .unwrap_or_else(|| panic!("{field}: {request}"))
+            .iter()
+            .map(|item| key.map_or(item, |key| &item[key]))
+            .map(|item| item.as_str().unwrap().to_owned())
+            .collect()
+    };
+    for (request, bound) in [(window(&unbound), false), (window(&config), true)] {
+        assert_eq!(!request.to_string().contains(IDEA), bound, "{request}");
+        for (field, key, shared) in [
+            ("topics", None, TOPIC),
+            ("terms", None, TERM),
+            ("memory_now", Some("title"), NOW),
+        ] {
+            assert_eq!(
+                !listed(&request, field, key).contains(&shared.to_owned()),
+                bound,
+                "{field}: {request}"
+            );
+        }
+    }
+    // The Codex session states the plan too: the store keeps one item, its
+    // sources both sessions and its words the last writer's, Codex's.
+    codex.typed("s-u01", "t2", CODEX_SAID);
+    codex.reply("s-a01", "Noted.");
+    codex.write();
+    let mut stop = codex.payload("Stop", "t2", "");
+    stop["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(stop.to_string().as_bytes()),
+    );
+    job(
+        &fixture,
+        &config,
+        json!({"sessions": [ID]}),
+        |crew, request| {
+            assert_eq!(crew, "luna");
+            let mut answer = reference(request);
+            if user_turns(request).iter().any(|(id, _)| id == "s-u01") {
+                answer["memory"] = json!([{"kind": "now", "title": CODEX_NOW,
+                "text": CODEX_TEXT, "quote": CODEX_SAID, "message": "s-u01",
+                "date": "2027-01-04", "now_kind": "plan", "update": null,
+                "completes": null, "owner": "user"}]);
+            }
+            Reply::Answer(answer, 4_000)
+        },
+    );
+    let item = "now/2027-01-04-shard-widget-storage-by-month";
+    let shared = fixture.check(Cli(&["memory", "show", item, "--json"]), Json);
+    assert_eq!(shared["title"], CODEX_NOW, "{shared}");
+    assert_eq!(shared["sources"], json!([CLAUDE, ID]), "{shared}");
+    // A later Claude Code window, bound: the shared item, whose sources span
+    // providers, is not listed; once the Codex session is forgotten, none of
+    // its words are left anywhere in the store to list.
+    let claude = fixture
+        .home()
+        .join(format!(".claude/projects/-synthetic/{CLAUDE}.jsonl"));
+    let mut rows = std::fs::read_to_string(&claude).unwrap();
+    rows.push_str(
+        &json!({"type": "user", "uuid": "c-u01", "timestamp": "2026-11-12T00:01:00Z",
+            "cwd": "/synthetic", "sessionId": CLAUDE,
+            "message": {"role": "user", "content": "Decision 1: keep widget-0 compact."}})
+        .to_string(),
+    );
+    rows.push('\n');
+    std::fs::write(&claude, rows).unwrap();
+    let claude_window = || {
+        let prepare = tool(
+            &fixture,
+            &config,
+            "session-pass-prepare",
+            json!({"sessions": [CLAUDE]}),
+        );
+        assert_eq!(prepare["needs_model"], true, "{prepare}");
+        prepare["window_request"].to_string()
+    };
+    assert!(!claude_window().contains(CODEX_NOW));
+    let short: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
+    let forget = format!("#scribe forget {}", short["short_id"].as_str().unwrap());
+    codex.typed("s-u02", "t3", &forget);
+    codex.write();
+    let mut stop = codex.payload("Stop", "t3", "");
+    stop["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(stop.to_string().as_bytes()),
+    );
+    let forgotten: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
+    assert!(forgotten["forgotten"].is_string(), "{forgotten}");
+    let request = claude_window();
+    for words in [CODEX_NOW, CODEX_TEXT, "disk-7"] {
+        assert!(!request.contains(words), "{words}: {request}");
+    }
+    let mut stack = vec![fixture.root()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            for words in [CODEX_NOW, CODEX_TEXT, CODEX_SAID, "disk-7"] {
+                assert!(
+                    !bytes
+                        .windows(words.len())
+                        .any(|window| window == words.as_bytes()),
+                    "{words} left in {}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -1400,4 +1554,180 @@ fn a_provider_without_a_crew_waits_without_holding_back_the_others() {
         run.iter()
             .any(|it| it.session() == Some(CLAUDE) && it.written())
     );
+}
+
+#[test]
+fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    let path = fixture.root().join("config.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "{base}\n[tags.preferences.capture]\nroute = \"write\"\ntriggers = [\"Decision\"]\n"
+        ),
+    )
+    .unwrap();
+    support::make_private(&path);
+    claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
+    history(&fixture, ID, "s", 6);
+    let own = format!("session:{ID}");
+    let other = format!("session:{CLAUDE}");
+    // Each note is added without `--provider`, so the CLI defaults to Claude
+    // Code; `from_codex` runs it inside the Codex session. Neither decides
+    // which window sees it: only the providers of the sessions it names.
+    // (marker, related, from_codex, in the Codex window, in the Claude window)
+    let cases = [
+        ("codexcompanion", vec![own.as_str()], false, true, false),
+        (
+            "non_session_companion",
+            vec![own.as_str(), "task:ORB-1"],
+            false,
+            true,
+            false,
+        ),
+        ("claudecompanion", vec![other.as_str()], false, false, true),
+        ("untiedcompanion", vec![], false, false, false),
+        (
+            "mixedcompanion",
+            vec![own.as_str(), other.as_str()],
+            false,
+            false,
+            false,
+        ),
+        (
+            "unknowncompanion",
+            vec![own.as_str(), "session:unknown-session"],
+            false,
+            false,
+            false,
+        ),
+        (
+            "invalidcompanion",
+            vec![own.as_str(), "session:other/source"],
+            false,
+            false,
+            false,
+        ),
+        (
+            "codexcallercompanion",
+            vec![own.as_str()],
+            true,
+            true,
+            false,
+        ),
+        ("codexcalleruntied", vec![], true, false, false),
+    ];
+    for (marker, related, from_codex, _, _) in &cases {
+        let content = format!("Decision 0: keep widget-0 compact, per the {marker} rule.");
+        let mut args = vec![
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--project",
+            "home",
+        ];
+        for reference in related {
+            args.extend(["--related", reference]);
+        }
+        args.push(&content);
+        if *from_codex {
+            fixture.check(with_env(&args, "CODEX_THREAD_ID", ID), Success);
+        } else {
+            fixture.check(Cli(&args), Success);
+        }
+    }
+    let window = |config: &Value, session: &str| {
+        let prepare = tool(
+            &fixture,
+            config,
+            "session-pass-prepare",
+            json!({"sessions": [session]}),
+        );
+        assert_eq!(prepare["needs_model"], true, "{prepare}");
+        prepare["window_request"].clone()
+    };
+    // Unbound, each window lists every recorded entry so the model leaves
+    // them out.
+    let mut unbound = bound(&fixture);
+    unbound["session_provider_only"] = json!(false);
+    // The write exclusions keep the window's project's entries, `home`, so
+    // the Claude Code session (project `synthetic`) is checked on the other.
+    let both = ["write_exclusions", "candidate_exclusions"];
+    for (session, codex, fields) in [(ID, true, &both[..]), (CLAUDE, false, &both[1..])] {
+        let all = window(&unbound, session);
+        let bound_window = window(&bound(&fixture), session);
+        for field in fields {
+            let unbound_list = all[field].to_string();
+            let bound_list = bound_window[field].to_string();
+            for (marker, _, _, in_codex, in_claude) in &cases {
+                assert!(unbound_list.contains(marker), "{field}: {marker}: {all}");
+                assert_eq!(
+                    bound_list.contains(marker),
+                    if codex { *in_codex } else { *in_claude },
+                    "{session}: {field}: {marker}: {bound_window}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_uncrewed_provider_counts_only_its_due_sessions_as_remaining() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    let ids = history(&fixture, ID, "s", 6);
+    let mut config = bound(&fixture);
+    // The Codex session is written through to its last message: on, not due.
+    job(&fixture, &config, json!({}), |_, request| {
+        Reply::Answer(reference(request), 4_000)
+    });
+    assert_eq!(
+        show(&fixture, ID)["scribed_through"],
+        json!(ids.last().unwrap())
+    );
+    assert_eq!(
+        support::control(&fixture.root())["sessions"][ID]["due"],
+        false
+    );
+    config["session_codex_crew"] = json!("");
+    let waiting = tool(&fixture, &config, "session-pass-prepare", json!({}));
+    assert_eq!(waiting["cursor"]["remaining"], 0, "{waiting}");
+    // A due session of the same uncrewed provider is counted.
+    let more = history(&fixture, "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee", "t", 2);
+    assert!(!more.is_empty());
+    let waiting = tool(&fixture, &config, "session-pass-prepare", json!({}));
+    assert_eq!(waiting["cursor"]["remaining"], 1, "{waiting}");
+    // Claude Code's crew is configured, so its session is not waiting.
+    claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
+    let waiting = tool(&fixture, &config, "session-pass-prepare", json!({}));
+    assert_eq!(waiting["cursor"]["remaining"], 1, "{waiting}");
+}
+
+#[test]
+fn uncrewed_tail_scan_rotates_without_displacing_crewed_work() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    for index in 0..65 {
+        let id = format!("{index:08x}-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        history(&fixture, &id, "s", usize::from(index == 64));
+        support::set_switch(&fixture.root(), &id, "due", "0");
+    }
+    claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
+    support::set_switch(&fixture.root(), CLAUDE, "due", "0");
+    let mut config = bound(&fixture);
+    config["session_codex_crew"] = json!("");
+    for expected in [0, 1, 1] {
+        let prepare = tool(&fixture, &config, "session-pass-prepare", json!({}));
+        assert_eq!(prepare["basis"]["session_id"], CLAUDE, "{prepare}");
+        assert_eq!(prepare["session_distill_crew"], "haiku", "{prepare}");
+        assert_eq!(prepare["cursor"]["remaining"], expected, "{prepare}");
+    }
 }

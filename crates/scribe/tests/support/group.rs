@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use crate::support;
 use crate::support::command::Exit::Code;
 use crate::support::command::Exit::{Capture, Success};
-use crate::support::command::Input::Cli;
 use crate::support::command::with_env;
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, text};
@@ -164,33 +163,6 @@ pub(super) fn session_start_with_cwd(
     } else {
         serde_json::from_slice(&out.stdout).unwrap()
     }
-}
-
-pub(super) fn close_plugin(fixture: &Fixture, tool: &str, input: Value) -> Value {
-    close_plugin_with_crew(fixture, tool, input, Some("haiku"))
-}
-
-pub(super) fn close_plugin_with_crew(
-    fixture: &Fixture,
-    tool: &str,
-    input: Value,
-    crew: Option<&str>,
-) -> Value {
-    let mut config =
-        json!({"root": fixture.root(), "transcripts": fixture.home().join(".claude/projects")});
-    if let Some(crew) = crew {
-        config["group_summary_crew"] = json!(crew);
-    }
-    let envelope = json!({"schema_version": 1, "tool": format!("scribe.{tool}"), "input": input,
-        "context": {"workspace_root": "/nonexistent", "agent": "claude", "model": null,
-          "config": config,
-          "task_id": null, "job_run_id": null}});
-    let out = fixture.check(
-        Cli(&["plugin", "call"]),
-        Capture.stdin(envelope.to_string().as_bytes()),
-    );
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    serde_json::from_slice(&out.stdout).unwrap()
 }
 
 #[track_caller]

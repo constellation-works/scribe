@@ -85,7 +85,9 @@ Scribe 0.6.0 and earlier refused a rollout past 64 MiB and replied `scribe: not 
 1. Send any turn in the session, or let its next turn finish. That `Stop` hook resumes after the cursor and records each typed turn written since, once: controls take effect and `#scribe` markers are handed to the agent. Repeating the hook records nothing again. A session with no cursor yet starts from the current turn, as on first activation.
 2. For a switched-on session, run `scribe session pass --session <id> --json` to settle what needs no model work, then run `orbit run job scribe-session-pass --input 'sessions=["<id>"]'` to distill the missed windows. The CLI only settles empty or unchanged windows and prints the Orbit job command when new windows need distillation; it does not run model work.
 
-The enabled `scribe-session-pass` schedule selects switched-on sessions marked due, subject to retry backoff, and probes eligible unmarked sessions for catch-up. That probe only reads the last 256 KiB of the transcript. If unscribed messages precede a tool-only tail that fills the probe, the schedule cannot discover them through catch-up. This can affect an archived session whose final hook could not mark it due, or a live session before a `Stop` marks it due. Naming the session in the Orbit job bypasses automatic selection and reads the rollout for the missed windows.
+The enabled `scribe-session-pass` schedule selects switched-on sessions marked due, subject to retry backoff, and probes eligible unmarked sessions for catch-up. That probe verifies the Codex opening identity from up to 64 KiB at the start of the rollout (the `session_meta` identifier and thread origin) and discovers messages from the final 256 KiB of the transcript. A mismatched or missing opening identity refuses the probe even when the tail itself is usable.
+
+If unscribed messages precede a tool-only tail that fills the probe, the schedule cannot discover them through catch-up. This can affect an archived session whose final hook could not mark it due, or a live session before a `Stop` marks it due. Naming the session in the Orbit job bypasses automatic selection and reads the rollout for the missed windows.
 
 A session that has ended gets no more hooks, so its missed controls and markers are not replayed. The session pass still reads it.
 
@@ -105,11 +107,11 @@ scribe session pass --session <id> --json
 
 ### Orbit jobs and crews
 
-Orbit (the job runner for scribe's model steps) runs each model step on a crew, Orbit's configured model runner. By default (`session_provider_only = true`) every model call for a Codex session's windows runs on `session_codex_crew`, `luna` unless set, with no alternate crew, and a Claude Code session's on `session_claude_code_crew`; keep each crew on its own provider in Orbit. See the [plugin README](../../plugin/.orbit-plugin/README.md).
+Orbit (the job runner for scribe's model steps) runs each model step on a crew, Orbit's configured model runner. By default (`session_provider_only = true`) every model call for a Codex session's windows runs on `session_codex_crew`, `luna` unless set, with no alternate crew, and a Claude Code session's on `session_claude_code_crew`. Orbit 0.61.0 and later refuse a window's model step when its crew runs on another provider than the transcript's (`codex` or `claude`); on earlier Orbit, keep each crew on its own provider. See the [plugin README](../../plugin/.orbit-plugin/README.md).
 
 With `session_provider_only = false`, the `session_distill_crew` and `session_header_crew` settings select the crews; both default to `haiku`. Set the optional `session_distill_crews` pool (for example `["haiku:50", "luna:50"]`) to split window distillation between crews by weight; a window whose 300-second attempt times out is tried once on another crew with a positive weight when the pool names one, before the session backs off. A pool with a single eligible crew (for example `["haiku:1", "luna:0"]`, whose zero weight is never drawn) names no alternate.
 
-The `scribe-session-catalog` job uses the same crews and the same alternate retry and reads the record's provider. The `scribe-session-rebuild` job draws its distillation crew from the same pool but has no failover step. Orbit runs its configured crews under its own provider settings.
+The `scribe-session-catalog` job uses the same crews and the same alternate retry and reads the record's provider. Orbit runs its configured crews under its own provider settings.
 
 ### Cataloging a past Codex session
 

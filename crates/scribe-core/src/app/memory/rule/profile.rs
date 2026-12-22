@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use super::{finance_word, sensitive_word};
 
-pub use crate::models::{HEADINGS, PROFILE_CHARS};
+pub use scribe_tools::memory_refresh::{HEADINGS, PROFILE_CHARS};
 
 /// The longest hand-edit diff the job reads, in characters.
 pub const DIFF_CHARS: usize = 4000;
@@ -97,6 +97,32 @@ pub fn pinned(text: &str) -> Option<&str> {
         .into_iter()
         .find(|(heading, _)| *heading == PINNED)
         .map(|(_, body)| body.trim_end_matches(['\n', '\r', ' ', '\t']))
+}
+
+/// `text` with its Pinned body set back to `pinned_before` when the body is
+/// exactly `pinned_before` as `mask` (the redactor) rewrites it: `prepare`
+/// sends the profile masked, so a faithful copy of a Pinned that holds a
+/// configured secret or credential shape comes back masked, and the user's
+/// own Pinned is what the rebuild keeps (§15.6). Any other `text`, including
+/// one whose Pinned the redactor leaves alone, is returned unchanged.
+#[must_use]
+pub fn unmask_pinned(text: &str, pinned_before: &str, mask: &dyn Fn(&str) -> String) -> String {
+    let before = pinned_before.trim_end_matches(['\n', '\r', ' ', '\t']);
+    let masked = mask(before);
+    let Some(parts) = sections(text) else {
+        return text.to_owned();
+    };
+    // Pinned is the last of the fixed headings, so its body ends the text.
+    let Some((_, body)) = parts.last().filter(|(heading, _)| *heading == PINNED) else {
+        return text.to_owned();
+    };
+    let now = body.trim_end_matches(['\n', '\r', ' ', '\t']);
+    if masked == before || now != masked {
+        return text.to_owned();
+    }
+    let head = &text[..text.len() - body.len()];
+    let tail = &body[now.len()..];
+    format!("{head}{before}{tail}")
 }
 
 /// Check a rebuilt profile (§15.6): the seven headings in order; Pinned

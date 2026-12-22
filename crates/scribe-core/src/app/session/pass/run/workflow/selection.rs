@@ -1,15 +1,16 @@
 //! The first prepare's automatic selection and model-free transcript probes.
 
 use scribe_tools::transcript::Message;
+use scribe_tools::window;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroI64;
 
 use super::Cursor;
-use crate::pass;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionControl, SessionId, SessionRecord, SessionStatus};
 
-/// At most this many unmarked sessions get a tail probe in one job run.
+/// At most this many unmarked sessions get a tail probe per queue in one job
+/// run (crewed and uncrewed queues each, up to 128 combined).
 const MAX_TAIL_PROBES: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -49,6 +50,8 @@ pub(super) fn automatic<E: PortError>(
     };
     let mut ready = Vec::new();
     let mut probes = Vec::new();
+    // Sessions of a provider with no crew: counted only when due.
+    let mut waiting = Vec::new();
     for (id, switch) in &loaded.control.sessions {
         if !switch.on || loaded.forgotten.contains_key(id) {
             continue;
@@ -58,14 +61,15 @@ pub(super) fn automatic<E: PortError>(
             continue;
         }
         // Bound to providers: a session whose provider has no crew waits,
-        // counted as remaining, and never holds the others back.
-        if bound.is_some_and(|providers| !providers.contains(&switch.provider)) {
+        // counted as remaining only when due, and never holds the others back.
+        let uncrewed = bound.is_some_and(|providers| !providers.contains(&switch.provider));
+        if uncrewed && switch.due {
             cursor.remaining += 1;
             continue;
         }
-        if switch.retry_after.is_some_and(|at| now < at) {
+        if !uncrewed && switch.retry_after.is_some_and(|at| now < at) {
             cursor.remaining += 1;
-        } else if switch.due {
+        } else if !uncrewed && switch.due {
             ready.push(priority(id, switch, record));
         } else if max != 0 {
             if skipped.contains(id) {
@@ -78,12 +82,17 @@ pub(super) fn automatic<E: PortError>(
                 .and_then(|number| i64::try_from(number.get()).ok())
                 .and_then(NonZeroI64::new)
             {
-                probes.push(Probe {
+                let probe = Probe {
                     id,
                     switch,
                     record,
                     number,
-                });
+                };
+                if uncrewed {
+                    waiting.push(probe);
+                } else {
+                    probes.push(probe);
+                }
             }
         }
     }
@@ -106,6 +115,21 @@ pub(super) fn automatic<E: PortError>(
     if let (ProbeMode::Advance, Some((previous, through))) = (mode, advance) {
         ctx.store
             .write(|tx| tx.sessions().advance_pass_scan(previous, through))?;
+    }
+
+    // The uncrewed sessions are probed apart, so they never use the crewed
+    // sessions' probe budget or move their scan cursor.
+    let mut waiting_advance = None;
+    if waiting.len() > MAX_TAIL_PROBES {
+        let previous = ctx.store.read().sessions().pass_waiting_scan_after()?;
+        waiting.sort_unstable_by_key(|probe| (Some(probe.number) <= previous, probe.number));
+        waiting.truncate(MAX_TAIL_PROBES);
+        waiting_advance = waiting.last().map(|probe| (previous, probe.number));
+    }
+    cursor.remaining += probe_due(ctx, &waiting).len();
+    if let (ProbeMode::Advance, Some((previous, through))) = (mode, waiting_advance) {
+        ctx.store
+            .write(|tx| tx.sessions().advance_pass_waiting_scan(previous, through))?;
     }
 
     ready.sort_unstable();
@@ -198,7 +222,7 @@ fn has_unscribed_tail(mut messages: Vec<Message>, record: Option<&SessionRecord>
             .map(|through| (record, through))
     }) {
         if let Some(at) = messages.iter().position(|message| &message.uuid == through) {
-            return !pass::conversation(&messages[at + 1..]).is_empty();
+            return !window::conversation(&messages[at + 1..]).is_empty();
         }
         let through_at = record
             .log
@@ -206,7 +230,7 @@ fn has_unscribed_tail(mut messages: Vec<Message>, record: Option<&SessionRecord>
             .map_or(record.updated, |segment| segment.to);
         messages.retain(|message| message.at > through_at);
     }
-    !pass::conversation(&messages).is_empty()
+    !window::conversation(&messages).is_empty()
 }
 
 pub(super) fn report_probe_skip(id: &SessionId, error_code: &str) {

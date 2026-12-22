@@ -276,9 +276,11 @@ pub fn open_new_writer(root: &Path, wait: Duration) -> Result<SqliteWriter> {
         .map_err(|error| from_sqlite_error(error, started))
 }
 
-/// Empty the WAL after a forget committed (`TRUNCATE`), so the deleted
-/// pages leave the store. A reader still holding an older snapshot keeps its
-/// frames until the next checkpoint, so a lock timeout is logged, not failed.
+/// Attempt to empty the WAL after a forget committed (`TRUNCATE`).
+/// Commit already made the forget visible to new readers; a successful
+/// checkpoint physically removes the deleted pages. A reader still holding
+/// an older snapshot keeps its frames until the next checkpoint, so a lock
+/// timeout is logged, not failed.
 pub(crate) fn truncate_wal(writer: &SqliteWriter, path: &Path) -> Result<()> {
     if let Some(root) = path.parent()
         && scope::Scope::truncate_later(root)
@@ -300,7 +302,8 @@ pub(crate) fn truncate_wal(writer: &SqliteWriter, path: &Path) -> Result<()> {
 }
 
 /// [`truncate_wal`] on a new writer connection, after a forget committed
-/// in a transaction whose connection is gone.
+/// in a transaction whose connection is gone: a checkpoint attempt whose
+/// `Locked` deferral leaves the committed forget in place.
 pub(crate) fn truncate_wal_of(root: &Path, wait: Duration) -> Result<()> {
     if scope::Scope::truncate_later(root) {
         return Ok(());

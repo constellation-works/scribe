@@ -15,7 +15,7 @@ mod continuation;
 mod group_add;
 mod proposal_command;
 mod reply;
-pub mod rule;
+pub(crate) mod rule;
 mod scribe_command;
 mod session_end;
 mod session_start;
@@ -29,10 +29,10 @@ use std::path::Path;
 
 use crate::app::group::HookError;
 use crate::composition::{Context, execute};
-use crate::message::NewMessage;
 use crate::runtime::Ctx;
 use crate::runtime::audit::{Audited, Line};
 use crate::runtime::error::CommandError;
+use crate::store::NewMessage;
 use crate::{Provider, SessionId};
 
 pub use antigravity::{AntigravityInput, AntigravityPayload};

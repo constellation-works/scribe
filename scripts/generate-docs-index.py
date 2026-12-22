@@ -7,10 +7,11 @@ R15/R29 frontmatter fields on every indexed document.
 """
 
 import argparse
-from datetime import date
 from pathlib import Path
 import re
 import sys
+
+import generated_document
 
 ROOT_EXEMPT = {"README.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md"}
 DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -131,37 +132,6 @@ def render_index(root):
     return "\n".join(lines)
 
 
-def with_frontmatter(body, created, updated):
-    """Prepend STD-09 R15/R29 YAML frontmatter to the generated body."""
-    return "\n".join(
-        [
-            "---",
-            f"type: {INDEX_TYPE}",
-            f"summary: {INDEX_SUMMARY}",
-            f"created_date: {created}",
-            f"updated_date: {updated}",
-            "---",
-            "",
-            body,
-        ]
-    )
-
-
-def existing_index(index_path):
-    """Return (body, created_date, updated_date) for an existing docs/INDEX.md, else None."""
-    if not index_path.is_file():
-        return None
-    text = index_path.read_text(encoding="utf-8")
-    match = re.match(
-        r"---\n(?:.*\n)*?created_date: ([0-9]{4}-[0-9]{2}-[0-9]{2})\n"
-        r"(?:.*\n)*?updated_date: ([0-9]{4}-[0-9]{2}-[0-9]{2})\n(?:.*\n)*?---\n\n",
-        text,
-    )
-    if not match:
-        return None
-    return text[match.end() :], match.group(1), match.group(2)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if docs/INDEX.md is stale")
@@ -181,7 +151,7 @@ def main():
         return 1
 
     index_path = root / "docs" / "INDEX.md"
-    current = existing_index(index_path)
+    current = generated_document.existing(index_path, r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
     if args.check:
         try:
             if index_path.is_file():
@@ -195,15 +165,10 @@ def main():
         print(f"docs-index: ok ({len(collect_documents(root))} document(s))")
         return 0
 
-    today = date.today().isoformat()
-    if current is None:
-        created, updated = today, today
-    else:
-        body, created, updated = current
-        if body != expected:
-            updated = today
     index_path.parent.mkdir(parents=True, exist_ok=True)
-    index_path.write_text(with_frontmatter(expected, created, updated), encoding="utf-8")
+    index_path.write_text(
+        generated_document.render(expected, current, INDEX_TYPE, INDEX_SUMMARY), encoding="utf-8"
+    )
     return 0
 
 

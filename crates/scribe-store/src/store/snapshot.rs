@@ -4,8 +4,8 @@ use super::Store;
 use crate::error::Result;
 use crate::legacy::refuse;
 use crate::repository::{
-    Entries, Groups, Marks, Memory, Messages, Pickups, Proposals, ReadContext, ReadOnly, Sessions,
-    Tags,
+    Entries, Groups, InitTargets, Marks, Memory, Messages, Pickups, Proposals, ReadContext,
+    ReadOnly, Sessions, Tags,
 };
 
 impl Store {
@@ -108,5 +108,11 @@ impl<'s> Snapshot<'s> {
     #[must_use]
     pub fn pickups(&self) -> Pickups<'s, ReadOnly> {
         Pickups::new(self.read)
+    }
+
+    /// The projects `scribe init` set up through this root.
+    #[must_use]
+    pub fn init_targets(&self) -> InitTargets<'s, ReadOnly> {
+        InitTargets::new(self.read)
     }
 }

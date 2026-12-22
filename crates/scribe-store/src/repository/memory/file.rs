@@ -140,10 +140,6 @@ impl<'r> Files<'r> {
         self.text(PROFILE_FILE)
     }
 
-    pub(super) fn portrait_text(&self) -> Result<Option<String>> {
-        self.text(PORTRAIT_FILE)
-    }
-
     /// Every memory file a write needs, refusing one that does not parse:
     /// without every item, an update could open a second file for one event.
     pub(super) fn files_for_write(&self) -> Result<MemoryFiles> {

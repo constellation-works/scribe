@@ -2,26 +2,27 @@
 //! 2_design.md §11), and the settling verbs `approve`, `reject`, `retire`
 //! and `forget` behind them.
 //!
-//! `list` and `show` read only; `add`, `update` and `settle` are audited
+//! `list` and `show` read only; `add` and `settle` are audited
 //! agent writes. The consistency scan opens, repairs and closes proposals
 //! through the functions below.
 
 mod add;
 mod list;
-pub mod rule;
+pub(crate) mod rule;
 mod settle;
+mod supersede;
 #[cfg(test)]
 mod tests;
-mod update;
 mod verb;
 
+use crate::app::entry::Settled;
 use crate::composition::{Context, execute};
-use crate::consistency::{Draft, ReapplyReport, Settle, Settled};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
-use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
+use crate::{AuthorName, Cite, Proposal, ProposalFilter, Store};
+use rule::Settle;
 
 pub use list::ListInput;
 pub use rule::candidate;
@@ -30,6 +31,7 @@ pub use rule::candidate::{
     MAX_CANDIDATES, MAX_COLLECTED, admission, candidate_drafts, candidate_exclusions,
     capture_request, write_exclusions,
 };
+pub(crate) use rule::proposal::close_retired_tag_candidates;
 pub use rule::{checked_outcome, has_context_and_subject, open_under, pass_entry, written_from};
 pub use settle::ProposalSettleInput;
 pub use verb::ProposalAddInput;
@@ -45,14 +47,18 @@ pub enum Command<'i> {
     Show(String),
     /// `proposal add`.
     Add(ProposalAddInput<'i>),
-    /// `proposal update`.
-    Update {
-        /// The proposal: an id or unique prefix.
+    /// `entry supersede`.
+    Supersede {
+        /// Older entry.
         id: String,
-        /// The replacement reason.
+        /// Replacement entry.
+        by: String,
+        /// Reason.
         reason: String,
-        /// The agent updating it.
+        /// Acting agent.
         author: AuthorName,
+        /// User instruction, if supplied.
+        instruction: crate::app::entry::Instruction<'i>,
     },
     /// `proposal settle`.
     Settle(ProposalSettleInput<'i>),
@@ -71,8 +77,8 @@ impl Command<'_> {
                 command: "proposal add",
                 mode: crate::runtime::audit::Mode::Items,
             }),
-            Self::Update { .. } => Some(AuditMeta {
-                command: "proposal update",
+            Self::Supersede { .. } => Some(AuditMeta {
+                command: "entry supersede",
                 mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Settle(_) => Some(AuditMeta {
@@ -92,8 +98,8 @@ impl Command<'_> {
                 target: None,
                 author: Some(input.author.as_str().to_owned()),
             },
-            Self::Update { id, author, .. } => AuditSubject {
-                target: resolved_id(ctx, id),
+            Self::Supersede { id, author, .. } => AuditSubject {
+                target: crate::app::entry::resolved_id(ctx, id),
                 author: Some(author.as_str().to_owned()),
             },
             Self::Settle(input) => AuditSubject {
@@ -106,6 +112,8 @@ impl Command<'_> {
 
 /// What a `proposal` command returns.
 pub enum Outcome {
+    /// An entry changed directly by supersession.
+    EntryWritten(Box<crate::app::entry::EntryWritten>),
     /// The filter as applied, and the proposals `list` found.
     Listed {
         /// The filter as applied.
@@ -124,6 +132,9 @@ pub enum Outcome {
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
+            Self::EntryWritten(written) => {
+                Line::written(Some(written.entry.id.to_string()), written.changed)
+            }
             Self::Written(proposal, changed) => {
                 Line::written(Some(proposal.id.to_string()), *changed)
             }
@@ -177,6 +188,9 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
 /// [`Error`]: a refusal, a usage error, the instruction check, the
 /// redactor, or a store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
+    if matches!(command, Command::List(_)) {
+        ctx.store().preflight()?;
+    }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         Ok(run(&ctx.core_with_notes(handle), command)?)
@@ -202,7 +216,16 @@ pub(crate) fn run<E: PortError>(
             )));
         }
         Command::Add(input) => add::add(ctx, input)?,
-        Command::Update { id, reason, author } => update::update(ctx, &id, &reason, author)?,
+        Command::Supersede {
+            id,
+            by,
+            reason,
+            author,
+            instruction,
+        } => {
+            return supersede::supersede(ctx, &id, &by, &reason, author, &instruction)
+                .map_err(Error::Write);
+        }
         Command::Settle(input) => settle::settle(ctx, input)?,
     };
     Ok(Outcome::Written(Box::new(proposal), changed))
@@ -230,45 +253,4 @@ pub(crate) fn settle(
     now: time::OffsetDateTime,
 ) -> crate::Result<Settled> {
     verb::ProposalVerbs::settle(store, action, cite, now)
-}
-
-/// Open one proposal per draft not already settled or gone, under the
-/// store lock, for the consistency scan. The proposals opened.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn open_proposals(
-    store: &Store,
-    drafts: Vec<Draft>,
-    now: time::OffsetDateTime,
-    redactor: &Redactor,
-) -> crate::Result<Vec<Proposal>> {
-    verb::ProposalVerbs::open_proposals(store, drafts, now, redactor)
-}
-
-/// Re-apply every approved proposal whose older entry is still `active`,
-/// for the consistency scan.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn reapply_approved(
-    store: &Store,
-    now: time::OffsetDateTime,
-) -> crate::Result<ReapplyReport> {
-    verb::ProposalVerbs::reapply_approved(store, now)
-}
-
-/// Close every open candidate proposal whose tag is gone, for the
-/// consistency scan. The proposals closed, in id order.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn close_retired_candidates(
-    store: &Store,
-    now: time::OffsetDateTime,
-) -> crate::Result<Vec<Proposal>> {
-    verb::ProposalVerbs::close_retired_candidates(store, now)
 }

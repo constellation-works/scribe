@@ -197,22 +197,18 @@ fn invalid_or_settled_proposals_never_silently_drop_changed_inputs() {
         Success,
     );
     let before = support::exported(&fx.root(), "proposals.json").unwrap();
-    for args in [
-        vec![
-            "proposal", "update", "p-1", "--author", "opus", "--reason", "new", "--json",
-        ],
-        vec![
+    let out = fx.check(
+        Cli(&[
             "proposal", "settle", "p-1", "--reject", "--author", "opus", "--reason", "new",
             "--json",
-        ],
-    ] {
-        let out = fx.check(Cli(&args), Capture);
-        assert_eq!(json(&out.stderr)["code"], "proposal_settled");
-        assert_eq!(
-            support::exported(&fx.root(), "proposals.json").unwrap(),
-            before
-        );
-    }
+        ]),
+        Capture,
+    );
+    assert_eq!(json(&out.stderr)["code"], "proposal_settled");
+    assert_eq!(
+        support::exported(&fx.root(), "proposals.json").unwrap(),
+        before
+    );
     let entry = json(
         &fx.check(&["show", "preferences-1", "--json"], Success)
             .stdout,
@@ -221,7 +217,7 @@ fn invalid_or_settled_proposals_never_silently_drop_changed_inputs() {
     let log = support::audit_text(&fx.root());
     assert_eq!(
         log.lines().count(),
-        6,
+        5,
         "one line for each change or refusal"
     );
 }
@@ -359,18 +355,19 @@ fn refused_writes_audit_the_target_and_author_but_never_the_arguments() {
 
 #[test]
 fn a_session_id_that_resolves_to_no_record_leaves_the_audit_target_null() {
-    // A refused rebuild names no record it could find: its line carries the
-    // author but not the typed id, which resolved to nothing (the decision in
-    // 4_decisions.md: an unresolved id leaves `target` null).
+    // A refused session write names no record it could find: its line carries
+    // the author but not the typed id, which resolved to nothing (the decision
+    // in 4_decisions.md: an unresolved id leaves `target` null).
     let fx = Fixture::seeded();
     let out = fx.check(
         Cli(&[
             "session",
-            "rebuild",
+            "deactivate",
             "s-missing-1",
             "--author",
             "opus",
-            "--confirm",
+            "--reason",
+            "obsolete",
             "--json",
         ]),
         Capture,
@@ -378,7 +375,7 @@ fn a_session_id_that_resolves_to_no_record_leaves_the_audit_target_null() {
     assert!(!out.status.success());
     let audit = support::audit_text(&fx.root());
     let line: serde_json::Value = serde_json::from_str(audit.lines().last().unwrap()).unwrap();
-    assert_eq!(line["command"], "session rebuild");
+    assert_eq!(line["command"], "session deactivate");
     assert_eq!(line["status"], "failure");
     assert_eq!(line["target"], serde_json::Value::Null);
     assert_eq!(line["author"], "opus");
@@ -461,9 +458,6 @@ fn reserved_author_names_are_refused_on_every_agent_write() {
                 "--json",
             ],
             vec![
-                "proposal", "update", "p-1", "--author", name, "--reason", "new", "--json",
-            ],
-            vec![
                 "proposal",
                 "settle",
                 "p-1",
@@ -478,15 +472,6 @@ fn reserved_author_names_are_refused_on_every_agent_write() {
                 "0a1b2c3d-0000-4000-8000-0000000000c1",
                 "--author",
                 name,
-                "--json",
-            ],
-            vec![
-                "session",
-                "rebuild",
-                "0a1b2c3d-0000-4000-8000-0000000000c1",
-                "--author",
-                name,
-                "--confirm",
                 "--json",
             ],
             vec![
@@ -617,19 +602,6 @@ fn agent_names_are_attribution_so_any_agent_may_tidy_another_agents_work() {
         ]),
         Success,
     );
-    // Another agent may revise an agent proposal's reason.
-    let revised = json(
-        &fx.check(
-            Cli(&[
-                "proposal", "update", "p-1", "--author", "sonnet", "--reason", "revised", "--json",
-            ]),
-            Success,
-        )
-        .stdout,
-    );
-    assert_eq!(revised["reason"], "revised");
-    assert_eq!(revised["author"]["name"], "opus");
-    assert_eq!(revised["updated_by"]["name"], "sonnet");
     // The proposer may settle its own proposal; the settler is recorded.
     let settled = json(
         &fx.check(
@@ -641,7 +613,7 @@ fn agent_names_are_attribution_so_any_agent_may_tidy_another_agents_work() {
         .stdout,
     );
     assert_eq!(settled["state"], "rejected");
-    assert_eq!(settled["reason"], "revised");
+    assert_eq!(settled["reason"], "review");
     assert_eq!(settled["author"]["name"], "opus");
     assert_eq!(settled["settled_author"]["name"], "opus");
 }

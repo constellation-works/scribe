@@ -6,13 +6,9 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 
 | Job | Deterministic tools | Seeded routine |
 |---|---|---|
-| `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail` | Every five minutes, disabled |
+| `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover` | Every five minutes, disabled |
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
-| `scribe-session-rebuild` | `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish` | None |
-| `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
-| `scribe-group-close` | `scribe.group-close-prepare`, `scribe.group-close-apply` | None |
-| `scribe-portrait` | `scribe.portrait-prepare`, `scribe.portrait-apply` | None; run by hand with `orbit run job scribe-portrait` |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
 [Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
@@ -45,7 +41,7 @@ orbit plugin enable scribe --grant fs
 `.orbit/routines/`, even when `HOME` is a scratch directory.
 
 **Host the routines in one workspace per host.** The seeds have fixed names
-(`scribe-session-pass`, `scribe-consistency`, `scribe-memory-refresh`), and
+(`scribe-session-pass`, `scribe-memory-refresh`), and
 `orbit plugin enable` seeds them into the workspace running the command. An
 upgrade seeds them there if the resulting plugin is enabled; an upgrade that
 leaves it disabled does not seed routines. If another workspace on the same
@@ -86,7 +82,7 @@ Orbit config and check one call:
 
 ```toml
 [plugins.scribe]
-root = "/home/<user>/.scribe"     # absolute; every tool answers not_configured until set
+root = "/home/<user>/.scribe"     # absolute; every tool but session-pass-failover answers not_configured until set
 transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or antigravity_home is set
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
 antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only
@@ -101,18 +97,32 @@ session window (distillation, header compression and the one correction)
 runs on the crew named for the provider that wrote the window's transcript,
 as the store records it. There is no alternate crew and no retry on another
 crew, and the window's "already recorded" lists hold only what was recorded
-through the same provider. The automatic pass skips sessions whose provider
+through the same provider, plus eligible `cli` entries. `scribe entry add`
+stamps `cli`, so a `cli` entry reaches the bound window only when it names at
+least one `session:` related reference and every `session:` reference resolves
+to a session of that provider; other related references are ignored. A `cli`
+entry naming no session, or any session of another provider (including an
+unknown or unparseable session id), stays out. The topics and terms a bound
+window offers for reuse come only from that provider's session records, and
+the open `now` memory items it lists only from items whose every source
+session is that provider's, so an item two providers' sessions share is
+listed in neither's window. Forgetting a session removes every memory item it
+is a source of, shared or not, so none of its words stay behind. Linked
+sessions' titles and summaries are still sent. The automatic pass skips sessions whose provider
 has no crew until one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The
-group close, portrait and memory refresh jobs send several sessions' text to
-one model, so their prepare tools answer `not_configured`; leave the
-`scribe-memory-refresh` routine disabled. Capture, the consistency scan and
-the other model-free tools are unchanged.
+switch does not affect memory refresh, which prepares exactly as it does with
+the switch off, on `profile_refresh_crew`, so the
+`scribe-memory-refresh` routine may run either way. Capture and the other
+model-free tools are unchanged.
 
-Scribe binds crew *names*. Orbit resolves a name to a provider and does not
-yet check that the provider matches, so keep each crew on its own provider
-in Orbit's crew settings; a crew remapped to another provider still runs.
+Each of those model calls also names the transcript's provider (`claude`,
+`codex` or `antigravity`) as `required_provider`. Orbit 0.61.0 and later
+refuse the call before launch when the crew runs on another provider, so a
+crew remapped to another provider stops the window instead of running it.
+Earlier Orbit releases ignore the key and run the crew by name: on those,
+keep each crew on its own provider in Orbit's crew settings.
 Upgrade the `scribe` binary before the plugin: an older binary ignores
 `session_provider_only` and routes by the crew settings below.
 
@@ -132,8 +142,7 @@ attempt times out (300 s) is tried once on another crew with a positive weight
 when the pool names one. A pool with a single eligible crew (for example
 `["haiku:1", "luna:0"]`, whose zero weight is never drawn) names no alternate
 and the window backs off. The alternate retry runs in the `scribe-session-pass`
-and `scribe-session-catalog` jobs; `scribe-session-rebuild` draws its crew from
-the pool but has no failover step. The `session list` JSON and the `session
+and `scribe-session-catalog` jobs. The `session list` JSON and the `session
 show` detail report a failing session's last error and retry time; the human
 `session list` table does not carry those fields.
 
@@ -160,30 +169,13 @@ override activity guidance before the fixed answer contract.
 
 ```sh
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
-orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 ```
 
 The catalog job writes or resumes a past session's catalog switch, then runs
-its windows to the end with no five-session cap and no 50-second cutoff. The
-rebuild job writes each window to a private checkpoint and replaces the
-record only when every message is in it; a record that moved meanwhile is
-folded in on the next iteration. Each keeps one active run at a time, and a
-failed run keeps what it wrote: running the job again resumes it.
-`scribe session catalog` and `scribe session rebuild` make the same checks,
-write only the switch (catalog), and print these commands.
-
-```sh
-orbit run job scribe-portrait
-```
-
-The portrait job draws a random sample of the user's stored typed messages
-of 20 to 500 characters from the last 180 days, each with the tail of the
-reply its transcript puts before it, so it reads the transcript roots too.
-One model on the `portrait_crew` crew (default `sonnet`) reads it with no
-tools, and the job replaces `memory/portrait.md` once the citations check
-out; `scribe memory show portrait` prints it. With fewer than 200 such
-messages it writes nothing and says so.
-[Portrait design](../../docs/design/portrait/2_design.md)
+its windows to the end with no five-session cap and no 50-second cutoff.
+It keeps one active run at a time, and a failed run keeps what it wrote:
+running the job again resumes it. `scribe session catalog` makes the same
+checks, writes only the switch, and prints this command.
 
 `scribe session pass` settles eligible sessions locally and prints the Orbit
 job command when new windows need distillation. `scribe session pass-prepare`

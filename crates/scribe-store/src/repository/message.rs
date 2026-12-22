@@ -17,7 +17,7 @@ use crate::driver::sqlite::{
 };
 use crate::entry::Speaker;
 use crate::error::{Error, Result};
-use crate::message::{MessageCoverage, MessageMatch, MessageSearch, NewMessage, StoredTurn};
+use crate::message::{MessageCoverage, MessageMatch, MessageSearch, NewMessage};
 use crate::repository::tombstone::is_forgotten;
 use crate::session::SessionId;
 
@@ -33,30 +33,6 @@ impl<A: Access> Messages<'_, A> {
             return Ok(MessageSearch::default());
         }
         search_messages(read.root, tokens, None)
-    }
-
-    /// The user's typed turns written at or after `since`, oldest first:
-    /// the turns a session pass kept, never one held only on group consent
-    /// or one of a forgotten session. Read-only: no lock, no write; a
-    /// missing database holds none.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn user_turns_since(&self, since: OffsetDateTime) -> Result<Vec<StoredTurn>> {
-        let read = A::read_context(&self.context);
-        if !read.root_exists()? {
-            return Ok(Vec::new());
-        }
-        let (mut turns, _) = ReadContext::read_database(read.root, read_user_turns)?;
-        let forgotten = crate::repository::tombstone::read_forgotten(read.root)?;
-        turns.retain(|turn: &StoredTurn| {
-            turn.at >= since
-                && forgotten
-                    .as_ref()
-                    .is_none_or(|gone| !gone.contains_key(&turn.session))
-        });
-        Ok(turns)
     }
 }
 
@@ -199,6 +175,64 @@ pub(crate) fn put_coverage_in(
             [],
         )
         .map_err(fail)?;
+    }
+    Ok(())
+}
+
+/// Move the session's stored positions to those of the snapshot being
+/// processed. A position is an index into the parsed transcript, so a parser
+/// that keeps other lines moves every later one. The id, speaker and time stay
+/// the message's identity. A stored message the parser no longer returns has
+/// no position, and gets one again when a later parser returns it.
+///
+/// # Errors
+///
+/// [`Error::MessageIdentity`] when a stored message and the snapshot disagree
+/// on the speaker or time of one id.
+pub(crate) fn align_positions_in(
+    conn: &Connection,
+    path: &Path,
+    coverage: &MessageCoverage,
+) -> Result<()> {
+    let fail = |error| db_error("write message positions to", path, error);
+    let session = coverage.session.as_str();
+    let mut select = conn
+        .prepare("SELECT message, role, at, source_order FROM messages WHERE session = ?1")
+        .map_err(fail)?;
+    let stored = select
+        .query_map([session], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
+        })
+        .map_err(fail)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(fail)?;
+    let mut moved = Vec::new();
+    for (message, role, at, position) in &stored {
+        let turn = coverage.turns.get(message);
+        if turn.is_some_and(|turn| turn.role.as_str() != role || stamp(turn.at) != *at) {
+            return Err(Error::MessageIdentity);
+        }
+        let now = turn.map(|turn| turn.position);
+        if now != *position {
+            moved.push((message, now));
+        }
+    }
+    let mut update = conn
+        .prepare("UPDATE messages SET source_order = ?3 WHERE session = ?1 AND message = ?2")
+        .map_err(fail)?;
+    // Positions are unique within a session: clear them all before any moves.
+    for (message, _) in &moved {
+        update
+            .execute((session, message, None::<i64>))
+            .map_err(fail)?;
+    }
+    for (message, now) in moved.iter().filter(|(_, now)| now.is_some()) {
+        update.execute((session, message, now)).map_err(fail)?;
     }
     Ok(())
 }
@@ -371,10 +405,13 @@ fn write_messages<'a>(
     Ok(changed)
 }
 
-/// Delete the messages keyed by `keys` (session, message id) for a forget,
-/// and leave no trace of their text: `secure_delete` overwrites the freed
-/// pages, an FTS5 `optimize` rewrites the index without their terms, and a
-/// `TRUNCATE` checkpoint empties the WAL that held the old pages. A missing
+/// Delete the messages keyed by `keys` (session, message id) for a forget.
+/// Commit makes the deletion visible to new readers: `secure_delete`
+/// scrubs the committed page image, and an FTS5 `optimize` rewrites the
+/// index without their terms. After commit a `TRUNCATE` checkpoint is
+/// requested to empty the WAL that held the old pages; if a pinned reader
+/// makes the checkpoint return `Locked`, the forget stays committed and
+/// physical cleanup waits for a later checkpoint. A missing
 /// database deletes nothing. Returns how many rows were deleted.
 pub(crate) fn delete_messages(
     root: &Path,
@@ -561,47 +598,6 @@ fn read_matches(
         });
     }
     Ok(matches)
-}
-
-fn read_user_turns(conn: &Connection, version: u32, path: &Path) -> Result<Vec<StoredTurn>> {
-    if version == 0 {
-        return Ok(Vec::new());
-    }
-    // `group_only` arrived with schema 11; before it every row was a pass's.
-    let group_only = if version >= 11 {
-        "AND group_only = 0"
-    } else {
-        ""
-    };
-    let mut select = conn
-        .prepare(&format!(
-            "SELECT session, message, at, text FROM messages
-             WHERE role = 'user' {group_only}
-             ORDER BY at, id"
-        ))
-        .map_err(|error| db_error("read", path, error))?;
-    let rows = select
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
-        .map_err(|error| db_error("read", path, error))?;
-    let mut turns = Vec::new();
-    for row in rows {
-        let (session, message, at, text) = row.map_err(|error| db_error("read", path, error))?;
-        let corrupt = |what: &str| Error::corrupt(path, format!("a message row has {what}"));
-        turns.push(StoredTurn {
-            session: session.parse().map_err(|_| corrupt("a bad session id"))?,
-            message,
-            at: OffsetDateTime::parse(&at, &Rfc3339).map_err(|_| corrupt("a bad time"))?,
-            text,
-        });
-    }
-    Ok(turns)
 }
 
 /// An FTS5 query: each token as a quoted prefix, any of them.

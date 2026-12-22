@@ -24,8 +24,6 @@ class InlineMod(NamedTuple):
     name: str
     path: Tuple[str, ...]
     is_test_only: bool
-    start_char: int
-    end_char: int
     body_tok_start: int
     body_tok_end: int
     vis: Optional[str]
@@ -47,8 +45,6 @@ class UseStmt(NamedTuple):
     brace_depth: int
     vis: Optional[str]
     line: int
-    start_char: int
-    end_char: int
     tree_toks: Tuple[Token, ...]
     paths: Tuple[Tuple[Tuple[str, ...], Optional[str]], ...]
     paths_keep_self: Tuple[Tuple[Tuple[str, ...], Optional[str]], ...]
@@ -59,8 +55,6 @@ class InlinePath(NamedTuple):
     is_test_only: bool
     segments: Tuple[str, ...]
     line: int
-    start_char: int
-    end_char: int
 
 
 class InherentImpl(NamedTuple):
@@ -1107,8 +1101,6 @@ def flatten_use_tokens(
     """
     out: List[Tuple[Tuple[str, ...], Optional[str]]] = []
     for item in _split_top_level_commas(toks):
-        if not item:
-            continue
         # Check for grouped subtree: `<prefix> { ... }`
         if item[-1].kind == "PUNCT" and item[-1].text == "}":
             # Locate matching `{` for the trailing `}`
@@ -1342,7 +1334,6 @@ class _Frame(NamedTuple):
     mod_path: Tuple[str, ...]
     is_test_only: bool
     mod_name: Optional[str]
-    start_char: int
     body_tok_start: int
     vis: Optional[str]
     line: int
@@ -1661,7 +1652,7 @@ class _FileScanner:
         kw = code[after_vis].text
         self._record_item_def(after_vis, allow_macro_rules=True)
         if kw == "use":
-            return self._scan_use(index, vis, after_vis)
+            return self._scan_use(vis, after_vis)
         if kw == "mod":
             next_i = self._scan_mod(vis, after_vis)
             if next_i is not None:
@@ -1687,8 +1678,8 @@ class _FileScanner:
         if name_idx < self.n and code[name_idx].kind in ("IDENT", "RAW_IDENT"):
             self.item_defs.add(canonical_ident(code[name_idx].text))
 
-    def _scan_use(self, index: int, vis: Optional[str], after_vis: int) -> Optional[int]:
-        """Record `[vis] use <tree>;` starting at `index`; None when it has no closing `;`."""
+    def _scan_use(self, vis: Optional[str], after_vis: int) -> Optional[int]:
+        """Record `[vis] use <tree>;` at `after_vis`; None when it has no closing `;`."""
         code = self.code
         tree_start = after_vis + 1
         probe = tree_start
@@ -1713,8 +1704,6 @@ class _FileScanner:
                 brace_depth=len(self.stack),
                 vis=vis,
                 line=code[after_vis].line,
-                start_char=code[index].start,
-                end_char=code[probe].end,
                 tree_toks=tree_toks,
                 paths=tuple(flatten_use_tokens(tree_toks, keep_self=False)),
                 paths_keep_self=tuple(flatten_use_tokens(tree_toks, keep_self=True)),
@@ -1762,7 +1751,6 @@ class _FileScanner:
                     mod_path=parent_path + (mod_name,) if is_mod_unit else parent_path,
                     is_test_only=mod_test_only,
                     mod_name=mod_name if is_mod_unit else None,
-                    start_char=delim.start,
                     body_tok_start=after_vis + 3,
                     vis=vis,
                     line=name_tok.line,
@@ -1818,7 +1806,6 @@ class _FileScanner:
                     mod_path=self.current_mod_path(),
                     is_test_only=self.current_test_only(),
                     mod_name=None,
-                    start_char=tok.start,
                     body_tok_start=index + 1,
                     vis=None,
                     line=tok.line,
@@ -1834,8 +1821,6 @@ class _FileScanner:
                             name=frame.mod_name,
                             path=frame.mod_path,
                             is_test_only=frame.is_test_only,
-                            start_char=frame.start_char,
-                            end_char=tok.start,
                             body_tok_start=frame.body_tok_start,
                             body_tok_end=index,
                             vis=frame.vis,
@@ -1881,8 +1866,6 @@ class _FileScanner:
                 is_test_only=self.current_test_only(),
                 segments=tuple(segs),
                 line=tok.line,
-                start_char=tok.start,
-                end_char=code[probe - 1].end,
             )
         )
         return probe

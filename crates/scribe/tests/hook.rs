@@ -36,6 +36,8 @@ fn the_handed_command_passes_an_outside_project_name_as_one_shell_word() {
         ("x;touch${IFS}PWNED", "--project 'x;touch${IFS}PWNED' "),
         ("it's$(id)", r"--project 'it'\''s$(id)' "),
         ("-x", "--project=-x "),
+        ("-demo!", "--project='-demo!' "),
+        ("-it's!", r"--project='-it'\''s!' "),
     ] {
         let fx = Fixture::new();
         let mut claude = Claude::new(&fx);

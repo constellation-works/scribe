@@ -7,6 +7,7 @@ use std::path::Path;
 use time::macros::date;
 
 use super::{SESSION_BODY, Seed, on_disk, private_tempdir, seed, session_text};
+use crate::PassVerbs;
 use crate::SessionVerbs;
 use crate::app::memory::WindowMemory as PassMemory;
 use crate::app::session::PassWindow;
@@ -24,7 +25,6 @@ use crate::store::{ExportFormat, PassWrite, Redactor, Store, codec, db};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
-use crate::{PassVerbs, RebuildVerbs};
 
 const WEDDING: &str = "memory/now/2026-12-12-sister-s-wedding.md";
 
@@ -451,7 +451,7 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
 }
 
 #[test]
-fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
+fn session_forget_removes_every_memory_item_it_is_a_source_of_shared_or_not() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
@@ -507,17 +507,15 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
         refuse_forgotten(&store, &first.id).unwrap_err().code(),
         "session_forgotten"
     );
-    assert_eq!(
-        store.memory_view().unwrap().now[0].sources,
-        vec![second.id.clone()]
-    );
+    // The shared item keeps only its last writer's words, and nothing says
+    // which session that was: it goes with the forgotten one.
+    let after = store.memory_view().unwrap().now;
+    assert!(after.is_empty(), "{after:?}");
     store
         .settle(&Settle::ForgetSession(first.id.clone()), &cite, T0)
         .unwrap();
     let items = store.memory_view().unwrap().now;
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].title, "Shared event");
-    assert_eq!(items[0].sources, vec![second.id.clone()]);
+    assert!(items.is_empty(), "{items:?}");
     let conn = rusqlite::Connection::open(store.root().join(db::DB_FILE)).unwrap();
     let count: u32 = conn
         .query_row(
@@ -528,6 +526,7 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
         .unwrap();
     assert_eq!(count, 0);
     assert!(!on_disk(store.root(), sole));
+    assert!(!on_disk(store.root(), "Shared event"));
 }
 
 /// Two moved sessions: `s-1` forgotten, `s-2` with a real rebuild checkpoint.
@@ -562,7 +561,9 @@ fn forgotten_pair() -> ForgottenPair {
         .unwrap();
     let mut rebuilt = live.clone();
     rebuilt.summary = LIVE_CHECKPOINT.to_owned();
-    store.checkpoint_rebuild(rebuilt, None, &redactor).unwrap();
+    let encoded = codec::encode_session(Path::new("record"), &rebuilt).unwrap();
+    let text = std::str::from_utf8(&encoded).unwrap();
+    stage_legacy_checkpoint(store.root(), "s-2", text, None);
     ForgottenPair {
         dir,
         store,
@@ -664,11 +665,6 @@ fn jsonl_export_omits_a_preexisting_forgotten_checkpoint_until_upgrade_erases_it
             .unwrap()
             .contains(STALE_CHECKPOINT)
     );
-    assert_eq!(
-        pair.store.rebuild_checkpoint(&pair.forgotten).unwrap(),
-        None,
-        "a forgotten session's checkpoint is not readable"
-    );
 
     pair.store
         .write_messages(
@@ -683,7 +679,7 @@ fn jsonl_export_omits_a_preexisting_forgotten_checkpoint_until_upgrade_erases_it
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(user_version(&root), 29);
+    assert_eq!(user_version(&root), 31);
     assert_eq!(checkpoint_record(&root, "s-1"), None);
     assert!(
         checkpoint_record(&root, "s-2")
@@ -840,7 +836,7 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
     reader.execute_batch("ROLLBACK").unwrap();
     drop(reader);
     write().unwrap();
-    assert_eq!(user_version(&root), 29);
+    assert_eq!(user_version(&root), 31);
     assert!(!on_disk(&root, STALE_CHECKPOINT));
     assert!(
         checkpoint_record(&root, "s-2")

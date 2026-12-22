@@ -1,10 +1,12 @@
 //! A session pass's window: the transcript's messages as a pass reads them
 //! ([`conversation`]) and the next consecutive messages after the record's
-//! `scribed_through` within the configured limits ([`window_with_limits`]).
+//! `scribed_through` within the configured limits ([`window_with_limits`]),
+//! masked by the store's redactor before any limit cuts them.
 //! They take messages and text and decide nothing about a record
 //! (docs/design/0-scribe/specs/architecture.md); the session app's pass builds
 //! its request from them.
 
+use scribe_store::Redactor;
 use scribe_store::entry::Speaker;
 
 use crate::transcript::{Message, user_turn};
@@ -127,19 +129,24 @@ pub fn start_after(conversation: &[PassMessage], through: Option<&str>) -> usize
         .map_or(0, |index| index + 1)
 }
 
-/// The next oldest window. No message is skipped; an individually oversized
-/// message is cut with a marker, including that marker in the character bound.
+/// The next oldest window. No message is skipped. Each message's text and
+/// pasted blocks pass `redactor` first, so the bounds weigh what is sent and
+/// a cut never keeps part of a value the redactor would mask (STD-05 R13,
+/// R14); an individually oversized message is then cut with a marker,
+/// including that marker in the character bound.
 #[must_use]
 pub fn window_with_limits(
     conversation: &[PassMessage],
     through: Option<&str>,
     limits: WindowLimits,
+    redactor: &Redactor,
 ) -> Window {
     next_window(
         conversation,
         through,
         limits.messages.get(),
         limits.chars.get(),
+        redactor,
     )
 }
 
@@ -148,6 +155,7 @@ fn next_window(
     through: Option<&str>,
     max_messages: usize,
     max_chars: usize,
+    redactor: &Redactor,
 ) -> Window {
     let mut messages = Vec::new();
     let mut total = 0usize;
@@ -155,11 +163,20 @@ fn next_window(
         .iter()
         .take(max_messages)
     {
+        let mut message = PassMessage {
+            uuid: message.uuid.clone(),
+            role: message.role,
+            text: redactor.mask(&message.text),
+            pasted: message
+                .pasted
+                .iter()
+                .map(|part| redactor.mask(part))
+                .collect(),
+        };
         let chars = message.chars();
         if !messages.is_empty() && chars > max_chars.saturating_sub(total) {
             break;
         }
-        let mut message = message.clone();
         if chars > max_chars {
             // Keep the speaker's own text and pasted blocks distinct, even at a cut.
             let marker: String = CUT_MARK.chars().take(max_chars).collect();

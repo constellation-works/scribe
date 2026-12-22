@@ -19,6 +19,19 @@ pub(crate) enum CliError {
     /// Arguments that each parse but together make no sense; exits 2.
     #[error("{0}")]
     Usage(String),
+    /// A provider message id that several sessions hold, with the command
+    /// that shows each; exits 2.
+    #[error(
+        "message id {message:?} is in {} sessions; run one of:\n  {}",
+        .commands.len(),
+        .commands.join("\n  ")
+    )]
+    MessageAmbiguous {
+        /// The id as given.
+        message: String,
+        /// One runnable command per session.
+        commands: Vec<String>,
+    },
     /// An app command failed.
     #[error(transparent)]
     Command(CommandError),
@@ -47,6 +60,7 @@ impl CliError {
         match self {
             Self::Core(source) => source.code(),
             Self::Usage(_) => "usage_error",
+            Self::MessageAmbiguous { .. } => "id_ambiguous",
             Self::Command(error) => error.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
@@ -123,12 +137,28 @@ impl From<CommandError> for CliError {
             | CommandError::Update { .. }
             | CommandError::SessionNotOn(_)
             | CommandError::SegmentNotFound { .. }
-            | CommandError::ConfirmRequired { .. }
             | CommandError::ForgetConfirmRequired(_)
-            | CommandError::TranscriptMissing(_)
             | CommandError::TranscriptRefused { .. }
             | CommandError::SessionCataloged(_)
+            | CommandError::MessageAmbiguous { .. }
             | CommandError::TranscriptNotFound { .. }) => Self::Command(other),
         }
     }
+}
+
+/// `err` with its cause chain folded in: its Display text followed by each
+/// `source()` Display text joined with `: `. Folding the chain this way is
+/// Scribe's existing behavior; STD-01 R19 governs only how callers present
+/// the result (on stderr, as `error: <message>` or as a JSON object with
+/// `error` and `code`), not the traversal or delimiter. A hint is the
+/// caller's to append.
+pub(crate) fn format_chain(err: &dyn std::error::Error) -> String {
+    let mut message = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
 }

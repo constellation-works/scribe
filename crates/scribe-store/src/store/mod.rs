@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::contract::session::SessionId;
 use crate::driver::{file, sqlite};
 use crate::error::Result;
+use crate::legacy::refuse;
 use crate::repository::session::{self, SessionLock};
 
 pub use export::{ExportCounts, ExportFormat};
@@ -67,6 +68,16 @@ impl Store {
             .preflight()
             .map_err(|error| sqlite::from_sqlite_error(error, started))?;
         self.read().context().check_stamp()
+    }
+
+    /// Check compatibility before an audited write, preserving legacy databases.
+    ///
+    /// # Errors
+    ///
+    /// Returns a store error if compatibility cannot be established.
+    pub fn preflight_write(&self) -> Result<()> {
+        self.preflight()?;
+        refuse::refuse_before_write(&self.root, self.lock_wait)
     }
 
     /// The data directory.

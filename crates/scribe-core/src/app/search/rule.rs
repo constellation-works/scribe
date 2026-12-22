@@ -3,7 +3,7 @@
 //!
 //! [`search`] ranks the records the caller loaded: the units (each entry,
 //! each session header and each segment, §6.7), the tokenizer
-//! ([`crate::text::tokens`]), the weights and the BM25 ranking below. The
+//! ([`scribe_tools::text::tokens`]), the weights and the BM25 ranking below. The
 //! filters narrow the units before ranking; hidden entries and inactive
 //! sessions are ranked either way and kept only when asked for, so the
 //! caller can say how many it left out. Forgotten entries never match.
@@ -18,20 +18,21 @@
 
 mod memory;
 
+use scribe_tools::text::tokens;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use time::OffsetDateTime;
 
-use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
-use crate::message::MessageSearch;
-use crate::record::{Author, DateRange, Project, Topic};
-use crate::session::{Segment, SessionRecord};
-use crate::tag::TagTable;
-use crate::text::tokens;
-use crate::voice::{
-    INSTRUCTION_YOURS, UserName, approved_line, captured_whose, day, instruction_theirs,
-    outcome_text, speaker_of, stated_quote, stated_whose_of, words_label,
+use crate::TagTable;
+use crate::app::entry::{
+    INSTRUCTION_YOURS, approved_line, captured_whose, day, instruction_theirs, outcome_text,
+    speaker_of, stated_quote, stated_whose_of, words_label,
 };
+use crate::config::voice::UserName;
+use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
+use crate::store::MessageSearch;
+use crate::{Author, DateRange, Project, Topic};
+use crate::{Segment, SessionRecord};
 
 pub use memory::{MemoryCorpus, memory};
 
@@ -47,8 +48,15 @@ const LEAD_CHARS: usize = 60;
 /// Entries are the user's explicit words, so they outrank summaries (§6.2).
 const ENTRY_WEIGHT: f64 = 1.5;
 
+/// Session summaries carry less weight than equally matching entries.
+const SESSION_WEIGHT: f64 = 0.5;
+
 /// An entry in a tag the question names ranks higher again.
 const TAG_BOOST: f64 = 1.5;
+
+/// A record of a project or topic the question names ranks higher; it never
+/// drops the records of others (§6.2 step 0).
+const NAMED_BOOST: f64 = 1.5;
 
 /// BM25's term-frequency saturation.
 const BM25_K1: f64 = 1.2;
@@ -105,8 +113,12 @@ pub struct Hit {
     pub segment: Option<u32>,
     /// The provider's message id, for a stored message.
     pub message: Option<String>,
+    /// Other matching segments in this session, after filtering.
+    pub other_matching_segments: usize,
     /// The BM25 score times the unit's weight, to three decimals.
     pub score: f64,
+    /// Share of distinct searchable query tokens present in the ranked unit.
+    pub term_coverage: f64,
     /// The session's title, the segment's heading, or for an entry its id
     /// and tag (`preferences-2 (preferences)`).
     pub title: String,
@@ -178,7 +190,7 @@ pub struct Corpus<'a> {
     /// Every session record.
     pub sessions: &'a [SessionRecord],
     /// Stored message matches supplied for a group-scoped question.
-    pub messages: &'a [crate::message::MessageMatch],
+    pub messages: &'a [crate::store::MessageMatch],
     /// The configured tags, for tag words in the question.
     pub tags: &'a TagTable,
     /// How evidence labels and answers name the user (`[user] name`).
@@ -261,11 +273,28 @@ pub fn search(query: &SearchQuery, corpus: Corpus<'_>) -> Result<Found, SearchEr
         hidden_records(&ranked)
     };
     ranked.retain(|(_, doc)| query.include_hidden || !doc.hidden);
+    let mut segment_counts = BTreeMap::new();
+    for (_, doc) in &ranked {
+        if matches!(doc.origin, Origin::Segment(..)) {
+            *segment_counts.entry(doc.record.clone()).or_insert(0_usize) += 1;
+        }
+    }
+    let mut seen_sessions = BTreeSet::new();
+    ranked.retain(|(_, doc)| match doc.origin {
+        Origin::Entry(_) => true,
+        Origin::Header(_) | Origin::Segment(..) => seen_sessions.insert(doc.record.clone()),
+    });
     let total = ranked.len();
     let hits = ranked
         .iter()
         .take(query.limit.get())
-        .filter_map(|(score, doc)| hit(*score, doc, corpus, &wanted))
+        .filter_map(|(score, doc)| {
+            let mut result = hit(*score, doc, corpus, &wanted)?;
+            let segments = segment_counts.get(&doc.record).copied().unwrap_or(0);
+            result.other_matching_segments =
+                segments.saturating_sub(usize::from(result.segment.is_some()));
+            Some(result)
+        })
         .collect();
     Ok(Found {
         hits,
@@ -333,7 +362,9 @@ pub fn messages(
             id: matched.session.to_string(),
             segment: None,
             message: Some(matched.message.clone()),
+            other_matching_segments: 0,
             score: (matched.score * 1000.0).round() / 1000.0,
+            term_coverage: coverage(&wanted, &tokens(&matched.text), true),
             title: format!(
                 "{} ({})",
                 record.map_or(matched.session.as_str(), |record| record.title.as_str()),
@@ -355,6 +386,23 @@ pub fn messages(
         total,
         hidden_matches,
     })
+}
+
+/// Fraction of distinct query tokens covered by the unit's full indexed text.
+fn coverage(wanted: &BTreeSet<String>, document: &[String], prefix: bool) -> f64 {
+    let matched = wanted
+        .iter()
+        .filter(|term| {
+            document.iter().any(|word| {
+                if prefix {
+                    word.starts_with(term.as_str())
+                } else {
+                    word == *term
+                }
+            })
+        })
+        .count();
+    count_f64(matched) / count_f64(wanted.len())
 }
 
 fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
@@ -417,8 +465,8 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                     snippet(text, wanted),
                     entry.author.name,
                     entry.as_of.map_or_else(
-                        || crate::record::DateRange::day(entry.created.date()),
-                        crate::record::DateRange::day
+                        || crate::DateRange::day(entry.created.date()),
+                        crate::DateRange::day
                     ),
                     entry.evidence.as_deref().unwrap_or_default()
                 )
@@ -463,7 +511,9 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: entry.id.to_string(),
                 segment: None,
                 message: None,
+                other_matching_segments: 0,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: if let Some(decision) = &entry.decision {
                     format!(
                         "{} (decision, by {})",
@@ -501,7 +551,9 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: record.id.to_string(),
                 segment: None,
                 message: None,
+                other_matching_segments: 0,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: record.title.clone(),
                 snippet: snippet(&text, wanted),
                 project: record.project.clone(),
@@ -529,7 +581,9 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: record.id.to_string(),
                 segment: Some(other_segment.number.get()),
                 message: None,
+                other_matching_segments: 0,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: other_segment.heading.clone(),
                 snippet: snippet(&other_segment.text, wanted),
                 project: record.project.clone(),
@@ -608,7 +662,10 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 }
 
 /// Whether `word` names `project`: the whole slug or its last path segment
-/// (`scribe` names `constellation-works/scribe`). `global` names nothing.
+/// (`scribe` names `constellation-works/scribe`). Records in project
+/// `global` are never named, nor by words shorter than three characters;
+/// the caller (`words`) splits the query on `/`, so a full `org/slug`
+/// string is never tried as one word.
 fn project_named(project: &Project, word: &str) -> bool {
     let slug = project.as_str().to_lowercase();
     slug != Project::GLOBAL
@@ -672,7 +729,7 @@ pub(crate) fn store_docs(
                     "{} {} {} {}",
                     record.title, record.summary, record.goals, record.next
                 )),
-                weight: 1.0,
+                weight: SESSION_WEIGHT,
                 order: 1,
                 at: record.updated,
                 hidden: !record.active,
@@ -687,7 +744,7 @@ pub(crate) fn store_docs(
                 record: key.clone(),
                 item: segment_item(record, segment),
                 tokens: tokens(&format!("{} {}", segment.heading, segment.text)),
-                weight: 1.0,
+                weight: SESSION_WEIGHT,
                 order: 1,
                 at: segment.to,
                 hidden: !record.active,
@@ -698,8 +755,8 @@ pub(crate) fn store_docs(
     docs
 }
 
-/// Rank `docs` for `query` (§6.2 steps 0 and 3): narrow to a project or
-/// topic the `words` name, score with BM25 times each unit's weight, keep
+/// Rank `docs` for `query` (§6.2 steps 0 and 3): boost a project or topic
+/// the `words` name, score with BM25 times each unit's weight, keep
 /// what scores above zero, best first (entries before sessions before
 /// tasks on a tie, then newest).
 pub(crate) fn rank(
@@ -708,7 +765,7 @@ pub(crate) fn rank(
     mut docs: Vec<Doc>,
     query: &BTreeSet<String>,
 ) -> Vec<(f64, Doc)> {
-    narrow_docs(words, corpus, &mut docs, query);
+    boost_named(words, corpus, &mut docs);
     let scores = bm25(&docs, query);
     let mut ranked: Vec<(f64, Doc)> = scores
         .into_iter()
@@ -733,14 +790,12 @@ pub(crate) fn hidden_records(ranked: &[(f64, Doc)]) -> usize {
         .len()
 }
 
-/// Narrow store records to a project or topic the question names (§6.2
-/// step 0), unless that leaves nothing that matches; tasks are kept.
-fn narrow_docs(
-    words: &[String],
-    corpus: Corpus<'_>,
-    docs: &mut Vec<Doc>,
-    query: &BTreeSet<String>,
-) {
+/// Boost store records of a project or topic the question names (§6.2
+/// step 0), once each however many of its project and topics are named. A
+/// record of any other project or topic stays a candidate; tasks are left
+/// as they are. Topic naming is exact equality with no length or `global`
+/// carve-out; project naming carries the `project_named` exceptions.
+fn boost_named(words: &[String], corpus: Corpus<'_>, docs: &mut [Doc]) {
     let mut named_projects: BTreeSet<String> = BTreeSet::new();
     let mut named_topics: BTreeSet<String> = BTreeSet::new();
     let no_topics: &[Topic] = &[];
@@ -789,23 +844,15 @@ fn narrow_docs(
     if named_projects.is_empty() && named_topics.is_empty() {
         return;
     }
-    let keep = |doc: &Doc| -> bool {
-        if doc.order == 2 {
-            return true;
-        }
+    for doc in docs.iter_mut().filter(|doc| doc.order != 2) {
         let (project, topics) = record_meta(corpus, &doc.item.cite);
-        project.is_some_and(|project| named_projects.contains(project))
+        if project.is_some_and(|project| named_projects.contains(project))
             || topics
                 .iter()
                 .any(|topic| named_topics.contains(topic.as_str()))
-    };
-    let narrowed: Vec<bool> = docs.iter().map(keep).collect();
-    let any_match = docs.iter().zip(&narrowed).any(|(doc, kept)| {
-        *kept && doc.order != 2 && doc.tokens.iter().any(|token| query.contains(token))
-    });
-    if any_match {
-        let mut keep_iter = narrowed.into_iter();
-        docs.retain(|_| keep_iter.next().unwrap_or(true));
+        {
+            doc.weight *= NAMED_BOOST;
+        }
     }
 }
 
@@ -941,7 +988,7 @@ fn entry_item(entry: &Entry, user: &UserName) -> EvidenceItem {
                 entry.author.name,
                 entry
                     .as_of
-                    .map_or_else(|| day(entry.created), crate::record::DateRange::day),
+                    .map_or_else(|| day(entry.created), crate::DateRange::day),
                 evidence
             ),
             format!("{}\nEvidence: {}", entry.content, evidence),

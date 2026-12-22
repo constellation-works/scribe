@@ -33,12 +33,14 @@
 //! prompt: a refusal or a store failure is a reply, not an error exit, so
 //! the rest of the prompt still reaches the agent.
 
+use scribe_tools::marker::{self, Parsed, control};
 use std::path::Path;
 
 use super::continuation;
 use super::group_add::{self, GroupAddInput};
 use super::proposal_command;
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED, chain, quote};
+use super::rule::Turn;
 use super::scribe_command::{self, ScribeCommandInput};
 use super::session_start;
 use crate::app::group;
@@ -46,11 +48,10 @@ use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::session;
 use crate::app::tag::ConfigReads;
-use crate::capture::{self, Parsed, Turn};
-use crate::message::NewMessage;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
-use crate::{Label, Provider, SessionId, annotation};
+use crate::store::NewMessage;
+use crate::{Label, Provider, SessionId};
 
 /// The hook event this replies to.
 pub use super::reply::USER_PROMPT_SUBMIT_EVENT as EVENT;
@@ -206,7 +207,7 @@ fn apply_deferred_ancestry<E: HookPortError>(
     });
     let held = matches!(
         group::inherit_seat(ctx.store, session, None)?,
-        crate::group::SeatStart::AlreadySeated(_) | crate::group::SeatStart::Replaced
+        group::SeatStart::AlreadySeated(_) | group::SeatStart::Replaced
     );
     if linked || held {
         if group::take_deferred_ancestry(ctx.store, session)? {
@@ -440,12 +441,12 @@ fn capture_prompt<E: HookPortError>(
             read_past,
         );
     }
-    if let Some(switch) = crate::control::parse(prompt).filter(|switch| {
+    if let Some(switch) = control::parse(prompt).filter(|switch| {
         !matches!(
             switch,
-            crate::control::Switch::GroupMove { .. }
-                | crate::control::Switch::GroupRemove(_)
-                | crate::control::Switch::SessionUpdate { .. }
+            control::Switch::GroupMove { .. }
+                | control::Switch::GroupRemove(_)
+                | control::Switch::SessionUpdate { .. }
         )
     }) {
         return Ok(scribe_command::run(
@@ -474,7 +475,7 @@ fn capture_prompt<E: HookPortError>(
     } else {
         marked(prompt)
     };
-    let parsed = capture::scan(prompt);
+    let parsed = marker::scan(prompt);
     if parsed.is_empty() {
         return Ok(reply(mark_echoes, outcomes));
     }
@@ -498,7 +499,7 @@ fn capture_prompt<E: HookPortError>(
     let turn = Turn {
         session: session.clone(),
         at: ctx.clock.now(),
-        prompt_sha256: capture::prompt_sha256(prompt),
+        prompt_sha256: scribe_store::digest::prompt_sha256(prompt),
         cwd: cwd.to_owned(),
         project: ctx.transcripts.project_of(Path::new(cwd)),
         provider: Label::sanitized(provider.as_str(), provider.as_str()),
@@ -530,16 +531,16 @@ fn capture_prompt<E: HookPortError>(
 /// parser, so the subcommand is spelled as every control argument is:
 /// case-insensitively. The slug is passed on as typed; the store checks it.
 fn group_line(text: &str) -> Option<GroupLine> {
-    match crate::control::parse(text) {
-        Some(crate::control::Switch::Group(slug)) => Some(GroupLine::Join(slug)),
-        Some(crate::control::Switch::GroupAdd { slug, sessions }) => {
+    match control::parse(text) {
+        Some(control::Switch::Group(slug)) => Some(GroupLine::Join(slug)),
+        Some(control::Switch::GroupAdd { slug, sessions }) => {
             Some(GroupLine::Add { slug, sessions })
         }
-        Some(crate::control::Switch::GroupMove { session, slug }) => {
+        Some(control::Switch::GroupMove { session, slug }) => {
             Some(GroupLine::Move { session, slug })
         }
-        Some(crate::control::Switch::GroupRemove(session)) => Some(GroupLine::Remove(session)),
-        Some(crate::control::Switch::SessionUpdate {
+        Some(control::Switch::GroupRemove(session)) => Some(GroupLine::Remove(session)),
+        Some(control::Switch::SessionUpdate {
             session,
             field,
             value,
@@ -601,7 +602,7 @@ pub fn mark_echoes(prompt: &str) -> Vec<(String, String)> {
 /// catalog, and one per marker refused before any call. The refusals are
 /// recorded in `marks.json` and audited at Stop, so none is audited here.
 fn marked(prompt: &str) -> Vec<Echo> {
-    let marks = annotation::marks(prompt);
+    let marks = marker::marks(prompt);
     let mut echoes = Vec::new();
     match marks.iter().filter(|mark| mark.problem.is_none()).count() {
         0 => {}

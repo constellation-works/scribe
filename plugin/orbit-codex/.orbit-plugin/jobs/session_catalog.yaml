@@ -67,6 +67,10 @@ spec:
                 progress: "{{ steps.pass_cursor.output }}"
           # The skipped second worker gives the join a successful branch so
           # the fallback can record backoff and report the activity failure.
+          # Each model activity passes the window's transcript provider as
+          # required_provider (null unless session_provider_only binds the
+          # window). Orbit 0.61.0 and later refuse a crew on another
+          # provider before launch; earlier releases ignore the key.
           - id: distill
             fan_out:
               items: "[true, false]"
@@ -80,6 +84,7 @@ spec:
                 default_input:
                   request: "{{ steps.prepare.output.window_request }}"
                   crew: "{{ steps.prepare.output.session_distill_crew }}"
+                  required_provider: "{{ steps.prepare.output.session_required_provider }}"
             fan_in:
               join: { mode: any }
               errors: distill_errors
@@ -109,6 +114,7 @@ spec:
                 default_input:
                   request: "{{ steps.prepare.output.window_request }}"
                   crew: "{{ steps.failover.output.crew }}"
+                  required_provider: "{{ steps.prepare.output.session_required_provider }}"
             fan_in:
               join: { mode: any }
               errors: distill_alternate_errors
@@ -152,6 +158,7 @@ spec:
                 default_input:
                   request: "{{ steps.apply.output.header_request }}"
                   crew: "{{ steps.prepare.output.session_header_crew }}"
+                  required_provider: "{{ steps.prepare.output.session_required_provider }}"
             fan_in:
               join: { mode: any }
               errors: compress_errors
@@ -168,6 +175,7 @@ spec:
                   request: "{{ steps.apply.output.window_request }}"
                   # The correction goes to the crew whose answer it corrects.
                   crew: "{{ steps.apply.output.answered_by }}"
+                  required_provider: "{{ steps.prepare.output.session_required_provider }}"
             fan_in:
               join: { mode: any }
               errors: distill_retry_errors

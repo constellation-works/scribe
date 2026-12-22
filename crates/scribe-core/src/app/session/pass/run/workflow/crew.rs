@@ -108,7 +108,7 @@ pub struct CrewDraw {
 
 /// A uniform 64-bit ticket for `key`, labeled by what it draws.
 fn ticket(label: &str, key: &str) -> u64 {
-    let digest = crate::text::bytes_sha256(json!([label, key]).to_string().as_bytes());
+    let digest = scribe_store::digest::bytes_sha256(json!([label, key]).to_string().as_bytes());
     u64::from_str_radix(&digest[..16], 16).unwrap_or(0)
 }
 

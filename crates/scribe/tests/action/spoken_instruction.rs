@@ -209,6 +209,40 @@ fn spoken_instruction_entry_requires_verbatim_quote_in_named_session_and_eligibl
     assert_eq!(added["cite"], Value::Null);
     assert_eq!(added["said"], "");
 
+    // The user's verified words back it, so it stays a preference agents
+    // follow; an agent note beside it without a quote does not.
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--project",
+            "scribe",
+            "Progress updates go in every message.",
+        ],
+        Success,
+    );
+    let backed = json_of(&fx.check(
+        Cli(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--user-backed",
+            "--json",
+        ]),
+        Success,
+    ));
+    let ids: Vec<&str> = backed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["preferences-1"], "{backed}");
+
     // Does not create a session record or switch the off session on.
     let sessions = json_of(&fx.check(
         Cli(&["session", "list", "--include-inactive", "--json"]),
@@ -457,6 +491,16 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             words.to_owned(),
         ),
         (
+            "context block first, no origin claims",
+            json!({}),
+            format!("<system-reminder>a note</system-reminder>\n{words}"),
+        ),
+        (
+            "selection first, no origin claims",
+            json!({"entrypoint": "claude-vscode"}),
+            format!("<ide_selection>fn main() {{}}</ide_selection>\n{words}"),
+        ),
+        (
             "host block only, claimed human",
             json!({"promptSource": "sdk", "turnOrigin": "human"}),
             format!("<wake reason=\"timer\">{words}</wake>"),
@@ -482,7 +526,12 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
         ),
         (
             "IDE selection",
-            &json!({"entrypoint": "claude-vscode"}),
+            &json!({
+                "entrypoint": "claude-vscode",
+                "promptSource": "sdk",
+                "turnOrigin": "human",
+                "origin": {"kind": "human"}
+            }),
             format!("<ide_selection>fn main() {{}}</ide_selection>\n{words}"),
         ),
         (
@@ -558,7 +607,9 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
     assert!(!entries_of_tag(&fx, "standard"));
 
     // A later block holding an earlier block's closing tag, closed or not,
-    // and a slash command after a context block, admit no host text.
+    // a block name repeated around another block, a context block after his
+    // words, closed or not, and a slash command after a context block admit
+    // no host text.
     for (name, claims, body) in [
         (
             "two blocks",
@@ -578,6 +629,14 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             ),
         ),
         (
+            "block name repeated around another block",
+            &human,
+            format!(
+                "<system-reminder>a</system-reminder><ide_selection>{selected}</ide_selection>\
+                 <system-reminder>c</system-reminder> {words}"
+            ),
+        ),
+        (
             "unclosed later block",
             &human,
             format!(
@@ -591,8 +650,18 @@ fn a_quote_is_found_only_in_a_line_the_origin_guard_admits() {
             format!("{words}\n<system-reminder>{selected}</system-reminder>"),
         ),
         (
-            "slash command after a context block",
+            "unclosed context block after his words",
+            &human,
+            format!("{words}\n<system-reminder>{selected}"),
+        ),
+        (
+            "unclosed context block after his words, no origin claims",
             &json!({}),
+            format!("{words}\n<ide_selection>{selected}"),
+        ),
+        (
+            "slash command after a context block",
+            &human,
             format!(
                 "<system-reminder>a</system-reminder><command-name>/x</command-name>\
                  <command-args><agent-message>{selected}</agent-message></command-args>"
@@ -801,6 +870,129 @@ fn a_spoken_quote_cannot_cross_a_removed_pasted_block_blockquote_or_fence() {
         Success,
     ));
     assert_eq!(added["quote"], quote);
+}
+
+#[test]
+fn spoken_quotes_exclude_markup_and_nonhuman_turns() {
+    let quote = "these words must never verify here";
+    let session = format!("session:{SESSION}");
+    for (claims, body) in [
+        (json!({}), format!("Before\n```\n{quote}\n```\nAfter")),
+        (json!({}), format!("Before\n~~~\n{quote}\n~~~\nAfter")),
+        (json!({}), format!("Before\n> {quote}\nAfter")),
+        (json!({"entrypoint": "sdk-cli"}), quote.to_owned()),
+        (json!({"origin": {"kind": "agent"}}), quote.to_owned()),
+    ] {
+        let fx = Fixture::new();
+        write_claimed_turn(&fx, &claims, &body);
+        for tag in ["preferences", "standard"] {
+            let mut args = vec![
+                "entry",
+                "add",
+                "--tag",
+                tag,
+                "--author",
+                "opus",
+                "--related",
+                &session,
+                "--quote",
+                quote,
+            ];
+            if tag == "preferences" {
+                args.push("--spoken");
+            }
+            args.push("A recorded statement.");
+            assert_eq!(refused(&fx, &args), "quote_not_found", "{claims}: {body}");
+            assert!(!entries_of_tag(&fx, tag));
+        }
+    }
+}
+
+#[test]
+fn other_providers_exclude_quoted_markup() {
+    let quote = "these words must never verify here";
+    for provider in ["codex", "antigravity"] {
+        for body in [
+            format!("Before\n```\n{quote}\n```\nAfter"),
+            format!("Before\n~~~\n{quote}\n~~~\nAfter"),
+            format!("Before\n> {quote}\nAfter"),
+        ] {
+            let fx = Fixture::new();
+            let id = SESSION;
+            let (path, rows) = if provider == "codex" {
+                let dir = fx.home().join(".codex/sessions/2026/11/12");
+                fx.create_private_dir_all(&dir);
+                (
+                    dir.join(format!("rollout-2026-11-12T00-00-00-{id}.jsonl")),
+                    vec![
+                        json!({
+                            "type": "session_meta",
+                            "payload": {"id": id, "source": "vscode", "thread_source": "user",
+                                "cwd": fx.home()}
+                        }),
+                        json!({
+                            "type": "response_item", "timestamp": "2026-11-12T00:00:00Z",
+                            "payload": {"type": "message", "id": "u1", "role": "user",
+                                "content": [{"type": "input_text", "text": body}],
+                                "internal_chat_message_metadata_passthrough": {
+                                    "turn_id": "t1", "content_item_kinds": ["user.text"],
+                                    "content_item_metadata": [{"provenance": {"type": "user"}}]
+                                }}
+                        }),
+                    ],
+                )
+            } else {
+                let dir = fx
+                    .home()
+                    .join(".gemini/antigravity/brain")
+                    .join(id)
+                    .join(".system_generated/logs");
+                fx.create_private_dir_all(&dir);
+                (
+                    dir.join("transcript_full.jsonl"),
+                    vec![json!({
+                        "step_index": 1, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                        "status": "DONE", "created_at": "2026-11-28T10:00:00Z",
+                        "content": format!("<USER_REQUEST>{body}</USER_REQUEST>")
+                    })],
+                )
+            };
+            std::fs::write(
+                &path,
+                rows.iter()
+                    .map(|row| format!("{row}\n"))
+                    .collect::<String>(),
+            )
+            .unwrap();
+            make_private(&path);
+            let session = format!("session:{id}");
+            let args = [
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "--related",
+                &session,
+                "--quote",
+                quote,
+                "--spoken",
+                "A recorded statement.",
+                "--json",
+            ];
+            let out = Cli(&args).run(&fx, &["--provider", provider], Capture);
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{provider}: {}",
+                text(&out.stdout)
+            );
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "quote_not_found", "{provider}: {body}");
+            assert!(!entries_of_tag(&fx, "preferences"));
+        }
+    }
 }
 
 #[test]

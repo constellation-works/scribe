@@ -8,7 +8,7 @@ use crate::{Entry, Result, SessionId, Snapshot};
 /// Whether an entry belongs to the `members` sessions, when given; every
 /// entry does when not.
 pub fn of_members(members: Option<&BTreeSet<SessionId>>) -> impl FnMut(&Entry) -> bool + '_ {
-    move |entry| members.is_none_or(|members| crate::group::entry_belongs(entry, members))
+    move |entry| members.is_none_or(|members| super::rule::entry_belongs(entry, members))
 }
 
 /// Active `handoff` entries referencing `session:<id>`, newest first.
@@ -19,7 +19,7 @@ pub fn of_members(members: Option<&BTreeSet<SessionId>>) -> impl FnMut(&Entry) -
 /// The store's read errors.
 pub fn handoffs_for_session(read: &Snapshot<'_>, id: &SessionId) -> Result<Vec<Entry>> {
     let (entries, _) = read.entries().all()?;
-    Ok(crate::handoff::for_session(&entries, id)
+    Ok(super::rule::handoff::for_session(&entries, id)
         .into_iter()
         .cloned()
         .collect())

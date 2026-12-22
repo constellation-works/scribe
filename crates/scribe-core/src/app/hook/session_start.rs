@@ -13,9 +13,9 @@ use super::continuation;
 use super::reply::HookReply;
 use crate::app::brief;
 use crate::app::group;
+use crate::app::group::SeatStart;
 use crate::app::session::{self, ClearedPredecessor};
 use crate::app::tag::ConfigReads;
-use crate::group::SeatStart;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{ProposalState, Provider, SessionFilter, SessionId, TagName};
@@ -119,8 +119,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         ..crate::EntryFilter::default()
     }) {
         Ok(listed) => {
-            let count =
-                crate::brief::open_items(&listed.listing.items, None, &Default::default()).len();
+            let count = brief::open_items(&listed.listing.items, None, &Default::default()).len();
             (count > 0).then(|| {
                 format!(
                     "scribe: {count} open {} for you",
@@ -299,7 +298,8 @@ fn deferral_failure(child: &SessionId, err: &crate::Error) -> SeatReply {
 }
 
 /// Seat `child` at its start: keep the seat it holds, or inherit its one
-/// cleared predecessor's, and say which.
+/// cleared predecessor's, and say which. The seat and role are stated on one
+/// line, so a role stored before roles were bounded cannot add a line.
 #[must_use]
 pub fn seat_at_start<E>(
     ctx: &Ctx<'_, E>,
@@ -315,7 +315,9 @@ pub fn seat_at_start<E>(
         Ok(SeatStart::AlreadySeated(hold)) => SeatReply {
             context: Some(format!(
                 "scribe: session {child} holds seat {} ({}) in {}",
-                hold.seat, hold.role, hold.group
+                one_line(&hold.seat),
+                one_line(&hold.role),
+                hold.group
             )),
             message: None,
             outcomes: Vec::new(),
@@ -330,7 +332,9 @@ pub fn seat_at_start<E>(
         Ok(SeatStart::Inherited { hold, from }) => SeatReply {
             context: Some(format!(
                 "scribe: session {child} holds seat {} ({}) in {} (inherited from {from})",
-                hold.seat, hold.role, hold.group
+                one_line(&hold.seat),
+                one_line(&hold.role),
+                hold.group
             )),
             message: None,
             outcomes: vec![HookOutcome {
@@ -390,7 +394,7 @@ pub(super) fn continuation_line<E: PortError>(
     cwd: Option<&str>,
     provider: Provider,
 ) -> Option<String> {
-    let cwd = cwd.map(str::trim).filter(|cwd| !cwd.is_empty())?;
+    let cwd = cwd.filter(|cwd| !cwd.trim().is_empty())?;
     let project = ctx.transcripts.project_of(Path::new(cwd));
     let listed = match crate::app::session::list_sessions(
         &ctx.store.read(),
@@ -616,7 +620,7 @@ fn recent(now: OffsetDateTime, updated: OffsetDateTime) -> bool {
 }
 
 /// The stuck-entries line, or `None` when there are none.
-/// Active action entries older than [`crate::action::STUCK_AFTER`] at
+/// Active action entries older than [`crate::app::entry::STUCK_AFTER`] at
 /// `now` with no pickup, counted per tag. Reads only.
 fn stuck_actions(
     read: &crate::Snapshot<'_>,
@@ -627,7 +631,7 @@ fn stuck_actions(
     }
     let config = read.tags().config()?;
     let (entries, _) = read.entries().all()?;
-    Ok(crate::action::stuck(
+    Ok(crate::app::entry::stuck(
         &entries,
         &config.tags,
         &read.pickups().all()?,
@@ -640,7 +644,7 @@ fn stuck_line(counts: &BTreeMap<TagName, usize>) -> Option<String> {
     if total == 0 {
         return None;
     }
-    let hours = crate::action::STUCK_AFTER.whole_hours();
+    let hours = crate::app::entry::STUCK_AFTER.whole_hours();
     let age = if hours == 1 {
         String::from("1 hour")
     } else {

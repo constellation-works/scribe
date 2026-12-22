@@ -4,10 +4,10 @@
 //!
 //! [`check`] finds the session's transcript on this host, reads it through
 //! the provenance check of §4.1 (one no-follow handle for check and read)
-//! and hands the bytes to [`crate::instruction`], before the command takes
+//! and hands the bytes to the [`instruction`] rule, before the command takes
 //! the store lock. Any refusal changes nothing.
 
-use crate::instruction::{self, Act, Instructed, Request, Target};
+use super::rule::instruction::{self, Act, Instructed, Request, Target};
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::{Provider, SessionId, WriteRefusal};
@@ -45,7 +45,7 @@ pub fn note<E: PortError>(ctx: &Ctx<'_, E>, instruction: &Instruction<'_>) {
 ///
 /// `instruction_not_found` when the session's transcript is not on this host
 /// or fails the provenance check, [`WriteError::Read`] when it cannot be
-/// read, and the refusals of [`crate::instruction::check`].
+/// read, and the refusals of [`super::rule::instruction::check`].
 pub fn check<E: PortError>(
     ctx: &Ctx<'_, E>,
     instruction: &Instruction<'_>,

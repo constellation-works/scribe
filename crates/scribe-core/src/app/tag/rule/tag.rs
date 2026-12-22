@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use crate::entry::{Entry, TagName};
-use crate::tag::{StoreTag, TagDef, TagError, TagTable};
+use crate::{StoreTag, TagDef, TagError, TagTable};
 
 /// Store tags merged under a configured table.
 pub trait MergeStore: Sized {

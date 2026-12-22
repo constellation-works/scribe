@@ -284,6 +284,8 @@ impl CallerSessions {
 #[derive(Clone, Debug)]
 pub struct Context {
     store: Store,
+    /// Whether `--root` named the data directory.
+    root_flagged: bool,
     surface: cw_app::Surface,
     transcripts: Option<PathBuf>,
     codex_transcripts: Option<PathBuf>,
@@ -314,31 +316,15 @@ impl Context {
         let root = resolve_root(root_flag, env)?;
         let caller_sessions = CallerSessions::from_env(env);
         let (caller_provider, caller_session) = caller_sessions.resolve(None);
+        let codex_home = codex_home_dir(env);
         tracing::debug!(root = %root.display(), "resolved data directory");
         Ok(Self {
             store: Store::open(root),
+            root_flagged: root_flag.is_some(),
             surface: cw_app::Surface::CLI,
             transcripts: transcripts_dir(env),
-            codex_transcripts: env
-                .codex_home
-                .clone()
-                .map(PathBuf::from)
-                .or_else(|| {
-                    env.home
-                        .clone()
-                        .map(|home| PathBuf::from(home).join(".codex"))
-                })
-                .map(|dir| dir.join("sessions")),
-            codex_archived: env
-                .codex_home
-                .clone()
-                .map(PathBuf::from)
-                .or_else(|| {
-                    env.home
-                        .clone()
-                        .map(|home| PathBuf::from(home).join(".codex"))
-                })
-                .map(|dir| dir.join("archived_sessions")),
+            codex_transcripts: codex_home.clone().map(|dir| dir.join("sessions")),
+            codex_archived: codex_home.map(|dir| dir.join("archived_sessions")),
             antigravity_roots: antigravity_roots(env),
             provider: Provider::ClaudeCode,
             caller_sessions,
@@ -368,6 +354,7 @@ impl Context {
     pub fn at(root: PathBuf, transcripts: Option<PathBuf>) -> Self {
         Self {
             store: Store::open(root),
+            root_flagged: false,
             surface: cw_app::Surface::CLI,
             transcripts,
             codex_transcripts: None,
@@ -460,6 +447,13 @@ impl Context {
     #[must_use]
     pub fn root(&self) -> &Path {
         self.store.root()
+    }
+
+    /// Whether `--root` named the data directory, so a command printed for
+    /// the caller to run next must name it too.
+    #[must_use]
+    pub fn root_flagged(&self) -> bool {
+        self.root_flagged
     }
 
     /// All permitted transcript roots for this provider, including archives.
@@ -845,6 +839,17 @@ pub fn transcripts_dir(env: &Env) -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| non_empty(&env.home).map(|home| PathBuf::from(home).join(".claude")))
         .map(|dir| dir.join("projects"))
+}
+
+/// The Codex state directory precedence (`CODEX_HOME` else `$HOME/.codex`),
+/// separated so tests can check it. Empty values count as unset, matching
+/// [`transcripts_dir`] and [`resolve_root`].
+#[must_use]
+pub fn codex_home_dir(env: &Env) -> Option<PathBuf> {
+    let non_empty = |value: &Option<OsString>| value.clone().filter(|text| !text.is_empty());
+    non_empty(&env.codex_home)
+        .map(PathBuf::from)
+        .or_else(|| non_empty(&env.home).map(|home| PathBuf::from(home).join(".codex")))
 }
 
 fn antigravity_roots(env: &Env) -> Vec<PathBuf> {

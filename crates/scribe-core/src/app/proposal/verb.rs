@@ -6,14 +6,15 @@ use std::num::NonZeroU64;
 use time::OffsetDateTime;
 
 use super::rule::proposal::{CandidateEntry, is_approved_candidate};
+use super::rule::{self, Settle};
+#[cfg(any(test, feature = "test-support"))]
+use super::rule::{CoveredCandidate, Draft, Reapplied, ReapplyReport};
+use crate::app::entry::Settled;
 use crate::app::entry::{required_message, required_reason};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
-use crate::consistency::{
-    self, CoveredCandidate, Draft, Reapplied, ReapplyReport, Settle, Settled,
-};
+use crate::claim::covering_claim;
 use crate::entry::Cite;
-use crate::pass::covering_claim;
 use crate::store::refusal;
 use crate::{
     Author, AuthorKind, AuthorName, EntryId, EntryStatus, Error, Proposal, ProposalId,
@@ -44,7 +45,7 @@ pub struct ProposalChangeInput<'i> {
     /// A replacement reason, when supplied.
     pub reason: Option<&'i str>,
     /// The user's checked instruction, when supplied.
-    pub instruction: Option<&'i crate::instruction::Instructed>,
+    pub instruction: Option<&'i crate::app::entry::Instructed>,
     /// The acting agent.
     pub author: AuthorName,
 }
@@ -76,7 +77,7 @@ pub trait ProposalVerbs {
     ) -> Result<(Proposal, bool)>;
 
     /// Apply one settling instruction typed in the turn `cite`, under the
-    /// store lock ([`consistency::settle`]). `proposals.json` is written
+    /// store lock ([`rule::settle`]). `proposals.json` is written
     /// first and then the entry, so a crash between them leaves an approved
     /// proposal the next scan re-applies; only what changed is written.
     fn settle(&self, action: &Settle, cite: &Cite, now: time::OffsetDateTime) -> Result<Settled>;
@@ -84,11 +85,12 @@ pub trait ProposalVerbs {
     /// Open one proposal per draft, under the store lock: a draft whose
     /// pair (or stale entry) already has a proposal in any state, or whose
     /// entries are no longer all `active`, is skipped
-    /// ([`consistency::is_settled_or_gone`], checked again here because a
+    /// ([`rule::is_settled_or_gone`], checked again here because a
     /// settle may have run since the drafts were made). The rest are
     /// numbered `p-<n>` past the highest id, their free text masked by
     /// `redactor`, and `proposals.json` is replaced whole. Returns the
     /// proposals opened, by id; writes nothing when there are none.
+    #[cfg(any(test, feature = "test-support"))]
     fn open_proposals(
         &self,
         drafts: Vec<Draft>,
@@ -97,7 +99,7 @@ pub trait ProposalVerbs {
     ) -> Result<Vec<Proposal>>;
 
     /// Re-apply, under the store lock, every approved proposal whose older
-    /// entry is still `active` ([`consistency::reapply`]), and create any
+    /// entry is still `active` ([`rule::reapply`]), and create any
     /// missing entry from an approved candidate. An approval
     /// writes `proposals.json` and then the entry, and this repairs a crash
     /// between the two. Writes only the entries it changes. An approved
@@ -105,12 +107,14 @@ pub trait ProposalVerbs {
     /// is closed as `rejected` instead, with no new entry; that close is
     /// [`ReapplyReport::covered`] and the covering id is not stored on the
     /// proposal.
+    #[cfg(any(test, feature = "test-support"))]
     fn reapply_approved(&self, now: time::OffsetDateTime) -> Result<ReapplyReport>;
 
     /// Close every open candidate proposal whose tag is absent from the
     /// effective tag table (`config.toml`, shipped tags, and `tags.json`),
     /// under the store lock (2_design.md §11.3). Returns the closed proposals
     /// in id order; writes nothing when none qualify.
+    #[cfg(any(test, feature = "test-support"))]
     fn close_retired_candidates(&self, now: time::OffsetDateTime) -> Result<Vec<Proposal>>;
 }
 
@@ -135,84 +139,83 @@ impl ProposalVerbs for Store {
         check_agent_author(&author)?;
         required_reason(reason)?;
         self.write(|tx| {
-        let older = tx.entries().resolve(older)?;
-        let newer = newer.map(|id| tx.entries().resolve(id)).transpose()?;
-        if kind == ProposalKind::Candidate || (kind == ProposalKind::Supersedes) != newer.is_some()
-        {
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "supersedes requires --newer; stale forbids it",
-            ));
-        }
-        if newer.as_ref().is_some_and(|entry| entry.id == older.id) {
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "older and newer must differ",
-            ));
-        }
-        if older.status != EntryStatus::Active
-            || newer
-                .as_ref()
-                .is_some_and(|entry| entry.status != EntryStatus::Active)
-        {
-            return Err(refusal(
-                WriteRefusal::EntryNotActive,
-                "proposal entries must be active",
-            ));
-        }
-        let mut proposals = tx.proposals().all()?;
-        let newer = newer.map(|entry| entry.id);
-        if let Some(other_proposal) = proposals
-            .iter()
-            .find(|proposal| {
-                proposal.kind == kind && proposal.older == older.id && proposal.newer == newer
-            })
-        {
-            if other_proposal.state == ProposalState::Open
-                && other_proposal.reason == redactor.mask(reason)
-                && other_proposal.author == Author::agent(author.clone())
+            let older = tx.entries().resolve(older)?;
+            let newer = newer.map(|id| tx.entries().resolve(id)).transpose()?;
+            if kind == ProposalKind::Candidate
+                || (kind == ProposalKind::Supersedes) != newer.is_some()
             {
-                return Ok((other_proposal.clone(), false));
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "supersedes requires --newer; stale forbids it",
+                ));
             }
-            return Err(refusal(
-                WriteRefusal::ProposalInvalid,
-                "a proposal already covers these entries; use proposal update on an open agent proposal",
-            ));
-        }
-        let count = proposals
-            .iter()
-            .map(|proposal| proposal.id.number())
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| refusal(WriteRefusal::ProposalInvalid, "proposal ids exhausted"))?;
-        let id: ProposalId = format!("p-{count}")
-            .parse()
-            .map_err(|error: crate::ProposalError| {
-                refusal(WriteRefusal::ProposalInvalid, error.to_string())
-            })?;
-        let proposal = Proposal {
-            id,
-            kind,
-            older: older.id,
-            newer,
-            reason: redactor.mask(reason),
-            quotes: Vec::new(),
-            state: ProposalState::Open,
-            opened_at: now,
-            settled_at: None,
-            settled_by: None,
-            author: Author::agent(author),
-            updated_by: None,
-            settled_author: None,
-            closed_reason: None,
-            instruction: None,
-            candidate: None,
-        };
-        proposals.push(proposal.clone());
-        tx.proposals().put_all(&proposals)?;
-        Ok((proposal, true))
-            })
+            if newer.as_ref().is_some_and(|entry| entry.id == older.id) {
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "older and newer must differ",
+                ));
+            }
+            if older.status != EntryStatus::Active
+                || newer
+                    .as_ref()
+                    .is_some_and(|entry| entry.status != EntryStatus::Active)
+            {
+                return Err(refusal(
+                    WriteRefusal::EntryNotActive,
+                    "proposal entries must be active",
+                ));
+            }
+            let mut proposals = tx.proposals().all()?;
+            let newer = newer.map(|entry| entry.id);
+            if let Some(other_proposal) = proposals.iter().find(|proposal| {
+                proposal.kind == kind && proposal.older == older.id && proposal.newer == newer
+            }) {
+                if other_proposal.state == ProposalState::Open
+                    && other_proposal.reason == redactor.mask(reason)
+                    && other_proposal.author == Author::agent(author.clone())
+                {
+                    return Ok((other_proposal.clone(), false));
+                }
+                return Err(refusal(
+                    WriteRefusal::ProposalInvalid,
+                    "a proposal already covers these entries",
+                ));
+            }
+            let count = proposals
+                .iter()
+                .map(|proposal| proposal.id.number())
+                .max()
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| refusal(WriteRefusal::ProposalInvalid, "proposal ids exhausted"))?;
+            let id: ProposalId =
+                format!("p-{count}")
+                    .parse()
+                    .map_err(|error: crate::ProposalError| {
+                        refusal(WriteRefusal::ProposalInvalid, error.to_string())
+                    })?;
+            let proposal = Proposal {
+                id,
+                kind,
+                older: older.id,
+                newer,
+                reason: redactor.mask(reason),
+                quotes: Vec::new(),
+                state: ProposalState::Open,
+                opened_at: now,
+                settled_at: None,
+                settled_by: None,
+                author: Author::agent(author),
+                updated_by: None,
+                settled_author: None,
+                closed_reason: None,
+                instruction: None,
+                candidate: None,
+            };
+            proposals.push(proposal.clone());
+            tx.proposals().put_all(&proposals)?;
+            Ok((proposal, true))
+        })
     }
 
     fn change_agent_proposal(
@@ -238,16 +241,10 @@ impl ProposalVerbs for Store {
         let index = tx.proposals().position(id, &ids)?;
         let proposal = &mut proposals[index];
         if proposal.kind == ProposalKind::Candidate {
-            let Some(instructed) = instruction.filter(|_| change != crate::ProposalChange::Update)
-            else {
-                // Without an instruction the refusal reads as it always has.
+            let Some(instructed) = instruction else {
                 return Err(refusal(
                     WriteRefusal::UserOnly,
-                    if instruction.is_some() {
-                        "The user settles candidate proposals through #scribe approve or reject; their reason is scribe's"
-                    } else {
-                        "The user settles candidate proposals through #scribe approve or reject"
-                    },
+                    "The user settles candidate proposals through #scribe approve or reject",
                 ));
             };
             let approve = change == crate::ProposalChange::Approve;
@@ -268,7 +265,6 @@ impl ProposalVerbs for Store {
         let before = proposal.clone();
         let reason_changed = reason.is_some_and(|reason| redactor.mask(reason) != proposal.reason);
         let mut changed_entry = None;
-        if change != crate::ProposalChange::Update {
             let approve = change == crate::ProposalChange::Approve;
             let mut older = tx.entries().get(&proposal.older)?;
             if older.author.kind != AuthorKind::Agent {
@@ -318,7 +314,7 @@ impl ProposalVerbs for Store {
                     proposal.updated_by = Some(Author::agent(author.clone()));
                 }
                 proposal.settled_author = Some(Author::agent(author.clone()));
-                crate::consistency::apply_approval(proposal, &mut older, now);
+                rule::apply_approval(proposal, &mut older, now);
                 changed_entry = Some(older);
             } else if reason_changed {
                 proposal.updated_by = Some(Author::agent(author.clone()));
@@ -327,24 +323,6 @@ impl ProposalVerbs for Store {
             proposal.settled_at = Some(now);
             proposal.settled_by = None;
             proposal.settled_author = Some(Author::agent(author));
-        } else {
-            if proposal.state != ProposalState::Open {
-                return Err(refusal(
-                    WriteRefusal::ProposalSettled,
-                    "only open proposals can be updated",
-                ));
-            }
-            if proposal.author.kind != AuthorKind::Agent {
-                return Err(refusal(
-                    WriteRefusal::ProposalNotAgent,
-                    "only agent-opened proposals can be updated",
-                ));
-            }
-            // Preserve the creator while recording who revised the reason.
-            if reason_changed {
-                proposal.updated_by = Some(Author::agent(author));
-            }
-        }
         if let Some(reason) = reason {
             proposal.reason = redactor.mask(reason);
         }
@@ -400,7 +378,7 @@ impl ProposalVerbs for Store {
             let (mut entries, _) = tx.entries().all()?;
             let before_proposals = proposals.clone();
             let before_entries = entries.clone();
-            let mut settled = consistency::settle(action, &mut proposals, &mut entries, cite, now);
+            let mut settled = rule::settle(action, &mut proposals, &mut entries, cite, now);
             if let (Settle::Forget(id) | Settle::ForgetEntryDotted(_, id), Settled::Forgotten(_)) =
                 (action, &settled)
                 && let Some(entry) = before_entries.iter().find(|entry| &entry.id == id)
@@ -450,6 +428,7 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn open_proposals(
         &self,
         drafts: Vec<Draft>,
@@ -469,7 +448,7 @@ impl ProposalVerbs for Store {
                 .unwrap_or(0);
             let mut opened = Vec::new();
             for draft in drafts {
-                if consistency::is_settled_or_gone(&draft, &proposals, &entries) {
+                if rule::is_settled_or_gone(&draft, &proposals, &entries) {
                     continue;
                 }
                 next = next.saturating_add(1);
@@ -488,6 +467,7 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn reapply_approved(&self, now: time::OffsetDateTime) -> Result<ReapplyReport> {
         if !self.read().exists()? {
             return Ok(ReapplyReport::default());
@@ -496,13 +476,13 @@ impl ProposalVerbs for Store {
         let proposals = self.read().proposals().all()?;
         let (entries, _) = self.read().entries().all()?;
         let mut probe = entries;
-        if consistency::reapply(&proposals, &mut probe, now).is_empty() {
+        if rule::reapply(&proposals, &mut probe, now).is_empty() {
             return Ok(report);
         }
         self.write(|tx| {
             let proposals = tx.proposals().all()?;
             let (mut entries, _) = tx.entries().all()?;
-            let done = consistency::reapply(&proposals, &mut entries, now);
+            let done = rule::reapply(&proposals, &mut entries, now);
             for change in &done {
                 if let Some(entry) = entries.iter().find(|entry| entry.id == change.entry) {
                     tx.entries().put(entry, false)?;
@@ -513,20 +493,20 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn close_retired_candidates(&self, now: time::OffsetDateTime) -> Result<Vec<Proposal>> {
         if !self.read().exists()? {
             return Ok(Vec::new());
         }
         let config = self.read().tags().config()?;
         let mut probe = self.read().proposals().all()?;
-        if crate::proposal::close_retired_tag_candidates(&mut probe, &config.tags, now).is_empty() {
+        if super::close_retired_tag_candidates(&mut probe, &config.tags, now).is_empty() {
             return Ok(Vec::new());
         }
         self.write(|tx| {
             let config = tx.tags().config()?;
             let mut proposals = tx.proposals().all()?;
-            let closed =
-                crate::proposal::close_retired_tag_candidates(&mut proposals, &config.tags, now);
+            let closed = super::close_retired_tag_candidates(&mut proposals, &config.tags, now);
             if !closed.is_empty() {
                 tx.proposals().put_all(&proposals)?;
             }
@@ -538,7 +518,7 @@ impl ProposalVerbs for Store {
 struct CandidateSettlement<'a> {
     approve: bool,
     reason: Option<&'a str>,
-    instructed: &'a crate::instruction::Instructed,
+    instructed: &'a crate::app::entry::Instructed,
 }
 
 /// What [`write_candidate_entry`] did with a reserved candidate entry.
@@ -724,6 +704,7 @@ fn write_candidate_entry(tx: &Tx<'_>, proposal: &Proposal) -> Result<CandidateWr
 /// [`ReapplyReport::covered`]; the covering id is not stored on the
 /// proposal. An instructed approval is replayed with its agent and
 /// instruction ([`CandidateEntry::candidate_entry`]).
+#[cfg(any(test, feature = "test-support"))]
 fn reapply_candidates(store: &Store) -> Result<ReapplyReport> {
     if !store
         .read()

@@ -20,20 +20,6 @@ tests:
   expect:
     error:
       code: invalid_input
-- name: consistency_scan_without_a_store_root_is_not_configured
-  tool: consistency-scan
-  input: {}
-  expect:
-    error:
-      code: not_configured
-      retryable: false
-- name: consistency_scan_with_an_input_key_is_invalid
-  tool: consistency-scan
-  input:
-    dry_run: true
-  expect:
-    error:
-      code: invalid_input
 - name: memory_refresh_prepare_without_a_store_root_is_not_configured
   tool: memory-refresh-prepare
   input: {}
@@ -92,49 +78,6 @@ tests:
       retryable: false
 - name: memory_refresh_apply_with_an_input_key_is_invalid
   tool: memory-refresh-apply
-  input:
-    dry_run: true
-  expect:
-    error:
-      code: invalid_input
-- name: portrait_prepare_without_a_store_root_is_not_configured
-  tool: portrait-prepare
-  input: {}
-  expect:
-    error:
-      code: not_configured
-      retryable: false
-- name: portrait_prepare_with_an_input_key_is_invalid
-  tool: portrait-prepare
-  input:
-    dry_run: true
-  expect:
-    error:
-      code: invalid_input
-- name: portrait_apply_accepts_the_activity_output_as_orbit_records_it
-  tool: portrait-apply
-  input:
-    window:
-      from: "2026-06-13"
-      to: "2026-12-10"
-    count: 0
-    no_reply: 0
-    refs: []
-    crew: sonnet
-    answer:
-      portrait: ""
-      lines: []
-      response_result_fields: [portrait, lines]
-      provider: claude
-      argv_redacted: [claude, --print]
-      exit_code: 0
-    allow_retry: true
-  expect:
-    error:
-      code: not_configured
-      retryable: false
-- name: portrait_apply_with_an_input_key_is_invalid
-  tool: portrait-apply
   input:
     dry_run: true
   expect:

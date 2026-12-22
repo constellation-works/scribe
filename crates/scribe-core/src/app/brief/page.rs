@@ -10,8 +10,8 @@
 use std::path::Path;
 use time::Date;
 
+use super::rule::{self as brief, Brief, DEFAULT_SESSIONS};
 use crate::app::memory as memory_app;
-use crate::brief::{self, Brief, DEFAULT_SESSIONS};
 use crate::runtime::{Ctx, PortError};
 use crate::{
     EntryFilter, EntryStatus, MemoryView, Project, Provider, SessionFilter, SessionId, ShortIds,
@@ -25,6 +25,8 @@ pub struct BriefInput<'i> {
     pub sessions: usize,
     /// The provider whose transcripts name sessions for short ids.
     pub provider: Provider,
+    /// The calling session to exclude from recent history, if known.
+    pub caller: Option<&'i SessionId>,
 }
 
 /// What `brief` read: the brief, the memory view its block came from, and
@@ -53,7 +55,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &BriefInput<'_>) -> crate::Res
         ctx,
         Some(memory_app::text(&view, today)),
         input.project,
-        None,
+        input.caller,
         input.sessions,
     )?;
     let ids = short_ids(ctx, input.provider, &brief);
@@ -202,8 +204,7 @@ pub(crate) fn at_start<E: PortError>(
     cwd: Option<&str>,
 ) -> Option<String> {
     let project = cwd
-        .map(str::trim)
-        .filter(|cwd| !cwd.is_empty())
+        .filter(|cwd| !cwd.trim().is_empty())
         .map(|cwd| ctx.transcripts.project_of(Path::new(cwd)));
     let memory = memory_text(ctx);
     match build(

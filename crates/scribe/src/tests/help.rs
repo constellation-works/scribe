@@ -1,17 +1,25 @@
-use clap::CommandFactory;
 use clap::error::ErrorKind;
+use clap::{CommandFactory, ValueEnum};
+use cw_cli::Format;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
-use crate::cli::Cli;
-use crate::help::{self, ROOT_GROUPS};
+use crate::cli::{Cli, one_of};
+use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS};
 
 /// Every declared root command is in one group, and every grouped name is a
-/// command. Clap adds its `help` subcommand only while building, so it is not
-/// part of this set; the rendered page leaves it off too.
+/// command. Clap adds its `help` subcommand only while building. The shipped
+/// root includes the shared `completions` command, so check the mounted one.
 #[test]
-fn root_commands_belong_to_exactly_one_group() {
-    let cmd = Cli::command();
+fn grouped_commands_belong_to_exactly_one_group() {
+    let mut root = Cli::root_command(None);
+    root.build();
+    assert_grouped_once(&root, ROOT_GROUPS);
+    let root = Cli::root_command(None);
+    assert_grouped_once(root.find_subcommand("entry").unwrap(), ENTRY_GROUPS);
+}
+
+fn assert_grouped_once(cmd: &clap::Command, groups: &[Group]) {
     let declared: BTreeSet<&str> = cmd
         .get_subcommands()
         .filter(|sub| !sub.is_hide_set())
@@ -19,7 +27,7 @@ fn root_commands_belong_to_exactly_one_group() {
         .collect();
 
     let mut seen = BTreeSet::new();
-    for group in ROOT_GROUPS {
+    for group in groups {
         assert!(!group.heading.is_empty(), "a group needs a heading");
         assert!(
             !group.commands.is_empty(),
@@ -43,11 +51,12 @@ fn root_commands_belong_to_exactly_one_group() {
 
 #[test]
 fn piped_root_help_uses_one_column_and_the_declaration() {
-    let source = Cli::command();
+    let mut source = Cli::root_command(None);
+    source.build();
     let mut bare = Cli::command();
     // The shipped root page uses the short flag layout for both `-h` and `--help`.
     let bare_help = bare.render_help().to_string();
-    let mut grouped = help::install_root_help(Cli::command(), None);
+    let mut grouped = Cli::root_command(None);
     let help = grouped.render_long_help().to_string();
     let short = grouped.render_help().to_string();
     assert_eq!(short, help, "-h and --help diverged");
@@ -61,7 +70,6 @@ fn piped_root_help_uses_one_column_and_the_declaration() {
     assert_eq!(grouped_options, bare_options, "options or examples changed");
 
     assert!(!help.contains("\nCommands:\n"));
-    assert!(!help.contains("\n  help "));
 
     let mut column = None;
     let mut seen = 0usize;
@@ -162,4 +170,57 @@ fn builtin_help_subcommand_still_runs() {
     let err = Cli::parse_args(&args, None).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::DisplayHelp);
     assert_eq!(err.exit_code(), 0);
+}
+
+/// A page without headings stays short enough to read as one list.
+#[test]
+fn an_ungrouped_page_lists_at_most_seven_commands() {
+    fn walk(cmd: &clap::Command, path: &str) {
+        for sub in cmd.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+            let path = format!("{path} {}", sub.get_name());
+            let shown = sub.get_subcommands().filter(|sub| !sub.is_hide_set());
+            assert!(path == "scribe entry" || shown.count() <= 7, "{path}");
+            walk(sub, &path);
+        }
+    }
+    walk(&Cli::root_command(None), "scribe");
+}
+
+#[test]
+fn hidden_steps_keep_their_own_help() {
+    for step in [
+        ["session", "pass-prepare"],
+        ["session", "pass-apply"],
+        ["memory", "prepare"],
+        ["memory", "apply"],
+    ] {
+        let page = Cli::parse_args(&["scribe".into(), step[0].into(), "--help".into()], None);
+        let page = page.unwrap_err().to_string();
+        assert!(!page.contains(&format!("\n  {} ", step[1])), "{page}");
+        let args = ["scribe", step[0], step[1], "--help"].map(OsString::from);
+        let own = Cli::parse_args(&args, None).unwrap_err();
+        assert_eq!(own.kind(), ErrorKind::DisplayHelp);
+    }
+}
+
+#[test]
+fn global_options_take_one_line_of_100_columns_each() {
+    let page = Cli::root_command(None).render_help().to_string();
+    let block = page.split_once("\nGlobal options:\n").unwrap().1;
+    let block = block.split("\n\n").next().unwrap();
+    assert_eq!(block.lines().count(), 4, "{block}");
+    // The page hides the parser's own list, so its line must name them all.
+    let formats: Vec<String> = Format::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .collect();
+    assert!(
+        block.contains(&format!("  {} [", one_of(&formats))),
+        "{block}"
+    );
+    assert!(
+        block.lines().all(|line| line.chars().count() <= 100),
+        "{block}"
+    );
 }

@@ -3,18 +3,20 @@
 
 mod workflow;
 
+use scribe_tools::session_distill::PassMessage;
+use scribe_tools::session_distill::SessionWindowInput;
+use scribe_tools::window;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::control;
-use crate::models::PassMessage;
-use crate::models::SessionWindowInput;
+use crate::app::memory;
+use crate::app::session::rule::{control, pass};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
-    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, Speaker,
-    memory, pass, transcript,
+    Config, Entry, Label, Project, Provider, Redactor, RelatedKind, SessionControl, SessionId,
+    SessionRecord, Speaker, transcript,
 };
 
 pub use workflow::{
@@ -22,10 +24,7 @@ pub use workflow::{
     CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
     PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput, failover,
 };
-pub(crate) use workflow::{
-    RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
-    retry_request, seal, settle_only,
-};
+pub(crate) use workflow::{apply, fail, prepare, settle_only};
 
 /// `session pass`'s audit command name.
 pub const PASS_COMMAND: &str = "session pass";
@@ -168,7 +167,7 @@ impl PassPayload {
     }
 }
 
-/// Report for CLI settlements, session catalog and session rebuild.
+/// Report for CLI settlements and session catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PassReport {
     /// One per session passed, in id order.
@@ -194,27 +193,32 @@ pub struct PassReport {
     pub memory_targets: Vec<String>,
 }
 
-/// The store's topics and terms, offered to the model for reuse, and its
-/// records, for a linked session's context.
+/// The store's records: their topics and terms, offered to the model for
+/// reuse, and a linked session's context.
 struct Known<'a> {
-    topics: Vec<String>,
-    terms: Vec<String>,
     records: &'a [SessionRecord],
 }
 
 impl<'a> Known<'a> {
     fn new(records: &'a [SessionRecord]) -> Self {
+        Self { records }
+    }
+
+    /// The topics and terms of the records `provider` wrote, or of every
+    /// record when it is `None`.
+    fn vocabulary(&self, provider: Option<Provider>) -> (BTreeSet<String>, BTreeSet<String>) {
         let mut topics: BTreeSet<String> = BTreeSet::new();
         let mut terms: BTreeSet<String> = BTreeSet::new();
-        for record in records {
+        for record in self.records.iter().filter(|record| {
+            provider.is_none_or(|provider| record.provider.as_str() == provider.as_str())
+        }) {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
             terms.extend(record.terms.iter().map(|term| term.term.clone()));
         }
-        Self {
-            topics: topics.into_iter().take(MAX_LISTED).collect(),
-            terms: terms.into_iter().take(MAX_LISTED).collect(),
-            records,
-        }
+        (
+            topics.into_iter().take(MAX_LISTED).collect(),
+            terms.into_iter().take(MAX_LISTED).collect(),
+        )
     }
 }
 
@@ -223,6 +227,77 @@ struct Conversation {
     conversation: Vec<PassMessage>,
     cwd: String,
     source_revision: String,
+    bytes: Vec<u8>,
+}
+
+impl Conversation {
+    /// Index of the first message after the record's mark. A mark the parser
+    /// no longer returns resumes after the transcript record that carries it,
+    /// so a parser change never reads finished windows again.
+    ///
+    /// # Errors
+    ///
+    /// `mark_missing` when the transcript does not hold the mark at all, and
+    /// `mark_ambiguous` when copies of it stand on both sides of a message:
+    /// where the finished windows end is then unknown.
+    fn start_after(&self, through: Option<&str>) -> Result<usize, PassError> {
+        let Some(through) = through else {
+            return Ok(0);
+        };
+        let kept = |message: &PassMessage| message.uuid == through;
+        if self.conversation.iter().any(kept) {
+            return Ok(window::start_after(&self.conversation, Some(through)));
+        }
+        // A message without words is still parsed, and places the mark exactly.
+        let parsed = self
+            .messages
+            .iter()
+            .position(|message| message.uuid == through)
+            .map(|index| (index + 1, index + 1));
+        let found = parsed.or_else(|| transcript::messages_through_record(&self.bytes, through));
+        let read = match found {
+            Some((first, last)) if first == last => first,
+            _ => {
+                let (code, why) = if found.is_some() {
+                    ("mark_ambiguous", "holds several copies of")
+                } else {
+                    ("mark_missing", "no longer holds")
+                };
+                return Err(PassError::new(
+                    code,
+                    format!(
+                        "the transcript {why} the last message already summarised, \
+                         so the next window has no known start"
+                    ),
+                ));
+            }
+        };
+        let read: std::collections::HashSet<&str> = self.messages[..read]
+            .iter()
+            .map(|message| message.uuid.as_str())
+            .collect();
+        Ok(self
+            .conversation
+            .iter()
+            .take_while(|message| read.contains(message.uuid.as_str()))
+            .count())
+    }
+
+    /// Every message's place and identity in this reading of the transcript.
+    fn snapshot(&self) -> std::collections::BTreeMap<String, crate::store::SnapshotTurn> {
+        self.messages
+            .iter()
+            .zip(0..)
+            .map(|(message, position)| {
+                let turn = crate::store::SnapshotTurn {
+                    position,
+                    role: message.role,
+                    at: message.at,
+                };
+                (message.uuid.clone(), turn)
+            })
+            .collect()
+    }
 }
 
 struct Window {
@@ -262,8 +337,10 @@ struct Job<'a, E> {
     /// The catalog job's `--project`, used in place of the attribution.
     catalog_project: Option<Project>,
     /// Bound to the transcript's provider: the capture exclusions keep only
-    /// entries and candidates recorded through this session's provider, so no
-    /// other provider's quoted words reach this window's model.
+    /// entries and candidates recorded through this session's provider (and
+    /// CLI entries naming only its sessions), and the reused topics, terms
+    /// and open `now` items only its sessions', so no other provider's
+    /// words reach this window's model.
     provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
@@ -291,10 +368,8 @@ impl<E: PortError> Job<'_, E> {
         prepared_end: Option<(&str, bool)>,
     ) -> Result<Option<Window>, PassError> {
         let conversation = &data.conversation;
-        let offset = pass::start_after(
-            conversation,
-            previous.and_then(|record| record.scribed_through.as_deref()),
-        );
+        let offset =
+            data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
         let limit = match prepared_end {
             Some((uuid, _)) => conversation[offset..]
                 .iter()
@@ -305,10 +380,11 @@ impl<E: PortError> Job<'_, E> {
                 })?,
             None => conversation.len(),
         };
-        let window = pass::window_with_limits(
+        let window = window::window_with_limits(
             &conversation[offset..limit],
             None,
             self.config.catalog_window,
+            self.redactor,
         );
         let Some(through) = window.messages.last().map(|message| message.uuid.clone()) else {
             return Ok(None);
@@ -326,8 +402,10 @@ impl<E: PortError> Job<'_, E> {
             }
         }
         let linked = pass::linked_context(&links, known.records);
-        let mut topics: BTreeSet<_> = known.topics.iter().cloned().collect();
-        let mut terms: BTreeSet<_> = known.terms.iter().cloned().collect();
+        // Bound, the reused topics and terms come only from this provider's
+        // records: terms are the user's own phrases.
+        let (mut topics, mut terms) =
+            known.vocabulary(self.provider_bound.then_some(self.provider));
         if let Some(record) = previous {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
             terms.extend(record.terms.iter().map(|term| term.term.clone()));
@@ -339,7 +417,7 @@ impl<E: PortError> Job<'_, E> {
             topics: topics.into_iter().take(MAX_LISTED).collect(),
             terms: terms.into_iter().take(MAX_LISTED).collect(),
             final_pass,
-            voice: self.config.voice(crate::voice::ModelUse::Session),
+            voice: self.config.voice(crate::config::voice::ModelUse::Session),
         });
         // The trigger gate (2_design.md §11.2): no Daniel turn in the
         // window fires a capture tag's trigger, no claim is requested.
@@ -419,14 +497,53 @@ impl<E: PortError> Job<'_, E> {
         {
             request.candidate_limit = 0;
         }
+        // Bound, a session is this provider's only when its stored switch
+        // names the provider; an unknown session is no provider's.
+        let control = if self.provider_bound {
+            self.ctx
+                .store
+                .read()
+                .sessions()
+                .loaded()
+                .map_err(|err| PassError::new(err.code(), err.to_string()))?
+                .control
+        } else {
+            crate::ControlState::default()
+        };
+        let own_session = |id: &SessionId| {
+            control
+                .get(id)
+                .is_some_and(|switch| switch.provider == self.provider)
+        };
         let (entries, proposals) = if self.provider_bound {
             let own = self.provider.as_str();
+            // `scribe entry add` stamps `cli`, so a hand-recorded entry
+            // belongs to the provider of the sessions it names, and to none
+            // when it names no session or any session of another provider.
+            let from_own_session = |entry: &Entry| {
+                let mut sessions = entry
+                    .related
+                    .iter()
+                    .filter(|related| related.kind() == RelatedKind::Session)
+                    .peekable();
+                sessions.peek().is_some()
+                    && sessions.all(|related| {
+                        related
+                            .target()
+                            .parse::<SessionId>()
+                            .ok()
+                            .is_some_and(|id| own_session(&id))
+                    })
+            };
             (
                 entries
                     .listing
                     .items
                     .into_iter()
-                    .filter(|entry| entry.provider.as_str() == own)
+                    .filter(|entry| {
+                        entry.provider.as_str() == own
+                            || (entry.provider.as_str() == "cli" && from_own_session(entry))
+                    })
                     .collect(),
                 proposals
                     .into_iter()
@@ -445,13 +562,16 @@ impl<E: PortError> Job<'_, E> {
         request.write_exclusions = pass::write_exclusions(&entries, &project, &request);
         // Memory (2_design.md §15.5): only from a session switched on,
         // as every pass's is, within the invocation's slots; the signal
-        // (§15.6) is asked of every window.
+        // (§15.6) is asked of every window. Bound, the open `now` items
+        // listed are those whose every source session is this provider's.
         let (memory_now, memory_pending) = self
             .ctx
             .store
             .read()
             .memory()
-            .context(self.id)
+            .context(self.id, |sources| {
+                !self.provider_bound || (!sources.is_empty() && sources.iter().all(own_session))
+            })
             .map_err(|err| PassError::new(err.code(), err.to_string()))?;
         request.memory = true;
         request.memory_limit = self.memory.slots;
@@ -610,12 +730,13 @@ impl<E: PortError> Job<'_, E> {
             });
         }
         let messages = transcript::parse(&bytes);
-        let conversation = pass::conversation(&messages);
+        let conversation = window::conversation(&messages);
         Ok((!conversation.is_empty()).then(|| Conversation {
             messages,
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
-            source_revision: crate::text::bytes_sha256(&bytes),
+            source_revision: scribe_store::digest::bytes_sha256(&bytes),
+            bytes,
         }))
     }
 
@@ -680,7 +801,7 @@ impl<E: PortError> Job<'_, E> {
                         .is_some_and(|stem| stem.as_str() == item.stem)
                 })
             {
-                checked.refused.push(memory::Refusal::Unknown);
+                checked.refused.push(scribe_store::Refusal::Unknown);
                 false
             } else {
                 true
@@ -804,7 +925,12 @@ impl<E: PortError> Job<'_, E> {
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
         let processed = &conversation[offset..end];
-        let kept = crate::message::window(&record.id, processed, messages, &candidates);
+        let kept = crate::app::session::rule::message::window(
+            &record.id,
+            processed,
+            messages,
+            &candidates,
+        );
         let position = |uuid: &str| {
             messages
                 .iter()
@@ -820,6 +946,7 @@ impl<E: PortError> Job<'_, E> {
                 start,
                 end: last + 1,
                 source_revision: data.source_revision.clone(),
+                turns: data.snapshot(),
                 order_unavailable: false,
                 // The pass keeps selected and transformed text. Its window
                 // cannot vouch for byte-for-byte provider coverage.
@@ -943,7 +1070,7 @@ struct MemoryTally {
 }
 
 impl MemoryTally {
-    fn refuse(&mut self, refusals: impl IntoIterator<Item = memory::Refusal>) {
+    fn refuse(&mut self, refusals: impl IntoIterator<Item = scribe_store::Refusal>) {
         for refusal in refusals {
             *self.refused.entry(refusal.code()).or_default() += 1;
         }

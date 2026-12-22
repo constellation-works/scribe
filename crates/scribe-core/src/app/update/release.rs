@@ -31,9 +31,9 @@ pub(super) const CHECKSUMS_SIGNATURE_FILE: &str = "scribe-checksums.txt.sig";
 /// Orbit's `orbit-release-key-N` labels. The public half is the committed
 /// `release-signing.pub` at the repository root, embedded below so an
 /// installed binary trusts exactly the key its release was signed under.
-pub(super) const RELEASE_KEY_ID: &str = "scribe-release-key-1";
+pub(super) const RELEASE_KEY_ID: &str = "scribe-release-key-2";
 
-/// The trusted release-signing public key (`scribe-release-key-1`), the
+/// The trusted release-signing public key (`scribe-release-key-2`), the
 /// committed `release-signing.pub`. Keep any copy in `install.sh`
 /// byte-identical to that file.
 pub(super) const RELEASE_SIGNING_PUB: &str = include_str!("../../../../../release-signing.pub");

@@ -1,4 +1,4 @@
-Show what scribe noticed about the user and manage memory items
+What Scribe has noticed about you
 
 Shows what scribe has noticed about the user from switched-on sessions, and lets you acknowledge, retire or forget an item.
 
@@ -11,8 +11,6 @@ Commands:
   forget   Forget a now item or milestone for good
   restore  Write a stored profile revision back as the profile
   refresh  Run deterministic refresh checks or point to the Orbit refresh job
-  prepare  Prepare bounded profile refresh inputs and optimistic basis
-  apply    Validate and commit a rebuilt profile answer from stdin JSON
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -23,27 +21,23 @@ Options:
           Print version
 
 Global options:
-      --provider <PROVIDER>
-          Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
 
       --root <DIR>
-          Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
 
       --format <FORMAT>
-          Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
-          
-          [possible values: auto, table, json]
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
 
       --json
-          Shorthand for --format json
+          Same as --format json
 
 Memory is one fixed shape: memory/profile.md, rebuilt weekly by the
 scribe-memory-refresh Orbit job; memory/now/, dated things the user plans,
 attends or must meet, written by the session pass of a session switched on
-with /scribe on; and memory/milestones/. memory/portrait.md, a model's cold
-read of a sample of the user's typed messages, is written by the
-scribe-portrait Orbit job. Memory describes, it never binds: rules are their
-preferences entries.
+with /scribe on; and memory/milestones/. Memory describes, it never binds:
+rules are their preferences entries.
 
 Examples:
   scribe memory show

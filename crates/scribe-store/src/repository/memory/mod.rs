@@ -54,8 +54,9 @@ pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 /// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
-/// The portrait's file under `MEMORY_DIR` (docs/design/portrait/2_design.md
-/// §4): written whole after commit through the memory journal.
+/// `memory/portrait.md`, kept as a journal path so a store written before
+/// the portrait job was removed still replays. Closed journals drop its
+/// content. Nothing in the product writes or shows the file.
 pub const PORTRAIT_FILE: &str = "portrait.md";
 
 /// The descriptive memory. Its reads take any [`Access`]; only the handle
@@ -91,11 +92,12 @@ impl<'s, A: Access> Memory<'s, A> {
         let (mut milestones, more) = files.read_items(MILESTONES_DIR, codec::decode_milestone)?;
         skipped.extend(more);
         let legacy = files.legacy_count()?;
+        // Before an interrupted session forget's files are laid, read them
+        // as it leaves them: an item with a forgotten source is gone whole
+        // (its words may be that session's), and a forgotten raise cleared.
         if let Some(forgotten) = tombstone::read_forgotten(read.root)? {
             let live = |id: &SessionId| !forgotten.contains_key(id);
             now.retain_mut(|item| {
-                let sourced = !item.sources.is_empty();
-                item.sources.retain(live);
                 if item
                     .raised
                     .as_ref()
@@ -103,13 +105,9 @@ impl<'s, A: Access> Memory<'s, A> {
                 {
                     item.raised = None;
                 }
-                !sourced || !item.sources.is_empty()
+                item.sources.iter().all(live)
             });
-            milestones.retain_mut(|item| {
-                let sourced = !item.sources.is_empty();
-                item.sources.retain(live);
-                !sourced || !item.sources.is_empty()
-            });
+            milestones.retain(|item| item.sources.iter().all(live));
         }
         let dbv = row::memory_view(read.root)?;
         let file = files.profile_text()?;
@@ -190,41 +188,30 @@ impl<'s, A: Access> Memory<'s, A> {
         Err(not_found(id, root))
     }
 
-    /// `memory/portrait.md`'s text, or `None` when there is none. Reads
-    /// only.
-    ///
-    /// # Errors
-    ///
-    /// A link, loose modes, text that is not UTF-8, and I/O failures.
-    pub fn portrait(&self) -> Result<Option<String>> {
-        if !self.read_context().root_exists()? {
-            return Ok(None);
-        }
-        self.files().portrait_text()
-    }
-
     /// Profile revision `n`. Reads only.
     ///
     /// # Errors
     ///
     /// `revision_not_found`, and store failures.
     pub fn profile_revision(&self, count: i64) -> Result<ProfileRevision> {
-        row::revision_at(self.read_context().root, count)?
-            .map(|revision| ProfileRevision {
+        if let Some(revision) = row::revision_at(self.read_context().root, count)? {
+            return Ok(ProfileRevision {
                 number: revision.number,
                 created: revision.created,
                 content: revision.content,
-            })
-            .ok_or_else(|| {
-                refusal(
-                    WriteRefusal::RevisionNotFound,
-                    format!("no profile revision {count}; the first is 1"),
-                )
-            })
+            });
+        }
+        let latest = row::memory_view(self.read_context().root)?.latest;
+        let message = match latest.map(|latest| latest.number) {
+            Some(number) => format!("no profile revision {count}; the latest is {number}"),
+            None => format!("no profile revision {count}; no profile revision has been stored yet"),
+        };
+        Err(refusal(WriteRefusal::RevisionNotFound, message))
     }
 
-    /// What the session pass reads before its model call: the `now` items
-    /// and `session`'s pending candidates. Reads only.
+    /// What the session pass reads before its model call: the open `now`
+    /// items whose source sessions `sources` admits, and `session`'s pending
+    /// candidates. Reads only.
     ///
     /// # Errors
     ///
@@ -232,6 +219,7 @@ impl<'s, A: Access> Memory<'s, A> {
     pub fn context(
         &self,
         session: &SessionId,
+        sources: impl Fn(&[SessionId]) -> bool,
     ) -> Result<(Vec<MemoryContext>, Vec<PendingContext>)> {
         let read = self.read_context();
         if !read.root_exists()? {
@@ -244,8 +232,8 @@ impl<'s, A: Access> Memory<'s, A> {
             now.iter()
                 .filter(|item| {
                     item.closed.is_none()
-                        && (item.sources.is_empty()
-                            || item.sources.iter().any(|id| !forgotten.contains_key(id)))
+                        && item.sources.iter().all(|id| !forgotten.contains_key(id))
+                        && sources(&item.sources)
                 })
                 .map(|item| MemoryContext {
                     stem: item.stem.to_string(),

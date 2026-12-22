@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-13
+updated_date: 2026-12-21
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -4031,6 +4031,8 @@ recent-sessions list prefers sessions switched on in the last 14 days.
 
 ## scribe reads Claude Code and Codex sessions only
 
+**Superseded by:** [Antigravity is a transcript-only provider](#antigravity-is-a-transcript-only-provider) (in part, the two-provider list)
+
 **Recorded:** 2026-11-21 · [ORB-26256] · **Overridable by Daniel**
 **Supersedes in part:** [3_vision.md §2](./3_vision.md#2-open-questions) question 9's three routes (a ChatGPT export import, an app connector, always-on capture), and the "importing a ChatGPT export, an app connector" lines of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval) and of design §13.11
 **Standing rule:** Read local provider transcripts. A hosted service, connector or ChatGPT export import requires a new decision. The original two-provider limit was extended by [Antigravity is a transcript-only provider](#antigravity-is-a-transcript-only-provider).
@@ -5562,8 +5564,9 @@ marker to the main agent in its reply's `additionalContext`, with the
 `scribe entry add` command that records it with Daniel's quoted words
 (`--tag` from the marker's hint, `--project`, `--topic`, and `--spoken`
 unless the hinted tag is an action, evidence or handoff tag, which refuse
-it). For Antigravity markers, the command also names `--provider antigravity`
-so quote verification reads the transcript that supplied the marker. Stop records the
+it). For Antigravity and Codex markers, the command also names `--provider antigravity`
+or `--provider codex` respectively so quote verification reads the transcript that
+supplied the marker. Stop records the
 marker final as `refused` with code `agent_handoff`; a marker an older
 scribe left `pending` is handed over at its next Stop. `scribe mark retry`
 goes; `scribe mark list` stays, listing markers with no entry from scribe.
@@ -6388,7 +6391,7 @@ to zero.
 **Superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/store/tx.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/app/store/migrate.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/store/mod.rs` (`preflight_write`); `crates/scribe-store/src/store/tx.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/app/store/migrate.rs`; `crates/scribe-core/src/composition/execute.rs` (`declare_audit`, `execute`)
 **Principles:** CP-1 over CP-6: a forget erases archive rows in the same commit, so its helpers stay in the legacy unit that the live path imports; CP-6 keeps each table's migration steps with its row access. CP-1 over CP-4: refusing a file store rather than reading it as empty costs a stamp read on every write.
 
 ### Context
@@ -6411,7 +6414,7 @@ The store does not conform to R44. No `legacy` or `migrate` unit exists. Superse
 |---|---|---|
 | Migration steps | `driver/sqlite/schema/mod.rs` (`MIGRATIONS`), each step in the file of its table family: `meta.rs` (`migrate_v1`, V1, `migrate_v23`), `memory.rs` (V2, `migrate_v22`), `sessions.rs` (V3, V4, V8, V10), `documents.rs` (V5, V7, V14, V17, V21), `groups.rs` (V9, V11–V13, V15, V18, V19), `archive.rs` (V6, V16, V20) | cw-sqlite applies them when a writer opens `scribe.db` (`database`, `open_writer`, `open_new_writer`). Readers refuse a newer schema against `MIGRATIONS.len()`. |
 | Archive importer | `legacy/import.rs` (`import_archives`, `import_leftovers`, `replay_forgets`, `remove_archive`); tables and row access in `legacy/archive.rs`; reads through `driver/files.rs::read_archived` | `import_at_write` (`legacy/import.rs`), run from `begin` (`store/tx.rs`) at the start of every write transaction; `Store::import_file_store` (`store/tx.rs`) for `store migrate`; `after_commit` removes the imported directories. |
-| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `document_has_content`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `import_at_write` on every write. `Snapshot` supplies `refuse_file_store` through `NoDatabase` for the entry and session handles, `export` (`store/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the records are not in `scribe.db`. |
+| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`, `document_has_content`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `refuse_before_write` before `open_new_writer` creates or upgrades `scribe.db` (via `Store::preflight_write` before audit admission and via `Store::begin`), and `import_at_write` on every write. `Snapshot` supplies `refuse_file_store` through `NoDatabase` for the entry and session handles, `export` (`store/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the records are not in `scribe.db`. |
 | Forget over archive rows | `legacy/forget.rs` (`scrub_session`, `scrub_entry`, `scrub_pending_entry`) | `Tx::erase_session` and `Tx::erase_entry_residue` (`store/tx.rs`) on a live forget; `replay_forgets` in the importer. |
 | Format-24 memory count | `repository/memory/files.rs` (`legacy_count`), and the journal branch that applies, without reading, a format-24 operation | `Memory::view`; the warning in `apps/memory/block.rs`. |
 | Serde and rule reads of superseded shapes | `contracts/record.rs` (`AuthorKind::User`, alias `daniel`); `contracts/proposal.rs` (`context`, `statement`); `contracts/entry/records.rs` (trial entries without `item`); `apps/entry/rules/records.rs`; `apps/brief/rules.rs` (`open_items`) | serde on every read of a persisted record; the core's entry and brief rules. |
@@ -6427,7 +6430,7 @@ Each boundary below is a deviation from STD-02@10 §R44 and is retained as state
 2. **Archive importer and its tables.** Retained because ORB-26657 imports each archive inside the write's own transaction and removes it after the commit. The import therefore uses the write's connection, and the removal waits for that commit. Retaining the archives is the STD-14@1 §R1 entry above, and this placement follows from it. *Reassess* when the export gate in that entry closes (Daniel approves removal and an export keeps the archive tables), or at the first release tag. Removal retires the importer, `replay_forgets` and the forget code over archive rows together.
 
 3. **Legacy detection and refusal.** Retained because a store whose records never moved must be refused, not read: this build has no file decoder (ORB-26657). The refusal is the guard against reading a file store as an empty one. *Reassess* when no supported store can still hold file-store inputs. The designer checked the Mac and the box; Daniel confirms whether any other supported store does (ORB-28594 advice recorded on this task, 2026-11-26T02:10Z). Then R17 deletes the detection, the refusal and the stamp reads together.
-   - **Call pattern.** R44 asks for the legacy unit to be called only when a store opens or upgrades. `begin` calls `import_at_write`, which calls `file_store_items`, at the start of every write transaction. Each such call reads up to five small JSON stamp files. The import itself does nothing when no leftovers or archives exist. The reads call `refuse_file_store` only when the documents are not in `scribe.db`. This second deviation is recorded here and changes with item 3.
+   - **Call pattern.** R44 asks for the legacy unit to be called only when a store opens or upgrades. `refuse_before_write` runs before `open_new_writer` creates or upgrades `scribe.db`: via `Store::preflight_write` before audit admission (`composition::declare_audit`, `composition::execute`, `store migrate`) and via `Store::begin` at the start of every write transaction, reading through `sqlite::read_snapshot` so no SQLite sidecars are created before the refusal decision. `begin` then calls `import_at_write`, which calls `file_store_items`, at the start of every write transaction. Each such call reads up to five small JSON stamp files. The import itself does nothing when no leftovers or archives exist. The reads call `refuse_file_store` only when the documents are not in `scribe.db`. This second deviation is recorded here and changes with item 3.
 
 4. **Forget over archive rows.** Retained because a forget erases archived rows in the same transaction as the live rows. A forget that spans two databases cannot commit once (ORB-26657). The helpers sit in `legacy/forget.rs`, so the live forget path imports from the legacy unit, which R44 says the live path must not do. *Reassess* with item 2. The forget tests in `crates/scribe-core/src/tests/store/archive.rs` cover the erasure that stays, and they must be reviewed before any removal.
 
@@ -6719,6 +6722,7 @@ remain subject to forget.
 
 **Recorded:** 2026-12-05 · ORB-32355 · formation request req-g-11-6440a92a (Daniel chose option A); the advisor's eight conditions on ORB-32355
 **Code anchors:** `crates/scribe-core/src/app/update/flow.rs` (the `Children` port), `crates/scribe-core/src/app/update/child.rs` (its adapter), `crates/scribe-tools/src/fs.rs` (`replace_file`, `read_no_follow`), `install.sh` (the receipt), `clippy.toml`
+**Principles:** CP-1 over CP-4: a release is verified and installed only when the user's request covers it, and anything else is refused with the command to run, never replaced silently.
 
 ### Context
 
@@ -6760,6 +6764,17 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **One release.** Without `--version`, the newest release is resolved once
   to an exact tag, and every download, npm spec and reported command uses
   that tag (STD-03@2 §R27).
+- **Forward only without `--version`** (ORB-37963). When the newest release
+  resolved that way is older than the running binary, `update` refuses with
+  `update_downgrade_refused` before any download, replacement or convergence,
+  and names the way to install it anyway: `update --version <release>
+  --target <dir>` for the same project, after the by-hand install for an
+  unowned binary. `--check` reports the binary as `newer` (an added `binary`
+  value) with that step. An equal release is current as before, and an
+  explicit `--version` installs the named release whether it is older or not.
+  The alternative, installing whatever release is marked newest, lets one
+  mis-marked or older signed release replace a newer binary unasked. Cost: a
+  user who does want the older release names it with `--version`.
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
 - **Signed list decides trust.** Every release publishes `scribe-checksums.txt`
@@ -6787,7 +6802,9 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `.scribe-installed.sha256` beside the binary it installs. When that receipt
   matches the running binary, `update` downloads the binary into memory, checks
   it against the verified signed list, stages a `0755` file beside the
-  executable, renames it over, and rewrites the receipt. A binary
+  executable, renames it over, and rewrites the `0644` receipt. Both modes are
+  set explicitly, as `install.sh` sets them, so a restrictive umask cannot
+  narrow an installed binary ([ORB-39144]). A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
   package) is npm's: `update` runs npm and never writes the file, then
   requires the manifest to name the release and the binary's digest to have
@@ -6800,16 +6817,17 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
   through `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
-  <package>/bin/scribe.js update --version <release> --target <dir>`, named by
+  <package>/bin/scribe.js --root <root> update --version <release> --target <dir>`, named by
   path because a bare `scribe` may be another install that cannot download this
   package's binary. The `env -u` prefix clears the wrapper's two documented
   overrides for that command only: `SCRIBE_BINARY` would run another binary,
   and `SCRIBE_SKIP_DOWNLOAD=1` would make the installer write nothing, so a
   recovery run from a shell that sets either would leave the binary missing.
-  If either the package or project path is not UTF-8, the diagnostic instead
+  If the package, project or data directory path is not UTF-8, the diagnostic instead
   directs the user to install the verified release in a chosen UTF-8 directory,
   enter the original project with the shell's native path handling, and run
-  that native binary with `--target .`. Node's string paths and arguments
+  that native binary with `--root <root>` (or referring to the selected root when
+  it cannot be quoted portably) and `--target .`. Node's string paths and arguments
   cannot reliably carry those native bytes. This changes the project hooks to
   the separate installation; the original npm package remains to be repaired
   or removed.
@@ -6820,7 +6838,12 @@ exception; the socket ban and the `std::net` lints stay as they are.
   under it runs no postinstall and reports nothing (npm 12.0.2). After an
   approved reinstall, the retry names the restored package binary by path so
   another installation earlier on `PATH` cannot receive the project update.
-  Paths in printed commands are shell-quoted when they need it. If the executable path exists but cannot be read as a
+  Paths in printed commands are shell-quoted when they need it. A path that
+  contains a control character is never printed inside a command, because
+  portable `sh` quoting cannot show it safely. A project path then becomes
+  `--target .`, run from the project directory; a package or binary path
+  becomes a placeholder; a data directory path is left out and referred to.
+  If the executable path exists but cannot be read as a
   regular file, update reports `npm_binary_unusable` and converges nothing;
   repair or reinstall the package before retrying. Anything
   else, such as `make install`, a copy, or a binary changed since it was
@@ -6855,9 +6878,16 @@ exception; the socket ban and the `std::net` lints stay as they are.
   script in integration tests, and the adapter refuses to run a test harness
   binary (STD-03@2 §R19).
 - Convergence runs for each provider whose `scribe-init.json` receipt is in
-  the working directory or `--target`. `init` keeps no list of projects, so
-  `update` finds no others. `init`'s refusals stand: user edits stop it, and
-  hooks are never trusted.
+  the working directory or `--target` and whose project `scribe init`
+  recorded in the data directory (`init_targets`, schema version 31, keyed by
+  provider and the canonical directory's path bytes). A receipt with no
+  record is reported under `unrecorded` with the `init` that records it, and
+  nothing is written in that project (STD-05@3 §R1, §R21: authority comes from
+  host-owned state, not from a file in the directory). `update` only reads the
+  record; a record it cannot read converges no project and still updates the
+  binary. `update` converges only the directory it is given, so it finds no
+  other project. `init`'s refusals stand: user edits stop it, and hooks are
+  never trusted.
 
 ### Alternatives
 
@@ -6880,6 +6910,21 @@ exception; the socket ban and the `std::net` lints stay as they are.
   replaced; reinstalling once with `install.sh` records it.
 - A project not in the working directory needs `--target`. Each initialized
   project converges with its own `scribe update --target <dir>`.
+- A project initialized before `init` kept the record has a receipt and no
+  record. `update` reports it with the `init` that records it in the data
+  directory `update` read: the command carries `--root` (absolute, as the
+  convergence children get it), because an `init` without it records in
+  whichever directory it resolves and the selected one would keep reporting
+  the project (STD-01@7 §R21, STD-05@3 §R1). The other commands `update`
+  suggests, the `init` to rerun after a convergence failure and the manual
+  install's closing `scribe update`, carry the same `--root`. A root that
+  cannot be quoted portably is left out of the command and referred to by
+  how the user selected it, never printed. Running that
+  `init` once records the project (`recorded: true`). It is an ordinary
+  `init`: files already current stay unchanged, but a binary at another path
+  or a newer bundled skill also updates owned files (`changed: true`), so the
+  user reviews the provider hooks. Recording is explicit rather than
+  automatic, because only the user knows which receipts are theirs.
 
 ## A `now` item is admitted by checks in code, not by the prompt
 
@@ -7621,7 +7666,7 @@ timed-out window once on the other model before backing off.
 
 **Recorded:** 2026-12-17 · [ORB-37507] · **Overridable by Daniel**
 **Amends:** [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry): while bound, a window has one crew and no alternate retry.
-**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `crates/scribe-core/src/app/session/rebuild.rs::RebuildPrepared`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`)
+**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`); `plugin/.orbit-plugin/jobs/session_pass.yaml` (`required_provider`)
 **Principles:** a user's transcript goes to the model provider that already holds it, and nowhere else.
 
 ### Context
@@ -7642,19 +7687,33 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   store recorded for it: the switch sealed into the pass basis, or the
   record's provider for a rebuild. The first, header and correction calls use
   that crew; there is no alternate crew and the failover never retries.
+- Each of those calls also names the window's Orbit provider (`claude`,
+  `codex` or `antigravity`) as the activity input `required_provider`
+  ([ORB-37997]): Orbit 0.61.0 and later refuse, before launch, a crew that
+  resolves to another provider ([ORB-37945]).
 - Apply refuses a blank, missing or foreign first crew, a foreign header crew,
   any alternate, and a basis prepared unbound, before writing, because the
   correction runs on the crew apply reports as `answered_by` and Orbit runs a
   blank crew as the run's crew.
 - A window's capture exclusions keep only entries and candidates recorded
-  through its own provider, since they quote the user's words.
+  through its own provider, since they quote the user's words. `scribe entry
+  add` stamps `cli`, so a `cli` entry counts as its own provider's when it has
+  `session:` references and every one names a session of that provider; one
+  that names no session, or a session of another provider, is left out. The
+  topics and terms offered for reuse come only from its provider's session
+  records, and the open `now` items listed only from items whose every source
+  session is its provider's, since terms are phrases the user coined
+  ([ORB-38052]).
 - The automatic pass skips sessions whose provider has no crew; they stay due
-  and run once it is set. A named session, catalog or rebuild of such a
+  and run once it is set. `remaining` counts only the due ones, found by the
+  same tail probe as any other session, apart from the crewed sessions' probe
+  budget. A named session, catalog or rebuild of such a
   provider, a window with no provider, one crew named for two providers and a
   non-boolean switch are refused as `not_configured` before any model call.
   Steps that need no model run unchanged.
 - The group close, portrait and memory refresh prepares refuse while bound:
-  no per-provider split of their inputs exists yet.
+  no per-provider split of their inputs exists yet. (Memory refresh no
+  longer does: see the 2026-12-19 amendment below.)
 - An absent setting means off in the binary, so a direct `plugin call` or an
   older plugin's config routes as before; the manifest default turns it on
   for every installed package that upgrades.
@@ -7672,18 +7731,91 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 
 ### Consequences
 
-- Scribe binds crew names; Orbit maps a name to a provider without checking
-  it, so a crew remapped in Orbit to another provider still runs until Orbit
-  checks the provider an activity requires ([ORB-37945]). Keep each crew on
-  its own provider.
+- The provider check needs Orbit 0.61.0 or later. The plugin still admits
+  Orbit 0.40.0: earlier releases pass the unknown `required_provider` key
+  through without reading it and run the crew by name, so on them keep each
+  crew on its own provider.
 - An older `scribe` binary ignores the setting: upgrade the binary before the
   plugin. The Mac's local package must be replaced by the released one, with
-  `session_antigravity_crew` set to its Gemini crew.
+  `session_antigravity_crew` set to its Antigravity crew.
 - Group summaries, the portrait and the weekly memory refresh do not run while
-  bound; keep the `scribe-memory-refresh` routine disabled.
-- A window's request still carries linked sessions' titles and summaries, the
-  store's topic and term names and the titles of open `now` memory items,
+  bound; keep the `scribe-memory-refresh` routine disabled. (Superseded for
+  memory refresh by the 2026-12-19 amendment below.)
+- A window's request still carries linked sessions' titles and summaries,
   which are model-derived and may come from another provider's sessions.
+- A bound window does not list another provider's `now` items, or an item
+  whose sources span providers, so its model cannot close them and may add a
+  second item for the same plan.
+- Two plans of one date and title merge into one item that keeps only the
+  last writer's words, and no field records which source that was. So a
+  session forget removes every memory item and past version the session is a
+  source of, shared or not ([ORB-38052]), rather than leaving its words under
+  the remaining sources. Cost: forgetting one session also drops an item
+  another session shares; that session's next mention writes it again.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.
+- Amended 2026-12-19 ([ORB-39042]): the binding was meant to gate session
+  distillation only, and refusing memory refresh misread that scope; this is
+  the admiral's decision. `scribe.memory-refresh-prepare` is no longer refused
+  while bound: it prepares exactly as it does unbound, on
+  `profile_refresh_crew`, so the `scribe-memory-refresh` routine may run with
+  the binding on. Session windows stay bound to their transcript's provider
+  as decided above. The portrait prepare is unchanged.
+- Amended 2026-12-19 ([ORB-38977]): the portrait was removed in maintenance
+  mode, so no prepare is refused while bound and the mixed-source refusal is
+  gone. `portrait_crew` stays in the config schema and is ignored, so a
+  config written while the job existed still validates.
+
+## Agents follow only user-backed preferences, checked at the read
+
+**Recorded:** 2026-12-18 · [ORB-37959]
+**Code anchors:** `crates/scribe-store/src/contract/entry.rs::Entry::is_user_backed`; `crates/scribe-store/src/contract/entry.rs::EntryFilter::user_backed`; `crates/scribe-core/src/app/memory/verb.rs::profile_inputs`; `skills/scribe/SKILL.md` ("Start of a session")
+**Principles:** CP-1 over CP-4: the user's standing rules are a trust boundary, so the followed set is fixed in code, not left to skill prose.
+
+### Context
+
+`entry add --tag preferences --author <agent>` accepts an agent note with
+no quote, and the skill told agents to follow every active `preferences`
+entry for the whole session. An agent steered by outside content could
+therefore write a standing rule that later sessions followed as the user's.
+
+### Decision
+
+- `entry list --user-backed` keeps only entries the user backs: typed or
+  approved by them, or carrying a quote of their typed turn that `entry add`
+  verified ([2_design.md §16.6](./2_design.md#166-entries-on-a-spoken-instruction)).
+  It leaves out agent notes (`author.kind: agent`, `content_from: agent`,
+  no `quote`) and the entries the session pass wrote itself under a
+  write-route catcher (`author.kind: scribe`): nobody approved those,
+  whichever speaker's turn they quote. An approved claim stays in, the
+  assistant's words included, since the user approved it.
+- Memory refresh reads preferences through the same check: `memory
+  prepare` and `memory refresh` give the profile model only the active
+  `preferences` entries the user backs, so an agent note never reaches
+  `memory/profile.md` or `scribe brief`.
+- The skill's startup read of preferences passes `--user-backed`; a
+  quote-less agent entry under `preferences` is that agent's note, never the
+  user's preference.
+- The write stays as it was: agent notes under `preferences` are still
+  accepted and listed without the flag. The store shape and `--json` fields
+  do not change.
+
+### Alternatives
+
+- **Require a verified quote for every agent write under `preferences`.**
+  Rejected for now: it refuses a note an agent may legitimately keep and
+  changes a write contract, while the risk is in what agents follow.
+- **Add a preferences block to the brief.** Rejected: the brief shows no
+  entries by design (§13 "Where it runs"); binding rules stay a read of
+  their own.
+
+### Consequences
+
+- An agent that lists preferences without `--user-backed` still sees agent
+  notes; the skill, its provider copies and an eval case carry the rule.
+- `entry update --content` may still rewrite the statement of a
+  spoken-instruction entry; its verified `quote` stays beside it.
+- Cost: a quote-less agent note under `preferences` that the user did ask
+  for is no longer followed; the agent must rewrite it with `--spoken` and
+  their quote, or the user must mark it with `#scribe`.

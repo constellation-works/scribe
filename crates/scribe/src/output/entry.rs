@@ -20,7 +20,9 @@ use super::common::table::{
 };
 
 /// What `--window` shows for an entry with no window, in every output mode.
-const NO_WINDOW: &str = "none (only a typed #scribe line under an action tag keeps one)";
+/// No new entry keeps one since the Stop handoff (ORB-27911 step 2a): the
+/// agent records the marker with `entry add`, which stores none.
+const NO_WINDOW: &str = "none (no new entry keeps a transcript window)";
 
 /// Where an entry's content came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -201,7 +203,7 @@ pub(crate) struct EntryPayload {
     /// The date a finding's result was true, `YYYY-MM-DD`; `null` otherwise.
     pub(crate) as_of: Option<String>,
     /// How many turns the entry's transcript window holds; `null` when it
-    /// has none (only typed lines under an action tag do).
+    /// has none (no new entry keeps one; only already-stored entries do).
     pub(crate) window_turns: Option<usize>,
     /// The window itself, only with `--window`; otherwise `null`.
     pub(crate) window: Option<WindowPayload>,
@@ -240,8 +242,8 @@ pub(crate) struct EntryPayload {
     /// `answered`, `closed` or `withdrawn` (2_design.md §18.4); `null`
     /// for every other entry.
     pub(crate) state: Option<&'static str>,
-    /// The user's checked instruction that retired or forgot this entry;
-    /// `null` otherwise.
+    /// The user's checked instruction that retired, superseded, or forgot
+    /// this entry; `null` otherwise.
     pub(crate) removal_instruction: Option<InstructionPayload>,
     /// For an entry under `open-item` in `entry list` and `entry show`, the
     /// open proposals an open question of the selected project links, once

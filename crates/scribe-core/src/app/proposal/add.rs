@@ -3,6 +3,7 @@
 
 use super::verb::{ProposalAddInput, ProposalVerbs};
 use crate::app::entry::{self};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::Ctx;
 use crate::runtime::error::WriteError;
@@ -17,9 +18,9 @@ pub fn add<E>(
     ctx: &Ctx<'_, E>,
     input: ProposalAddInput<'_>,
 ) -> Result<(Proposal, bool), WriteError<E>> {
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     let needs_newer = input.kind == ProposalKind::Supersedes;
-    crate::check_reason(input.reason)?;
+    crate::app::entry::check_reason(input.reason)?;
     if needs_newer != input.newer.is_some() {
         return Err(WriteError::Core(crate::Error::AgentWrite {
             kind: WriteRefusal::ProposalInvalid,

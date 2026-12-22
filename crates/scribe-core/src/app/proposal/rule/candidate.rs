@@ -2,17 +2,17 @@
 //! §11.2). No I/O; the store repeats the trigger match and the duplicate
 //! checks under its lock before reserving an entry id.
 
+use scribe_tools::session_distill::{
+    EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
+};
 use std::collections::BTreeSet;
 
 use crate::claim::{PassClaim, claim_covers, own_lines, own_span, statement_tokens};
-use crate::models::{
-    EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
-};
-use crate::tag::{TagDef, TagTable};
 use crate::{
     Admitted, Cite, Entry, EntryCandidate, EntryStatus, Outcome, OutcomeState, Project, Proposal,
     SUBJECT_CHARS, SessionRecord, Speaker, TagName, transcript, trigger,
 };
+use crate::{TagDef, TagTable};
 
 /// Maximum candidates per session in one pass invocation, across all windows.
 pub const MAX_CANDIDATES: usize = 3;
@@ -48,7 +48,7 @@ pub fn capture_request(
     for message in messages {
         // The pass never reads handoff text into claims, even under an
         // assistant or both catcher (2_design.md §16).
-        if message.role == Speaker::Assistant && crate::handoff::is_handoff(&message.text) {
+        if message.role == Speaker::Assistant && crate::app::entry::is_handoff(&message.text) {
             continue;
         }
         for tag in tags.tags() {
@@ -99,18 +99,20 @@ pub(crate) fn fire(tag: &TagDef, own: &str) -> Option<trigger::Fired> {
 
 /// Whether Daniel marked the supplied turn (2_design.md
 /// §5.3, §14.7): a `#scribe` marker inside a sentence, as
-/// [`crate::annotation::marks`] finds it (refused markers included, and
+/// [`scribe_tools::marker::marks`] finds it (refused markers included, and
 /// since §14.6 every line-start form but a settling command), or a line
 /// that opens with the marker, which adds the form-4 settling lines. Fenced, quoted
 /// lines hold neither; pasted text is included when the whole turn is supplied.
 /// The pass skips the whole turn; it never reads `marks.json`.
 pub(crate) fn is_marked(own: &str) -> bool {
-    !crate::annotation::marks(own).is_empty()
-        || crate::capture::plain_lines(own).iter().any(|(_, line)| {
-            !line.starts_with("    ")
-                && !line.starts_with('\t')
-                && line.trim_start().starts_with(crate::capture::MARKER)
-        })
+    !scribe_tools::marker::marks(own).is_empty()
+        || scribe_tools::marker::plain_lines(own)
+            .iter()
+            .any(|(_, line)| {
+                !line.starts_with("    ")
+                    && !line.starts_with('\t')
+                    && line.trim_start().starts_with(scribe_tools::marker::MARKER)
+            })
 }
 
 /// What admits a claim under `tag` from the own words `own` of a turn by
@@ -120,7 +122,7 @@ pub(crate) fn is_marked(own: &str) -> bool {
 /// it again under its lock.
 #[must_use]
 pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) -> Option<Admitted> {
-    if speaker == Speaker::Assistant && crate::handoff::is_handoff(own) {
+    if speaker == Speaker::Assistant && crate::app::entry::is_handoff(own) {
         return None;
     }
     let def = tags.get(tag)?;
@@ -136,7 +138,7 @@ pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) ->
             .capture
             .criteria
             .as_ref()
-            .map(|rule| crate::voice::UserName::default().fill(&rule.value)),
+            .map(|rule| crate::config::voice::UserName::default().fill(&rule.value)),
     })
 }
 
@@ -372,7 +374,7 @@ pub fn candidate_drafts(
                         session: record.id.clone(),
                         message: Some(message.uuid.clone()),
                         at: message.at,
-                        prompt_sha256: crate::capture::prompt_sha256(&raw),
+                        prompt_sha256: scribe_store::digest::prompt_sha256(&raw),
                         line,
                         cwd: record.cwd.clone(),
                     },
@@ -413,7 +415,7 @@ pub fn candidate_exclusions(
     );
     let statements = entries
         .iter()
-        .filter(|entry| entry.tag.as_str() != crate::handoff::HANDOFF_TAG)
+        .filter(|entry| entry.tag.as_str() != crate::HANDOFF_TAG)
         .map(|entry| entry.content.as_str())
         .chain(
             proposals
@@ -476,8 +478,8 @@ pub fn write_exclusions(
                 && written.contains(&entry.tag.as_str())
         })
         .map(|entry| {
-            let text = match crate::voice::stated_quote(entry) {
-                Some(quote) => match crate::voice::speaker_of(entry) {
+            let text = match crate::app::entry::stated_quote(entry) {
+                Some(quote) => match crate::app::entry::speaker_of(entry) {
                     Speaker::User => format!("{} (the user's words: {quote:?})", entry.content),
                     Speaker::Assistant => {
                         format!("{} (the assistant's words: {quote:?})", entry.content)

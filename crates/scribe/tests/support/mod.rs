@@ -11,7 +11,6 @@
 
 pub mod command;
 pub mod pass;
-pub mod replay;
 pub mod schema;
 
 use scribe_core::testing::StoreTestReads;
@@ -65,7 +64,10 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("create temp dir");
-        std::fs::create_dir(dir.path().join("home")).expect("create fake home");
+        make_private(dir.path());
+        let home = dir.path().join("home");
+        std::fs::create_dir(&home).expect("create fake home");
+        make_private(&home);
         Self { dir }
     }
 
@@ -84,7 +86,10 @@ impl Fixture {
             .prefix(prefix)
             .tempdir()
             .expect("create temp dir");
-        std::fs::create_dir(dir.path().join("home")).expect("create fake home");
+        make_private(dir.path());
+        let home = dir.path().join("home");
+        std::fs::create_dir(&home).expect("create fake home");
+        make_private(&home);
         Self { dir }
     }
 
@@ -144,7 +149,7 @@ impl Fixture {
     pub fn fake_program(&self, name: &str, script: &str) -> std::ffi::OsString {
         use std::os::unix::fs::PermissionsExt;
         let bin = self.elsewhere("bin");
-        std::fs::create_dir_all(&bin).expect("create fake bin");
+        private_dir_all(&bin);
         let path = bin.join(name);
         std::fs::write(&path, script).expect("write fake program");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
@@ -412,6 +417,20 @@ pub fn make_private(path: &Path) {
     }
     #[cfg(not(unix))]
     let _ = path;
+}
+
+/// `create_dir_all` that leaves every directory it creates owner-only, whatever
+/// the process umask. cw-fs refuses a group- or world-writable ancestor of a
+/// private root, so a fixture directory must not take the umask (STD-05 R8).
+pub fn private_dir_all(path: &Path) {
+    let created: Vec<&Path> = path
+        .ancestors()
+        .take_while(|dir| !dir.as_os_str().is_empty() && !dir.exists())
+        .collect();
+    std::fs::create_dir_all(path).expect("create fixture directory tree");
+    for dir in created {
+        make_private(dir);
+    }
 }
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with

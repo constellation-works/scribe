@@ -9,6 +9,7 @@ use crate::command::{Command, EntryCommand};
 fn the_command_tree_is_internally_consistent() {
     // Catches colliding long flags and other declaration errors (STD-01 R3).
     Cli::command().debug_assert();
+    Cli::root_command(None).debug_assert();
 }
 
 #[test]
@@ -31,6 +32,14 @@ fn global_flags_parse_before_and_after_the_subcommand() {
 
 #[test]
 fn json_is_shorthand_for_format_json_and_conflicts_with_format() {
+    // STD-04 R23: this guards the shared GlobalArgs validator through one
+    // representative subcommand. The completions conflict, redundant and
+    // output-error cases live at the public boundary in
+    // crates/scribe/tests/cli.rs
+    // (completions_enforces_the_json_and_format_conflict_and_allows_redundant_json
+    // and completions_output_error_respects_json_and_format_selection),
+    // which additionally prove exit codes, stderr text, the JSON envelope
+    // and no store.
     let cli = Cli::try_parse_from(["scribe", "entry", "list", "--json"]).unwrap();
     assert_eq!(cli.global.requested_format(), Some(Format::Json));
     for conflicting in [
@@ -67,7 +76,7 @@ fn all_commands(
 }
 
 fn every_command() -> Vec<(String, clap::Command)> {
-    let mut root = Cli::command();
+    let mut root = Cli::root_command(None);
     root.build();
     let mut out = Vec::new();
     all_commands(&root, &mut vec![String::from("scribe")], &mut out);
@@ -138,7 +147,7 @@ fn no_subcommand_argument_shares_an_id_with_a_global_one() {
     // STD-01 R26: clap merges arguments that share an id, so a subcommand
     // field named like a global flag would silently feed the global. Walk the
     // tree before `build()` propagates the globals into every subcommand.
-    let root = Cli::command();
+    let root = Cli::root_command(None);
     let globals: Vec<String> = root
         .get_arguments()
         .filter(|arg| arg.is_global_set())

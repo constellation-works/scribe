@@ -224,6 +224,59 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
 }
 
 #[test]
+fn the_profile_file_is_shown_and_ack_refuses_it_without_changes() {
+    let setup = Setup::new();
+    let memory_dir = setup.fx.root().join("memory");
+    setup.fx.create_private_dir_all(&memory_dir);
+    let profile_path = memory_dir.join("profile.md");
+    std::fs::write(&profile_path, "profile reserved-file fixture\n").unwrap();
+    make_private(&profile_path);
+
+    let shown = setup.run(&["memory", "show", "profile", "--json"], b"");
+    assert!(
+        text(&shown.stdout).contains("profile reserved-file fixture"),
+        "{}",
+        text(&shown.stdout)
+    );
+
+    let assert_reserved_refusal = |args: &[&str], id: &str, fix: &str| {
+        let before = support::snapshot(&memory_dir);
+        let out = setup.run_any(args, b"");
+        assert_ne!(
+            out.status.code(),
+            Some(0),
+            "{args:?} unexpectedly succeeded"
+        );
+        let stderr = text(&out.stderr);
+        assert!(stderr.contains("usage_error"), "{stderr}");
+        assert!(stderr.contains(id), "{stderr}");
+        assert!(stderr.contains("reserved memory file"), "{stderr}");
+        assert!(stderr.contains(fix), "{stderr}");
+        assert!(!stderr.contains("memory_not_found"), "{stderr}");
+        assert_eq!(
+            support::snapshot(&memory_dir),
+            before,
+            "{args:?} changed memory files"
+        );
+    };
+
+    assert_reserved_refusal(
+        &[
+            "memory",
+            "ack",
+            "profile",
+            "--session",
+            ON,
+            "--author",
+            "opus",
+            "--json",
+        ],
+        "profile",
+        "only now items can be acknowledged",
+    );
+}
+
+#[test]
 fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only() {
     // The block shows a `now` item from two days before today onward, and the
     // binary reads the real UTC clock, so the item is dated tomorrow: due on
@@ -479,6 +532,41 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     let revision = memory_json(&setup, &["show", "--revision", "1"]);
     assert_eq!(revision["text"], profile);
 
+    // A correction makes a second refresh necessary.
+    let path = setup.fx.root().join("memory/profile.md");
+    std::fs::write(
+        &path,
+        profile.replacen("scribe, a memory store.", "corrected memory store.", 1),
+    )
+    .unwrap();
+    // A different stored profile restores as a new revision when unedited.
+    let second = setup.run(
+        &["memory", "apply", "--json"],
+        apply_req(
+            &memory_json(&setup, &["prepare"]),
+            profile_answer("orbit."),
+            false,
+        )
+        .to_string()
+        .as_bytes(),
+    );
+    let second: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(second["revision"], 2, "{second}");
+    setup.run(&["memory", "restore", "1", "--json"], b"");
+    assert_eq!(
+        memory_json(&setup, &["show", "--revision", "3"])["text"],
+        profile
+    );
+
+    // A pending edit must survive restore, even when restoring the current revision.
+    let edited_bytes = format!("{profile}hand edit\n");
+    std::fs::write(&path, &edited_bytes).unwrap();
+    let refused = setup.run_any(&["memory", "restore", "1", "--json"], b"");
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(text(&refused.stderr).contains("profile_edited"));
+    assert_eq!(std::fs::read(&path).unwrap(), edited_bytes.as_bytes());
+    std::fs::write(&path, &profile).unwrap();
+
     // Nothing new on a second run: both `memory refresh` and `memory prepare` short-circuit.
     let again = memory_json(&setup, &["refresh"]);
     assert_eq!(again["result"], "nothing_new", "{again}");
@@ -525,6 +613,207 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
             .unwrap()
             .contains("- Call me Daniel.")
     );
+}
+
+#[test]
+fn memory_prepare_reads_only_user_backed_preferences() {
+    // The profile model reads the preferences the user backs, the same set
+    // `entry list --user-backed` keeps (2_design.md §16.6): a preference
+    // with the user's verified words reaches it; an agent note does not.
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let backed = mark(
+        &setup,
+        "u-pref",
+        "Keep pull requests small. #scribe preferences",
+        "preferences",
+        "Keep pull requests small.",
+        "Keep pull requests small.",
+    );
+    let note = "Progress updates go in every message.";
+    let added: Value = setup.fx.check(
+        Cli(&[
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            note,
+            "--json",
+        ]),
+        Json,
+    );
+    assert_eq!(added["quote"], Value::Null, "{added}");
+
+    let prepared = memory_json(&setup, &["prepare"]);
+    let ids: Vec<&str> = prepared["inputs"]["preferences"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{prepared}"))
+        .iter()
+        .map(|row| row[0].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [backed.as_str()], "{prepared}");
+    assert!(!prepared.to_string().contains(note), "{prepared}");
+}
+
+#[test]
+fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
+    const SECRET: &str = "zq7Kp4Wm9Xt2Lr8Vn3Hd";
+    const TITLE: &str = "Sister's wedding";
+    // A value that spans two lines of a hand edit.
+    const MULTI: &str = "Kq3vZx9Pw2\nLm7Rt4Yh8N";
+    const NAME: &str = "Quillon Dravesh";
+    let setup = memory_setup();
+    // A project label long enough to be a configured value.
+    let transcript = setup.transcript(ON);
+    let lines = std::fs::read_to_string(&transcript).unwrap();
+    std::fs::write(
+        &transcript,
+        lines.replace("/work/scribe\"", "/work/orchard-ledger\""),
+    )
+    .unwrap();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let run = |args: &[&str], env: &[(&str, &str)], input: &str| {
+        let mut cmd = setup.fx.cmd(args);
+        cmd.env("PATH", &setup.path).envs(env.iter().copied());
+        setup.fx.check(&mut cmd, Capture.stdin(input.as_bytes()))
+    };
+    let prepare = |env: &[(&str, &str)]| -> Value {
+        let out = run(&["memory", "prepare", "--json"], env, "");
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+
+    // An ordinary user name and project label pass through unmasked.
+    setup.config("[user]\nname = \"Sam\"\n");
+    let first = prepare(&[]);
+    assert_eq!(first["inputs"]["user_noun"], "Sam", "{first}");
+    let project = first["inputs"]["sessions"][0]["project"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{first}"))
+        .to_owned();
+    assert!(project.chars().count() >= 8, "{project}");
+    // The same name and label, configured as values, are masked.
+    setup.config(&format!(
+        "[user]\nname = \"{NAME}\"\n[redact]\nenv = [\"NAME_SECRET\", \"PROJECT_SECRET\"]\n"
+    ));
+    let named = prepare(&[("NAME_SECRET", NAME), ("PROJECT_SECRET", &project)]);
+    assert_eq!(
+        named["inputs"]["user_noun"], "[redacted:NAME_SECRET]",
+        "{named}"
+    );
+    assert_eq!(
+        named["inputs"]["sessions"][0]["project"], "[redacted:PROJECT_SECRET]",
+        "{named}"
+    );
+    setup.config("[user]\nname = \"Sam\"\n");
+
+    let request = |prepared: &Value, answer: Value| {
+        json!({
+            "basis": prepared["basis"], "cursor_to": prepared["cursor_to"],
+            "session_ids": prepared["session_ids"], "backlog": prepared["backlog"],
+            "passed_stems": prepared["passed_stems"], "answer": answer,
+        })
+        .to_string()
+    };
+    setup.run(
+        &["memory", "apply", "--json"],
+        request(&first, profile_answer("scribe.")).as_bytes(),
+    );
+    // A hand edit puts the value in a generated section and in Pinned, and
+    // the two-line value across two lines of Goals.
+    let path = setup.fx.root().join("memory/profile.md");
+    let profile = std::fs::read_to_string(&path).unwrap();
+    let pinned = format!("- Deploy key {SECRET}");
+    let edited = profile
+        .replacen("- scribe.", &format!("- scribe, key {SECRET}."), 1)
+        .replacen(
+            "## Goals\n",
+            &format!("## Goals\n- Rotate {MULTI} soon\n"),
+            1,
+        )
+        .replacen("## Pinned\n", &format!("## Pinned\n{pinned}\n"), 1);
+    std::fs::write(&path, &edited).unwrap();
+    setup.config(
+        "[user]\nname = \"Sam\"\n[redact]\nenv = [\"TEST_SECRET\", \"TITLE_SECRET\", \"MULTI_SECRET\"]\n",
+    );
+    let both = [
+        ("TEST_SECRET", SECRET),
+        ("TITLE_SECRET", TITLE),
+        ("MULTI_SECRET", MULTI),
+    ];
+
+    // An unset name refuses the prepare and prints no input.
+    let refused = run(
+        &["memory", "prepare", "--json"],
+        &[("TEST_SECRET", SECRET), ("MULTI_SECRET", MULTI)],
+        "",
+    );
+    assert_ne!(refused.status.code(), Some(0), "{}", text(&refused.stdout));
+    assert!(
+        text(&refused.stderr).contains("redact_env_unset"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(text(&refused.stderr).contains("TITLE_SECRET"));
+    assert!(!text(&refused.stdout).contains(SECRET));
+
+    // With both set, every input is masked: the profile, its Pinned, the
+    // hand-edit diff and the `now` item's title.
+    let out = run(&["memory", "prepare", "--json"], &both, "");
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    assert!(!stdout.contains(SECRET), "{stdout}");
+    assert!(!stdout.contains(TITLE), "{stdout}");
+    assert!(stdout.contains("[redacted:TITLE_SECRET]"), "{stdout}");
+    let prepared: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let inputs = &prepared["inputs"];
+    let sent = inputs["profile"].as_str().unwrap();
+    assert!(
+        sent.contains("- scribe, key [redacted:TEST_SECRET]."),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("## Pinned\n- Deploy key [redacted:TEST_SECRET]\n"),
+        "{sent}"
+    );
+    let corrections = inputs["corrections"].as_str().unwrap();
+    assert!(
+        corrections.contains("[redacted:TEST_SECRET]"),
+        "{corrections}"
+    );
+    // The diff is taken after masking, so neither line of the two-line
+    // value reaches it.
+    assert!(
+        corrections.contains("[redacted:MULTI_SECRET]"),
+        "{corrections}"
+    );
+    for half in MULTI.lines() {
+        assert!(!stdout.contains(half), "{stdout}");
+    }
+
+    // A faithful copy of the masked Pinned keeps the user's own Pinned.
+    let mut answer = profile_answer("orbit.");
+    let masked_pinned = &sent[sent.find("## Pinned\n").unwrap()..];
+    let rebuilt = answer["profile"]
+        .as_str()
+        .unwrap()
+        .replace("## Pinned\n\n", masked_pinned);
+    answer["profile"] = json!(rebuilt);
+    let applied = run(
+        &["memory", "apply", "--json"],
+        &both,
+        &request(&prepared, answer),
+    );
+    assert_eq!(applied.status.code(), Some(0), "{}", text(&applied.stderr));
+    let written: Value = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(written["result"], "written", "{written}");
+    let kept = std::fs::read_to_string(&path).unwrap();
+    assert!(kept.contains(&format!("## Pinned\n{pinned}\n")), "{kept}");
+    assert!(kept.contains("- orbit."), "{kept}");
 }
 
 #[test]
@@ -1334,4 +1623,113 @@ fn a_line_the_origin_guard_refuses_reaches_no_window_memory_or_candidate() {
         );
         assert_eq!(proposals(&setup)["proposals"], json!([]), "{name}");
     }
+}
+
+#[test]
+fn missing_profile_revisions_name_the_empty_store() {
+    let setup = Setup::new();
+    let block = memory_json(&setup, &["show"]);
+    assert_eq!(block["profile"], Value::Null, "{block}");
+
+    for args in [&["restore", "1"][..], &["show", "--revision", "1"][..]] {
+        let mut plain = vec!["memory"];
+        plain.extend_from_slice(args);
+        let out = setup.run_any(&plain, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("no profile revision 1"),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision has been stored yet"),
+            "{args:?}: {stderr}"
+        );
+        assert!(!stderr.contains("the first is 1"), "{args:?}: {stderr}");
+
+        let mut jsoned = plain.clone();
+        jsoned.push("--json");
+        let out = setup.run_any(&jsoned, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{jsoned:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("revision_not_found"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision has been stored yet"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(!stderr.contains("the first is 1"), "{jsoned:?}: {stderr}");
+    }
+    // The refusals write nothing: the profile stays unset.
+    let block = memory_json(&setup, &["show"]);
+    assert_eq!(block["profile"], Value::Null, "{block}");
+
+    // With stored revisions, a missing number names the latest stored one,
+    // and the stored revisions still restore and show as before.
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let apply = |prepared: &Value| {
+        setup.run(
+            &["memory", "apply", "--json"],
+            json!({
+                "basis": prepared["basis"],
+                "cursor_to": prepared["cursor_to"],
+                "session_ids": prepared["session_ids"],
+                "backlog": prepared["backlog"],
+                "passed_stems": prepared["passed_stems"],
+                "answer": prepared["answer"],
+                "allow_retry": false,
+            })
+            .to_string()
+            .as_bytes(),
+        )
+    };
+    let mut prepared = memory_json(&setup, &["prepare"]);
+    prepared["answer"] = profile_answer("scribe, a memory store.");
+    let first: Value = serde_json::from_slice(&apply(&prepared).stdout).unwrap();
+    assert_eq!(first["revision"], 1, "{first}");
+    let profile = std::fs::read_to_string(setup.fx.root().join("memory/profile.md")).unwrap();
+
+    for args in [&["restore", "2"][..], &["show", "--revision", "2"][..]] {
+        let mut jsoned = vec!["memory"];
+        jsoned.extend_from_slice(args);
+        jsoned.push("--json");
+        let out = setup.run_any(&jsoned, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{jsoned:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("revision_not_found"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision 2"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(stderr.contains("the latest is 1"), "{jsoned:?}: {stderr}");
+        assert!(!stderr.contains("the first is 1"), "{jsoned:?}: {stderr}");
+    }
+    // The stored revision still restores and shows as before.
+    setup.run(&["memory", "restore", "1", "--json"], b"");
+    assert_eq!(
+        memory_json(&setup, &["show", "--revision", "1"])["text"],
+        json!(profile)
+    );
 }

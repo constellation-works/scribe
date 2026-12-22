@@ -8,13 +8,8 @@
 //!
 //! 1. [`reapply`]: an approved proposal whose older entry is still `active`
 //!    (a crash between the two writes of an approval) is applied again;
-//! 2. [`stale_candidates`](crate::consistency::stale_candidates): the
-//!    active entries past `review_after` with no stale proposal in any
-//!    state, each a `stale` [`Draft`] ([`stale`](crate::consistency::stale)).
-//!    The store numbers and writes them; nothing changes on an entry yet.
-//!
-//! After the entry steps a scan deactivates sessions by age
-//! ([`crate::activity::past_age`]).
+//! 2. stale entries past `review_after` with no stale proposal in any state
+//!    (formerly proposed by `scribe consistency scan`).
 //!
 //! Settling is a `#scribe` instruction in a typed turn and nothing else
 //! (4_decisions.md, "Proposals are settled only by #scribe in a typed
@@ -34,20 +29,20 @@ pub mod proposal;
 
 use time::OffsetDateTime;
 
+use crate::Author;
+#[cfg(any(test, feature = "test-support"))]
+use crate::Quote;
 use crate::app::entry::{SettleRefusal, Settled, forget};
+use crate::claim::{PassClaim, own_span};
 use crate::entry::{Cite, Entry, EntryId, EntryStatus};
-use crate::pass::{PassClaim, own_span};
-use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
-use crate::record::Author;
 use crate::{ContentFrom, EntryCandidate, Outcome, OutcomeState, Topics};
+use crate::{Proposal, ProposalId, ProposalKind, ProposalState};
 
-pub use crate::capture::Settle;
-
-/// The longest reason a proposal keeps, in characters (§3).
-pub const REASON_CHARS: usize = 300;
+pub use scribe_tools::marker::Settle;
 
 /// A proposal before the store numbers it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct Draft {
     /// What it would change.
     pub kind: ProposalKind,
@@ -61,6 +56,7 @@ pub struct Draft {
     pub quotes: Vec<Quote>,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Draft {
     /// The stored proposal under `id`, opened at `now`.
     #[must_use]
@@ -88,6 +84,7 @@ impl Draft {
 
 /// One approval applied again by [`reapply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct Reapplied {
     /// The approved proposal.
     pub proposal: ProposalId,
@@ -100,6 +97,7 @@ pub struct Reapplied {
 /// An approved candidate a recovery closed because an active entry already
 /// covers its statement. The covering id is not stored on the proposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct CoveredCandidate {
     /// The candidate proposal, now `rejected`.
     pub proposal: ProposalId,
@@ -110,6 +108,7 @@ pub struct CoveredCandidate {
 /// What `ProposalVerbs::reapply_approved` in scribe-core repaired: approvals applied
 /// again, and approved candidates closed because a later entry covers them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg(any(test, feature = "test-support"))]
 pub struct ReapplyReport {
     /// Approvals whose older entry was still `active`.
     pub applied: Vec<Reapplied>,
@@ -122,6 +121,7 @@ pub struct ReapplyReport {
 /// any state is never proposed again, and both entries must still be
 /// active. The store checks this again under its lock.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn is_settled_or_gone(draft: &Draft, proposals: &[Proposal], entries: &[Entry]) -> bool {
     let active = |id: &EntryId| {
         entries
@@ -136,6 +136,7 @@ pub fn is_settled_or_gone(draft: &Draft, proposals: &[Proposal], entries: &[Entr
 
 /// Whether `p` is about what `draft` is about: the same unordered pair for
 /// `supersedes`, the same entry for `stale`.
+#[cfg(any(test, feature = "test-support"))]
 fn same_subject(proposal: &Proposal, draft: &Draft) -> bool {
     if proposal.kind != draft.kind {
         return false;
@@ -154,8 +155,14 @@ fn same_subject(proposal: &Proposal, draft: &Draft) -> bool {
 /// that replaced it.
 #[must_use]
 pub fn approved_status(proposal: &Proposal) -> (EntryStatus, Option<EntryId>) {
-    match proposal.kind {
-        ProposalKind::Supersedes => (EntryStatus::Superseded, proposal.newer.clone()),
+    status_for(proposal.kind, proposal.newer.clone())
+}
+
+/// The entry effect of a proposal kind and replacement.
+#[must_use]
+pub fn status_for(kind: ProposalKind, newer: Option<EntryId>) -> (EntryStatus, Option<EntryId>) {
+    match kind {
+        ProposalKind::Supersedes => (EntryStatus::Superseded, newer),
         ProposalKind::Stale => (EntryStatus::Retired, None),
         ProposalKind::Candidate => (EntryStatus::Active, None),
     }
@@ -164,6 +171,7 @@ pub fn approved_status(proposal: &Proposal) -> (EntryStatus, Option<EntryId>) {
 /// Apply every approved proposal whose older entry is still `active` to
 /// `entries` again (§7: approval writes two files, and a crash between them
 /// leaves the entry behind). Returns what changed, by proposal id.
+#[cfg(any(test, feature = "test-support"))]
 pub fn reapply(
     proposals: &[Proposal],
     entries: &mut [Entry],

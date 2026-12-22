@@ -5,7 +5,6 @@ use std::io::Write;
 
 use super::common::console::Sink;
 use super::common::table::Result;
-use super::consistency::ScanReport;
 
 /// A failed plugin call, as the envelope's `error` object.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,8 +21,6 @@ pub(crate) struct PluginError {
 /// `{"ok":false,"error":{...}}`), in every output mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PluginReply {
-    /// `scribe.consistency-scan` ran.
-    Scan(Box<ScanReport>),
     /// A deterministic tool result.
     Data(serde_json::Value),
     /// The call failed; the envelope carries the code.
@@ -44,13 +41,6 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &PluginRepl
         error: &'a PluginError,
     }
     match reply {
-        PluginReply::Scan(report) => sink.emit_text(
-            &Ok {
-                ok: true,
-                output: report.as_ref(),
-            },
-            |_| String::new(),
-        ),
         PluginReply::Data(value) => sink.emit_text(
             &Ok {
                 ok: true,

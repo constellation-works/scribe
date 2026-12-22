@@ -53,10 +53,12 @@ fn sessions_parser(text: &str) -> Result<usize, String> {
 /// Run `brief`.
 pub(super) fn run(args: &BriefArgs, ctx: &Context) -> Result<Output, CliError> {
     let project = args.project.clone().or_else(|| ctx.cwd_project());
+    let caller = ctx.caller();
     let input = BriefInput {
         project: project.as_ref(),
         sessions: args.sessions,
         provider: ctx.provider(),
+        caller: caller.as_ref(),
     };
     let Outcome::Page(page) = exec(ctx, Command::Brief(input))?;
     let block = MemoryBlockPayload::from_view(&page.view, page.today, ctx.root());

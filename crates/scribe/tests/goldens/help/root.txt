@@ -3,54 +3,56 @@ Read the user's recorded preferences, and the records of the sessions they catal
 Usage: scribe [OPTIONS] <COMMAND>
 
 Setup:
-  init         Scaffold the embedded skill and selected provider hooks
-  update       Install a scribe release and converge the projects init scaffolded
-
-Records:
-  entry        Read entries and write agent notes
-  session      List, show and write session records cataloged with /scribe on
-  group        Group sessions into named seats for a shared piece of work
-  proposal     Read, open, update and settle proposals
-  memory       Show what scribe noticed about the user and manage memory items
-  tag          List tags and manage agent-created store tags
+  init         Set up Scribe: install its skill and provider hooks
+  update       Install a Scribe release and bring its files up to date
+  completions  Print shell completions
+  help         Print this message or the help of the given subcommand(s)
 
 Find:
-  brief        Show the session-start page: memory, open items and sessions
-  search       Search every stored record by words, with no model call
-  message      Inspect retained messages and their verified passages
-  context      Find related passages or measure retained history without a model
-  transcript   List uncataloged provider transcripts and show one, writing nothing
+  brief        What a new chat is told: memory, open items and recent sessions
+  search       Search entries and sessions by words, or messages with --kind message
+  message      Read stored chat messages word for word
+  context      Find passages related to a topic
+  transcript   Chats Scribe has not recorded, from the provider's own files
+
+Records:
+  entry        Preferences, decisions, notes and open items
+  session      What happened in each chat recorded with /scribe on
+  memory       What Scribe has noticed about you
+  tag          The labels entries are filed under
+
+Shared:
+  group        The chats that worked together on one piece of work
+  proposal     Suggested entries and changes waiting for a decision
 
 Upkeep:
-  consistency  Propose retiring entries due for review and deactivate stale sessions
-  mark         List the #scribe markers with no entry from scribe
-  store        Import the file store's archives into scribe.db
-  export       Write every session to a directory as Markdown or JSONL
+  mark         #scribe lines typed in a chat that have no entry yet
+  export       Save a copy of every session as Markdown or JSONL
+  store        Import archives left by versions that kept records in files
 
 Integration:
-  hook         Run a provider hook for session and prompt events
-  plugin       Serve the Orbit plugin's tools (the plugin backend runs this)
+  hook         Called by Claude Code, Codex and Antigravity as you chat
+  plugin       Called by Orbit to run Scribe's tools
 
 Options:
   -h, --help     Print help
   -V, --version  Print version
 
 Global options:
-      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
-      --json                 Shorthand for --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
-  scribe entry list --tag preferences --status active
+  scribe entry list --tag preferences --status active --user-backed
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list
-  scribe consistency scan --json
   scribe tag list
   scribe search "merge policy" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 
-Orbit jobs run the activities for session distillation, profile refresh and group summaries.
+Orbit jobs run the activities for session distillation and profile refresh.
 
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.

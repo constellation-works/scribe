@@ -207,19 +207,21 @@ fn close_cannot_publish_a_summary_after_a_member_erases_its_sources() {
     let prepared = invoke(&fixture, SESSION_A, &["group", "evidence", "g-1"], 0);
     let digest = prepared["evidence_sha256"].as_str().unwrap();
     invoke(&fixture, SESSION_B, &["group", "leave"], 0);
-    let reply = close_plugin(
+    let reply = invoke(
         &fixture,
-        "group-close-apply",
-        json!({
-            "group":"g-1",
-            "session":SESSION_A,
-            "provider":"claude-code",
-            "summary":"retained snapshot azalea",
-            "evidence_sha256":digest,
-        }),
+        SESSION_A,
+        &[
+            "group",
+            "close",
+            "g-1",
+            "--summary",
+            "retained snapshot azalea",
+            "--if-evidence",
+            digest,
+        ],
+        1,
     );
-    assert_eq!(reply["ok"], false, "{reply}");
-    assert_eq!(reply["error"]["code"], "group_evidence_changed");
+    assert_eq!(reply["code"], "group_evidence_changed", "{reply}");
     let record = show_group(&fixture, SESSION_A, "g-1");
     assert!(record["closed"].is_null() && record["summary"].is_null());
     let close_lines = group_close_audits(&fixture);

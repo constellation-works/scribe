@@ -25,6 +25,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::command::session::pass::short_reason;
+use crate::command::tests::fixture::{private_dir_all, private_tempdir};
 use crate::output::PassPayload;
 
 const ON: &str = "0a1b2c3d-0000-4000-8000-00000000000a";
@@ -103,9 +104,9 @@ struct Setup {
 
 impl Setup {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = private_tempdir();
         let home = dir.path().join("home");
-        std::fs::create_dir_all(home.join(".claude/projects/-work")).unwrap();
+        private_dir_all(&home.join(".claude/projects/-work"));
         let env = AppEnv {
             root: None,
             home: Some(home.into_os_string()),
@@ -170,7 +171,7 @@ impl Setup {
 
     /// The `ON` record as its file reads (`scribe export`).
     fn record_text(&self) -> String {
-        let target = tempfile::tempdir().unwrap();
+        let target = private_tempdir();
         let dir = target.path().join("export");
         self.ctx
             .store()
@@ -491,7 +492,7 @@ fn catch_up_isolates_duplicate_transcript_ids() {
     setup.run(&fixed(Ok(answer())));
     setup.append(&[line("user", "u-2", "A new unmarked turn.")]);
     let duplicate_dir = setup.dir.path().join("home/.claude/projects/-other");
-    std::fs::create_dir_all(&duplicate_dir).unwrap();
+    private_dir_all(&duplicate_dir);
     std::fs::copy(
         setup.transcript(NEVER),
         duplicate_dir.join(format!("{NEVER}.jsonl")),
@@ -533,6 +534,15 @@ fn catch_up_isolates_duplicate_transcript_ids() {
 /// Run `models` with warnings captured.
 fn run_logged(setup: &Setup, models: &Answers) -> (Vec<PassPayload>, Logged) {
     let logged = Logged::default();
+    // While only one scoped dispatcher is registered, tracing-core computes a
+    // callsite's interest from the registering thread's default alone. Another
+    // test thread that first reaches a warning would then cache "never" for it
+    // and this run would miss its own warning (ORB-38085). A second registered
+    // dispatcher, here a silent one, makes registration consult both.
+    let _silent = tracing_subscriber::fmt()
+        .with_max_level(tracing_subscriber::filter::LevelFilter::OFF)
+        .finish()
+        .set_default();
     let _guard = tracing_subscriber::fmt()
         .with_writer(logged.clone())
         .with_ansi(false)
@@ -567,7 +577,7 @@ fn catch_up_lists_once_when_one_unrelated_id_is_duplicated() {
     setup.append(&[line("user", "u-2", "A new unmarked turn.")]);
     switch_on_more(&setup, 5);
     let duplicate_dir = setup.dir.path().join("home/.claude/projects/-other");
-    std::fs::create_dir_all(&duplicate_dir).unwrap();
+    private_dir_all(&duplicate_dir);
     std::fs::copy(
         setup.transcript("0a1b2c3d-0000-4000-8000-000000000103"),
         duplicate_dir.join("0a1b2c3d-0000-4000-8000-000000000103.jsonl"),
@@ -594,7 +604,7 @@ fn catch_up_skips_the_provider_once_when_the_listing_fails() {
     switch_on_more(&setup, 5);
     // A directory that cannot be read fails the walk for every session alike.
     let locked = setup.dir.path().join("home/.claude/projects/-locked");
-    std::fs::create_dir_all(&locked).unwrap();
+    private_dir_all(&locked);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     if std::fs::read_dir(&locked).is_ok() {
         return; // permissions are not enforced for this user

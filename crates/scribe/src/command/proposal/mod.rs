@@ -5,7 +5,6 @@ mod list;
 mod outcome;
 mod settle;
 mod show;
-mod update;
 
 use clap::Subcommand;
 use scribe_core::composition::Context;
@@ -16,7 +15,6 @@ use add::AddArgs;
 use list::ListArgs;
 use settle::SettleArgs;
 use show::ShowArgs;
-use update::UpdateArgs;
 
 pub(super) const PROPOSAL_EXAMPLES: &str = "\
 Examples:
@@ -30,9 +28,6 @@ pub(crate) enum ProposalCommand {
     /// Open a proposal, including against an entry of the user's
     #[command(after_help = add::ADD_EXAMPLES)]
     Add(AddArgs),
-    /// Update the reason of an open agent proposal
-    #[command(after_help = update::UPDATE_EXAMPLES)]
-    Update(UpdateArgs),
     /// Approve or reject a proposal or candidate
     ///
     /// Approves or rejects a proposal about an agent entry, or a claim on the user's instruction.
@@ -50,7 +45,6 @@ pub(crate) enum ProposalCommand {
 pub(super) fn run(command: ProposalCommand, ctx: &Context) -> Result<Output, CliError> {
     match command {
         ProposalCommand::Add(args) => add::run(args, ctx),
-        ProposalCommand::Update(args) => update::run(args, ctx),
         ProposalCommand::Settle(args) => settle::run(args, ctx),
         ProposalCommand::List(args) => list::run(args, ctx),
         ProposalCommand::Show(args) => show::run(args, ctx),

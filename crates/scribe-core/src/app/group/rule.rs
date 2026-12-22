@@ -6,13 +6,13 @@
 //! - the group app's requests and outcomes, the consent a quoted turn gives,
 //!   and the automatic seat name.
 
-use crate::app::entry::check_content;
+use crate::app::entry::{self, check_content};
 use crate::app::tag::check_agent_author;
-use crate::message::NewMessage;
+use crate::store::NewMessage;
 use crate::store::group_number as number;
 use crate::store::refusal;
 use crate::store::{NewGroup, SeatHold};
-use crate::{Error, Provider, Redactor, RelatedKind, Result, SessionId, WriteRefusal, instruction};
+use crate::{Error, Provider, Redactor, RelatedKind, Result, SessionId, WriteRefusal};
 
 /// The result of opening a group.
 pub struct OpenedGroup {
@@ -63,9 +63,9 @@ impl GroupConsent {
         group: Option<&str>,
     ) -> crate::Result<Self> {
         let spoken = match provider {
-            Provider::ClaudeCode => instruction::claude_session_conversation(bytes, &session),
-            Provider::Codex => instruction::codex_conversation(bytes, &session)?,
-            Provider::Antigravity => instruction::antigravity_conversation(bytes, &session)?,
+            Provider::ClaudeCode => entry::claude_session_conversation(bytes, &session),
+            Provider::Codex => entry::codex_conversation(bytes, &session)?,
+            Provider::Antigravity => entry::antigravity_conversation(bytes, &session)?,
         };
         let mut quote_found = false;
         let mut clipped = false;
@@ -199,7 +199,7 @@ pub struct GroupAddition {
     /// The session to add.
     pub session: SessionId,
     /// Its typed turns, selected as the hook selects them, in transcript order.
-    pub turns: Option<Vec<crate::message::NewMessage>>,
+    pub turns: Option<Vec<crate::store::NewMessage>>,
 }
 
 /// What a typed `/scribe group add` did for one session.
@@ -233,7 +233,7 @@ pub struct JoinGroup<'a> {
     /// Named seat within the group.
     pub seat: &'a crate::Label,
     /// Role for a new seat, otherwise the existing role.
-    pub role: Option<&'a str>,
+    pub role: Option<&'a crate::Role>,
     /// Provider id of the calling session.
     pub session: &'a SessionId,
     /// Agent joining the seat.
@@ -248,7 +248,7 @@ pub struct JoinGroup<'a> {
     /// chosen as a member's capture chooses them. Stored with the membership;
     /// the last one becomes the capture cursor. Empty when there is no
     /// readable transcript.
-    pub earlier_turns: &'a [crate::message::NewMessage],
+    pub earlier_turns: &'a [crate::store::NewMessage],
     /// When the caller took the snapshot `earlier_turns` came from, before it
     /// read any transcript. It is the membership's join time, so a member that
     /// stored no earlier turn (and so has no cursor) still keeps a typed turn
@@ -343,13 +343,10 @@ pub fn check_additions(additions: &[GroupAddition]) -> Result<()> {
     Ok(())
 }
 
-/// A join names an agent author that is not reserved, a role that is
-/// content, and the member's own user turns.
+/// A join names an agent author that is not reserved and the member's own
+/// user turns. Its [`crate::Role`] is one bounded line by construction.
 pub fn check_join(join: &JoinGroup<'_>) -> Result<()> {
     check_agent_author(join.author)?;
-    if let Some(role) = join.role {
-        check_content(role)?;
-    }
     check_own_user_turns(join.session, join.earlier_turns)
 }
 

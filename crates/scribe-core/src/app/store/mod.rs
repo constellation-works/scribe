@@ -9,7 +9,7 @@
 //! app's rules before the store imports anything.
 
 mod migrate;
-pub mod rule;
+pub(crate) mod rule;
 
 use std::path::{Path, PathBuf};
 
@@ -107,8 +107,10 @@ pub type Error = crate::Error;
 /// the store's export errors for `export`.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     if matches!(command, Command::Migrate) {
-        ctx.store().preflight()?;
+        ctx.store().preflight_write()?;
         rule::check_migrate_pending(ctx.store().migration_pending()?)?;
+    } else {
+        ctx.store().preflight()?;
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| {

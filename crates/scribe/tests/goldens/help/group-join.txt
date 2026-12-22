@@ -8,15 +8,15 @@ Arguments:
 Options:
       --as <SEAT>        Seat name (defaults to the short session id for a project group)
       --author <AUTHOR>  Your agent author name
-      --role <ROLE>      Role; defaults to member for a new project-group seat, otherwise the seat name. Omission on an existing seat keeps its current role
+      --role <ROLE>      Role; defaults to member for a new project-group seat, otherwise the seat name. Omission on an existing seat keeps its current role. One line, up to 128 characters
       --replace          Explicitly replace the newest holder of an occupied seat
   -h, --help             Print help
   -V, --version          Print version
 
 Global options:
-      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
-      --json                 Shorthand for --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Example: scribe group join <id> --as editor --author aide --role reviewer

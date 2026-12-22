@@ -20,11 +20,76 @@ mod unix {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::Path;
 
-    use super::Capture;
     use super::support::{Fixture, make_private, snapshot, text};
+    use super::{Capture, Success};
 
     fn chmod(path: &Path, mode: u32) {
         fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn assert_private_fixture_write(fx: Fixture, prefix: Option<&str>) {
+        let marker = fx.elsewhere("fixture-parent-marker");
+        let parent = marker.parent().unwrap();
+        let parent_name = parent.file_name().unwrap().to_str().unwrap();
+        if let Some(prefix) = prefix {
+            assert!(parent_name.starts_with(prefix), "{parent_name}");
+        }
+        assert_eq!(
+            fs::metadata(parent).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let added = fx.check(
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "agent",
+                "private fixture write",
+                "--json",
+            ],
+            Success,
+        );
+        assert!(super::json(&added.stdout)["id"].is_string());
+
+        chmod(parent, 0o775);
+        let before = snapshot(parent);
+        let refused = fx.check(
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "agent",
+                "must not be written",
+                "--json",
+            ],
+            Capture,
+        );
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(
+            text(&refused.stderr).contains("cannot trust private root ancestor"),
+            "{}",
+            text(&refused.stderr)
+        );
+        assert_eq!(
+            snapshot(parent),
+            before,
+            "refused write mutated the fixture"
+        );
+        chmod(parent, 0o700);
+    }
+
+    #[test]
+    fn fixtures_are_private_and_guard_audited_writes() {
+        assert_private_fixture_write(Fixture::new(), None);
+        assert_private_fixture_write(
+            Fixture::with_dir_prefix("scribe-fixture-"),
+            Some("scribe-fixture-"),
+        );
     }
 
     /// Make every directory under `dir` read-only (0500) and every file
@@ -52,6 +117,7 @@ mod unix {
         // STD-05 R9, and STD-02 R26: the message carries a runnable remedy.
         let fx = Fixture::seeded();
         let root = fx.root();
+        assert!(fx.check(&["entry", "list"], Success).status.success());
         for (path, loose, fix) in [
             (root.clone(), 0o770, "chmod 700"),
             (root.join("scribe.db"), 0o660, "chmod 600"),
@@ -230,6 +296,12 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
             stderr.contains(fx.root().to_str().unwrap()),
             "names the store: {stderr}"
         );
+        if args[0] == "proposal" {
+            assert!(
+                stderr.contains("scribe proposal add opens one"),
+                "names the live way to open one: {stderr}"
+            );
+        }
     }
     let tags = fx.check(&["tag", "list"], Text);
     let names: Vec<&str> = tags
@@ -549,6 +621,238 @@ fn json_list_and_show_are_typed_documents() {
 }
 
 #[test]
+fn search_lexical_contract_and_hidden_bm25_statistics_are_pinned() {
+    // Pinned pre-paraphrase lexical contract (STD-01 R10, paraphrase-recall.md §2.4, §2.5, §7.4):
+    // exact envelope and hit keys, plain/table columns, hidden-unit BM25 statistics invariance
+    // across `--include-hidden`, and forgotten exclusion.
+    use std::collections::BTreeSet;
+
+    let fx = Fixture::seeded();
+    let doc = json(
+        &fx.check(&["search", "merge agent PRs", "--json"], Success)
+            .stdout,
+    );
+    let envelope_keys: BTreeSet<&str> = doc
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let expected_envelope: BTreeSet<&str> =
+        ["hits", "total", "truncated", "warnings", "weak_match"]
+            .into_iter()
+            .collect();
+    assert_eq!(envelope_keys, expected_envelope);
+
+    let hits = doc["hits"].as_array().unwrap();
+    assert!(!hits.is_empty());
+    let expected_hit: BTreeSet<&str> = [
+        "kind",
+        "cite",
+        "id",
+        "segment",
+        "message",
+        "other_matching_segments",
+        "score",
+        "term_coverage",
+        "title",
+        "snippet",
+        "project",
+        "topics",
+        "author",
+        "active",
+        "updated",
+        "status",
+        "evidence",
+        "as_of",
+    ]
+    .into_iter()
+    .collect();
+    for hit in hits {
+        let hit_keys: BTreeSet<&str> = hit
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(hit_keys, expected_hit);
+    }
+
+    let plain = text(&fx.check(&["search", "merge agent PRs"], Success).stdout);
+    assert!(
+        plain.lines().all(|line| line.split('\t').count() == 6),
+        "{plain}"
+    );
+    let table = text(
+        &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)
+            .stdout,
+    );
+    assert!(table.contains("\nOpen one: scribe entry show "), "{table}");
+
+    // Hidden units (`decisions-1` superseded, INACTIVE_SESSION) stay in BM25 statistics regardless
+    // of `--include-hidden`, so `--include-hidden` reveals them without changing visible scores.
+    let visible_out = fx.check(&["search", "merge commit", "--json"], Success);
+    let visible_doc = json(&visible_out.stdout);
+    let visible_cites: Vec<&str> = visible_doc["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["cite"].as_str().unwrap())
+        .collect();
+    assert!(!visible_cites.contains(&"decisions-1"), "{visible_cites:?}");
+    assert!(
+        !visible_cites
+            .iter()
+            .any(|cite| cite.contains(INACTIVE_SESSION)),
+        "{visible_cites:?}"
+    );
+    assert!(
+        text(&visible_out.stderr).contains("2 hidden record(s) also match"),
+        "{}",
+        text(&visible_out.stderr)
+    );
+    let visible_score = visible_doc["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hit| hit["cite"] == "decisions-2")
+        .unwrap()["score"]
+        .as_f64()
+        .unwrap();
+
+    let all_out = fx.check(
+        &["search", "merge commit", "--include-hidden", "--json"],
+        Success,
+    );
+    let all_doc = json(&all_out.stdout);
+    let all_hits = all_doc["hits"].as_array().unwrap();
+    assert!(
+        all_hits.iter().any(|hit| hit["cite"] == "decisions-1"),
+        "{all_doc}"
+    );
+    assert!(
+        all_hits.iter().any(|hit| hit["id"] == INACTIVE_SESSION),
+        "{all_doc}"
+    );
+    assert!(
+        !text(&all_out.stderr).contains("hidden record(s) also match"),
+        "{}",
+        text(&all_out.stderr)
+    );
+    let all_score = all_hits
+        .iter()
+        .find(|hit| hit["cite"] == "decisions-2")
+        .unwrap()["score"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (visible_score - all_score).abs() < 1e-12,
+        "{visible_score} vs {all_score}"
+    );
+
+    // Forgotten entries are excluded before scoring and never appear or count as hidden_matches.
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET status = 'forgotten', content = '', said = '', quote = NULL \
+         WHERE id = 'decisions-1';",
+    );
+    let after_forget = fx.check(&["search", "merge commit", "--json"], Success);
+    assert!(
+        text(&after_forget.stderr).contains("1 hidden record(s) also match"),
+        "{}",
+        text(&after_forget.stderr)
+    );
+    let after_forget_all = json(
+        &fx.check(
+            &["search", "merge commit", "--include-hidden", "--json"],
+            Success,
+        )
+        .stdout,
+    );
+    let after_cites: Vec<&str> = after_forget_all["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["cite"].as_str().unwrap())
+        .collect();
+    assert!(!after_cites.contains(&"decisions-1"), "{after_cites:?}");
+    assert!(
+        after_forget_all["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| hit["id"] == INACTIVE_SESSION),
+        "{after_forget_all}"
+    );
+
+    // Forgotten tombstones stay out of BM25 statistics: the same corpus
+    // with the tombstone present and with its row deleted yields identical
+    // visible scores. Admitting the tombstone to `bm25_units` changes N
+    // and avgdl without changing hits, so only this comparison fails.
+    let scores_of = |doc: &serde_json::Value| -> Vec<(String, f64)> {
+        doc["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| {
+                (
+                    hit["cite"].as_str().unwrap().to_owned(),
+                    hit["score"].as_f64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let after_doc = json(&after_forget.stdout);
+    let after_scores = scores_of(&after_doc);
+    let after_all_scores = scores_of(&after_forget_all);
+    support::sql(&fx.root(), "DELETE FROM entries WHERE id = 'decisions-1';");
+    let deleted_out = fx.check(&["search", "merge commit", "--json"], Success);
+    assert!(
+        text(&deleted_out.stderr).contains("1 hidden record(s) also match"),
+        "{}",
+        text(&deleted_out.stderr)
+    );
+    let deleted_doc = json(&deleted_out.stdout);
+    let deleted_scores = scores_of(&deleted_doc);
+    assert_eq!(
+        after_scores.len(),
+        deleted_scores.len(),
+        "{after_scores:?} vs {deleted_scores:?}"
+    );
+    for ((after_cite, after_score), (deleted_cite, deleted_score)) in
+        after_scores.iter().zip(deleted_scores.iter())
+    {
+        assert_eq!(after_cite, deleted_cite);
+        assert!(
+            (after_score - deleted_score).abs() < 1e-12,
+            "{after_cite}: {after_score} vs {deleted_score}"
+        );
+    }
+    let deleted_all_doc = json(
+        &fx.check(
+            &["search", "merge commit", "--include-hidden", "--json"],
+            Success,
+        )
+        .stdout,
+    );
+    let deleted_all_scores = scores_of(&deleted_all_doc);
+    assert_eq!(
+        after_all_scores.len(),
+        deleted_all_scores.len(),
+        "{after_all_scores:?} vs {deleted_all_scores:?}"
+    );
+    for ((after_cite, after_score), (deleted_cite, deleted_score)) in
+        after_all_scores.iter().zip(deleted_all_scores.iter())
+    {
+        assert_eq!(after_cite, deleted_cite);
+        assert!(
+            (after_score - deleted_score).abs() < 1e-12,
+            "{after_cite}: {after_score} vs {deleted_score}"
+        );
+    }
+}
+
+#[test]
 fn the_format_environment_variable_applies_and_a_bad_value_falls_back() {
     // STD-01 R8.
     let fx = Fixture::seeded();
@@ -714,6 +1018,110 @@ fn a_closed_stdout_ends_the_process_quietly_with_exit_zero() {
     assert!(first.starts_with("preferences-"), "{first}");
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stderr.is_empty(), "stderr: {}", text(&out.stderr));
+}
+
+#[test]
+fn completions_prints_a_script_for_each_shell_without_a_store() {
+    // `scribe completions <shell>` prints a script from scribe's own clap
+    // tree, needs no store or root, and is not audited. The scripts are
+    // checked, never golden (ORB-38090).
+    let fx = Fixture::new();
+    for shell in ["bash", "zsh", "fish"] {
+        let out = fx.check(&["completions", shell], Success);
+        let script = text(&out.stdout);
+        assert!(!script.is_empty(), "{shell}: empty script");
+        assert!(script.contains("scribe"), "{shell}: names scribe");
+        assert!(
+            out.stderr.is_empty(),
+            "{shell}: stderr: {}",
+            text(&out.stderr)
+        );
+    }
+    assert!(!fx.root().exists(), "completions creates no store");
+}
+
+#[test]
+fn completions_enforces_the_json_and_format_conflict_and_allows_redundant_json() {
+    let fx = Fixture::new();
+    for conflicting in [
+        &["completions", "zsh", "--json", "--format", "table"][..],
+        &["completions", "bash", "--json", "--format", "auto"][..],
+        &["--json", "completions", "fish", "--format", "table"][..],
+    ] {
+        let out = fx.check(conflicting, Code(2));
+        assert!(out.stdout.is_empty(), "{conflicting:?}");
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("--json cannot be used with a --format other than json"),
+            "{conflicting:?}: {stderr}"
+        );
+    }
+    let out = fx.check(
+        &["--format", "table", "completions", "zsh", "--json"],
+        Code(2),
+    );
+    assert!(out.stdout.is_empty());
+    let error = json(&out.stderr);
+    assert_eq!(error["code"], "usage_error");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("--json cannot be used with a --format other than json"),
+        "{error}"
+    );
+    for allowed in [
+        &["completions", "zsh", "--json", "--format", "json"][..],
+        &["completions", "zsh", "--json"][..],
+    ] {
+        let out = fx.check(allowed, Success);
+        assert!(text(&out.stdout).contains("scribe"), "{allowed:?}");
+        assert!(out.stderr.is_empty(), "{allowed:?}: {}", text(&out.stderr));
+    }
+    assert!(!fx.root().exists(), "completions creates no store");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn completions_output_error_respects_json_and_format_selection() {
+    use std::fs::OpenOptions;
+    use std::process::Stdio;
+
+    let fx = Fixture::new();
+    let run_with_full_stdout = |args: &[&str], env_format: Option<&str>| {
+        let full = OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let mut cmd = fx.cmd(args);
+        if let Some(format) = env_format {
+            cmd.env("SCRIBE_FORMAT", format);
+        }
+        let child = support::ChildGuard::new(
+            cmd.stdout(Stdio::from(full))
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("spawn completions with /dev/full stdout"),
+        );
+        child.finish()
+    };
+
+    let out = run_with_full_stdout(&["completions", "zsh", "--json"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let error = json(&out.stderr);
+    assert_eq!(error["code"], "output_error");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("cannot write output"),
+        "{error}"
+    );
+
+    let out = run_with_full_stdout(&["completions", "zsh", "--format", "table"], Some("json"));
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.starts_with("error: cannot write output"), "{stderr}");
 }
 
 include!("cli/store_access.rs");

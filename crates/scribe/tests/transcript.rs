@@ -385,7 +385,7 @@ fn antigravity_lists_all_local_roots_and_surveys_only_supported_turns() {
 }
 
 #[test]
-fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
+fn antigravity_group_join_saves_only_the_callers_typed_turns() {
     use subject::antigravity_input;
 
     let fx = Fixture::new();
@@ -437,19 +437,6 @@ fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
     };
     assert_eq!(search("memberorchid"), 1);
     assert_eq!(search("injectedorchid"), 0);
-
-    fx.antigravity_log(
-        &root,
-        caller,
-        &[first, antigravity_input(2, "Keep backfillorchid notes.")],
-    );
-    fx.check(
-        Cli(&["--provider", "antigravity", "group", "backfill", "g-1"]),
-        Success,
-    );
-    assert_eq!(search("memberorchid"), 1);
-    assert_eq!(search("backfillorchid"), 1);
-    assert_eq!(search("injectedorchid"), 0);
 }
 
 #[test]
@@ -488,7 +475,6 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         ANTIGRAVITY_REFUSAL_MARKER,
         "scribe-session-pass",
         "scribe-session-catalog",
-        "scribe-session-rebuild",
         "scribe-memory-refresh",
     ];
     let catalog = require_refusal(
@@ -504,27 +490,12 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         2,
         &routing,
     );
-    let rebuild = require_refusal(
-        &[
-            "--provider",
-            "antigravity",
-            "session",
-            "rebuild",
-            id,
-            "--author",
-            "aide",
-            "--confirm",
-        ],
-        2,
-        &routing,
-    );
     let refresh = require_refusal(
         &["--provider", "antigravity", "memory", "refresh"],
         2,
         &routing,
     );
     let runtime = reported_antigravity_refusal(&catalog);
-    assert_eq!(reported_antigravity_refusal(&rebuild), runtime);
     assert_eq!(reported_antigravity_refusal(&refresh), runtime);
     assert_capture_controls_quote_runtime(&runtime);
     let _init = require_refusal(

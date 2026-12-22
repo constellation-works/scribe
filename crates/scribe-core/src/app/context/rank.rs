@@ -6,8 +6,8 @@ use std::num::NonZeroUsize;
 
 use super::evidence::{Discovery, Dossier, WORD_BUDGET, word_end};
 use super::index::Index;
+use crate::app::search::{self, Corpus, SearchQuery};
 use crate::app::tag::ConfigReads;
-use crate::search::{self, Corpus, SearchQuery};
 use crate::{CommandError, Project, Snapshot};
 
 const ROUTE_LIMIT: usize = 20;
@@ -23,7 +23,7 @@ pub(super) fn discover(
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| {
             !word.is_empty()
-                && (!crate::text::tokens(word).is_empty()
+                && (!scribe_tools::text::tokens(word).is_empty()
                     || word.chars().any(char::is_numeric)
                     || word.chars().all(char::is_uppercase))
         })

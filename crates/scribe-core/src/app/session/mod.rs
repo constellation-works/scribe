@@ -2,7 +2,7 @@
 //! (`scribe session`; 2_design.md §6, §11, §15).
 //!
 //! `list` and `show` read only. `pass` settles or
-//! prepares and applies Orbit windows. `catalog` and `rebuild` write records; `activate` and
+//! prepares and applies Orbit windows. `catalog` writes records; `activate` and
 //! `deactivate` write one record. The links, the activity switch, a
 //! continuation's handoff and its predecessor are here too, for the hooks
 //! and the consistency scan. Transcript inspection, which can precede any
@@ -13,8 +13,7 @@ mod catalog;
 mod continuation;
 mod list;
 mod pass;
-mod rebuild;
-pub mod rule;
+pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -24,13 +23,13 @@ mod view;
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
-use crate::activity::{ActiveOutcome, SetActive};
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
-use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store, control};
+use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store};
+use rule::control;
 
 pub use activity::{
     ActivateInput, ActivityWritten, DeactivateInput, SessionRef, parse_session_ref,
@@ -47,20 +46,15 @@ pub use pass::{
     ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
     PrepareInput, Prepared, SessionPassInput, failover,
 };
-pub use rebuild::{
-    REBUILD_COMMAND, RebuildApplied, RebuildApplyInput, RebuildBasis, RebuildCursor, RebuildError,
-    RebuildFinishInput, RebuildFinished, RebuildInput, RebuildPrepareInput, RebuildPrepared,
-    RebuildStatus,
+pub(crate) use rule::control::{
+    Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
-pub(crate) use rule::shell_word;
 pub use show::Shown;
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use pass::{ClaimsWritten, PassVerbs, PassWindow, PassWrite, PassWritten, short_reason};
-#[cfg(any(test, feature = "test-support"))]
-pub use rebuild::{Finished, Mark, RebuildVerbs};
 #[cfg(any(test, feature = "test-support"))]
 pub use verb::SessionVerbs;
 
@@ -94,14 +88,6 @@ pub enum Command<'i> {
     /// The catalog job's `begin`: the switch, for the provider given or
     /// this default.
     CatalogBegin(CatalogBeginInput, Provider),
-    /// `session rebuild`: its refusals, then the job's name.
-    Rebuild(RebuildInput<'i>),
-    /// Prepare the next rebuild window.
-    RebuildPrepare(RebuildPrepareInput),
-    /// Check and checkpoint one rebuild window.
-    RebuildApply(Box<RebuildApplyInput>),
-    /// Promote or rebase a complete rebuild checkpoint.
-    RebuildFinish(Box<RebuildFinishInput>),
     /// `session deactivate`.
     Deactivate(DeactivateInput<'i>),
     /// `session activate`.
@@ -117,14 +103,6 @@ impl Command<'_> {
     pub fn audit(&self) -> Option<AuditMeta> {
         match self {
             Self::List(_) | Self::Show { .. } => None,
-            Self::Rebuild(_) | Self::RebuildPrepare(_) => Some(AuditMeta {
-                command: REBUILD_COMMAND,
-                mode: crate::runtime::audit::Mode::SessionStep,
-            }),
-            Self::RebuildApply(_) | Self::RebuildFinish(_) => Some(AuditMeta {
-                command: REBUILD_COMMAND,
-                mode: crate::runtime::audit::Mode::Items,
-            }),
             // The catalog job's windows are audited as the catalog.
             Self::PassPrepare(input, _) if input.selection.catalog.is_some() => Some(AuditMeta {
                 command: CATALOG_COMMAND,
@@ -213,18 +191,6 @@ impl Command<'_> {
                 .map(|id| format!("session:{id}")),
                 author: Some(input.author.as_str().to_owned()),
             },
-            Self::RebuildPrepare(input) => AuditSubject {
-                target: resolved_id(ctx, &input.session).map(|id| format!("session:{id}")),
-                author: Some(input.author.as_str().to_owned()),
-            },
-            Self::RebuildApply(input) => rebuild_subject(&input.basis),
-            Self::RebuildFinish(input) => rebuild_subject(&input.basis),
-            // A prefix is resolved before the line is written; an id that
-            // resolves to no record leaves the target null, never the typed id.
-            Self::Rebuild(input) => AuditSubject {
-                target: resolved_id(ctx, input.id).map(|id| format!("session:{id}")),
-                author: Some(input.author.as_str().to_owned()),
-            },
             Self::Catalog(input) => AuditSubject {
                 target: resolve_transcript(&ctx.core(), input.provider, input.id)
                     .ok()
@@ -243,7 +209,7 @@ pub enum Outcome {
     Listed(Box<Listed>),
     /// What `show` read.
     Shown(Box<Shown>),
-    /// What a `pass`, `catalog` or `rebuild` did.
+    /// What a `pass` or `catalog` did.
     Passed(Box<PassReport>),
     /// A prepared pass window or model-free settlement.
     PassPrepared(Box<Prepared>),
@@ -251,19 +217,13 @@ pub enum Outcome {
     PassApplied(Box<ApplyOutput>),
     /// The catalog job's switch.
     CatalogBegun(Box<CatalogBegun>),
-    /// The next rebuild window, or a ready checkpoint.
-    RebuildPrepared(Box<RebuildPrepared>),
-    /// A rebuild window's check.
-    RebuildApplied(Box<RebuildApplied>),
-    /// A rebuild's finish.
-    RebuildFinished(Box<RebuildFinished>),
     /// Backoff for the active session, if its basis is still current.
     PassFailed(Box<FailReport>),
     /// The record an `activate` or `deactivate` left.
     Activity(Box<ActivityWritten>),
 }
 
-/// A pass, catalog or rebuild writes one line per session passed (see
+/// A pass or catalog writes one line per session passed (see
 /// [`PassReport`]'s lines); an activity write names its session when it
 /// changed it.
 impl Audited for Outcome {
@@ -300,12 +260,6 @@ impl Audited for Outcome {
                     Vec::new()
                 }
             }
-            // The checkpoint is private: only the finish that replaces the
-            // record is a line, as the whole rebuild was one.
-            Self::RebuildPrepared(_) | Self::RebuildApplied(_) => Vec::new(),
-            Self::RebuildFinished(finished) => {
-                finished.pass.iter().flat_map(pass_payload_lines).collect()
-            }
             Self::Activity(written) => Line::written(
                 Some(format!("session:{}", written.view.record.id)),
                 written.changed,
@@ -327,8 +281,6 @@ pub enum Error<E> {
     Pass(PassRunError<E>),
     /// A `catalog`'s error.
     Catalog(CatalogError<E>),
-    /// A `rebuild`'s error.
-    Rebuild(RebuildError<E>),
 }
 
 impl<E> From<ReadError<E>> for Error<E> {
@@ -355,12 +307,6 @@ impl<E> From<CatalogError<E>> for Error<E> {
     }
 }
 
-impl<E> From<RebuildError<E>> for Error<E> {
-    fn from(err: RebuildError<E>) -> Self {
-        Self::Rebuild(err)
-    }
-}
-
 /// `scribe session` and `scribe transcript`'s errors, each the variant it was
 /// before the app moved.
 impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
@@ -370,7 +316,6 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
             Error::Write(other_error) => other_error.into(),
             Error::Pass(cause) => cause.into(),
             Error::Catalog(source) => source.into(),
-            Error::Rebuild(error) => error.into(),
         }
     }
 }
@@ -387,14 +332,6 @@ fn catalog_subject(
     AuditSubject {
         target: session.map(|id| format!("session:{id}")),
         author: Some(catalog.author.as_str().to_owned()),
-    }
-}
-
-/// A rebuild step's subject, from its sealed basis.
-fn rebuild_subject(basis: &RebuildBasis) -> AuditSubject {
-    AuditSubject {
-        target: Some(format!("session:{}", basis.session())),
-        author: Some(basis.author().as_str().to_owned()),
     }
 }
 
@@ -463,22 +400,6 @@ pub(crate) fn run<E: PortError>(
         Command::CatalogBegin(input, provider) => {
             Outcome::CatalogBegun(Box::new(catalog::begin_job(ctx, input, provider)?))
         }
-        Command::Rebuild(_) if provider == Provider::Antigravity => {
-            return Err(WriteError::Usage(
-                crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
-            )
-            .into());
-        }
-        Command::Rebuild(input) => Outcome::Passed(Box::new(rebuild::check(ctx, &input)?)),
-        Command::RebuildPrepare(input) => {
-            Outcome::RebuildPrepared(Box::new(rebuild::prepare(ctx, input)?))
-        }
-        Command::RebuildApply(input) => {
-            Outcome::RebuildApplied(Box::new(rebuild::apply(ctx, *input)?))
-        }
-        Command::RebuildFinish(input) => {
-            Outcome::RebuildFinished(Box::new(rebuild::finish(ctx, *input)?))
-        }
         Command::Deactivate(input) => {
             Outcome::Activity(Box::new(activity::deactivate(ctx, input)?))
         }
@@ -538,21 +459,6 @@ pub(crate) fn link_session_for_provider(
     provider: Provider,
 ) -> crate::Result<control::Linked> {
     verb::SessionVerbs::link_session_for_provider(store, session, link, on, now, provider)
-}
-
-/// Change many sessions' `active` or `keep_active` in one write, for the
-/// consistency scan.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn set_active_many(
-    store: &Store,
-    requests: &[(SessionId, SetActive)],
-    now: OffsetDateTime,
-    redactor: &Redactor,
-) -> crate::Result<Vec<crate::Result<ActiveOutcome>>> {
-    verb::SessionVerbs::set_active_many(store, requests, now, redactor)
 }
 
 /// Continue the handoff `selection` names into `child`: its body and

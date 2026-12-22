@@ -559,7 +559,7 @@ fn the_profile_diff_lists_removed_and_added_lines() {
     assert!(profile::diff("a\n", "a\n").is_empty());
 }
 
-/// The model-free guarantee, as the portrait decision narrows it: a listed
+/// The model-free guarantee: a listed
 /// finance or sensitive-event word and a value the redactor masks are refused
 /// model-free, on the element check and on the profile check.
 #[test]
@@ -625,10 +625,10 @@ fn a_listed_word_or_a_masked_value_is_refused_model_free() {
     );
 }
 
-/// The limit the portrait decision records: no model-free check reads for a
-/// third party's identifying details, or for a health or money detail outside
-/// the word lists. A detector that does is a deliberate change, and this test
-/// changes with it.
+/// The limit the archived portrait decision records, which these checks keep:
+/// no model-free check reads for a third party's identifying details, or for a
+/// health or money detail outside the word lists. A detector that does is a
+/// deliberate change, and this test changes with it.
 #[test]
 fn a_third_party_or_an_unlisted_health_detail_is_not_refused_model_free() {
     let turn = "Priya has asthma, so she cannot take the stairs at the venue.";

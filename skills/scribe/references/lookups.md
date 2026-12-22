@@ -1,25 +1,29 @@
 # Looking up evidence
 
-To look something up, use `scribe search "<words>" --json`,
+To look something up, start with `scribe search "<words>" --json --limit 5`.
+If the top hits do not answer the question, widen `--limit` or read a hit's
+full record with `scribe entry show <id> --json` or
+`scribe session show <id> --log --json`. You can also use
 `scribe entry list --json`, `scribe session list --json`, and
-`scribe proposal list --json`. Read full evidence with
-`scribe entry show <id> --json` or `scribe session show <id> --log --json`.
+`scribe proposal list --json`.
 A citation `session:<id>#<n>` names one segment.
 A session id may also be its short `s-<n>` (`short_id` in JSON); cite with
 the full `id`.
 
-`scribe search "<words>" --kind message --json` searches stored turns from
-switched-on sessions and group members instead (each hit cites its session).
+`scribe search "<words>" --kind message --limit 5 --json` searches stored
+turns from switched-on sessions and group members instead (each hit cites its
+session). This starts with at most five message hits; if they do not answer
+the question, widen `--limit`.
 
-A question about what the human typed or said searches `--kind message`. The
-default kinds are entries and sessions, so a line the human typed is found
-only with `--kind message`.
+A question about what the human typed or said searches `--kind message` with
+the bounded command above. The default kinds are entries and sessions, so a
+line the human typed is found only with `--kind message`.
 
 An empty default search is not evidence that a line was never said: check
-`--kind message` before saying it was not. When a default search finds no
-entry or session but stored messages match, its last stderr line gives their
-count and the `--kind message` command that lists them, and `--json` carries
-the count as `message_matches`.
+`--kind message` before saying it was not. Use the bounded command above to
+start the message lookup. When a default search finds no entry or session but
+stored messages match, its last stderr line gives their count and the command
+that lists them, and `--json` carries the count as `message_matches`.
 
 Most are the human's own typed turns. An assistant turn is stored only when a
 session pass drafts a claim from it, which needs a tag whose config `from` is

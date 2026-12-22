@@ -11,8 +11,9 @@
       "status": "found"
     }
   ],
+  "unrecorded": [],
   "changed": false,
   "next": [
-    "Neither install.sh nor npm installed <scribe>, so scribe update does not replace it. To install it by hand, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/v9.9.9, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching v9.9.9, and match the installer SHA-256 to its signed entry (stop on failure) and run `SCRIBE_INSTALL_DIR=<install-dir> sh install.sh v9.9.9`, then `scribe update --version 9.9.9 --target <project>`."
+    "Neither install.sh nor npm installed <scribe>, so scribe update does not replace it. To install it by hand, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/v9.9.9, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching v9.9.9, and match the installer SHA-256 to its signed entry (stop on failure) and run `SCRIBE_INSTALL_DIR=<install-dir> sh install.sh v9.9.9`, then `scribe --root <root> update --version 9.9.9 --target <project>`."
   ]
 }

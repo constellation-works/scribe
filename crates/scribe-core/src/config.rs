@@ -48,7 +48,7 @@
 //! segment_windows = 3
 //!
 //! [sessions]
-//! inactive_after_days = 120
+//! inactive_after_days = 120  # accepted, checked and ignored since 0.8.0
 //!
 //! [redact]
 //! env = ["GITHUB_TOKEN"]
@@ -76,7 +76,7 @@ use crate::record::{Label, Project, is_kebab};
 use crate::tag::TagTable;
 use tag::RawTag;
 
-pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
+pub use scribe_tools::window::WindowLimits;
 
 /// Default windows before sealing an open segment.
 pub const SEGMENT_WINDOWS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(3) {
@@ -147,31 +147,6 @@ pub struct ConfigError {
     pub message: String,
 }
 
-/// `[sessions]`: when the consistency routine deactivates a session by
-/// age (docs/design/0-scribe/2_design.md §5.7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionsConfig {
-    /// Days since a session's last message after which the routine
-    /// deactivates it (route `age`), unless it is pinned.
-    pub inactive_after_days: NonZeroU32,
-}
-
-impl SessionsConfig {
-    /// The default age limit, in days.
-    pub const DEFAULT_INACTIVE_AFTER_DAYS: NonZeroU32 = match NonZeroU32::new(120) {
-        Some(count) => count,
-        None => NonZeroU32::MIN,
-    };
-}
-
-impl Default for SessionsConfig {
-    fn default() -> Self {
-        Self {
-            inactive_after_days: Self::DEFAULT_INACTIVE_AFTER_DAYS,
-        }
-    }
-}
-
 /// The parsed configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -181,6 +156,9 @@ pub struct Config {
     /// they are not errors, and an empty list means the merge changed nothing
     /// a shipped tag already held.
     pub tag_warnings: Vec<String>,
+    /// Retired keys this file still sets, each a sentence naming the key and
+    /// what to use instead. [`load`] prints them on stderr (STD-01 R35).
+    pub retired_keys: Vec<String>,
     /// Only read on explicit anchor rebuild.
     pub anchor_manifest: Option<std::path::PathBuf>,
     /// How often an opted-in session gets a pass.
@@ -189,17 +167,15 @@ pub struct Config {
     pub catalog_window: WindowLimits,
     /// Windows before scribe seals an open segment (default 3).
     pub segment_windows: NonZeroU32,
-    /// When sessions are deactivated by age.
-    pub sessions: SessionsConfig,
     /// Explicit `[redact] env` names, required to be set for writes.
     pub redact_env: Vec<String>,
     /// Path fragments per project slug, for transcript attribution. None
     /// by default (docs/design/0-scribe/2_design.md §5.8).
     pub projects: BTreeMap<Project, Vec<String>>,
     /// `[user] name`: how prompts name the user; "the user" when unset.
-    pub user: crate::voice::UserName,
+    pub user: crate::config::voice::UserName,
     /// `[instructions]`: per-use instruction texts replacing the shipped ones.
-    pub instructions: crate::voice::Instructions,
+    pub instructions: crate::config::voice::Instructions,
 }
 
 impl Config {
@@ -224,9 +200,16 @@ impl Config {
         }
         let cadence = Cadence::default();
         let window = WindowLimits::default();
+        let mut retired_keys = Vec::new();
+        if raw.sessions.inactive_after_days.is_some() {
+            retired_keys.push(String::from(
+                "[sessions] inactive_after_days is ignored since 0.8.0: nothing deactivates a session by age; use scribe session deactivate",
+            ));
+        }
         Ok(Self {
             tags,
             tag_warnings,
+            retired_keys,
             anchor_manifest: raw.catalog.manifest,
             catalog: Cadence {
                 every_minutes: raw.catalog.every_minutes.unwrap_or(cadence.every_minutes),
@@ -237,17 +220,11 @@ impl Config {
                 chars: raw.catalog.window_chars.unwrap_or(window.chars),
             },
             segment_windows: raw.catalog.segment_windows.unwrap_or(SEGMENT_WINDOWS),
-            sessions: SessionsConfig {
-                inactive_after_days: raw
-                    .sessions
-                    .inactive_after_days
-                    .unwrap_or(SessionsConfig::DEFAULT_INACTIVE_AFTER_DAYS),
-            },
             redact_env: raw.redact.env,
             projects: projects_from(text, raw.projects)?,
             user: match raw.user.name {
-                None => crate::voice::UserName::default(),
-                Some(name) => crate::voice::UserName::named(&name).map_err(unlocated)?,
+                None => crate::config::voice::UserName::default(),
+                Some(name) => crate::config::voice::UserName::named(&name).map_err(unlocated)?,
             },
             instructions: raw.instructions.resolve().map_err(unlocated)?,
         })
@@ -256,8 +233,8 @@ impl Config {
     /// What a request for `model_use` is voiced with: `[user] name` and
     /// that use's `[instructions]` text, when the file sets them.
     #[must_use]
-    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
-        crate::voice::Voice {
+    pub fn voice(&self, model_use: crate::config::voice::ModelUse) -> crate::config::voice::Voice {
+        crate::config::voice::Voice {
             user: self.user.clone(),
             instructions: self.instructions.get(model_use).map(str::to_owned),
         }
@@ -293,15 +270,15 @@ impl Default for Config {
         Self {
             tags: TagTable::defaults(),
             tag_warnings: Vec::new(),
+            retired_keys: Vec::new(),
             anchor_manifest: None,
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
             segment_windows: SEGMENT_WINDOWS,
-            sessions: SessionsConfig::default(),
             redact_env: Vec::new(),
             projects: BTreeMap::new(),
-            user: crate::voice::UserName::default(),
-            instructions: crate::voice::Instructions::default(),
+            user: crate::config::voice::UserName::default(),
+            instructions: crate::config::voice::Instructions::default(),
         }
     }
 }
@@ -333,7 +310,7 @@ struct RawUser {
 }
 
 /// `[instructions]`: one optional text per model use
-/// ([`crate::voice::ModelUse::key`]).
+/// ([`crate::config::voice::ModelUse::key`]).
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawInstructions {
@@ -353,15 +330,15 @@ struct RawInstructions {
 }
 
 impl RawInstructions {
-    fn resolve(self) -> Result<crate::voice::Instructions, String> {
-        use crate::voice::ModelUse;
-        let mut out = crate::voice::Instructions::default();
+    fn resolve(self) -> Result<crate::config::voice::Instructions, String> {
+        use crate::config::voice::ModelUse;
+        let mut out = crate::config::voice::Instructions::default();
         let mut set = |model_use: ModelUse, text: Option<String>| match text {
             Some(text) => out.set(model_use, &text),
             None => Ok(()),
         };
         let ignored = |key: &str, text: &Option<String>| match text {
-            Some(text) => crate::voice::check_instruction(key, text).map(|_| ()),
+            Some(text) => crate::config::voice::check_instruction(key, text).map(|_| ()),
             None => Ok(()),
         };
         ignored("annotation", &self.annotation)?;
@@ -391,6 +368,10 @@ struct RawCatalog {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSessions {
+    /// Accepted, checked and ignored since 0.8.0: nothing deactivates a
+    /// session by age once the consistency routine was removed (ORB-38979),
+    /// and refusing the key would break configs that still set it. Setting
+    /// it adds a [`Config::retired_keys`] warning.
     inactive_after_days: Option<NonZeroU32>,
 }
 
@@ -479,10 +460,14 @@ pub(crate) fn load(text: Option<(std::path::PathBuf, String)>) -> crate::Result<
     let Some((path, text)) = text else {
         return Ok(Config::default());
     };
-    Config::parse(&text).map_err(|source| crate::Error::Config {
+    let config = Config::parse(&text).map_err(|source| crate::Error::Config {
         path,
         source: Box::new(source),
-    })
+    })?;
+    for warning in &config.retired_keys {
+        tracing::warn!("{warning}");
+    }
+    Ok(config)
 }
 
 /// The `[redact] env` names in `config` whose value `lookup` cannot supply

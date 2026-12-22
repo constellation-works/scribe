@@ -8,6 +8,15 @@ use sha2::Digest;
 use std::path::{Path, PathBuf};
 use yaml_serde::Value;
 
+const CODEX_ROLLBACK_UPGRADE_COMMAND: &str =
+    "orbit plugin upgrade scribe \"$SCRIBE_SRC\" --grant fs";
+
+const CODEX_ROLLBACK_INVARIANT: &str = concat!(
+    "rollback safety: remove Codex-only keys before upgrading to the default package because its ",
+    "schema rejects them; retaining either key leaves the plugin inactive/refused ",
+    "(ORB-38196 rollback incident)"
+);
+
 /// The tools each definition file calls, keyed by its path.
 type Calls = std::collections::BTreeMap<String, Vec<String>>;
 
@@ -51,10 +60,7 @@ fn the_routine_tools_are_not_agent_callable() {
     assert_eq!(manifest["metadata"]["name"].as_str(), Some("scribe"));
     for tool in tools(&manifest) {
         let name = field(tool, "name").expect("a tool has a name");
-        let kind = if matches!(
-            name,
-            "group-close-prepare" | "portrait-prepare" | "session-pass-failover"
-        ) {
+        let kind = if name == "session-pass-failover" {
             "read_only"
         } else {
             "mutating"
@@ -149,7 +155,6 @@ fn model_answer_contracts_match_the_apply_types() {
     for name in [
         "session_distill",
         "session_header_compress",
-        "group_summarize",
         "profile_refresh",
     ] {
         let activity = yaml(&format!("activities/{name}.yaml"));
@@ -273,7 +278,6 @@ fn model_answer_contracts_match_the_apply_types() {
                     "{err}"
                 );
             }
-            "group_summarize" => assert!(example["summary"].is_string()),
             _ => unreachable!(),
         }
     }
@@ -449,7 +453,7 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
     }
     assert!(saw_memory_refresh, "scribe-memory-refresh routine exists");
     single_step_tools.sort();
-    assert_eq!(single_step_tools, ["scribe.consistency-scan"]);
+    assert_eq!(single_step_tools, Vec::<String>::new());
 }
 
 #[test]
@@ -470,16 +474,8 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "session-pass-fail",
             "session-pass-failover",
             "session-catalog-begin",
-            "session-rebuild-prepare",
-            "session-rebuild-apply",
-            "session-rebuild-finish",
-            "consistency-scan",
             "memory-refresh-prepare",
             "memory-refresh-apply",
-            "portrait-prepare",
-            "portrait-apply",
-            "group-close-prepare",
-            "group-close-apply"
         ]
     );
     let empty = yaml("schemas/empty.input.json");
@@ -523,6 +519,174 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
         base["spec"]["permissions"]["fs"]
             .get("write_files")
             .is_none()
+    );
+}
+
+fn last_rollback_action_before(text: &str, position: usize) -> Option<&'static str> {
+    let prefix = text[..position].to_ascii_lowercase();
+    let mut latest = None;
+
+    for action in ["remove", "delete", "retain", "keep", "preserve", "leave"] {
+        for (index, _) in prefix.match_indices(action) {
+            let starts_word = index == 0
+                || !prefix[..index]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|character| character.is_ascii_alphabetic());
+            let ends_word = !prefix[index + action.len()..]
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_alphabetic());
+            if starts_word
+                && ends_word
+                && latest.is_none_or(|(latest_index, _)| index > latest_index)
+            {
+                latest = Some((index, action));
+            }
+        }
+    }
+
+    latest.map(|(_, action)| action)
+}
+
+fn codex_rollback_cleanup_precedes_default_upgrade(readme: &str) -> Result<(), String> {
+    let Some(upgrade) = readme.find(CODEX_ROLLBACK_UPGRADE_COMMAND) else {
+        return Err(format!(
+            "{CODEX_ROLLBACK_INVARIANT}: default-package upgrade command is missing"
+        ));
+    };
+    let before_upgrade = &readme[..upgrade];
+    let cleanup = before_upgrade.split("\n\n").find(|paragraph| {
+        paragraph.contains(".orbit/config.toml")
+            && paragraph.contains("`[plugins.scribe]`")
+            && ["codex_runtime_tmp", "codex_installation_id"]
+                .iter()
+                .all(|key| paragraph.contains(&format!("`{key}`")))
+    });
+    let Some(cleanup) = cleanup else {
+        return Err(format!(
+            "{CODEX_ROLLBACK_INVARIANT}: cleanup instructions must precede the default-package upgrade"
+        ));
+    };
+
+    for key in ["codex_runtime_tmp", "codex_installation_id"] {
+        let Some(key_at) = cleanup.find(&format!("`{key}`")) else {
+            return Err(format!(
+                "{CODEX_ROLLBACK_INVARIANT}: cleanup instruction for `{key}` is missing"
+            ));
+        };
+        if !matches!(
+            last_rollback_action_before(cleanup, key_at),
+            Some("remove" | "delete")
+        ) {
+            return Err(format!(
+                "{CODEX_ROLLBACK_INVARIANT}: `{key}` must be removed before the default-package upgrade"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn rollback_failure_explains_incident(readme: &str) -> bool {
+    matches!(
+        codex_rollback_cleanup_precedes_default_upgrade(readme),
+        Err(message) if message.contains(CODEX_ROLLBACK_INVARIANT)
+    )
+}
+
+#[test]
+fn codex_rollback_steps_remove_only_settings_the_default_schema_rejects() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let default_schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("plugin/.orbit-plugin/schemas/config.json")).unwrap(),
+    )
+    .unwrap();
+    let codex_schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("plugin/orbit-codex/.orbit-plugin/schemas/config.json"))
+            .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        default_schema["additionalProperties"].as_bool(),
+        Some(false),
+        "{CODEX_ROLLBACK_INVARIANT}"
+    );
+    assert!(
+        default_schema["properties"].get("codex_home").is_some()
+            && codex_schema["properties"].get("codex_home").is_some(),
+        "both package schemas must keep shared codex_home available; {CODEX_ROLLBACK_INVARIANT}"
+    );
+    for key in ["codex_runtime_tmp", "codex_installation_id"] {
+        assert!(
+            default_schema["properties"].get(key).is_none(),
+            "the default schema must reject Codex-only key {key}; {CODEX_ROLLBACK_INVARIANT}"
+        );
+        assert!(
+            codex_schema["properties"].get(key).is_some(),
+            "the Codex schema must retain Codex-only key {key}; {CODEX_ROLLBACK_INVARIANT}"
+        );
+    }
+
+    let readme = std::fs::read_to_string(root.join("plugin/orbit-codex/README.md")).unwrap();
+    assert!(
+        codex_rollback_cleanup_precedes_default_upgrade(&readme).is_ok(),
+        "{}",
+        codex_rollback_cleanup_precedes_default_upgrade(&readme)
+            .expect_err("the README must explain safe rollback")
+    );
+
+    let equivalent_intro = readme.replace(
+        "Before installing it",
+        "Before reinstalling the default package",
+    );
+    assert_ne!(
+        equivalent_intro, readme,
+        "the regression input must change only the introduction; {CODEX_ROLLBACK_INVARIANT}"
+    );
+    assert!(
+        codex_rollback_cleanup_precedes_default_upgrade(&equivalent_intro).is_ok(),
+        "equivalent rollback wording must keep the structural check valid; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let retains_runtime_tmp = readme.replace(
+        "remove `codex_runtime_tmp` and `codex_installation_id`",
+        "retain `codex_runtime_tmp` and remove `codex_installation_id`",
+    );
+    assert!(
+        rollback_failure_explains_incident(&retains_runtime_tmp),
+        "the guard must reject retaining codex_runtime_tmp; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let retains_installation_id = readme.replace(
+        "remove `codex_runtime_tmp` and `codex_installation_id`",
+        "remove `codex_runtime_tmp` and retain `codex_installation_id`",
+    );
+    assert!(
+        rollback_failure_explains_incident(&retains_installation_id),
+        "the guard must reject retaining codex_installation_id; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let cleanup_paragraph = readme
+        .split("\n\n")
+        .find(|paragraph| {
+            paragraph.contains(".orbit/config.toml")
+                && paragraph.contains("`[plugins.scribe]`")
+                && ["codex_runtime_tmp", "codex_installation_id"]
+                    .iter()
+                    .all(|key| paragraph.contains(&format!("`{key}`")))
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{CODEX_ROLLBACK_INVARIANT}: cleanup paragraph is needed for the regression input"
+            )
+        });
+    let without_cleanup = readme.replacen(cleanup_paragraph, "", 1);
+    let deferred_cleanup = format!("{without_cleanup}\n\n{cleanup_paragraph}");
+    assert!(
+        rollback_failure_explains_incident(&deferred_cleanup),
+        "the guard must reject cleanup deferred until after the default-package upgrade; {CODEX_ROLLBACK_INVARIANT}"
     );
 }
 
@@ -699,6 +863,26 @@ pub fn manifest_tool_names() -> Vec<String> {
     tools(&manifest)
         .into_iter()
         .map(|tool| field(tool, "name").expect("a tool has a name").to_owned())
+        .collect()
+}
+
+/// Each shipped package's `spec.config.defaults`, keyed by its directory, as
+/// the plugin call's `context.config` carries them. Both turn
+/// `session_provider_only` on.
+pub fn shipped_config_defaults() -> Vec<(&'static str, serde_json::Value)> {
+    ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"]
+        .into_iter()
+        .map(|package| {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(package)
+                .join("plugin.yaml");
+            let text = std::fs::read_to_string(&path).expect("read plugin.yaml");
+            let manifest: Value = yaml_serde::from_str(&text).expect("plugin.yaml is YAML");
+            let defaults = serde_json::to_value(&manifest["spec"]["config"]["defaults"])
+                .expect("the defaults are JSON");
+            (package, defaults)
+        })
         .collect()
 }
 
@@ -881,7 +1065,7 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     assert!(drifted(&mut |manifest, _| {
         declared_tool(manifest, "session-pass-prepare")["output_schema"]["$ref"] =
-            "schemas/routine.output.json".into();
+            "schemas/session-pass-failover.output.json".into();
         None
     }));
     // The same reference, another document behind it.
@@ -891,7 +1075,7 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     ))));
     // An inline schema in place of the reference.
     assert!(drifted(&mut |manifest, _| {
-        declared_tool(manifest, "consistency-scan")["input_schema"] =
+        declared_tool(manifest, "memory-refresh-prepare")["input_schema"] =
             yaml_serde::from_str("{ type: object }").unwrap();
         None
     }));
@@ -906,7 +1090,8 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     // The tool set and the names the definitions call.
     assert!(drifted(&mut |manifest, _| {
-        declared_tool(manifest, "consistency-scan")["name"] = "consistency-scan-v2".into();
+        declared_tool(manifest, "memory-refresh-prepare")["name"] =
+            "memory-refresh-prepare-v2".into();
         None
     }));
     assert!(drifted(&mut |manifest, _| {
@@ -914,9 +1099,9 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         None
     }));
     assert!(drifted(&mut |manifest, _| {
-        let added = declared_tool(manifest, "consistency-scan").clone();
+        let added = declared_tool(manifest, "memory-refresh-prepare").clone();
         let mut added = added;
-        added["name"] = "consistency-extra".into();
+        added["name"] = "memory-refresh-extra".into();
         manifest["spec"]["tools"]
             .as_sequence_mut()
             .unwrap()
@@ -925,13 +1110,13 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
     }));
     assert!(drifted(&mut |_, calls| {
         calls
-            .get_mut("jobs/consistency.yaml")
-            .expect("the consistency job calls a tool")
-            .push("scribe.consistency-extra".to_owned());
+            .get_mut("jobs/memory_refresh.yaml")
+            .expect("the memory refresh job calls a tool")
+            .push("scribe.memory-refresh-extra".to_owned());
         None
     }));
     assert!(drifted(&mut |_, calls| {
-        calls.remove("jobs/consistency.yaml");
+        calls.remove("jobs/memory_refresh.yaml");
         None
     }));
     // What the record leaves out does not move it: the description is prose.
@@ -1194,11 +1379,7 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
     ];
     assert_eq!(model[0].1, 300);
     assert_eq!(model[1].1, 300);
-    for job in [
-        "jobs/session_pass.yaml",
-        "jobs/session_catalog.yaml",
-        "jobs/session_rebuild.yaml",
-    ] {
+    for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
         let definition = yaml(job);
         let windows = definition["spec"]["steps"]
             .as_sequence()
@@ -1227,12 +1408,7 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             }
             iteration += timeout;
         }
-        let expected = if job == "jobs/session_rebuild.yaml" {
-            3
-        } else {
-            4
-        };
-        assert_eq!(attempts, expected, "{job}: model steps");
+        assert_eq!(attempts, 4, "{job}: model steps");
         if job == "jobs/session_pass.yaml" {
             let gate: u64 = windows["loop"]["timeout_seconds"]
                 .as_str()
@@ -1254,7 +1430,8 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
 // Both packages ship transcripts bound to their provider (ORB-37507): an
 // upgrade that sets nothing turns the binding on, with a crew for Claude
 // Code and Codex and none for Antigravity, and each setting is in the
-// package's config schema.
+// package's config schema; and every window model call carries the provider
+// Orbit holds its crew to (ORB-37997).
 #[test]
 fn both_packages_default_to_provider_bound_session_crews() {
     for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
@@ -1294,6 +1471,48 @@ fn both_packages_default_to_provider_bound_session_crews() {
                 schema["properties"][key]["type"], "string",
                 "{package}: {key}"
             );
+        }
+        // Every model activity of a session window names the provider
+        // prepare bound it to, which Orbit checks the resolved crew against
+        // before launch (ORB-37945), and each activity declares the key.
+        let read = |relative: &str| -> Value {
+            yaml_serde::from_str(&std::fs::read_to_string(dir.join(relative)).unwrap()).unwrap()
+        };
+        for activity in ["session_distill", "session_header_compress"] {
+            let input = &read(&format!("activities/{activity}.yaml"))["spec"]["input_schema_json"];
+            assert!(
+                input["properties"]["required_provider"].is_mapping(),
+                "{package}: {activity} does not declare required_provider"
+            );
+        }
+        for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
+            let definition = read(job);
+            let windows = definition["spec"]["steps"]
+                .as_sequence()
+                .expect("steps")
+                .iter()
+                .find(|step| step["id"].as_str() == Some("windows"))
+                .expect("the windows loop");
+            let mut model = 0;
+            for step in windows["loop"]["steps"].as_sequence().expect("loop steps") {
+                let worker = &step["fan_out"]["worker"];
+                let runs = if worker.is_mapping() { worker } else { step };
+                if !matches!(
+                    runs["target"].as_str(),
+                    Some("activity:scribe_session_distill")
+                        | Some("activity:scribe_session_header_compress")
+                ) {
+                    continue;
+                }
+                model += 1;
+                assert_eq!(
+                    runs["default_input"]["required_provider"].as_str(),
+                    Some("{{ steps.prepare.output.session_required_provider }}"),
+                    "{package} {job}: {:?}",
+                    step["id"]
+                );
+            }
+            assert_eq!(model, 4, "{package} {job}: model steps");
         }
     }
 }

@@ -97,7 +97,12 @@ fn bounded_window(
         messages: NonZeroUsize::new(pass::WINDOW_MESSAGES).unwrap_or(NonZeroUsize::MIN),
         chars,
     };
-    pass::window_with_limits(conversation, through, limits)
+    pass::window_with_limits(
+        conversation,
+        through,
+        limits,
+        &scribe_store::Redactor::default(),
+    )
 }
 
 #[test]

@@ -341,7 +341,7 @@ use crate::store::db;
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
-use crate::{PassVerbs, RebuildVerbs, SessionVerbs};
+use crate::{PassVerbs, SessionVerbs};
 
 /// A session record as stored, in the file format, so a test can tell a
 /// write changed nothing.
@@ -877,29 +877,17 @@ fn a_pass_write_refuses_when_the_record_changed_since_it_was_loaded() {
         .settle_pass(&id, Some(record), false, None, &redactor)
         .unwrap()
         .unwrap();
-    // The record a pass loaded, then a rebuild replaces it on disk.
+    // The record a pass loaded, then another writer replaces it on disk.
     let stale = store.session(&id).unwrap().record;
     assert_eq!(stale, original);
     let mut rebuilt = stale.clone();
     rebuilt.summary = String::from("Rebuilt header");
     rebuilt.updated = t0 + time::Duration::hours(2);
     rebuilt.log[0].origin = SegmentOrigin::Rebuild;
-    let mut checkpoint = rebuilt.clone();
-    checkpoint.updated = stale.updated;
-    store
-        .checkpoint_rebuild(checkpoint.clone(), None, &redactor)
-        .unwrap();
-    let crate::app::session::Finished::Written(rebuilt) = store
-        .finish_rebuild(
-            rebuilt,
-            &crate::app::session::Mark::of(&checkpoint),
-            &redactor,
-        )
+    let rebuilt = store
+        .settle_pass(&id, Some(rebuilt), false, Some(stale.updated), &redactor)
         .unwrap()
-    else {
-        panic!("the rebuild replaces the record");
-    };
-    let rebuilt = *rebuilt;
+        .unwrap();
     let rebuilt_bytes = stored(&store, &id);
     store
         .update_control(|state| control::fail(state, &id, t0))

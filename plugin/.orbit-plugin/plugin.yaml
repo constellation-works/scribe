@@ -1,16 +1,15 @@
 # scribe's Orbit plugin (docs/design/0-scribe/2_design.md §1). The backend is
 # the installed `scribe` binary, run as `scribe plugin call`; this tree holds
 # no code of its own. Tools have `agent_callable: false` and
-# `mcp_scope: none`. The three routines ship disabled.
+# `mcp_scope: none`. The two routines ship disabled.
 schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.7.2
+  version: 0.8.1
   description: >-
     The routine jobs that keep the user's scribe store current: session
-    passes, the consistency scan and the memory refresh; and the session
-    catalog, session rebuild, group close and portrait jobs.
+    passes and the memory refresh; and the session catalog job.
   homepage: https://github.com/constellation-works/scribe
 spec:
   requires:
@@ -29,8 +28,7 @@ spec:
   permissions:
     fs:
       # The store, which the routine tools write; and
-      # Claude Code's transcripts, which session-pass and portrait-prepare
-      # read.
+      # Claude Code's transcripts, which session-pass reads.
       read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]
       write: ["{{config.root}}", "{{plugin_state}}"]
     network: none
@@ -39,18 +37,19 @@ spec:
   config:
     schema: schemas/config.json
     defaults:
-      # Must be set to the absolute store path; every call answers
-      # `not_configured` until it is. The default `/var/tmp` means unset, and
-      # scribe never opens a store there: a write grant must name a
-      # directory that exists, outside the install tree (Orbit resolves an
-      # empty or relative path against it), so the default can be neither
-      # empty nor made up (4_decisions.md).
+      # Must be set to the absolute store path; every call except
+      # `scribe.session-pass-failover` answers `not_configured` until it is.
+      # The default `/var/tmp` means unset, and scribe never opens a store
+      # there: a write grant must name a directory that exists, outside the
+      # install tree (Orbit resolves an empty or relative path against it), so
+      # the default can be neither empty nor made up (4_decisions.md).
       # Bind each session window's model calls (distill, header,
       # correction) to the crew set below for the provider that wrote its
-      # transcript, as the store records it: no alternate crew, and the
-      # tools whose request mixes sessions (group close, portrait, memory
-      # refresh) refuse. Orbit resolves the crew name; keep each crew on its
-      # provider. false uses the crew settings after these.
+      # transcript, as the store records it: no alternate crew. Memory
+      # refresh runs as when it is false. Each call names the transcript's
+      # provider as required_provider: Orbit 0.61.0 and later refuse a crew
+      # on another provider; earlier Orbit runs the crew by name, so keep
+      # each crew on its provider. false uses the crew settings after these.
       session_provider_only: true
       session_claude_code_crew: haiku
       session_codex_crew: luna
@@ -65,12 +64,13 @@ spec:
       session_distill_crews: []
       session_header_crew: haiku
       group_summary_crew: haiku
-      # The portrait's reader (docs/design/portrait/2_design.md §6).
-      portrait_crew: sonnet
       profile_refresh_crew: haiku
       root: /var/tmp
-      # Claude Code's projects directory, an absolute path; session-pass
-      # answers `not_configured` until it is set.
+      # Claude Code's projects directory, an absolute path. It is checked by
+      # `scribe.session-pass-prepare`, `-apply` and `-fail` and by
+      # `scribe.session-catalog-begin`, which answer `not_configured` until
+      # it is set unless `codex_home` or `antigravity_home` is set and it is
+      # empty or absent. `scribe.session-pass-failover` never checks it.
       transcripts: ""
       # Optional Codex transcript root: active and archived rollouts.
       codex_home: ""
@@ -123,51 +123,6 @@ spec:
       input_schema: { $ref: schemas/session-catalog-begin.input.json }
       output_schema: { $ref: schemas/session-catalog-begin.output.json }
 
-    - name: session-rebuild-prepare
-      description: >-
-        Check a session rebuild (confirm, busy, forgotten, provenance) and
-        prepare its next window from the private checkpoint, or report the
-        checkpoint ready to finish.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/session-rebuild-prepare.input.json }
-      output_schema: { $ref: schemas/session-rebuild-prepare.output.json }
-
-    - name: session-rebuild-apply
-      description: >-
-        Verify a rebuild window's answer and write it to the private
-        checkpoint, or request one targeted retry.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/session-rebuild-apply.input.json }
-      output_schema: { $ref: schemas/session-rebuild-apply.output.json }
-
-    - name: session-rebuild-finish
-      description: >-
-        Replace the session record with a complete checkpoint when the record
-        is still the revision the rebuild expects, or rebase the checkpoint
-        onto the newer record.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/session-rebuild-finish.input.json }
-      output_schema: { $ref: schemas/session-rebuild-finish.output.json }
-
-    - name: consistency-scan
-      description: >-
-        The scribe-consistency routine's job: re-apply interrupted approvals,
-        then open a proposal for each entry due for review and deactivate
-        sessions past the age limit, as `scribe consistency scan --json` does,
-        with no model call. Changes no entry otherwise; the user settles proposals with #scribe approve or
-        #scribe reject. Needs [plugins.scribe] root.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/empty.input.json }
-      output_schema: { $ref: schemas/routine.output.json }
-
     - name: memory-refresh-prepare
       description: >-
         Prepare bounded memory refresh inputs and optimistic basis for
@@ -192,64 +147,16 @@ spec:
       input_schema: { $ref: schemas/memory-refresh-apply.input.json }
       output_schema: { $ref: schemas/memory-refresh-apply.output.json }
 
-    - name: portrait-prepare
-      description: >-
-        Draw the portrait's sample: the user's stored typed messages of 20 to
-        500 characters from the last 180 days, each with the tail of the
-        reply its transcript puts before it, at most 1,000 messages and
-        300,000 characters. Returns too_little: true, and writes nothing,
-        with fewer than 200. Reads only. Needs [plugins.scribe] root and a
-        transcripts setting.
-      execution_kind: read_only
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/empty.input.json }
-      output_schema: { $ref: schemas/portrait-prepare.output.json }
-
-    - name: portrait-apply
-      description: >-
-        Check the portrait's citations, lines, shape and sensitive text, and
-        replace memory/portrait.md. Returns status retry with a correction
-        when allow_retry is true and a check refuses; a second refusal fails
-        and changes nothing. Needs [plugins.scribe] root.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/portrait-apply.input.json }
-      output_schema: { $ref: schemas/portrait-apply.output.json }
-
-    - name: group-close-prepare
-      description: Prepare bounded authorized group evidence for a summary.
-      execution_kind: read_only
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/group-close-prepare.input.json }
-      output_schema: { $ref: schemas/group-close-prepare.output.json }
-
-    - name: group-close-apply
-      description: Verify and commit a supplied group summary.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/group-close-apply.input.json }
-      output_schema: { $ref: schemas/group-close-apply.output.json }
-
   definitions:
     jobs:
       - jobs/session_pass.yaml
       - jobs/session_catalog.yaml
-      - jobs/session_rebuild.yaml
-      - jobs/consistency.yaml
       - jobs/memory_refresh.yaml
-      - jobs/portrait.yaml
-      - jobs/group_close.yaml
     activities:
-      - activities/group_summarize.yaml
-      - activities/portrait_read.yaml
       - activities/profile_refresh.yaml
       - activities/session_distill.yaml
       - activities/session_header_compress.yaml
       - activities/session_pass_fail.yaml
-    routines: [routines/session_pass.yaml, routines/consistency.yaml, routines/memory_refresh.yaml]
+    routines: [routines/session_pass.yaml, routines/memory_refresh.yaml]
 
   tests: [tests/conformance/*.yaml]

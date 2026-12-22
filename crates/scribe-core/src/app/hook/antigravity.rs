@@ -17,6 +17,9 @@
 //! `#scribe` markers only when `continuationActive` is false, so the
 //! continuation it asks for never asks for another.
 
+use scribe_tools::marker;
+use scribe_tools::marker::control::{command_text, parse as parse_control};
+use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -28,12 +31,10 @@ use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
 use crate::app::group::HookError;
-use crate::capture::{PromptClaims, prompt_agent_originated};
-use crate::control::{command_text, parse as parse_control};
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, TranscriptState};
 use crate::transcript::{self, Message};
-use crate::{Label, Provider, SessionId, Speaker, capture};
+use crate::{Label, Provider, SessionId, Speaker};
 
 /// The fields of an Antigravity hook payload scribe uses; the rest
 /// (`artifactDirectoryPath`, `modelName`, `invocationNum`, ...) are ignored.
@@ -119,7 +120,7 @@ fn silent(event: &'static str, outcomes: Vec<HookOutcome>) -> HookReply {
 /// Whether `text` holds a `/scribe` control or a settling line, which the
 /// prompt hook applies.
 fn applies(text: &str) -> bool {
-    parse_control(&command_text(text)).is_some() || !capture::lines(text).is_empty()
+    parse_control(&command_text(text)).is_some() || !marker::lines(text).is_empty()
 }
 
 /// Whether a prompt needs the transcript to be verified at all.
@@ -249,13 +250,16 @@ pub fn run<E: HookPortError>(
         };
         for (index, turn) in typed.iter().enumerate().skip(start) {
             let text = turn.text();
-            if applies(&text) {
+            // Antigravity surrounds USER_REQUEST content with newlines. Strip
+            // that outer whitespace for control parsing, keeping inner lines.
+            let prompt = text.trim();
+            if applies(prompt) {
                 let typed_source = Value::from("typed");
                 let claims = PromptClaims {
                     source: Some(&typed_source),
                     ..PromptClaims::default()
                 };
-                let command = command_text(&text);
+                let command = command_text(prompt);
                 let reply = user_prompt_submit::run(
                     ctx,
                     &PromptInput {

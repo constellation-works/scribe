@@ -16,9 +16,11 @@ path = "src/lib.rs"
 # store tests stage database states with rusqlite as a dev-dependency.
 [features]
 # `Store::seed_records`, for the CLI's integration tests to stage records in
-# `scribe.db`, and `testing` (`scribe_store::testing`). Only dev-dependencies
-# turn it on: `scribe`'s, and scribe-core's own for its tests.
-test-support = ["scribe-store/test-support"]
+# `scribe.db`, and `testing` (`scribe_store::testing`). Also forwards
+# `scribe-tools/test-support` so tests can build the prompt and schema helpers
+# a production build leaves out. Only dev-dependencies turn it on: `scribe`'s,
+# and scribe-core's own for its tests.
+test-support = ["scribe-store/test-support", "scribe-tools/test-support"]
 
 [dependencies]
 cw-base = { workspace = true }

@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use super::printable::Printable;
 use super::record::WarningPayload;
 use super::usage::raw_args_request_json;
-use crate::error::CliError;
+use crate::error::{CliError, format_chain};
 
 pub(crate) use cw_cli::Sink;
 
@@ -28,8 +28,6 @@ pub(crate) enum SinkStyle {
     MachineCompactJson,
     /// Always pretty JSON on stdout regardless of `--format` (group evidence, pass step).
     MachinePrettyJson,
-    /// User's requested mode; compact JSON in JSON mode (group backfill).
-    Compact,
     /// User's requested mode; pretty JSON in JSON mode (standard commands).
     Pretty,
 }
@@ -83,13 +81,12 @@ impl Console {
     }
 
     /// The sink for `style`. A document the user reads in JSON is indented, as
-    /// it always was; a hook reply, a plugin reply and a group backfill stay
+    /// it always was; a hook reply and a plugin reply stay
     /// compact, and the machine replies are JSON in every mode.
     fn sink(&self, style: SinkStyle) -> Sink {
         match style {
             SinkStyle::MachineCompactJson => Sink::stdio(self.json),
             SinkStyle::MachinePrettyJson => Sink::stdio(self.json).pretty_json(),
-            SinkStyle::Compact => Sink::stdio(self.terminal),
             SinkStyle::Pretty => Sink::stdio(self.terminal).pretty_json(),
         }
     }
@@ -175,6 +172,44 @@ pub(crate) fn finish<T: RenderOutput>(
         Err(err) => {
             report_error(console.terminal.mode() == Mode::Json, &err);
             ExitCode::from(err.exit_code())
+        }
+    }
+}
+
+/// Handle `completions <shell>` before any context or store resolution:
+/// printing completions needs no scribe root, store, provider or network,
+/// writes nothing, and is not audited. `requested` carries the caller's
+/// `--json`/`--format` selection so output errors honor it. Returns the
+/// exit code when handled.
+pub(crate) fn try_handle_completions(
+    matches: &clap::ArgMatches,
+    root: &clap::Command,
+    terminal_env: &Env,
+    requested: Option<Format>,
+) -> Option<ExitCode> {
+    let terminal = Terminal::detect(terminal_env, APP, requested);
+    let mut sink = Sink::stdio(terminal);
+    // cw-cli 0.1.1's `visible_tree` copies the `version` flag without its
+    // `Command::version`, so a versioned binary panics in debug builds when
+    // `clap_complete` builds the visible tree (release builds skip the
+    // debug assert and succeed). Drop `version` for generation in debug
+    // only: the parsing command still shows `-V/--version`, and the script
+    // still covers every subcommand and global option. Release keeps the
+    // full tree, including `-V/--version`. Remove this once the kit
+    // propagates the version.
+    #[cfg(debug_assertions)]
+    let for_generation = root.clone().disable_version_flag(true);
+    #[cfg(not(debug_assertions))]
+    let for_generation = root.clone();
+    if !cw_cli::completion::handle(matches, &for_generation, &mut sink) {
+        return None;
+    }
+    match sink.finish() {
+        Ok(()) => Some(ExitCode::SUCCESS),
+        Err(error) => {
+            let err = CliError::Output(io_error(error));
+            report_error(terminal.mode() == Mode::Json, &err);
+            Some(ExitCode::from(err.exit_code()))
         }
     }
 }
@@ -265,13 +300,7 @@ fn usage_message(err: &clap::Error, rendered: &str) -> String {
 /// Report an error on stderr: one JSON object in JSON mode, else one
 /// `error: <message>` line with the cause chain folded in (STD-01 R19).
 fn report_error(json: bool, err: &CliError) {
-    let mut message = err.to_string();
-    let mut source = std::error::Error::source(err);
-    while let Some(cause) = source {
-        message.push_str(": ");
-        message.push_str(&cause.to_string());
-        source = cause.source();
-    }
+    let mut message = format_chain(err);
     if let Some(hint) = err.hint() {
         message.push_str("; ");
         message.push_str(hint);

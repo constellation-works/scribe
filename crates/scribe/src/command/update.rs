@@ -26,7 +26,8 @@ pub(crate) struct UpdateArgs {
     #[arg(long)]
     check: bool,
 
-    /// Project directory whose scribe init receipts are converged [default: the working directory]
+    /// Project directory whose recorded scribe init receipts are converged [default: the working
+    /// directory]
     #[arg(long, value_name = "DIR")]
     target: Option<PathBuf>,
 }

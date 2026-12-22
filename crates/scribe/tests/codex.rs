@@ -306,6 +306,80 @@ fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
 }
 
 #[test]
+fn discovery_falls_back_from_empty_codex_home_for_active_and_archived_rollouts() {
+    const ARCHIVED: &str = "22222222-3333-4444-8555-666666666666";
+    let fixture = Fixture::new();
+    let mut active = Codex::new(&fixture);
+    active.typed("words", "t", "Choose compact widgets.");
+    active.write();
+    let archive = fixture.home().join(".codex/archived_sessions");
+    fixture.create_private_dir_all(&archive);
+    let mut archived = Codex::new(&fixture);
+    archived.rows = active.rows.clone();
+    archived.rows[0]["payload"]["id"] = json!(ARCHIVED);
+    archived.path = archive.join(format!("rollout-2026-11-12T00-00-00-{ARCHIVED}.jsonl"));
+    archived.write();
+
+    let mut list = fixture.cmd(&[
+        "--provider",
+        "codex",
+        "transcript",
+        "list",
+        "--since",
+        "2026-01-01",
+        "--min-turns",
+        "1",
+        "--json",
+    ]);
+    list.env("CODEX_HOME", "");
+    let listed: Value = serde_json::from_slice(&fixture.check(&mut list, Success).stdout).unwrap();
+    assert_eq!(listed["total"], 2, "{listed}");
+    for id in [ID, ARCHIVED] {
+        assert!(
+            listed["transcripts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["session"] == id),
+            "{listed}"
+        );
+        let mut show = fixture.cmd(&["--provider", "codex", "transcript", "show", id, "--json"]);
+        show.env("CODEX_HOME", "");
+        let shown: Value =
+            serde_json::from_slice(&fixture.check(&mut show, Success).stdout).unwrap();
+        assert_eq!(shown["user_turns"], 1, "{shown}");
+    }
+    assert!(!fixture.root().exists(), "discovery must not write");
+}
+
+#[test]
+fn discovery_without_usable_home_has_no_codex_roots() {
+    let fixture = Fixture::new();
+    for (home, codex_home) in [(None, None), (Some(""), None), (Some(""), Some(""))] {
+        let mut show = fixture.cmd(&["--provider", "codex", "transcript", "show", ID, "--json"]);
+        match home {
+            Some(value) => {
+                show.env("HOME", value);
+            }
+            None => {
+                show.env_remove("HOME");
+            }
+        }
+        if let Some(value) = codex_home {
+            show.env("CODEX_HOME", value);
+        }
+        let out = fixture.check(&mut show, Capture);
+        assert!(!out.status.success());
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "transcript_not_found", "{error}");
+        assert!(
+            error.to_string().contains("no transcripts directory"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn discovery_is_read_only_and_archive_final_pass_uses_optional_plugin_codex_root() {
     let fixture = Fixture::new();
     let mut codex = Codex::new(&fixture);
@@ -396,7 +470,7 @@ fn controls_links_settlements_and_invalid_instructions_do_not_block_later_off() 
 }
 
 #[test]
-fn codex_windows_seal_resume_and_rebuild() {
+fn codex_windows_seal_and_resume() {
     let fixture = Fixture::new();
     let mut codex = Codex::new(&fixture);
     codex.typed("on", "t", "/scribe on");
@@ -417,32 +491,27 @@ fn codex_windows_seal_resume_and_rebuild() {
     let again = cli_pass(&fixture);
     assert_eq!(again["passes"][0]["result"], "unchanged");
     assert_eq!(model_calls(&fixture), 0);
-    // The rebuild runs as the scribe-session-rebuild job: its plugin steps
-    // read the Codex rollout, and fixed answers stand in for the activity.
-    let config = json!({
-        "root": fixture.root(),
-        "codex_home": fixture.home().join(".codex"),
-        "transcripts": "",
-    });
-    let rebuilt = support::pass::rebuild(
-        |step, input| {
-            support::pass::plugin_tool(&fixture, &[], &format!("session-{step}"), input, &config)
-        },
-        &json!({"session": ID, "author": "sol", "confirm": true}),
-        widget_answer,
+}
+
+#[test]
+fn a_codex_pass_resumes_after_a_mark_the_parser_no_longer_keeps() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "/scribe on");
+    codex.typed("u-1", "t", "We choose compact widgets.");
+    codex.reply("mark", "Noted.");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    codex.typed("u-2", "t", "Fresh work after the change.");
+    let next = codex.rows.pop().unwrap();
+    let sent = support::pass::window_after_a_dropped_mark(
+        &fixture,
+        ID,
+        &codex.path,
+        ("output_text", "retired_text"),
+        &next,
     );
-    assert!(
-        rebuilt.status.success(),
-        "{} {}",
-        text(&rebuilt.stdout),
-        text(&rebuilt.stderr)
-    );
-    let report: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
-    assert_eq!(report["passes"][0]["windows"], 3, "{report}");
-    let record: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
-    assert_eq!(record["provider"], "codex");
-    assert_eq!(record["rebuilt_by"]["name"], "sol");
-    assert_eq!(model_calls(&fixture), 0, "no flow spawns codex");
+    assert_eq!(sent, ["u-2"]);
 }
 
 #[test]
@@ -539,11 +608,6 @@ fn agent_created_desktop_threads_open_groups_backfill_and_catalog() {
     };
     assert_eq!(found("release")["total"], 1);
     assert_eq!(found("Injected")["total"], 0);
-    let backfill = run(&["group", "backfill", "g-1"]);
-    assert!(backfill.status.success(), "{}", text(&backfill.stderr));
-    let report: Value = serde_json::from_slice(&backfill.stdout).unwrap();
-    assert_eq!(report["stored"], 0, "{report}");
-    assert_eq!(report["skipped"], 1, "{report}");
     let path = fake_model(&fixture);
     let out = fixture.check(
         with_env(
@@ -667,7 +731,7 @@ fn composer_typed_formation_wake_text_is_a_user_turn_and_the_synthetic_wake_is_n
 }
 
 #[test]
-fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempotent() {
+fn agent_created_thread_mixed_group_join_skips_formation_wake_and_is_idempotent() {
     const WAKE: &str = concat!(
         "Formation: mail is waiting for this seat. ",
         "Formation queued this line. The operator did not type it.",
@@ -675,8 +739,8 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     const SEAT: &str = "33333333-4444-4555-8666-777777777777";
     let fixture = Fixture::new();
 
-    // Opener opens the group and takes chief; seat joins before its rollout
-    // hits disk so backfill exercises the full mixed rollout.
+    // Opener opens the group and takes chief; seat writes its mixed rollout
+    // before joining so join exercises the full wake-filtering path.
     let mut opener = Codex::new(&fixture);
     opener.typed("open", "t-open", "Please open our release review");
     opener.write();
@@ -712,17 +776,6 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
         joined_chief.status.success(),
         "{}",
         text(&joined_chief.stderr)
-    );
-    let joined_seat = run_as(
-        SEAT,
-        &[
-            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
-        ],
-    );
-    assert!(
-        joined_seat.status.success(),
-        "{}",
-        text(&joined_seat.stderr)
     );
 
     let seat_dir = fixture.home().join(".codex/sessions/2026/12/11");
@@ -771,7 +824,7 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
                 "role": "user",
                 "content": [{
                     "type": "input_text",
-                    "text": "Ship the g-16 backfill once wake filtering lands",
+                    "text": "Ship the g-16 join once wake filtering lands",
                 }],
                 "internal_chat_message_metadata_passthrough": {
                     "turn_id": "t-seat-1",
@@ -817,20 +870,17 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     .unwrap();
     support::make_private(&seat_path);
 
-    let first = run_as(ID, &["group", "backfill", "g-1"]);
-    assert!(first.status.success(), "{}", text(&first.stderr));
-    let first_report: Value = serde_json::from_slice(&first.stdout).unwrap();
-    assert_eq!(first_report["stored"], 1, "{first_report}");
-    assert_eq!(first_report["skipped"], 1, "{first_report}");
-    let advisor = first_report["members"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|member| member["seat"] == "advisor")
-        .unwrap();
-    assert_eq!(advisor["stored"], 1, "{first_report}");
-    assert_eq!(advisor["skipped"], 0, "{first_report}");
-    assert_eq!(advisor["transcript_unavailable"], false, "{first_report}");
+    let joined_seat = run_as(
+        SEAT,
+        &[
+            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
+        ],
+    );
+    assert!(
+        joined_seat.status.success(),
+        "{}",
+        text(&joined_seat.stderr)
+    );
 
     let found = |query: &str| -> Value {
         let out = run_as(
@@ -846,11 +896,13 @@ fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempot
     assert_eq!(found("Delegated seat boot")["total"], 0);
     assert!(!support::has_control(&fixture.root()));
 
-    let second = run_as(ID, &["group", "backfill", "g-1"]);
-    assert!(second.status.success(), "{}", text(&second.stderr));
-    let second_report: Value = serde_json::from_slice(&second.stdout).unwrap();
-    assert_eq!(second_report["stored"], 0, "{second_report}");
-    assert_eq!(second_report["skipped"], 2, "{second_report}");
+    let rejoined = run_as(
+        SEAT,
+        &[
+            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
+        ],
+    );
+    assert!(rejoined.status.success(), "{}", text(&rejoined.stderr));
     assert_eq!(found("wake filtering lands")["total"], 1);
     assert_eq!(found("Formation")["total"], 0);
     assert!(!support::has_control(&fixture.root()));
@@ -1253,10 +1305,11 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
         .unwrap();
     assert!(
         context.contains(&format!(
-            "scribe entry add --tag preferences --project home --author <name> --related session:{ID}"
+            "scribe entry add --tag preferences --project home --author <name> --related session:{ID} --provider codex"
         )),
         "{context}"
     );
+    assert!(context.contains("--provider codex"), "{context}");
     assert_eq!(model_calls(&fixture), 0, "no model call at Stop");
     assert!(entries(&fixture).is_empty());
     let marks = marks_json(&fixture);
@@ -1269,6 +1322,41 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
     let again = codex.hook_with(&fixture, "Stop", "t-1", "", &path);
     assert!(again.stdout.is_empty(), "{}", text(&again.stdout));
     assert_eq!(support::snapshot(&fixture.root()), before);
+
+    // Execute the handed-off command verbatim: it must verify the quote
+    // against the Codex rollout and record the marked preference.
+    let command = context
+        .split("scribe entry add ")
+        .nth(1)
+        .and_then(|command| command.split(". If it marks nothing").next())
+        .unwrap()
+        .replace("<name>", "codex-test")
+        .replace("<their words>", "I always want short status updates")
+        .replace("<statement>", "The user prefers short status updates.");
+    let command = format!("{} entry add {command}", support::BIN);
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
+        .arg("-c")
+        .arg(command)
+        .env_clear()
+        .env("HOME", fixture.home())
+        .env("SCRIBE_ROOT", fixture.root());
+    let out = fixture.check(&mut shell, Success);
+    assert!(
+        text(&out.stdout).contains("preferences-1"),
+        "{}",
+        text(&out.stdout)
+    );
+    let entry = support::exported(&fixture.root(), "entries/preferences/preferences-1.md")
+        .expect("the emitted command records the preference");
+    assert!(
+        entry.contains("I always want short status updates"),
+        "{entry}"
+    );
+    assert!(
+        entry.contains("The user prefers short status updates."),
+        "{entry}"
+    );
 }
 
 #[test]

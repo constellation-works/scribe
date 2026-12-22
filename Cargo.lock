@@ -95,6 +95,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap_complete"
+version = "4.6.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a35200383f20018d41c14d1ab19c1727c697f544492143f7d93aa39f0187848"
+dependencies = [
+ "clap",
+]
+
+[[package]]
 name = "clap_derive"
 version = "4.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -212,11 +221,12 @@ dependencies = [
 
 [[package]]
 name = "cw-cli"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0f06fba2bc5ff0e70cc697665bf852aa2ec54a7a54b3a4704b94037cdeb0794"
+checksum = "2391c08df1f14d54be5167fd17a21768d9fa87b254489a748a3a969430588bfd"
 dependencies = [
  "clap",
+ "clap_complete",
  "cw-app",
  "cw-base",
  "rustix",
@@ -655,7 +665,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "scribe"
-version = "0.7.2"
+version = "0.8.1"
 dependencies = [
  "clap",
  "cw-app",
@@ -675,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-core"
-version = "0.7.2"
+version = "0.8.1"
 dependencies = [
  "cw-app",
  "cw-base",
@@ -699,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-store"
-version = "0.7.2"
+version = "0.8.1"
 dependencies = [
  "cw-app",
  "cw-base",
@@ -718,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-tools"
-version = "0.7.2"
+version = "0.8.1"
 dependencies = [
  "rustix",
  "scribe-store",

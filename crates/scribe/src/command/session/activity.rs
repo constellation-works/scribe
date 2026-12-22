@@ -3,9 +3,10 @@
 //!
 //! An agent or the user hides a session whose feature no longer exists, with
 //! a reason (and a cite of what says so), or shows it again, optionally
-//! pinning it (`keep_active`) so the consistency routine never deactivates
-//! it. scribe never reads a repository to decide whether a feature exists:
-//! that judgement is the caller's, and the reason records it.
+//! pinning it (`keep_active`) to mark it as one to keep. Nothing deactivates
+//! a session automatically since the consistency routine was removed.
+//! scribe never reads a repository to decide whether a feature exists: that
+//! judgement is the caller's, and the reason records it.
 //!
 //! Each verb makes one locked store call ([`scribe_core::SessionVerbs::set_active`])
 //! and prints the record in the `show` shape. A change is one audit line
@@ -34,8 +35,9 @@ Examples:
   scribe session deactivate <id> --author opus --reason '...' --json | jq '.active_change'";
 
 pub(super) const ACTIVATE_EXAMPLES: &str = "\
-Shows an inactive session again. --pin exempts it from the consistency
-routine's deactivation by age and by removed feature; --unpin lifts that.
+Shows an inactive session again. --pin marks it as one to keep (keep_active);
+--unpin clears that. Nothing deactivates a session automatically, so a pin
+records intent and deactivate still applies.
 
 Examples:
   scribe session activate <id> --author opus
@@ -81,11 +83,11 @@ pub(crate) struct ActivateArgs {
     #[arg(long, value_name = "TEXT")]
     pub(crate) reason: Option<String>,
 
-    /// Exempt the session from automatic deactivation (keep_active)
+    /// Mark the session as one to keep (keep_active)
     #[arg(long, conflicts_with = "unpin")]
     pub(crate) pin: bool,
 
-    /// Lift the exemption, so the consistency routine may deactivate it again
+    /// Clear keep_active
     #[arg(long)]
     pub(crate) unpin: bool,
 }

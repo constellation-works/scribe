@@ -769,8 +769,3 @@ pub(crate) fn encode_milestone(path: &Path, item: &crate::Milestone) -> Result<S
         memory_body(&item.title, &item.text)
     ))
 }
-
-/// The checkpoint's file text at the current format, as a row holds it.
-pub(crate) fn encode_checkpoint(path: &Path, record: &SessionRecord) -> Result<String> {
-    String::from_utf8(encode_session(path, record)?).map_err(|error| Error::corrupt(path, error))
-}

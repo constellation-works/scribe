@@ -6,7 +6,9 @@
       "id": "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
       "segment": null,
       "message": "u-1",
+      "other_matching_segments": 0,
       "score": 0.0,
+      "term_coverage": 1.0,
       "title": "Release note (user)",
       "snippet": "Keep the rollout note out of the release.",
       "project": "scribe",
@@ -21,5 +23,6 @@
   ],
   "total": 1,
   "truncated": false,
-  "warnings": []
+  "warnings": [],
+  "weak_match": false
 }

@@ -8,17 +8,15 @@
 //! of a catalog marker live on the record ([`scribe_store::session`]) and are
 //! re-exported here; this module holds (S10) the change itself:
 //! [`set_active`] applies a `manual`, `age` or `removed` route to a loaded
-//! record, and [`past_age`] says which sessions the `age` route takes.
-//! Cataloging is S14's. Pure values (STD-02 R14) and no I/O (STD-02 R5); never
+//! record. Cataloging is S14's. Pure values (STD-02 R14) and no I/O (STD-02 R5); never
 //! rename or retype a field without a store format bump.
 
-use std::num::NonZeroU32;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
-use crate::record::Author;
-use crate::session::SessionRecord;
+use crate::Author;
+use crate::SessionRecord;
 
-pub use crate::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
+pub use scribe_store::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
 
 /// A change of a session's `active` or `keep_active`, before it is applied
 /// (§5.7).
@@ -69,42 +67,6 @@ impl ActiveOutcome {
     #[must_use]
     pub fn changed(self) -> bool {
         matches!(self, Self::Changed { .. })
-    }
-}
-
-/// When the session's last message was sent: its last segment's `to`.
-/// A record with no segment yet falls back to the later of `started` and
-/// `on_since`, never to `updated`, which a rebuild, link or catalog
-/// rewrites without new conversation (§5.7).
-#[must_use]
-pub fn last_message(record: &SessionRecord) -> OffsetDateTime {
-    record
-        .log
-        .last()
-        .map_or_else(|| record.started.max(record.on_since), |segment| segment.to)
-}
-
-/// Whether `record` is due for the `age` route at `now`: active, not
-/// pinned, and its last message more than `limit_days` days before `now`.
-#[must_use]
-pub fn past_age(record: &SessionRecord, limit_days: NonZeroU32, now: OffsetDateTime) -> bool {
-    record.active
-        && !record.keep_active
-        && now - last_message(record) > Duration::days(i64::from(limit_days.get()))
-}
-
-/// The `age` route's change for `record`: scribe's own sentence, no cite.
-#[must_use]
-pub fn age_change(record: &SessionRecord, limit_days: NonZeroU32) -> SetActive {
-    SetActive::Deactivate {
-        by: Author::consistency(),
-        route: ActiveRoute::Age,
-        reason: format!(
-            "no messages since {} (limit {} days)",
-            last_message(record).date(),
-            limit_days
-        ),
-        cite: None,
     }
 }
 

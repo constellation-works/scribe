@@ -4,7 +4,7 @@
 //! It reads only.
 
 mod query;
-pub mod rule;
+pub(crate) mod rule;
 #[cfg(test)]
 mod tests;
 
@@ -12,9 +12,9 @@ use crate::composition::Context;
 use crate::runtime::error::CommandError;
 use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError};
-use crate::search::SearchQuery;
 
 pub use query::Searched;
+pub(crate) use rule::{Corpus, SearchQuery, search};
 
 /// A `search` command: the query, scoped to the sessions of `group` when
 /// given (an id, prefix or slug).

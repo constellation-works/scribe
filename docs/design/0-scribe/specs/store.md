@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-14
+updated_date: 2026-12-21
 last_validated: 2026-11-26
 ---
 
@@ -143,7 +143,7 @@ user's file could pass for one of Daniel's records.
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
 ├── memory/profile.md                     0600, the profile, rebuilt by `memory refresh` (format 25)
-├── memory/portrait.md                   0600, the portrait, replaced by the `scribe-portrait` job (no format change)
+├── memory/portrait.md                   0600, a journal path from the withdrawn portrait job; nothing writes or shows it, and closed journals drop its text (no format change)
 ├── memory/now/<date>-<slug>.md          0600, one file per now item (format 25)
 ├── memory/milestones/<date>-<slug>.md   0600, one file per milestone (format 25)
 ├── memory/m-<n>.md                      0600, a memory item (formats 19–24); since phase 8 not read, and archived (kind `other`) and removed by the next store write
@@ -294,11 +294,16 @@ a time, never model or transcript text, is omitted from exports, and
 `#scribe forget` deletes it. Reads of an older database report no last
 error.
 
-### Tables (version 29)
+Version 31 adds `init_targets`: each provider and project directory
+`scribe init` set up through this root. `scribe update` converges only these
+projects. It holds the directory's path bytes, never project content, is
+omitted from exports, and reads of an older database find no project.
+
+### Tables (version 31)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
-| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the scan position when it caps a batch |
+| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); nullable `pass_waiting_scan_after INTEGER`, positive (version 30); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the corresponding independent scan position when it caps a crewed or uncrewed batch |
 | `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the newest transcript of the opener's seat, or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
 | `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. | `group join` or clear inheritance appends, capture advances the cursor, `group leave` removes the caller’s row |
@@ -316,6 +321,7 @@ error.
 | `catalog_checkpoints` | Source kind, session/message key, revision and `complete`/`partial` status (version 27). | Generation publication and source invalidation. Independent of session ingestion/rebuild cursors. |
 | `catalog_tombstones` | Source kind and session/message key, without source text (version 27). | Eligible passage deletion and entry forget; retained across derived-data discard to reject stale workers. Group-only capture cleanup does not reserve durable source identities. |
 | `anchor_sources` | View of eligible message and active entry sources for the catalog. A project-less session scopes to `session <id>` and an entry with no project to `entry <id>` (one space); a project label never contains whitespace, so neither shares a scope with another source or with any project, including one named `session:<id>` or `entry:<id>` (version 27, scope correction in version 28, spelling in version 29). | Read by the catalog inventory; no writer. |
+| `init_targets` | `provider TEXT NOT NULL`, one of `claude-code`, `codex`, `antigravity`; `target BLOB NOT NULL`, nonempty, the canonical project directory's path bytes; `PRIMARY KEY (provider, target)` (version 31) | `scribe init`, after it scaffolds the project; read by `scribe update` |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |
@@ -329,7 +335,7 @@ error.
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
 | `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
-| `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | `session rebuild`; dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
+| `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | the `session rebuild` removed in ORB-38973 (no current command writes a row); dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |
 | `claims` | `n INTEGER PRIMARY KEY` (`p-<n>`); every field of a proposal as a column, objects as JSON text; `has_candidate` `0` or `1` and the candidate's fields as `c_<field>` columns | every claim write: only the claims a write changed (version 5) |
@@ -341,8 +347,6 @@ error.
 | `pending_archive_forgets` | `id INTEGER PRIMARY KEY`; `entry TEXT NOT NULL` (`<tag>-<n>`); `salt TEXT NOT NULL`, 64 hex characters; `digests TEXT NOT NULL`, JSON array of `{len, sha256}` salted SHA-256 digests of erased texts and any matched legacy issue source tokens (never cleartext); `created TEXT NOT NULL` | before phase 8, committed in the entry forget's transaction when archives existed or were pending move-aside, and drained after commit (version 6). No build writes one since phase 8: a row an older build left is replayed against the archive records, then deleted, by the write that imports an archive |
 | `archives` | `name TEXT PRIMARY KEY NOT NULL`, `GLOB 'pre-sqlite-*'` or `'pre-issue-*'` (the directory's name); `imported TEXT NOT NULL`; `files INTEGER NOT NULL`, `>= 0`, the files imported | the archive import, one row per directory; a directory with a row is only removed, never imported again (version 20) |
 | `archive_records` | `id INTEGER PRIMARY KEY`; `archive TEXT NOT NULL` (an `archives.name`); `path TEXT NOT NULL`, the file's path inside the archive; `line INTEGER NOT NULL`, `>= 0` (an `audit.jsonl` line's number from 1, else 0); `kind TEXT NOT NULL CHECK (kind IN ('session', 'checkpoint', 'entry', 'issue', 'claims', 'control', 'tags', 'marks', 'pickups', 'audit', 'other'))`; `record TEXT NOT NULL CHECK (json_valid(record))`; `UNIQUE (archive, path, line)`; index on `kind` | the archive import, one row per file (one per non-blank line of an `audit.jsonl`); `#scribe forget` and `entry forget` rewrite or delete rows (version 20) |
-
-`group backfill <id>` rechecks that the group is open and each supplied session still holds its seat in the write transaction. A holder restored after a displacement (`restarted = 1`) has only the turns dated at or after its restarted `joined` time inserted. It inserts each checked transcript’s eligible turns as group-only rows, preserves existing rows and capture cursors, and reports unavailable transcripts and stored and skipped counts.
 
 Group turns use the same `messages` and FTS5 rows, with `group_only = 1` for
 turns kept solely through membership. `group open` stores the opener's typed
@@ -368,14 +372,13 @@ invalidates the affected summary. Affected writes use the normal FTS cleanup
 and WAL checkpoint after deleting text.
 
 Close is split into evidence preparation, drafting and apply. `group evidence`
-and `scribe.group-close-prepare` authorize the closer and read a bounded
+authorizes the closer and reads a bounded
 snapshot without a write lock or audit row. The caller drafts the summary
-outside the store transaction. `group close` and `scribe.group-close-apply`
-then recheck authorization and admit the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
+outside the store transaction. `group close`
+then rechecks authorization and admits the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
 transaction compares the current snapshot digest and refuses with
 `group_evidence_changed` if it changed while the summary was drafted; omitting
-that optional flag skips the comparison. The plugin apply tool requires the
-digest. A refusal or transaction failure leaves an open group open.
+that optional flag skips the comparison. A refusal or transaction failure leaves an open group open.
 
 ### Decisions and open items
 
@@ -445,10 +448,18 @@ repository document. It is stored and filtered as a reference string.
   deletes those its item cites (`memory_messages`: the turn each element
   quoted, a completed candidate's turn, a migrated item's occurrences),
   in the same transaction as the item's history and links. The rows go before
-  the files are written; `secure_delete` overwrites their pages, an FTS5
-  `optimize` rebuilds the index without their terms, and a `TRUNCATE`
-  checkpoint empties the WAL. A forget on a store without a database
-  creates none. `#scribe forget s-<n>` erases a whole session; see
+  the files are written; `secure_delete` clears their contents in the SQLite
+  page images, and an FTS5 `optimize` rebuilds the index without their terms.
+  In WAL mode, commit writes secured page images to the WAL, so new readers no
+  longer see the deleted rows even if the older page image remains in
+  `scribe.db`. A post-commit `TRUNCATE` checkpoint removes the old main-file
+  page and prior WAL frames when it succeeds. If a pinned reader makes the
+  checkpoint return `Locked`, the forget remains committed and physical
+  cleanup waits for a later checkpoint. Standalone message deletion against
+  an absent database is a no-op and does not create one. This guarantee does
+  not apply to `memory forget`: forgetting a current `now` file writes its
+  memory journal through SQLite, which can initialize `scribe.db`.
+  `#scribe forget s-<n>` erases a whole session; see
   [Forgetting a session](#forgetting-a-session).
 - **Search.** `scribe search --kind message` matches each search token as
   a word prefix (`"<token>"*`, any of them) and orders by `bm25()`, then
@@ -483,8 +494,12 @@ verified typed hook is the deletion route.
   source-free history is removed. A format-24 `m-<n>` item is not read
   (phase 8); the archive erasure below covers it once archived. The memory journal
   applies file changes after commit and drops old copies of those files.
-- The hook's single audit line commits with the changes and uses `s-<n>`
-  as its target. The WAL is truncated after the change.
+- The hook admits its single audit start before the session transaction
+  commits and uses `s-<n>` as its target. The session erasure commits in
+  SQLite, and the CLI settles the outcome in the root `audit.jsonl` after
+  rendering. After commit, a `TRUNCATE` checkpoint is requested. A pinned
+  reader can defer physical cleanup without failing the forget, leaving old
+  page images in the main file or WAL until a later checkpoint succeeds.
 - In the same transaction the session is erased from the archive tables
   (phase 8), matched by field name on its provider id or `s-<n>`: its
   archived record and checkpoints are deleted; archived switches, Codex
@@ -573,8 +588,9 @@ steps (ORB-28143).
   `--as markdown` (the default) as `sessions/<yyyy>/<mm>/<id>.md` record
   files at the current format plus `control.json` with the switches and
   cursors; `--as jsonl` as one `<table>.jsonl` per session table, one JSON
-  object per row. A directory with anything in it is
-  `export_target_exists`; a store whose records never moved into
+  object per row. An existing target that is not an empty, owner-only
+  directory of this user is `export_target_exists`, and so is a path that
+  goes back up with `..` from a directory that does not exist; a store whose records never moved into
   `scribe.db` is `store_corrupt` (phases 6–7 refused JSONL of one with
   `export_needs_migrate`, which no build produces now). A record that does
   not read is left out and reported under `skipped`.
@@ -632,8 +648,13 @@ steps (ORB-28143).
   file the database does not record. A later step of the same command
   reads the memory files with the open journals laid over them.
 - **Forget and redaction.** A write that changes or deletes an entry or a
-  claim row ends with a `TRUNCATE` checkpoint, so with `secure_delete` no
-  old text is left in the WAL or a free page. Forgetting an entry also
+  claim row requests a post-commit `TRUNCATE` checkpoint; with
+  `secure_delete` the committed page image is scrubbed, and a successful
+  checkpoint leaves no old text in the WAL or a free page. Commit makes
+  the erasure visible to new readers even when the older page image
+  remains in `scribe.db`; if a pinned reader makes the checkpoint
+  return `Locked`, the write stays committed and physical cleanup waits
+  for a later checkpoint. Forgetting an entry also
   erases it from the archive tables in the forget's own transaction
   (phase 8): its archived copies are deleted; for an imported `issue`
   entry, every archived `pre-issue-*` record whose body holds the entry's
@@ -738,8 +759,7 @@ version 20) and removes the files
 - **`scribe store migrate`** imports pending archives on request and
   runs the format-33 memory upgrade. With archives pending, it refuses
   while any session is switched on or any rebuild checkpoint file
-  `sessions/<yyyy>/<mm>/.<id>.rebuild.md` exists (resume the rebuild with
-  `session rebuild` or delete the file). Without archive or memory work,
+  `sessions/<yyyy>/<mm>/.<id>.rebuild.md` exists (delete the file first). Without archive or memory work,
   it returns `migrate_blocked` and writes nothing.
 - **A store that never moved.** A root holding those file-store records
   with no `record_kinds` rows for them is refused `store_corrupt` by every
@@ -818,7 +838,7 @@ Format 17 adds `removal_instruction` (`{session, message, at, quote}` or
 `null`): the checked instruction that retired or forgot the entry, its quote
 redacted, `null` once forgotten. `instruction` is from format 18 only the
 instruction `approved_by` approved on: an `instruction` without `approved_by`,
-a `removal_instruction` on an entry that is not `retired` or `forgotten`, and
+a `removal_instruction` on an entry that is not `retired`, `superseded` or `forgotten`, and
 a blank `message` or quote in either are `store_corrupt`. The step 17→18
 moves a format-13 to format-17 entry's `instruction` to `removal_instruction`
 when it has no `approved_by`; through format 17 a retirement on instruction
@@ -885,7 +905,7 @@ span of his turn that does so, and that message's uuid), `provider`, `host`, `cr
 of any kind, `route` `age`, `removed` or `manual`, `reason` at most 300
 characters, `cite` a reference or `null`), `cataloged_by` (`null` or `{at,
 by}`), `rebuilt_by` (`null` or `{kind, name}`: the agent whose `--author` ran
-the `session rebuild` that wrote the record; from format 6) and `log`, a list
+the former `session rebuild` that wrote the record; from format 6, command removed in ORB-38973) and `log`, a list
 of segments `{n, heading, first_message,
 last_message, from, to, state, windows, origin, topics, related}`: `n`
 counts from 1 without gaps; `heading` at most 80 characters with no line
@@ -1090,15 +1110,13 @@ more than 14 days past its date or closed by a session. Each passed `now` item b
 the milestone the answer names for it, or else a `memory_history` row, and
 its file is removed.
 
-**The portrait** (the `scribe-portrait` Orbit job,
-[portrait design](../../portrait/2_design.md)). `scribe.portrait-prepare`
-reads without the lock and writes nothing: the stored user turns of the last
-180 days of sessions not forgotten (group-only turns are left out), each
-with its reply read from its session's transcript. `scribe.portrait-apply`
-checks the answer and replaces `memory/portrait.md` in one `Store::write`,
-audited as `memory portrait` with target `memory:portrait`; a refusal writes
-nothing. The file is not a revision, not exported and not read by the brief
-or the refresh; no store format or schema changes.
+**The portrait path** stays so a store written before the job was removed
+still replays ([archived portrait design](../../_archived/portrait/2_design.md)).
+Nothing in the product writes or shows `memory/portrait.md`. `Writer::close`
+drops the file's text from a closed journal. The read and replace helpers
+remain for that replay and for the crash-recovery test. The file is not a
+revision, not exported and not read by the brief or the refresh; no store
+format or schema changes.
 
 **Migration** (§15.11; phases 5–7, history). The first memory write on a store holding
 `m-<n>.md` items migrated them through one journal: an active `now` item
@@ -1121,9 +1139,13 @@ write archives each as kind `other` and removes it
 the journal's transaction, deletes the item's `memory_history` rows, the
 messages it cites and its `memory_messages` rows, and clears older open
 and closed journal operations for that file. An FTS5 `optimize` runs in the
-transaction if messages were deleted. A `TRUNCATE` checkpoint follows even
-when the item had no cited messages, so old history and journal pages are
-cleared from the WAL. The profile is corrected by editing it outside Pinned.
+transaction if messages were deleted. A post-commit `TRUNCATE` checkpoint is
+requested even when the item had no cited messages, so old history and
+journal pages can be physically cleared from the main file and WAL. If a
+pinned reader makes the checkpoint return `Locked`, the forget stays
+committed and that cleanup is deferred until a later checkpoint; another
+checkpoint error can surface after commit. The profile is corrected by
+editing it outside Pinned.
 
 ## JSON documents
 
@@ -1265,7 +1287,7 @@ segment_windows = 3               # windows before scribe seals an open segment
 env = []                         # more variables whose values are masked
 
 [sessions]
-inactive_after_days = 120        # days since a session's last message
+inactive_after_days = 120        # accepted, checked and ignored since 0.8.0
 
 # [memory] has no keys (2_design.md §15.5): memory has one fixed shape, and
 # `scribe memory rules` prints the fixed rules. Any `[memory]` table or key is
@@ -1282,7 +1304,7 @@ name = "Sam"
 [instructions]                   # guidance beside a use's shipped text (see below)
 session = "You write {user}'s session record from the messages below."
 # guidance for session, session_header and profile. group_summary is optional
-# supplemental guidance for the group-close activity. annotation, consistency
+# supplemental guidance returned by `scribe group evidence`. annotation, consistency
 # and removal load and are checked but unused.
 ```
 
@@ -1315,11 +1337,7 @@ they expand to "the user" and "The user", respectively. For
 `[user] name = "sam"`, `{User} can help {user}.` resolves to
 `sam can help sam.`; without a name, it resolves to
 `The user can help the user.` `group_summary` is optional supplemental
-guidance: the group-close prepare tool returns it as `instructions`, which the
-`scribe-group-close` job hands to `scribe_group_summarize` as
-`evidence.instructions`. That activity keeps its fixed instructions and reply
-schema.
-The text reaches that activity as written, so `{user}` and `{User}` there are
+guidance returned as `instructions` by `scribe group evidence`. That text reaches callers as written, so `{user}` and `{User}` there are
 literal, not expanded. A name
 that is empty, longer than 64 characters or holds a control character or
 brace, and an instruction that is empty, longer than 4000 characters or holds
@@ -1439,8 +1457,14 @@ exits 0.
   `Store::settle` applies one `#scribe approve|reject|retire|forget` in
   one transaction with the claim, each entry it changed and the command's
   audit line (phase 7), so an approved claim never leaves its older entry
-  `active`; `Store::reapply_approved` (the scan's first step) still repairs
-  a store a format-26 build left that way. A forget blanks the entry's `said` and body and, in
+  `active`. `Store::reapply_approved` repaired a store a format-26 build left
+  that way as the consistency scan's first step until 0.8.0 removed the scan.
+  Repeating an approval still repairs an approved candidate whose reserved
+  entry was never written, creating that entry (or closing the candidate as
+  covered when an active entry covers it). It does not repair the older
+  non-candidate case: an already-approved `supersedes` or `stale` proposal
+  reports `already approved` and leaves its older entry `active`, and no
+  current command re-applies it. A forget blanks the entry's `said` and body and, in
   `proposals.json`, the `text` of its quotes and the `reason` of every
   proposal about it, and clears `instruction.quote` and
   `removal_instruction.quote` to `null` on the entry and `instruction.quote`
@@ -1448,8 +1472,8 @@ exits 0.
   `message` and `at`. Nothing is written when nothing changed.
 - **Retired-tag cleanup** (format 11, 2_design.md §11.3). In a write's transaction
   in the candidate write path (`open_pass_candidates` in `write_pass_window`,
-  before counting the 20-open cap) and in `consistency scan`
-  (`close_retired_candidates`), any open `candidate` proposal whose tag is
+  before counting the 20-open cap; before 0.8.0 also in `consistency scan`),
+  any open `candidate` proposal whose tag is
   absent from the effective tag table (`config.toml`, shipped tags, and
   `tags.json`) is closed automatically without calling a model or writing
   an entry: `state` becomes `rejected`, `settled_at` the current time,
@@ -1522,37 +1546,23 @@ exits 0.
   visible and carry none. An older build refuses format 6 (`store_too_new`).
   `control.json` and `proposals.json` change no shape at format 6; a format-5
   file of either is checked against its current shape, as format 4 is.
-- **The log is append-only** (S9). Every session write except `session
-  rebuild` compares each sealed segment it writes with the one on disk;
-  any difference in metadata or text refuses the write
-  (`sealed_segment_changed`) and keeps the record. An ordinary pass first
-  compares the `updated` revision it loaded with the one on disk under
-  the lock; a mismatch refuses the write with `record_changed` before the
-  sealed-segment check, so a pass that loaded its record before a rebuild
-  finished cannot overwrite the rebuilt record. A rebuild writes its
-  windows to a checkpoint (a `rebuild_checkpoints` row since phase 6,
-  `.<id>.rebuild.md` beside the record before) and replaces the record
-  under the lock only if the record's `updated` is unchanged since the
-  rebuild began. Checkpoints use the same format-4 session shape; their
-  `updated` pins that visible revision rather than the checkpoint write time.
-  No new persisted field or store version is needed. Each rebuilt segment
-  has `origin: rebuild`. Phase 6 serialized rebuilders with a per-session
-  `locks/rebuild-<id>.lock`, without holding a write transaction over model
-  calls; the job replaced that lock with optimistic checks (ORB-28143), so no
-  lock is held across its steps. A changed visible revision
-  causes rebuild to read the transcript again and fold in newer messages
-  before retrying replacement. A successful replacement removes its
-  checkpoint in the transaction that writes the record. It records `rebuilt_by` (format 6) with the `--author` that ran it. Identity, creation time, links and activity/catalog fields
-  come from the latest visible record; the control switch stays unchanged.
-  `--confirm` is mandatory, missing transcripts refuse `transcript_missing`,
-  and on-and-due sessions refuse `session_busy`. Sealed segments are checked
-  before redaction and retained verbatim, so a later redaction setting does
-  not rewrite already sealed history.
+- **The log is append-only** (S9). Every session write compares each sealed
+  segment it writes with the one on disk; any difference in metadata or text
+  refuses the write (`sealed_segment_changed`) and keeps the record. An
+  ordinary pass first compares the `updated` revision it loaded with the one
+  on disk under the lock; a mismatch refuses the write with `record_changed`
+  before the sealed-segment check. No new persisted field or store version is
+  needed. Sealed segments are checked before redaction and retained verbatim,
+  so a later redaction setting does not rewrite already sealed history.
+  *Removed in ORB-38973:* the `session rebuild` that replaced a whole record,
+  with its checkpoint and its `--confirm` gate
+  ([§5.6](../2_design.md#56-rebuilding-a-record)). Records it wrote keep
+  `origin: rebuild` and `rebuilt_by`.
 - **Activity** *(S10)*. `Store::set_active` changes `active` or
   `keep_active` and `active_change` under the lock, and nothing else on
   the record (`updated` included); it writes only when something changed.
-  `active_change.reason` and `cite` pass the redactor. The consistency
-  scan's deactivations go through `Store::set_active_many`, one lock for
+  `active_change.reason` and `cite` pass the redactor. Until 0.8.0 the
+  consistency scan's deactivations went through `Store::set_active_many`, one lock for
   the batch, each checked again against the record on disk: a session
   pinned or already inactive by then is left as it is, and a missing or
   unreadable record fails only its own request so the remaining requests

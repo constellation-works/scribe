@@ -18,10 +18,7 @@
 mod subject;
 mod support;
 
-use scribe_core::PassVerbs;
-use scribe_core::testing::ViewTestReads;
 use serde_json::{Value, json};
-use std::io::Write;
 use std::path::PathBuf;
 use std::process::Output;
 
@@ -224,7 +221,6 @@ fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() 
         "{}",
         text(&replay.stdout)
     );
-    setup.run(&["consistency", "scan", "--json"], b"");
 }
 
 #[test]

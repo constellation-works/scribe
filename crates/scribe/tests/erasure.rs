@@ -11,9 +11,7 @@ mod subject;
 mod support;
 
 use rusqlite::Connection;
-use scribe_core::RebuildVerbs;
-use scribe_core::testing::ViewTestReads;
-use scribe_core::{Redactor, Store};
+use scribe_core::Store;
 use serde_json::json;
 use time::format_description::well_known::Rfc3339;
 
@@ -67,12 +65,11 @@ fn concurrent_entries() {
     assert!(archived_has(&fx, KEPT));
 }
 
-fn session_route() {
+fn stage_session_route(fx: &Fixture, extra_records: &[&str]) -> [&'static str; 4] {
     const RECORD: &str = "erase-session-record-95bde";
     const CHECKPOINT: &str = "erase-rebuild-checkpoint-40c70";
     const TURN: &str = "erase-indexed-session-turn-825d2";
     const CLAIM: &str = "erase-session-claim-a9dbd";
-    let fx = Fixture::new();
     let rel = format!("sessions/2026/11/{SOURCE}.md");
     let source = Fixture::seeded();
     let legacy = support::record_text(&source.root(), SOURCE)
@@ -82,11 +79,13 @@ fn session_route() {
             RECORD,
         );
     assert!(legacy.contains(RECORD));
-    seed_records(&fx.root(), &[&legacy]);
+    let mut records = vec![legacy.as_str()];
+    records.extend_from_slice(extra_records);
+    seed_records(&fx.root(), &records);
     let archive = fx.root().join(ARCHIVE);
-    put(&fx, &archive.join(&rel), &legacy);
+    put(fx, &archive.join(&rel), &legacy);
     put(
-        &fx,
+        fx,
         &archive.join("audit.jsonl"),
         &(legacy_audit(&format!("session:{SOURCE}"), RECORD)
             + &legacy_audit("preferences-99", KEPT)),
@@ -107,9 +106,9 @@ fn session_route() {
             },
         },
     }]});
-    put(&fx, &archive.join("proposals.json"), &proposals.to_string());
+    put(fx, &archive.join("proposals.json"), &proposals.to_string());
     put(
-        &fx,
+        fx,
         &archive.join(format!("sessions/2026/11/.{SOURCE}.rebuild.md")),
         &legacy.replace(RECORD, CHECKPOINT),
     );
@@ -119,20 +118,56 @@ fn session_route() {
     write_turn(&store, TURN, "private-turn");
     assert!(!archive.exists(), "the write imported the archive");
     for marker in [RECORD, CHECKPOINT, CLAIM] {
-        assert!(archived_has(&fx, marker), "{marker} archived");
+        assert!(archived_has(fx, marker), "{marker} archived");
     }
-    let mut checkpoint = store.session(&SOURCE.parse().unwrap()).unwrap().record;
-    CHECKPOINT.clone_into(&mut checkpoint.summary);
-    store
-        .checkpoint_rebuild(checkpoint, None, &Redactor::default())
-        .unwrap();
-    for marker in [TURN, CHECKPOINT] {
-        assert!(contains(&fx.root().join("scribe.db-wal"), marker));
+    let legacy_checkpoint = legacy.replace(RECORD, CHECKPOINT);
+    let conn = Connection::open(fx.root().join("scribe.db")).unwrap();
+    conn.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+        true,
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO rebuild_checkpoints (session, record, created)
+         SELECT id, ?2, '2026-11-01T00:00:00Z' FROM sessions WHERE provider_session = ?1",
+        (SOURCE, &legacy_checkpoint),
+    )
+    .unwrap();
+    assert!(contains(&fx.root().join("scribe.db-wal"), TURN));
+    assert!(contains(&fx.root().join("scribe.db-wal"), CHECKPOINT));
+    [RECORD, CHECKPOINT, TURN, CLAIM]
+}
+
+fn session_route() {
+    // A memory item and a past version the session shares with another: it
+    // may have written their words last, so both go whole.
+    const SHARED: &str = "erase-shared-now-body-6e1f2";
+    const SHARED_HISTORY: &str = "erase-shared-history-3c9b8";
+    const OTHER: &str = "11111111-2222-4333-8444-555555555555";
+    let fx = Fixture::new();
+    let staged = stage_session_route(&fx, &[]);
+    put(
+        &fx,
+        &fx.root().join("memory/now/2026-12-01-release-ships.md"),
+        &format!(
+            "---\ndate: 2026-12-01\nkind: deadline\nsources: [{OTHER}, {SOURCE}]\nupdated: 2026-11-02T20:00:00Z\n---\n# Release ships\n\n{SHARED}\n",
+        ),
+    );
+    let writer = Connection::open(fx.root().join("scribe.db")).unwrap();
+    writer.execute(
+        "INSERT INTO memory_history (item, kind, text, sources, removed_at) VALUES ('2026-11-01-old', 'now', ?1, ?2, ?3)",
+        (SHARED_HISTORY, json!([SOURCE, OTHER]).to_string(), "2026-11-02T20:00:00Z"),
+    ).unwrap();
+    drop(writer);
+    let mut markers = staged.to_vec();
+    markers.extend([SHARED, SHARED_HISTORY]);
+    for marker in [SHARED, SHARED_HISTORY] {
+        assert!(!copies(&fx.root(), marker).is_empty(), "{marker} staged");
     }
     let prompt = "#scribe forget s-1";
     let reply = submit(&fx, prompt);
     assert!(reply.contains("forgot s-1"), "{reply}");
-    sweep(&fx, &[RECORD, CHECKPOINT, TURN, CLAIM]);
+    sweep(&fx, &markers);
     assert!(archived_has(&fx, KEPT), "the unrelated audit line stays");
     // The session's own audit line keeps its audit fields.
     let kept: i64 = db(&fx)
@@ -399,4 +434,141 @@ fn public_forgets_leave_no_copy_of_erased_text_in_the_store() {
     memory_route(true);
     migrated_legacy_now_route();
     imported_issue_route();
+}
+
+fn pin_reader(fx: &Fixture, table: &str) -> Connection {
+    let reader = db(fx);
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    reader
+}
+
+fn assert_exports_omit(fx: &Fixture, name: &str, markers: &[&str]) {
+    for format in ["markdown", "jsonl"] {
+        let dir = fx.root().join(format!("{name}-{format}"));
+        export(fx, &dir, format);
+        for marker in markers {
+            let found = copies(&dir, marker);
+            assert!(
+                found.is_empty(),
+                "{marker} leaked to {format} export: {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pinned_reader_postpones_entry_forget_wal_cleanup_until_release() {
+    let fx = Fixture::new();
+    let entries = [EntrySeed::new(1), EntrySeed::new(2)];
+    let [target, kept] = &entries;
+    seed_entries(&fx, &entries);
+    fx.check(
+        &[
+            "update",
+            &kept.id,
+            "--author",
+            "opus",
+            "--content",
+            "kept-before-entry-pin",
+        ],
+        Success,
+    );
+    let words = format!("forget {} for good", target.id);
+    transcript(&fx, std::slice::from_ref(&words));
+    let args = entry_forget_args(&target.id, &words);
+
+    // Pin an older WAL snapshot so post-commit WAL truncation returns Locked
+    // without rolling back the committed forget.
+    let reader = pin_reader(&fx, "entries");
+    fx.check(Cli(&args), Success);
+
+    assert_eq!(pending(&fx), 0);
+    let shown = json_output(&fx.check(&["show", &target.id, "--json"], Success));
+    assert_eq!(shown["status"], "forgotten", "{shown}");
+    assert_eq!(shown["content"], "", "{shown}");
+    let hits = json_output(&fx.check(Cli(&["search", "b16ee", "--json"]), Success));
+    assert!(hits["hits"].as_array().unwrap().is_empty(), "{hits}");
+    assert_exports_omit(&fx, "during-entry-pin", &target.markers());
+    assert!(
+        contains(&fx.root().join("scribe.db"), &target.edited),
+        "pinned reader must postpone physical checkpoint overwrite of scribe.db"
+    );
+
+    reader.execute_batch("ROLLBACK").unwrap();
+    drop(reader);
+
+    // A subsequent write requesting leave_no_old_page completes the postponed
+    // WAL truncate after the reader releases.
+    fx.check(
+        &[
+            "update",
+            &kept.id,
+            "--author",
+            "opus",
+            "--content",
+            "kept-after-entry-release",
+        ],
+        Success,
+    );
+    sweep(&fx, &target.markers());
+    assert!(archived_has(&fx, KEPT));
+    let kept_row = json_output(&fx.check(&["show", &kept.id, "--json"], Success));
+    assert_eq!(kept_row["content"], "kept-after-entry-release");
+}
+
+#[test]
+fn pinned_reader_postpones_session_forget_wal_cleanup_until_release() {
+    let fx = Fixture::new();
+    let kept = EntrySeed::new(2);
+    let kept_entry = agent_entry(kept.number, &kept.edited);
+    let markers = stage_session_route(&fx, &[&kept_entry]);
+    let [_, checkpoint, turn, _] = markers;
+
+    // Pin an older WAL snapshot so post-commit WAL truncation returns Locked
+    // without failing or rolling back the committed session forget.
+    let reader = pin_reader(&fx, "sessions");
+    let reply = submit(&fx, "#scribe forget s-1");
+    assert!(reply.contains("forgot s-1"), "{reply}");
+
+    let shown = json_output(&fx.check(Cli(&["session", "show", "s-1", "--json"]), Success));
+    assert!(shown["forgotten"].is_string(), "{shown}");
+    assert_eq!(shown["summary"], "", "{shown}");
+    assert!(shown["log"].as_array().unwrap().is_empty(), "{shown}");
+    for (query, kind) in [("95bde", &[][..]), ("825d2", &["--kind", "message"][..])] {
+        let mut args = vec!["search", query, "--json"];
+        args.extend_from_slice(kind);
+        let hits = json_output(&fx.check(Cli(&args), Success));
+        assert!(hits["hits"].as_array().unwrap().is_empty(), "{hits}");
+    }
+    assert_exports_omit(&fx, "during-session-pin", &markers);
+    for marker in [turn, checkpoint] {
+        assert!(
+            contains(&fx.root().join("scribe.db-wal"), marker),
+            "pinned reader must keep {marker} in scribe.db-wal until release"
+        );
+    }
+
+    reader.execute_batch("ROLLBACK").unwrap();
+    drop(reader);
+
+    fx.check(
+        &[
+            "update",
+            &kept.id,
+            "--author",
+            "opus",
+            "--content",
+            "kept-after-session-release",
+        ],
+        Success,
+    );
+    sweep(&fx, &markers);
+    assert!(archived_has(&fx, KEPT));
+    let kept_row = json_output(&fx.check(&["show", &kept.id, "--json"], Success));
+    assert_eq!(kept_row["content"], "kept-after-session-release");
 }

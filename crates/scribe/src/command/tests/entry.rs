@@ -14,6 +14,7 @@ fn criteria_are_the_flags_that_set_each_filter_and_never_the_limit() {
         related: vec![String::from("task:t-1").try_into().unwrap()],
         author: Some("opus".parse().unwrap()),
         author_kind: Some(AuthorKind::Agent),
+        user_backed: true,
         limit: NonZeroUsize::new(3),
         ..EntryFilter::default()
     };
@@ -28,6 +29,7 @@ fn criteria_are_the_flags_that_set_each_filter_and_never_the_limit() {
             "--related task:t-1",
             "--author opus",
             "--author-kind agent",
+            "--user-backed",
         ]
     );
 }

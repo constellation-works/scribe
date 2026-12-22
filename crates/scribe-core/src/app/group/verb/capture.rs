@@ -1,63 +1,13 @@
-//! Group turn capture and backfill: a member's typed turns reach the group
+//! Group turn capture: a member's typed turns reach the group
 //! only while it holds its seat in an open group, within its consent window,
 //! and each write rechecks the membership the hook read.
 
-use crate::app::group::rule::{check_capture_turns, check_own_user_turns};
-use crate::instruction::{ClaudeGroupTurns, ClaudeSeen};
-use crate::message::NewMessage;
-use crate::repository::CaptureState;
-use crate::store::refusal;
-use crate::{
-    ClaudeCapturePosition, ClaudeGroupCapture, Redactor, Result, SessionId, Store, WriteRefusal,
-};
-
-pub(super) fn backfill_group_turns(
-    store: &Store,
-    id: &str,
-    members: &[(SessionId, Vec<NewMessage>)],
-    redactor: &Redactor,
-) -> Result<Vec<usize>> {
-    for (session, turns) in members {
-        check_own_user_turns(session, turns)?;
-    }
-    let count = store.read().groups().number(id)?;
-    store.write(|tx| {
-        tx.groups().rows("backfill group turns in", |rows| {
-            if !rows.is_open(count)? {
-                return Err(refusal(
-                    WriteRefusal::GroupMembership,
-                    "the group is already closed",
-                ));
-            }
-            let holders = rows.holder_count(count)?;
-            if usize::try_from(holders).ok() != Some(members.len()) {
-                return Err(refusal(
-                    WriteRefusal::GroupMembership,
-                    "group membership changed during backfill; retry",
-                ));
-            }
-            let mut counts = Vec::with_capacity(members.len());
-            for (session, turns) in members {
-                // A restored displaced holder restarted its consent window at
-                // its new join time: turns typed before it, during the
-                // displacement, were never authorized, so backfill keeps the
-                // same cutoff as capture.
-                let Some(since) = rows.holder_restart(count, session)? else {
-                    return Err(refusal(
-                        WriteRefusal::GroupMembership,
-                        "group membership changed during backfill; retry",
-                    ));
-                };
-                let eligible = turns
-                    .iter()
-                    .filter(|message| since.is_none_or(|time| message.at >= time))
-                    .collect();
-                counts.push(rows.store_selected(session, eligible, redactor)?);
-            }
-            Ok(counts)
-        })
-    })
-}
+use crate::app::entry::ClaudeGroupTurns;
+use crate::app::group::rule::check_capture_turns;
+use crate::store::ClaudeSeen;
+use crate::store::NewMessage;
+use crate::store::repository::CaptureState;
+use crate::{ClaudeCapturePosition, ClaudeGroupCapture, Redactor, Result, SessionId, Store};
 
 pub(super) fn captures_group_turns(store: &Store, session: &SessionId) -> Result<bool> {
     store

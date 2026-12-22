@@ -10,8 +10,9 @@
 //!    (`<task-notification>`, command echoes, `/scribe` itself) dropped and
 //!    pasted blocks set apart from Daniel's own words;
 //! 2. [`window_with_limits`](scribe_tools::window::window_with_limits): the
-//!    next consecutive messages after the record's `scribed_through`, within
-//!    the configured message and character limits;
+//!    next consecutive messages after the record's `scribed_through`, masked
+//!    by the store's redactor and then held within the configured message
+//!    and character limits;
 //! 3. [`request`]: the model request, with the previous record, the
 //!    latest records of the sessions this one links to ([`linked_context`]:
 //!    context only, the prompt says not to retell them) and the store's
@@ -36,17 +37,17 @@
 //! The pass writes no other entries, whatever the transcript holds. No I/O
 //! (STD-02 R5).
 
+use scribe_tools::session_distill::{
+    LinkedRecord, PassMessage, PreviousRecord, SegmentHeading, SessionAnswer, SessionWindowInput,
+};
 use scribe_tools::window::Window;
 use serde_json::json;
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::app::proposal::candidate;
-use crate::models::{
-    LinkedRecord, PassMessage, PreviousRecord, SegmentHeading, SessionAnswer, SessionWindowInput,
-};
-use crate::record::{Label, Project};
-use crate::session::{
+use crate::{Label, Project};
+use crate::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
 };
 
@@ -56,15 +57,10 @@ pub use crate::app::proposal::{
     write_exclusions,
 };
 pub use crate::claim::PassClaim;
-pub use crate::claim::{
-    candidate_says, claim_covers, covering_claim, covering_entry, entry_says, own_span,
-};
-pub use crate::config::{
-    MAX_OPEN_CANDIDATES, SEGMENT_WINDOWS, WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits,
-};
+pub use crate::claim::{candidate_says, claim_covers, covering_claim, entry_says, own_span};
+pub use crate::config::MAX_OPEN_CANDIDATES;
 pub use scribe_tools::session_distill::{
-    BUDGETS, CheckedSegment, Distilled, Invalid, SAID_CHARS, SEGMENT_CHARS, TERM_CHARS,
-    compression_request, merge_terms,
+    BUDGETS, Distilled, Invalid, compression_request, merge_terms,
 };
 
 /// The most sessions one `session pass` run processes (2_design.md §5.2).
@@ -122,7 +118,7 @@ pub struct RequestInput<'a> {
     /// Whether this window closes the session.
     pub final_pass: bool,
     /// The user's name and `[instructions] session`.
-    pub voice: crate::voice::Voice,
+    pub voice: crate::config::voice::Voice,
 }
 
 /// The latest records of the sessions `links` point at, as pass context,
@@ -217,7 +213,7 @@ pub(in crate::app::session) fn window_digest(
         .iter()
         .position(|message| message.uuid == through)
         .map_or(messages, |count| &messages[..=count]);
-    crate::text::bytes_sha256(json!([request_messages, cwd, upto]).to_string().as_bytes())
+    scribe_store::digest::bytes_sha256(json!([request_messages, cwd, upto]).to_string().as_bytes())
 }
 
 /// Check the shared answer contract and the capture rules for this pass.

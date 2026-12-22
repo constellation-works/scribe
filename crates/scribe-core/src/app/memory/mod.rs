@@ -1,17 +1,15 @@
 //! The `memory` app: what scribe remembers about the user — the profile,
 //! `now` items and milestones (`scribe memory`, 2_design.md §15.4–§15.6, §19.3.5).
 //!
-//! `show` and the portrait's `prepare` read only; `ack`, `forget`,
-//! `restore`, `prepare`, `apply`, `refresh` and the portrait's `apply` are
-//! audited writes (none invokes a model).
+//! `show` reads only; `ack`, `forget`, `restore`, `prepare`, `apply` and
+//! `refresh` are audited writes (none invokes a model).
 
 mod ack;
 mod block;
 mod forget;
-pub mod portrait;
 mod refresh;
 mod restore;
-pub mod rule;
+pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -19,20 +17,22 @@ mod verb;
 mod window;
 
 use crate::composition::{Context, execute};
-use crate::memory::NowItem;
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
+use crate::store::NowItem;
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
 
 pub use block::{is_empty, text, warnings};
-pub use portrait::{PortraitApplied, PortraitApplyRequest, PreparedPortrait};
 pub use refresh::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh,
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
     REFRESH_VERBATIM_SESSIONS, RefreshCursor, RefreshWritten, masked_parse_error,
 };
 pub use rule::check_sensitive_drafts;
+#[cfg(test)]
+pub(crate) use rule::named;
+pub(crate) use rule::{ElementKind, Guard, MAX_PER_PASS, check, drafts, route_next};
 pub use show::Shown;
 pub use window::{WindowMemory, plan_window};
 
@@ -44,8 +44,7 @@ pub use window::WindowMemoryTestWrites;
 /// A `memory` command.
 pub enum Command {
     /// `memory show`: profile revision `revision` when given, else the
-    /// item `id` when given (`portrait` names `memory/portrait.md`), else
-    /// the block.
+    /// item `id` when given, else the block.
     Show {
         /// The profile revision.
         revision: Option<i64>,
@@ -94,15 +93,6 @@ pub enum Command {
         /// name no subject, as the routine's always have.
         routine: bool,
     },
-    /// `scribe.portrait-prepare`: draw the portrait's sample
-    /// (docs/design/portrait/2_design.md §1). Reads only.
-    PortraitPrepare,
-    /// `scribe.portrait-apply`: check the reader's answer and replace
-    /// `memory/portrait.md` (§3, §4).
-    PortraitApply {
-        /// The prepared numbering and header facts, and the unchecked answer.
-        request: Box<PortraitApplyRequest>,
-    },
 }
 
 impl Command {
@@ -113,12 +103,11 @@ impl Command {
     #[must_use]
     pub fn audit(&self) -> Option<AuditMeta> {
         let command = match self {
-            Self::Show { .. } | Self::PortraitPrepare => return None,
+            Self::Show { .. } => return None,
             Self::Ack { .. } => "memory ack",
             Self::Forget { .. } => "memory forget",
             Self::Restore { .. } => "memory restore",
             Self::Refresh | Self::Prepare | Self::Apply { .. } => "memory refresh",
-            Self::PortraitApply { .. } => "memory portrait",
         };
         // `refresh` is stepwise: its prepare commits the journal replay and
         // format-24 archive in their own write, so the `NeedsOrbit` hand-off
@@ -131,9 +120,7 @@ impl Command {
                 Self::Ack { .. }
                 | Self::Restore { .. }
                 | Self::Apply { .. }
-                | Self::PortraitApply { .. }
-                | Self::Show { .. }
-                | Self::PortraitPrepare => crate::runtime::audit::Mode::Items,
+                | Self::Show { .. } => crate::runtime::audit::Mode::Items,
             },
         })
     }
@@ -153,14 +140,9 @@ impl Command {
             author: Some(author.as_str().to_owned()),
         };
         match self {
-            Self::Show { .. }
-            | Self::Prepare
-            | Self::Apply { routine: true, .. }
-            | Self::PortraitPrepare => AuditSubject::default(),
-            Self::PortraitApply { .. } => AuditSubject {
-                target: Some(String::from("memory:portrait")),
-                author: None,
-            },
+            Self::Show { .. } | Self::Prepare | Self::Apply { routine: true, .. } => {
+                AuditSubject::default()
+            }
             Self::Ack { id, author, .. } | Self::Forget { id, author, .. } => of(id, author),
             Self::Restore { .. } | Self::Refresh | Self::Apply { routine: false, .. } => {
                 AuditSubject {
@@ -188,10 +170,6 @@ pub enum Outcome {
     Prepared(Box<PreparedRefresh>),
     /// Result of `memory apply`.
     Applied(Box<ApplyRefreshOutcome>),
-    /// The portrait's sample, or why there is too little to read.
-    PortraitPrepared(Box<PreparedPortrait>),
-    /// What the portrait's apply did.
-    PortraitApplied(PortraitApplied),
 }
 
 /// A write names its item (`memory:<id>`) or the profile when it changed
@@ -202,22 +180,14 @@ impl Audited for Outcome {
         match self {
             Self::Show(shown) => match &**shown {
                 Shown::Item(shown) => vec![Line::success(item(shown))],
-                Shown::Revision(_) | Shown::Block(..) | Shown::Portrait(_) => {
-                    vec![Line::success(None)]
-                }
+                Shown::Revision(_) | Shown::Block(..) => vec![Line::success(None)],
             },
             Self::Acked(now, changed) => {
                 Line::written(Some(format!("memory:{}", now.stem)), *changed)
             }
             Self::Forgotten(shown) => vec![Line::success(item(shown))],
             Self::Restored(shown, written) => Line::written(item(shown), *written),
-            Self::RefreshedNothingNew | Self::Prepared(_) | Self::PortraitPrepared(_) => Vec::new(),
-            Self::PortraitApplied(applied) => match applied {
-                PortraitApplied::Written { .. } => {
-                    Line::written(Some(String::from("memory:portrait")), true)
-                }
-                PortraitApplied::Retry { .. } => Vec::new(),
-            },
+            Self::RefreshedNothingNew | Self::Prepared(_) => Vec::new(),
             Self::Applied(outcome) => match &**outcome {
                 ApplyRefreshOutcome::Written(_) => {
                     Line::written(Some(String::from("memory:profile")), true)
@@ -292,6 +262,10 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
 ///
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
+    enum Ready {
+        Prepared(refresh::PreparedRefresh),
+        Due(refresh::ProfileInputs),
+    }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
@@ -300,24 +274,31 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             ));
         }
         if matches!(command, Command::Prepare | Command::Refresh) {
-            let ((prepared, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
-                let prepared = refresh::prepare(&ctx.core())?;
+            let ((ready, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
+                // `memory refresh` only counts what is due and sends nothing,
+                // so only `memory prepare` builds the masked model inputs.
+                let ready = if matches!(command, Command::Prepare) {
+                    Ready::Prepared(refresh::prepare(&ctx.core())?)
+                } else {
+                    Ready::Due(refresh::due(&ctx.core())?)
+                };
                 let batch = if ctx.store().pending_recovery() {
                     Some(handle.admit([cw_app::Item::wrote(None)])?)
                 } else {
                     None
                 };
-                Ok::<_, CommandError>((prepared, batch))
+                Ok::<_, CommandError>((ready, batch))
             })?;
             if let Some(batch) = batch {
                 batch.committed();
             }
             cleanup?;
-            return if matches!(command, Command::Prepare) {
-                Ok(Outcome::Prepared(Box::new(prepared)))
-            } else {
-                refresh::check_deterministic(prepared)?;
-                Ok(Outcome::RefreshedNothingNew)
+            return match ready {
+                Ready::Prepared(prepared) => Ok(Outcome::Prepared(Box::new(prepared))),
+                Ready::Due(due) => {
+                    refresh::check_deterministic(&due)?;
+                    Ok(Outcome::RefreshedNothingNew)
+                }
             };
         }
         Ok(run(&ctx.core(), command)?)
@@ -355,10 +336,6 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         Command::Prepare => Outcome::Prepared(Box::new(refresh::prepare(ctx)?)),
         Command::Apply { request, .. } => {
             Outcome::Applied(Box::new(refresh::apply(ctx, &request)?))
-        }
-        Command::PortraitPrepare => Outcome::PortraitPrepared(Box::new(portrait::prepare(ctx)?)),
-        Command::PortraitApply { request } => {
-            Outcome::PortraitApplied(portrait::apply(ctx, &request)?)
         }
     })
 }

@@ -25,6 +25,8 @@ and read its transcript for quote checks.
   in the session that joins, under its own `--author`. Join when the human names
   the group and seat, or when the brief that started the session names them. A
   new seat takes `--role`, which defaults to the seat name and then stays fixed.
+  A role is one line of at most 128 characters, such as `captain` or
+  `copy editor`; tabs and line breaks are refused.
 - **Project group seat.** For a project group, omit `--as` and `--role` to take
   the automatic seat: the 8-character short session id, then the full session
   id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
@@ -63,9 +65,6 @@ and read its transcript for quote checks.
   that started the work is kept. Capture continues after them, storing none
   twice. A `--replace` or clear successor stores its own earlier turns only.
   `/scribe group add` also backfills eligible older typed turns.
-- **Backfill existing seats.** `scribe group backfill <id>` stores eligible earlier typed turns from each current holder’s checked transcript without a model call or changing capture cursors. It reports counts per seat and in total.
-  - **Skipped.** Counts turns already stored and turns excluded by a restored holder’s cutoff. On V19-upgraded stores, a missing later membership can conservatively mark a never-displaced holder as restored, so the cutoff excludes its pre-join turns too.
-  - Unavailable or refused transcripts are named separately. The command refuses closed groups; repeating it stores nothing twice.
 - **Capture exclusions.** Scribe excludes assistant turns, harness and
   `/scribe` control lines, pasted blocks, fenced code, and turns with a
   finance or sensitive-event word. It also excludes peer, agent and
@@ -82,15 +81,16 @@ and read its transcript for quote checks.
 - **Scoped reads.** Limit reads to member sessions with `--group <id>` on
   `search`, `entry list` and `session list`.
 
+  Start message searches with at most five hits. After reviewing them, raise
+  `--limit` for a broader search while keeping the same `--group <id>` filter.
+
   ```sh
-  scribe search "<words>" --kind message --group <id> --json
+  scribe search "<words>" --kind message --group <id> --limit 5 --json
   ```
 - **Citing.** Cite a group as `g-<n>`. Its closing summary is an account the
   closer drafted from evidence, not the human's words. Quote the human only from a
   stored-turn hit titled `(user)`, citing its `session:<id>`.
-- **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or current holder of the opener's seat. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. For headless work, run the Orbit job `scribe-group-close`, which uses the configured
-  `group_summary_crew` and any `[instructions] group_summary` guidance. Use `--no-summary` to close explicitly without one.
-- The `scribe-group-close` job uses the configured `group_summary_crew`; if it is unset or blank, the prepare tool selects `haiku`.
+- **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or current holder of the opener's seat. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. Use `--no-summary` to close explicitly without one. Handle the mixed-session evidence only in an authorized context.
 - **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not take a seat.
 - **Quote length.** The span may omit other words from that turn only when it
   still contains the complete id and has at least eight characters after the

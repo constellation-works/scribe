@@ -23,7 +23,7 @@ impl Index<'_> {
         all.retain(|line| slot.is_none_or(|record| record == line.slot));
         let total = all.len();
         let token = |offset: &str| {
-            crate::text::prompt_sha256(&format!("{}:{id}:{slot:?}:{offset}", self.binding))
+            scribe_store::digest::prompt_sha256(&format!("{}:{id}:{slot:?}:{offset}", self.binding))
         };
         let invalid = || CommandError::Usage("stale or invalid directory cursor".into());
         // A cursor names a line and, inside an oversized value, a word offset.

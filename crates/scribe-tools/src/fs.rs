@@ -455,11 +455,12 @@ fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Replace the regular file at `path` with `bytes` and give it `mode`, as
-/// `scribe update` installs a verified release and then its install receipt:
-/// the bytes go to a new file beside `path` (created exclusively, flushed),
-/// which is renamed over it, so a reader or a running hook sees the whole old
-/// file or the whole new one. The staged file is removed on any failure.
+/// Replace the regular file at `path` with `bytes` and give it exactly `mode`,
+/// whatever the process umask, as `scribe update` installs a verified release
+/// and then its install receipt: the bytes go to a new file beside `path`
+/// (created exclusively, flushed), which is renamed over it, so a reader or a
+/// running hook sees the whole old file or the whole new one. The staged file
+/// is removed on any failure.
 /// `path` must already be a regular file, not a link; anything else is
 /// refused before a byte is written.
 ///
@@ -476,7 +477,7 @@ fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
 )]
 pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     use std::io::Write as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.file_type().is_file() {
         return Err(io::Error::other("the file is a link or not a regular file"));
@@ -503,6 +504,8 @@ pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
         .unwrap_or_else(|| Err(io::Error::other("no free name to stage the file beside it")))?;
     let result = (|| {
         file.write_all(bytes)?;
+        // The umask narrowed the mode the file was created with.
+        file.set_permissions(std::fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&staged, path)?;

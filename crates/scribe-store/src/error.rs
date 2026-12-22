@@ -469,6 +469,8 @@ pub enum WriteRefusal {
     /// `memory_changed`: the profile, its cursor or the memory files changed
     /// while `memory refresh` asked the model; nothing was written.
     MemoryChanged,
+    /// `profile_edited`: restore would overwrite pending hand edits.
+    ProfileEdited,
     /// `revision_not_found`: no profile revision has this number.
     RevisionNotFound,
     /// `profile_shape`: the rebuilt profile is not the seven headings in
@@ -491,23 +493,13 @@ pub enum WriteRefusal {
     /// `profile_milestone`: a promoted milestone names no passed `now` item,
     /// or has no real date, title or text within bounds.
     ProfileMilestone,
-    /// `portrait_unknown_cite`: a portrait cites a number that is not in its
-    /// sample (docs/design/portrait/2_design.md §3).
-    PortraitUnknownCite,
-    /// `portrait_thin_line`: a portrait line cites fewer than three messages.
-    PortraitThinLine,
-    /// `portrait_shape`: more than seven lines, a line over 200 characters,
-    /// or a portrait over 6,000.
-    PortraitShape,
-    /// `portrait_sensitive`: a portrait or a line holds a value the redactor
-    /// masks, or a listed finance or sensitive-event word.
-    PortraitSensitive,
     /// `migrate_blocked`: `store migrate` was refused: a session is switched
     /// on, a rebuild checkpoint waits, or no archive is left to import.
     MigrateBlocked,
-    /// `export_target_exists`: `export` was given a directory that is not
-    /// empty. The store refuses it itself, as the precondition of its own
-    /// export write.
+    /// `export_target_exists`: `export` was given an existing target that is
+    /// not an empty, owner-only directory of this user, or a missing one whose
+    /// path goes back up with `..` from a missing directory. The store refuses
+    /// it itself, as the precondition of its own export write.
     ExportTargetExists,
     /// `session_forgotten`: a write to a session `#scribe forget` erased
     /// (its record, or switching it on); a forgotten session takes none.
@@ -611,6 +603,7 @@ impl WriteRefusal {
             Self::MemoryNotFound => "memory_not_found",
             Self::MemoryNotNow => "memory_not_now",
             Self::MemoryChanged => "memory_changed",
+            Self::ProfileEdited => "profile_edited",
             Self::RevisionNotFound => "revision_not_found",
             Self::ProfileShape => "profile_shape",
             Self::ProfilePinned => "profile_pinned",
@@ -619,10 +612,6 @@ impl WriteRefusal {
             Self::ProfileSensitive => "profile_sensitive",
             Self::ProfileNamed => "profile_named",
             Self::ProfileMilestone => "profile_milestone",
-            Self::PortraitUnknownCite => "portrait_unknown_cite",
-            Self::PortraitThinLine => "portrait_thin_line",
-            Self::PortraitShape => "portrait_shape",
-            Self::PortraitSensitive => "portrait_sensitive",
             Self::MigrateBlocked => "migrate_blocked",
             Self::ExportTargetExists => "export_target_exists",
             Self::SessionForgotten => "session_forgotten",

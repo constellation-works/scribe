@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.7.2"
+version = "0.8.1"
 edition = "2024"
 # 1.89 stabilized `File::try_lock`, which cw-fs's advisory lock uses; the kit
 # states the same floor.
@@ -28,7 +28,7 @@ repository = "https://github.com/constellation-works/scribe"
 cw-base = "=0.1.0"
 cw-fs = "=0.1.0"
 cw-sqlite = "=0.1.1"
-cw-cli = "=0.1.0"
+cw-cli = "=0.1.1"
 cw-app = "=0.1.0"
 cw-supervise = "=0.1.0"
 scribe-store = { path = "crates/scribe-store" }

@@ -9,8 +9,8 @@ use super::rule::check_agent_author;
 use super::rule::check_description;
 use super::rule::tag::MergeStore;
 use crate::record::patch;
-use crate::repository::{Access, Tags};
 use crate::store::refusal;
+use crate::store::repository::{Access, Tags};
 use crate::{
     Author, AuthorKind, AuthorName, Redactor, Result, Store, StoreTag, TagName, TagPatch, TagTable,
     WriteRefusal,

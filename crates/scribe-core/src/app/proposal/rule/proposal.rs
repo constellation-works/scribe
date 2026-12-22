@@ -6,13 +6,13 @@
 use time::OffsetDateTime;
 
 use crate::ContentFrom;
+use crate::TagTable;
 use crate::entry::{Entry, EntryId, Instruction, NewEntry, Speaker};
-use crate::proposal::{
+use crate::{Author, AuthorKind, DateRange, Topics};
+use crate::{
     CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, Proposal, ProposalId, ProposalKind,
     ProposalState,
 };
-use crate::record::{Author, AuthorKind, DateRange, Topics};
-use crate::tag::TagTable;
 
 /// The entry an approved candidate becomes (`Proposal::candidate_entry`).
 pub trait CandidateEntry {
@@ -72,7 +72,7 @@ impl CandidateEntry for Proposal {
             // the candidate named none) and the turn's date as as-of.
             entry.author = Author::assistant();
             entry.evidence.clone_from(&candidate.evidence);
-            if entry.evidence.is_none() && candidate.tag.as_str() == crate::tag::FINDING_TAG {
+            if entry.evidence.is_none() && candidate.tag.as_str() == crate::FINDING_TAG {
                 entry.evidence = Some(format!("session:{}", candidate.cite.session));
             }
             if entry.evidence.is_some() {
@@ -100,8 +100,6 @@ impl CandidateEntry for Proposal {
 /// Direct proposal change requested by an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProposalChange {
-    /// Replace the reason of an open agent proposal.
-    Update,
     /// Apply the proposal to an agent entry.
     Approve,
     /// Reject a proposal about an agent entry.

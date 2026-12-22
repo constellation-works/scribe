@@ -436,6 +436,7 @@ fn the_intake_reads_by_tag_and_cursor_with_the_window_only_on_request() {
 #[test]
 fn entry_show_with_the_window_prints_its_turns_in_every_mode_or_says_it_has_none() {
     let fx = Fixture::new();
+    fx.config(support::IDEA_CATCHER);
     seed_entry(
         &fx,
         "standard-1",
@@ -468,12 +469,33 @@ fn entry_show_with_the_window_prints_its_turns_in_every_mode_or_says_it_has_none
     assert!(!shown(&["standard-1"]).contains("window\t"));
 
     // An entry with no window says so, in piped and table output alike.
-    let none = "window\tnone (only a typed #scribe line under an action tag keeps one)";
+    // No new entry keeps one: the agent records action markers with
+    // `entry add`, which stores none.
+    let none = "window\tnone (no new entry keeps a transcript window)";
     assert!(
         shown(&["preferences-1", "--window"])
             .lines()
             .any(|line| line == none),
         "piped output names the missing window"
+    );
+    // An entry recorded through `entry add` — the agent-handoff path —
+    // keeps no window either, so it reports the same absence text.
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "idea",
+            "--author",
+            "opus",
+            "Profile the sync.",
+        ],
+        Success,
+    );
+    assert!(
+        shown(&["idea-1", "--window"])
+            .lines()
+            .any(|line| line == none),
+        "an added entry reports no window"
     );
     assert!(!shown(&["preferences-1"]).contains("window\t"));
     let table = shown(&["standard-1", "--window", "--format", "table"]);
@@ -487,7 +509,7 @@ fn entry_show_with_the_window_prints_its_turns_in_every_mode_or_says_it_has_none
     assert!(
         table
             .lines()
-            .any(|line| line.starts_with("window") && line.contains("none (only")),
+            .any(|line| line.starts_with("window") && line.contains("none (no new entry"),),
         "{table}"
     );
 

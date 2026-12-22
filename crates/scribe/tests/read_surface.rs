@@ -135,6 +135,165 @@ fn brief_reads_only_and_calls_no_model() {
 }
 
 #[test]
+fn startup_preferences_survive_a_brief_memory_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    fx.check(Cli(&["entry", "list"]), Success);
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET project = 'chosen' WHERE id = 'preferences-1';
+        CREATE TEMP TABLE preference_copy AS SELECT * FROM entries WHERE id = 'preferences-1';
+        UPDATE preference_copy SET id = 'preferences-2', n = 2, project = 'global';
+        INSERT INTO entries SELECT * FROM preference_copy;",
+    );
+    let cwd = fx.elsewhere("work/repo");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    std::fs::write(
+        cwd.join(".git/config"),
+        concat!(
+            "[remote \"z-last\"]\n url = https://example.com/chosen.git\n",
+            "[remote \"a-first\"]\n url = https://example.com/wrong.git\n",
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = fx.cmd(args);
+        cmd.current_dir(&cwd);
+        fx.check(support::command::Input::Prepared(&mut cmd), Capture)
+    };
+    let healthy = run(&["brief", "--json"]);
+    assert!(healthy.status.success(), "{}", text(&healthy.stderr));
+    assert_eq!(json(&healthy.stdout)["project"], "chosen");
+    let memory = fx.root().join("memory");
+    fx.create_private_dir_all(&memory);
+    let profile = memory.join("profile.md");
+    std::fs::write(&profile, "profile").unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let failed = run(&["brief", "--json"]);
+    assert!(!failed.status.success());
+    assert!(text(&failed.stderr).contains("store_permissions"));
+    for (scope, expected) in [
+        ("--current-project", "preferences-1"),
+        ("--project=global", "preferences-2"),
+    ] {
+        let out = run(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--status",
+            "active",
+            scope,
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert_eq!(ids(&json(&out.stdout), "entries", "id"), [expected]);
+    }
+    let conflict = run(&[
+        "entry",
+        "list",
+        "--current-project",
+        "--project=global",
+        "--json",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
+fn startup_brief_excludes_the_caller_before_selecting_five_sessions() {
+    let fx = Fixture::seeded();
+    let caller = "caller-session";
+    let older = [
+        "previous-1",
+        "previous-2",
+        "previous-3",
+        "previous-4",
+        "previous-5",
+    ];
+    for id in older.iter().chain([&caller]) {
+        copy_session(&fx, id);
+    }
+    for (index, id) in older.iter().chain([&caller]).enumerate() {
+        let date = format!("2026-12-{:02}T00:00:00Z", index + 1);
+        support::sql(
+            &fx.root(),
+            &format!(
+                "UPDATE sessions SET project = 'scribe', updated = '{date}'
+             WHERE provider_session = '{id}';
+             UPDATE segments SET \"to\" = '{date}' WHERE session =
+                 (SELECT id FROM sessions WHERE provider_session = '{id}');"
+            ),
+        );
+    }
+    let args = [
+        "--provider",
+        "codex",
+        "brief",
+        "--project",
+        "scribe",
+        "--json",
+    ];
+    let brief = json(
+        &fx.check(with_env(&args, "CODEX_THREAD_ID", caller), Success)
+            .stdout,
+    );
+    assert_eq!(
+        ids(&brief, "sessions", "id"),
+        older
+            .iter()
+            .rev()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+    );
+    // A Codex process can inherit a Claude Code caller ID. Explicitly select
+    // the running host so that the inherited ID does not hide prior work.
+    let mut mixed = fx.cmd(&args);
+    mixed
+        .env("CODEX_THREAD_ID", caller)
+        .env("CLAUDE_CODE_SESSION_ID", "previous-5");
+    let mixed_brief = json(&fx.check(&mut mixed, Success).stdout);
+    assert_eq!(
+        ids(&mixed_brief, "sessions", "id"),
+        ids(&brief, "sessions", "id")
+    );
+
+    let mut inferred = fx.cmd(&["brief", "--project", "scribe", "--json"]);
+    inferred
+        .env("CODEX_THREAD_ID", caller)
+        .env("CLAUDE_CODE_SESSION_ID", "previous-5");
+    let inferred_brief = json(&fx.check(&mut inferred, Success).stdout);
+    let inferred_ids = ids(&inferred_brief, "sessions", "id");
+    assert!(inferred_ids.contains(&caller.to_string()));
+    assert!(!inferred_ids.contains(&"previous-5".to_string()));
+    let first = brief["sessions"][0]["id"].as_str().unwrap();
+    let previous = json(
+        &fx.check(
+            with_env(
+                &["--provider", "codex", "session", "show", first, "--json"],
+                "CODEX_THREAD_ID",
+                caller,
+            ),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(previous["id"], "previous-5");
+    let own = json(
+        &fx.check(
+            with_env(
+                &["--provider", "codex", "session", "show", caller, "--json"],
+                "CODEX_THREAD_ID",
+                caller,
+            ),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(own["id"], caller);
+}
+
+#[test]
 fn brief_sessions_out_of_range_is_a_usage_error() {
     let fx = Fixture::new();
     let error = usage_error(&fx, &["brief", "--sessions", "21"]);
@@ -187,6 +346,53 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
     assert_eq!(found["total"], hits.len());
     assert_eq!(found["truncated"], false);
     assert!(found["warnings"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn search_collapses_sessions_before_the_limit_and_reports_segment_count() {
+    let fx = Fixture::seeded();
+    support::sql(
+        &fx.root(),
+        &format!(
+            r#"
+        UPDATE sessions SET title = 'quartz', summary = 'quartz', goals = '', next = ''
+          WHERE provider_session = '{SESSION}';
+        UPDATE segments SET heading = 'quartz', text = 'quartz quartz quartz'
+          WHERE session = (SELECT id FROM sessions WHERE provider_session = '{SESSION}');
+    "#
+        ),
+    );
+    let found = ok_json(
+        &fx,
+        &["search", "quartz", "--kind", "session", "--limit", "1"],
+    );
+    assert_eq!(found["total"], 1, "{found}");
+    let hit = &found["hits"][0];
+    assert!(
+        hit["other_matching_segments"].as_u64().unwrap() >= 1,
+        "{found}"
+    );
+    let out = fx.check(&["search", "quartz", "--kind", "session"], Success);
+    assert!(text(&out.stdout).contains("matching segments"));
+}
+
+#[test]
+fn search_reports_query_coverage_and_weak_matches() {
+    let fx = Fixture::seeded();
+    for (terms, weak, coverage) in [
+        ("merge kubernetes migration threshold", true, 0.25),
+        ("merge agent kubernetes migration", false, 0.5),
+        ("merge merge agent", false, 1.0),
+    ] {
+        let out = fx.check(&["search", terms, "--json"], Success);
+        let found = json(&out.stdout);
+        assert_eq!(found["weak_match"], weak, "{terms}");
+        assert_eq!(found["hits"][0]["term_coverage"], coverage, "{terms}");
+        assert_eq!(text(&out.stderr).contains("weak match:"), weak, "{terms}");
+    }
+    let out = fx.check(&["search", "unfindableword", "--json"], Success);
+    assert_eq!(json(&out.stdout)["weak_match"], true);
+    assert!(text(&out.stderr).contains("weak match:"));
 }
 
 #[test]
@@ -429,6 +635,24 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
     let agent = list(&["entry", "list", "--author-kind", "agent"]);
     assert_eq!(agent.len(), 1);
     assert_eq!(list(&["entry", "list", "--author", "opus"]), agent);
+    // An agent note is no user preference: --user-backed keeps the user's
+    // own preferences and leaves the note out.
+    let preferences = list(&["entry", "list", "--tag", "preferences"]);
+    let backed = list(&["entry", "list", "--tag", "preferences", "--user-backed"]);
+    assert!(preferences.contains(&agent[0]), "{preferences:?}");
+    assert!(!backed.contains(&agent[0]), "{backed:?}");
+    assert_eq!(
+        backed,
+        list(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--author-kind",
+            "user"
+        ])
+    );
+    assert!(!backed.is_empty());
     let empty = fx.check(
         &[
             "entry",

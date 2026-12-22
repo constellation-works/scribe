@@ -4,11 +4,13 @@ use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
+#[cfg(any(test, feature = "test-support"))]
+use super::PORTRAIT_FILE;
 use super::file::sha256;
 use super::row::{self, Journal, Writer};
 use super::{
     FileOp, HistoryRow, LEGACY_NOW_REASON, MILESTONES_DIR, Memory, MemoryCommit, MemoryFiles,
-    MemoryStep, MemoryWritten, NOW_DIR, PORTRAIT_FILE, PROFILE_FILE, Revision,
+    MemoryStep, MemoryWritten, NOW_DIR, PROFILE_FILE, Revision,
 };
 use crate::codec;
 use crate::driver::sqlite::{Conn, scope};
@@ -23,13 +25,16 @@ thread_local! {
 }
 
 impl Memory<'_, ReadWrite> {
-    /// Replace `memory/portrait.md` with `text` in the write under way
-    /// (docs/design/portrait/2_design.md §4). The file is written whole, at
-    /// once after commit, using the memory journal for recovery.
+    /// Replace `memory/portrait.md` with `text` in the write under way.
+    /// The file is written whole, at once after commit, using the memory
+    /// journal for recovery. The product no longer calls this; it remains
+    /// so a pre-trim journal still recovers and closed journals still drop
+    /// the file's text.
     ///
     /// # Errors
     ///
     /// The store's write errors.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn replace_portrait(&self, text: &str) -> Result<()> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
         let commit = MemoryCommit {
@@ -98,7 +103,10 @@ impl Memory<'_, ReadWrite> {
         Ok(journal.is_some())
     }
 
-    /// Remove session occurrences and retire items without any other source.
+    /// Remove every item `session` is a source of, and its raised and closed
+    /// marks from the rest. An item keeps only its last writer's title, text
+    /// and quote, and no field says which source that was, so an item the
+    /// session shared with others goes too: none of its words can stay.
     /// The existing journal keeps the file changes in step with the audit.
     pub(crate) fn erase_session(&self, session: &SessionId, now: OffsetDateTime) -> Result<bool> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
@@ -124,22 +132,16 @@ impl Memory<'_, ReadWrite> {
                     item.closed = None;
                 }
                 let path = dir.join(NOW_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if had_source && item.sources.is_empty() {
+                commit.ops.push(if had_source {
                     remove_op(NOW_DIR, &item.stem)
                 } else {
                     now_op(&path, item)?
                 });
             }
         }
-        for item in &mut files.milestones {
+        for item in &files.milestones {
             if item.sources.contains(session) {
-                item.sources.retain(|id| id != session);
-                let path = dir.join(MILESTONES_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if item.sources.is_empty() {
-                    remove_op(MILESTONES_DIR, &item.stem)
-                } else {
-                    milestone_op(&path, item)?
-                });
+                commit.ops.push(remove_op(MILESTONES_DIR, &item.stem));
             }
         }
         let changed = writer.forget_session(session)?;

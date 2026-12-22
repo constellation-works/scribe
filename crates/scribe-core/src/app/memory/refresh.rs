@@ -2,8 +2,9 @@
 //! deterministic preparation and verified, journaled commit for the
 //! `scribe-memory-refresh` Orbit job and interactive agents.
 
-use scribe_tools::memory_refresh::PassedItem;
 use scribe_tools::memory_refresh::{PROFILE_CHARS, bounded};
+use scribe_tools::memory_refresh::{PassedItem, ProfileSession};
+use scribe_tools::session_distill::MemoryContext;
 use scribe_tools::window::PROMPT_MESSAGE_CHARS;
 use time::Date;
 
@@ -11,9 +12,8 @@ use super::Error;
 use super::verb::MemoryVerbs;
 use crate::WriteRefusal;
 use crate::app::tag::ConfigReads;
-use crate::memory::Stem;
-use crate::models::MemoryContext;
 use crate::runtime::{Ctx, PortError};
+use crate::store::Stem;
 
 pub use super::verb::{
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
@@ -42,19 +42,29 @@ pub enum ApplyRefreshOutcome {
 /// (2_design.md §19.3.5). Replays any open `memory_journal` first and returns
 /// `{nothing_new: true}` when there is nothing to refresh.
 ///
+/// Every free-text input passes the store's redactor before it is bounded,
+/// so a configured secret value or credential shape never reaches the model
+/// or the run record, even where a bound cuts through it (STD-05 R13, R14).
+/// The project label and the user noun are masked too; identifiers, stems
+/// and dates are not free text and are left alone. The
+/// redactor fails closed: an unset `[redact] env` name refuses the prepare
+/// before it reads anything.
+///
 /// # Errors
 ///
-/// [`Error`]: the config or the store.
+/// [`Error`]: the config, the redactor, or the store.
 pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<E>> {
-    let inputs = ctx.store.profile_inputs(ctx.clock.now())?;
+    let config = ctx.store.read().tags().config()?;
+    let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
+    let inputs = ctx.store.profile_inputs(ctx.clock.now(), &redactor)?;
     if inputs.nothing_new() {
         return Ok(PreparedRefresh::nothing_new());
     }
-    let config = ctx.store.read().tags().config()?;
+    let mask = |text: &str| redactor.mask(text);
     let item_ctx = |stem: &Stem, date: Date, title: &str| MemoryContext {
         stem: stem.to_string(),
-        date: crate::record::nullable_date::format(date),
-        title: title.to_owned(),
+        date: scribe_store::record::nullable_date::format(date),
+        title: mask(title),
     };
     let session_ids = inputs
         .sessions
@@ -67,15 +77,27 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         session: session.to_string(),
     });
     let prepared_inputs = PreparedProfileInputs {
-        // Bound the profile and hints sent to the activity (STD-08 R1).
-        profile: bounded(&inputs.profile, PROFILE_CHARS),
+        // Mask, then bound the profile and hints sent to the activity
+        // (STD-08 R1), so no cut splits a value the redactor would mask.
+        profile: bounded(&mask(&inputs.profile), PROFILE_CHARS),
+        // The store diffed the masked documents.
         corrections: inputs.corrections,
         hints: inputs
             .hints
             .iter()
-            .map(|hint| bounded(hint, PROMPT_MESSAGE_CHARS))
+            .map(|hint| bounded(&mask(hint), PROMPT_MESSAGE_CHARS))
             .collect(),
-        sessions: inputs.sessions,
+        // The store masked each summary, verbatim turn set and preference
+        // before cutting it.
+        sessions: inputs
+            .sessions
+            .into_iter()
+            .map(|session| ProfileSession {
+                title: mask(&session.title),
+                project: mask(&session.project),
+                ..session
+            })
+            .collect(),
         now: inputs
             .now
             .iter()
@@ -86,8 +108,8 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
             .iter()
             .map(|item| PassedItem {
                 stem: item.stem.to_string(),
-                date: crate::record::nullable_date::format(item.date),
-                title: item.title.clone(),
+                date: scribe_store::record::nullable_date::format(item.date),
+                title: mask(&item.title),
                 outcome: item.closed.as_ref().map(|closed| closed.outcome),
             })
             .collect(),
@@ -97,11 +119,11 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
             .map(|milestone| item_ctx(&milestone.stem, milestone.date, &milestone.title))
             .collect(),
         preferences: inputs.preferences,
-        user_noun: config.user.noun().to_owned(),
+        user_noun: mask(config.user.noun()),
         instructions: config
             .instructions
-            .get(crate::voice::ModelUse::Profile)
-            .map(|text| config.user.fill(text)),
+            .get(crate::config::voice::ModelUse::Profile)
+            .map(|text| mask(&config.user.fill(text))),
     };
     Ok(PreparedRefresh {
         nothing_new: false,
@@ -154,7 +176,7 @@ pub fn apply<E: PortError>(
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
     let now = ctx.clock.now();
-    let guard = crate::memory::Guard::new(
+    let guard = super::rule::Guard::new(
         ctx.locale.user_names(&config, None),
         ctx.locale.local_offset(now),
     );
@@ -184,21 +206,26 @@ pub fn apply<E: PortError>(
 /// [`Error::NeedsOrbit`] when sessions, hand edits or passed `now` items need
 /// a model rebuild, or a store error.
 pub fn refresh_deterministic<E: PortError>(ctx: &Ctx<'_, E>) -> Result<(), Error<E>> {
-    let prepared = prepare(ctx)?;
-    check_deterministic(prepared)
+    check_deterministic(&due(ctx)?)
 }
 
-pub(super) fn check_deterministic<E>(prepared: PreparedRefresh) -> Result<(), Error<E>> {
-    if prepared.nothing_new {
+/// What a deterministic refresh found to rebuild. It replays any open
+/// `memory_journal` first, as [`prepare`] does, but only counts the inputs
+/// and sends nothing, so it needs no configured `[redact] env` value.
+pub(super) fn due<E: PortError>(ctx: &Ctx<'_, E>) -> Result<ProfileInputs, Error<E>> {
+    Ok(ctx
+        .store
+        .profile_inputs(ctx.clock.now(), &crate::Redactor::default())?)
+}
+
+pub(super) fn check_deterministic<E>(inputs: &ProfileInputs) -> Result<(), Error<E>> {
+    if inputs.nothing_new() {
         return Ok(());
     }
     Err(Error::NeedsOrbit {
-        sessions: prepared.session_ids.len(),
-        corrections: prepared
-            .inputs
-            .as_ref()
-            .is_some_and(|inputs| inputs.corrections.is_some()),
-        passed: prepared.passed_stems.len(),
+        sessions: inputs.sessions.len(),
+        corrections: inputs.corrections.is_some(),
+        passed: inputs.passed.len(),
     })
 }
 
@@ -209,14 +236,14 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
     let correction = match kind {
         WriteRefusal::ProfileShape => format!(
             "Your previous answer was refused (profile_shape): the whole profile must have exactly the seven '## ' headings in order ({}) with nothing before the first heading.",
-            crate::models::HEADINGS.join(", ")
+            scribe_tools::memory_refresh::HEADINGS.join(", ")
         ),
         WriteRefusal::ProfilePinned => String::from(
             "Your previous answer was refused (profile_pinned): copy the Pinned section byte for byte from the input profile without adding, removing or editing any line.",
         ),
         WriteRefusal::ProfileTooLong => format!(
             "Your previous answer was refused (profile_too_long): shorten the profile to at most {} characters in all while keeping all seven headings and Pinned intact.",
-            crate::models::PROFILE_CHARS
+            scribe_tools::memory_refresh::PROFILE_CHARS
         ),
         WriteRefusal::ProfileUnknownLink => String::from(
             "Your previous answer was refused (profile_unknown_link): remove or fix any <tag>-<n> reference that is not an existing entry id in the supplied preferences list.",
@@ -229,8 +256,8 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         ),
         WriteRefusal::ProfileMilestone => format!(
             "Your previous answer was refused (profile_milestone): every milestone must have a valid YYYY-MM-DD date within bounds, a non-empty title (<= {} chars), non-empty text (<= {} chars), and any non-null `now` must match a stem in passed_now.",
-            crate::memory::TITLE_CHARS,
-            crate::memory::TEXT_CHARS,
+            crate::store::TITLE_CHARS,
+            crate::store::TEXT_CHARS,
         ),
         WriteRefusal::GroupNotFound
         | WriteRefusal::GroupMembership
@@ -265,6 +292,7 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         | WriteRefusal::MemoryNotFound
         | WriteRefusal::MemoryNotNow
         | WriteRefusal::MemoryChanged
+        | WriteRefusal::ProfileEdited
         | WriteRefusal::RevisionNotFound
         | WriteRefusal::MigrateBlocked
         | WriteRefusal::ExportTargetExists
@@ -293,11 +321,7 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         | WriteRefusal::NotOpenItem
         | WriteRefusal::ItemSettled
         | WriteRefusal::NotAnswered
-        | WriteRefusal::InvalidDecision
-        | WriteRefusal::PortraitUnknownCite
-        | WriteRefusal::PortraitThinLine
-        | WriteRefusal::PortraitShape
-        | WriteRefusal::PortraitSensitive => return None,
+        | WriteRefusal::InvalidDecision => return None,
     };
     Some((kind.code(), correction))
 }

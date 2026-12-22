@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-19
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -26,7 +26,7 @@ Use these commands to read, add, update, close, retire, or forget entries (the n
 List and show stored entries by tag, topic, date, related reference, or transcript window:
 
 ```sh
-scribe entry list --tag preferences --status active
+scribe entry list --tag preferences --status active --user-backed
 scribe entry list --topic ci --limit 10
 scribe entry list --since 2026-10-01 --until 2026-10-31 --author-kind user
 scribe entry list --related task:<id> --related pr:<owner>/<repo>#<n>
@@ -35,7 +35,9 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
-`entry show <id> --window` prints the entry's transcript turns in every output mode, piped or table, one `window` line per turn. An entry with no window (only a typed `#scribe` line under an action tag keeps one) prints `window  none (…)` in its place, so the flag never looks ignored.
+`--user-backed` keeps only entries you typed or approved, or that carry your words as a quote scribe verified: it leaves out agent notes, the entries an agent wrote under its own name with no quote, and the entries scribe's session pass wrote itself without your approval. Agents read preferences with it, so an agent note filed under `preferences` is never followed as your preference; the memory refresh reads preferences the same way, so such a note never shapes your profile or brief.
+
+`entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field; when the label leaves at least eight columns for the value, later turns continue on indented lines, while narrower terminals put the label on its own line and wrap values from the left edge. An entry with no window (no new entry keeps one: a typed `#scribe` line under an action tag is handed to the agent at Stop and recorded with `entry add`, which stores none; only already-stored entries still show one) shows `none (no new entry keeps a transcript window)` for the `window` field, on a separate value line at narrow table widths, so the flag never looks ignored.
 
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
 
@@ -78,20 +80,19 @@ scribe tag add notes --author opus --description 'Agent notes'
 scribe tag update notes --author opus --add-alias note
 ```
 
-List, open, update, and settle proposals:
+List, open, and settle proposals:
 
 ```sh
 scribe proposal list --state open --author-kind scribe
 scribe proposal list --entry <id> --since 2026-11-01
 scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus
-scribe proposal update <id> --author opus --reason 'New evidence'
 scribe proposal settle <id> --approve --author opus
 scribe proposal settle <id> --reject --author opus --session <id> --instruction '<their words>'
 ```
 
 ## Inspect and run sessions
 
-Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog or rebuild records, and toggle active state.
+Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog past sessions, and toggle active state.
 
 List and show cataloged sessions:
 
@@ -104,14 +105,12 @@ scribe session show <id> --json
 
 `scribe session list` shows the newest session first, by when it was last updated (ties broken by id), in the table, piped output, and `--json`. Passing `--limit N` keeps the `N` most recently updated sessions.
 
-Run a [session pass](sessions.md), rebuild a session, or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
+Run a [session pass](sessions.md) or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
 
 ```sh
 scribe session pass --json
 scribe session pass --session <id> --json
 orbit run job scribe-session-pass --input 'sessions=["<id>"]'
-scribe session rebuild <id> --author <name> --confirm
-orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
@@ -125,7 +124,7 @@ scribe session activate <id> --author opus --pin
 
 ## Read the brief, memory, search, and transcripts
 
-Use these commands to print the session-start brief, manage long-term memory, search stored records, scan for stale items, and inspect raw host transcripts.
+Use these commands to print the session-start brief, manage long-term memory, search stored records, and inspect raw host transcripts.
 
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 
@@ -136,13 +135,25 @@ scribe memory refresh
 scribe memory prepare --json
 ```
 
-Search records by keyword and run the consistency scan:
+Search records by keyword:
 
 ```sh
 scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
-scribe consistency scan --json
 ```
+
+List stored messages, then show one by its ID:
+
+```sh
+scribe message list --newest
+scribe message list --newest --page 2
+scribe message list --project scribe
+scribe message show <message-id> --around 2
+```
+
+A page holds `--limit` messages (20 by default). New messages can shift a page, so start again from page 1 to see the latest.
+
+If several sessions hold the ID, `message show` prints a command for each; `--session <session-id>` picks one.
 
 `scribe search` finds records by their words with no model call. The Orbit plugin runs the background routines ([install](../../plugin/.orbit-plugin/README.md)).
 
@@ -206,7 +217,7 @@ Each command handles an unmatched id as follows:
 
 | Command | Behavior for an unmatched id |
 | --- | --- |
-| `session show`, `session activate`, `session deactivate`, `session rebuild`, `#scribe forget` | Refused with `session_not_found`; nothing changes. |
+| `session show`, `session activate`, `session deactivate`, `#scribe forget` | Refused with `session_not_found`; nothing changes. |
 | `session pass --session <id>` | Refused as not switched on (`session_not_on`). |
 | `/scribe link <id>`, `/scribe on --from <id>` | Keeps the id during resolution, then refuses with `link_unknown_session` unless a session record or switch knows it. |
 | `/scribe group add <slug> <id>...` | Keeps unmatched member ids as typed; members need not have been cataloged. |

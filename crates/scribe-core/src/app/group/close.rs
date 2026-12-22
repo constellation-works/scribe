@@ -1,10 +1,10 @@
 //! `scribe group close` (ORB-27707 step 3c): summarize and close a group from
 //! its opener, a seat holder or a typed quote.
 
+use super::rule::{GroupCloser, GroupConsent};
 use super::verb::close as flow;
 use super::{Error as GroupError, checked_transcript};
 use crate::app::tag::ConfigReads;
-use crate::group::{GroupCloser, GroupConsent};
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId, WriteRefusal};
 

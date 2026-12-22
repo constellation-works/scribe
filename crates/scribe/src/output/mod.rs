@@ -9,8 +9,7 @@
 //! module reads none of it (STD-02 R3, R7).
 
 mod brief;
-mod common;
-mod consistency;
+pub(crate) mod common;
 mod context;
 mod entry;
 mod export;
@@ -19,7 +18,7 @@ mod hook;
 mod init;
 mod mark;
 mod memory;
-mod message;
+pub(crate) mod message;
 mod plugin;
 mod proposal;
 mod search;
@@ -39,20 +38,15 @@ use session::ActiveColumn;
 
 pub(crate) use brief::BriefPayload;
 pub(crate) use common::console::{
-    Console, Sink, finish, finish_parse_error, help_width, init_logging,
+    Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
 };
 pub(crate) use common::record::WarningPayload;
-pub(crate) use consistency::{
-    CoveredPayload, DeactivatedPayload, DeactivationFailure, MemoryScanPayload, ReappliedPayload,
-    ScanReport,
-};
 pub(crate) use entry::EntryPayload;
 pub(crate) use export::ExportPayload;
-pub(crate) use group::{GroupBackfill, GroupBackfillMember};
 pub(crate) use hook::HookReply;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
-    RevisionPayload, portrait_applied, portrait_prepared,
+    RevisionPayload,
 };
 pub(crate) use plugin::{PluginError, PluginReply};
 pub(crate) use proposal::ProposalPayload;
@@ -85,7 +79,14 @@ pub(crate) enum Records {
     Proposals(Vec<ProposalPayload>),
     Tags(Vec<TagPayload>),
     /// `scribe search`, best first.
-    Hits(Vec<HitPayload>),
+    Hits {
+        /// The hits.
+        items: Vec<HitPayload>,
+        /// `scribe` as the caller must run it to read the same store.
+        program: String,
+        /// Message ids that name one turn only beside their session.
+        holders: scribe_core::app::message::Holders,
+    },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
     /// `mark list`: `#scribe` markers as `marks.json` stores them.
@@ -101,7 +102,7 @@ impl Records {
             Self::SessionTree { rows, .. } => rows.len(),
             Self::Proposals(proposal_payload_list) => proposal_payload_list.len(),
             Self::Tags(tag_payload_list) => tag_payload_list.len(),
-            Self::Hits(hit_payload_list) => hit_payload_list.len(),
+            Self::Hits { items, .. } => items.len(),
             Self::Transcripts(payloads) => payloads.len(),
             Self::Marks(records) => records.len(),
         }
@@ -145,7 +146,14 @@ pub(crate) enum Record {
 /// What a command produced, before rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
-    Messages(Box<scribe_core::app::message::Outcome>),
+    Messages {
+        /// The turns read.
+        page: Box<scribe_core::app::message::Outcome>,
+        /// The commands a listing names; `None` for `message show`.
+        listing: Option<message::Listing>,
+        /// Lines for stderr.
+        notices: Vec<String>,
+    },
     Context(Box<scribe_core::app::context::Outcome>),
     /// Provider integration scaffold result.
     Init(scribe_core::app::init::InitReport),
@@ -188,18 +196,14 @@ pub(crate) enum Output {
     },
     /// Bounded evidence for a group close.
     GroupEvidence(serde_json::Value),
-    /// Group backfill counts.
-    GroupBackfill(GroupBackfill),
     /// A hook's reply.
     Hook(HookReply),
     /// An Antigravity hook's reply, in Antigravity's hook protocol.
     AntigravityHook(HookReply),
     /// A session pass's report.
     Pass(PassReport),
-    /// A session pass or portrait prepare or apply result.
+    /// A session pass prepare or apply result.
     PassStep(serde_json::Value),
-    /// A consistency scan's report.
-    Scan(Box<ScanReport>),
     /// A plugin tool call's envelope.
     Plugin(PluginReply),
 }
@@ -228,16 +232,14 @@ impl RenderOutput for Output {
                 SinkStyle::MachineCompactJson
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
-            Self::GroupBackfill(_) => SinkStyle::Compact,
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
-            | Self::Pass(_)
-            | Self::Scan(_) => SinkStyle::Pretty,
+            | Self::Pass(_) => SinkStyle::Pretty,
         }
     }
 
@@ -248,7 +250,16 @@ impl RenderOutput for Output {
         now: OffsetDateTime,
     ) -> cw_cli::Result<()> {
         match self {
-            Self::Messages(page) => message::emit(sink, now, page),
+            Self::Messages {
+                page,
+                listing,
+                notices,
+            } => {
+                for text in notices {
+                    notice(sink, text);
+                }
+                message::emit(sink, shorts, now, page, listing.as_ref())
+            }
             Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),
             Self::Update(report) => update::emit(sink, report),
@@ -280,12 +291,10 @@ impl RenderOutput for Output {
                 show(sink, shorts, now, record)
             }
             Self::GroupEvidence(value) => group::emit_evidence(sink, value),
-            Self::GroupBackfill(report) => group::emit_backfill(sink, shorts, report),
             Self::Hook(reply) => hook::emit(sink, reply),
             Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
             Self::PassStep(value) => session::emit_pass_step(sink, value),
-            Self::Scan(report) => consistency::emit_scan(sink, shorts, report),
             Self::Plugin(reply) => plugin::emit(sink, reply),
         }
     }
@@ -293,7 +302,7 @@ impl RenderOutput for Output {
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
@@ -302,10 +311,8 @@ impl RenderOutput for Output {
             | Self::Written { .. }
             | Self::PassStep(_)
             | Self::GroupEvidence(_)
-            | Self::GroupBackfill(_)
             | Self::Hook(_)
             | Self::AntigravityHook(_)
-            | Self::Scan(_)
             | Self::Plugin(_) => Ok(()),
         }
     }
@@ -349,8 +356,20 @@ fn list<O: Write, E: Write>(
         ),
         Records::Proposals(items) => proposal::list(sink, shorts, now, items, total, warnings),
         Records::Tags(items) => tag::list(sink, items, total, warnings),
-        Records::Hits(items) => {
-            search::list(sink, shorts, now, items, total, warnings, message_matches)
+        Records::Hits {
+            items,
+            program,
+            holders,
+        } => {
+            let page = search::Page {
+                items,
+                total,
+                warnings,
+                message_matches,
+                program,
+                holders,
+            };
+            search::list(sink, shorts, now, &page)
         }
         Records::Transcripts(items) => transcript::list(sink, shorts, now, items, total, warnings),
         Records::Marks(items) => mark::list(sink, shorts, now, items, total, warnings),

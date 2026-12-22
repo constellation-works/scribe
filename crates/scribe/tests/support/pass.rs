@@ -212,6 +212,50 @@ fn add_pass(passes: &mut std::collections::BTreeMap<String, Value>, mut pass: Va
     passes.insert(session, pass);
 }
 
+/// Summarise `session`, rewrite its last message's record from `kept` to
+/// `dropped`, a form no parser keeps, add the record `next`, and summarise
+/// again. Returns the message ids the second window sent.
+pub fn window_after_a_dropped_mark(
+    fixture: &Fixture,
+    session: &str,
+    path: &std::path::Path,
+    (kept, dropped): (&str, &str),
+    next: &Value,
+) -> Vec<Value> {
+    let mut windows = Vec::new();
+    let mut pass = || {
+        let written = run(
+            |step, input| cli_step(fixture, &[], step, input),
+            json!({"sessions": [session]}),
+            |request, _| {
+                let sent = request["messages"].as_array().unwrap();
+                windows.push(sent.iter().map(|turn| turn["uuid"].clone()).collect());
+                let mut answer = json!({
+                    "title": "Widgets", "summary": "Chose widgets.", "goals": "Choose",
+                    "open": null, "next": [], "topics": [], "related": [], "terms": [],
+                    "new": [{
+                        "starts_at": "__window_first__", "heading": "Widgets",
+                        "text": "Chose widgets.", "topics": [], "related": [],
+                    }],
+                });
+                fill_window(&mut answer, request, false);
+                Ok(answer)
+            },
+        )
+        .unwrap();
+        assert_eq!(written["passes"][0]["result"], "written", "{written}");
+    };
+    pass();
+    let text = std::fs::read_to_string(path).unwrap();
+    assert_eq!(text.matches(kept).count(), 1, "{text}");
+    let text = format!("{}{next}\n", text.replace(kept, dropped));
+    std::fs::write(path, text).unwrap();
+    super::make_private(path);
+    pass();
+    assert_eq!(windows.len(), 2);
+    windows.remove(1)
+}
+
 pub fn fill_window(answer: &mut Value, request: &Value, force_new: bool) {
     if answer["new"][0]["starts_at"] == "__window_first__" {
         if !force_new && request["previous"]["open"].is_object() {
@@ -268,112 +312,4 @@ pub fn header(answer: &Value) -> Value {
 /// The plugin config of a fixture whose transcripts are Claude Code's.
 pub fn claude_config(fixture: &Fixture) -> Value {
     json!({"root": fixture.root(), "transcripts": fixture.home().join(".claude/projects")})
-}
-
-/// Run the `scribe-session-rebuild` job's steps as the job does: prepare,
-/// apply, at most one targeted retry, finish, until finish is done.
-/// `response` answers each activity (`true` for the header compression).
-///
-/// The result is the run's report (`{passes, remaining}`) as the
-/// in-process rebuild printed it, with exit status 0; when a step fails the
-/// run, the report names the failure with the windows written so far and
-/// the step's error envelope is on stderr, with exit status 1.
-pub fn rebuild(
-    mut step: impl FnMut(&str, Value) -> Result<Value, Output>,
-    input: &Value,
-    mut response: impl FnMut(&Value, bool) -> Result<Value, ActivityFailure>,
-) -> Output {
-    let mut progress = json!([]);
-    let mut windows = 0;
-    let failed = |reply: Output, windows: u64| -> Output {
-        let error = serde_json::from_slice::<Value>(&reply.stdout)
-            .map(|reply| reply["error"].clone())
-            .unwrap_or(Value::Null);
-        let report = json!({"passes": [{
-            "session": input["session"], "result": "failed", "error_code": error["code"],
-            "error": error["message"], "windows": windows,
-        }], "remaining": 0});
-        Output {
-            status: std::os::unix::process::ExitStatusExt::from_raw(1 << 8),
-            stdout: serde_json::to_vec(&report).unwrap(),
-            stderr: serde_json::to_vec(&error).unwrap(),
-        }
-    };
-    for _ in 0..100 {
-        let mut prepare_input = input.clone();
-        prepare_input["progress"] = progress.clone();
-        let prepared = match step("rebuild-prepare", prepare_input) {
-            Ok(prepared) => prepared,
-            Err(reply) => return failed(reply, windows),
-        };
-        let basis = prepared["basis"].clone();
-        let cursor = prepared["cursor"].clone();
-        let mut first = json!({"basis": basis, "cursor": cursor});
-        if prepared["needs_model"] == true {
-            match response(&prepared["window_request"], false) {
-                Ok(answer) => first["answer"] = answer,
-                Err(failure) => {
-                    first["answer"] = json!([null, null]);
-                    first["errors"] = json!([failure.reason, null]);
-                }
-            }
-        }
-        let applied = match step("rebuild-apply", first.clone()) {
-            Ok(applied) => applied,
-            Err(reply) => return failed(reply, windows),
-        };
-        let mut last = first;
-        last["cursor"] = applied["cursor"].clone();
-        last["repair"] = json!(true);
-        last["previous_status"] = applied["status"].clone();
-        last["correction"] = applied["correction"].clone();
-        let header = applied["status"] == "retry_header";
-        if header || applied["status"] == "retry_window" {
-            let request = &applied[if header {
-                "header_request"
-            } else {
-                "window_request"
-            }];
-            let (answer, errors) = if header {
-                ("header", "header_errors")
-            } else {
-                ("retry_answer", "retry_errors")
-            };
-            match response(request, header) {
-                Ok(result) => last[answer] = result,
-                Err(failure) => {
-                    last[answer] = json!([null, null]);
-                    last[errors] = json!([failure.reason, null]);
-                }
-            }
-        }
-        let carried = match step("rebuild-apply", last) {
-            Ok(carried) => carried,
-            Err(reply) => return failed(reply, windows),
-        };
-        windows = carried["cursor"]["windows"].as_u64().unwrap();
-        progress = json!([{"cursor": carried["cursor"]}]);
-        let finished = match step(
-            "rebuild-finish",
-            json!({"basis": basis, "progress": progress}),
-        ) {
-            Ok(finished) => finished,
-            Err(reply) => return failed(reply, windows),
-        };
-        if finished["done"] == true {
-            let warnings: Vec<String> = finished["pass"]["warnings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|warning| warning.as_str().unwrap().to_owned())
-                .collect();
-            return Output {
-                status: std::os::unix::process::ExitStatusExt::from_raw(0),
-                stdout: serde_json::to_vec(&json!({"passes": [finished["pass"]], "remaining": 0}))
-                    .unwrap(),
-                stderr: warnings.join("\n").into_bytes(),
-            };
-        }
-    }
-    panic!("the rebuild did not finish in 100 iterations");
 }

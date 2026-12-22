@@ -83,7 +83,7 @@ pub use contract::memory::{
 pub use contract::message::{
     MessageAround, MessageCoverage, MessageFidelity, MessageListFilter, MessageMatch, MessagePage,
     MessagePageCursor, MessageReadScope, MessageRecord, MessageSearch, NewMessage, OrderCertainty,
-    PassageSpan, StoredTurn,
+    PassageSpan, SnapshotTurn,
 };
 pub use contract::proposal::{
     Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate,

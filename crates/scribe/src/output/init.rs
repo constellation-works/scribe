@@ -15,6 +15,9 @@ pub(crate) fn emit<O: Write, E: Write>(
         for file in &report.files {
             text.push_str(&format!("{}\t{}\n", file.status, file.path.display()));
         }
+        if report.recorded {
+            text.push_str(&format!("recorded\t{}\n", report.target.display()));
+        }
         for step in &report.next {
             text.push_str(step);
             text.push('\n');

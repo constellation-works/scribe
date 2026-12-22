@@ -173,6 +173,22 @@ pub(crate) fn read_pass_scan(context: ReadContext<'_>) -> Result<Option<NonZeroI
     Ok(found)
 }
 
+/// The uncrewed catch-up scan position, absent before schema 30.
+pub(crate) fn read_pass_waiting_scan(context: ReadContext<'_>) -> Result<Option<NonZeroI64>> {
+    let (found, _) = context.read_with(|conn, version, path| {
+        if version < 30 {
+            return Ok(None);
+        }
+        conn.query_row(
+            "SELECT pass_waiting_scan_after FROM meta WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| db_error("read", path, err))
+    })?;
+    Ok(found)
+}
+
 /// Each session's latest failed pass, read-only; empty before schema 25.
 pub(crate) fn read_pass_failures(
     context: ReadContext<'_>,

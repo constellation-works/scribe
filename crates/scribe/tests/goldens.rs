@@ -77,11 +77,18 @@ fn root_and_mark_help_promise_no_retry_or_model_call() {
 #[test]
 fn every_help_page_has_a_golden() {
     // Each subcommand path in the tree is pinned, so a new verb cannot ship
-    // without its help golden.
+    // without its help golden. A step hidden from the lists keeps one too.
     let fx = Fixture::new();
     let root = fx.check(&["--help"], Text);
     let nouns = commands_in(&root);
-    let mut pages = vec![String::from("root")];
+    let hidden = [
+        "memory-apply",
+        "memory-prepare",
+        "session-pass-apply",
+        "session-pass-prepare",
+    ];
+    let mut pages: Vec<String> = hidden.map(String::from).into();
+    pages.push(String::from("root"));
     for noun in &nouns {
         pages.push(noun.clone());
         let help = fx.check(&[noun.as_str(), "--help"], Text);
@@ -91,7 +98,9 @@ fn every_help_page_has_a_golden() {
                 .map(|verb| format!("{noun}-{verb}")),
         );
     }
-    let pinned: Vec<String> = HELP.iter().map(|(name, _)| (*name).to_owned()).collect();
+    pages.sort_unstable();
+    let mut pinned: Vec<String> = HELP.iter().map(|(name, _)| (*name).to_owned()).collect();
+    pinned.sort_unstable();
     assert_eq!(pages, pinned);
 }
 
@@ -174,20 +183,6 @@ fn group_roster_matches_goldens() {
                 &text(&out.stdout),
             ));
         }
-    }
-    support::sql(
-        &fx.root(),
-        "INSERT INTO group_seats VALUES (2,'reviewer','member'); INSERT INTO group_members (position, group_id, seat, session, author, joined) VALUES (2,2,'reviewer','member2','aide','2026-11-22T11:05:00Z');",
-    );
-    for (suffix, mode) in MODES {
-        let out = fx.check(
-            &[&["group", "backfill", "g-2"][..], *mode].concat(),
-            Success,
-        );
-        failures.extend(compare_golden(
-            &format!("output/group-backfill.{suffix}"),
-            &text(&out.stdout),
-        ));
     }
     report(&failures);
 }
@@ -527,8 +522,9 @@ fn environment_table_matches_guide() {
 
 /// `update --check --json` against a fake GitHub whose newest release is
 /// 9.9.9, for a project initialized for Claude Code. The running version,
-/// the executable and the project are machine paths and the build's
-/// version, so they are replaced by placeholders before the comparison.
+/// the executable, the project and the data directory are machine paths and
+/// the build's version, so they are replaced by placeholders before the
+/// comparison.
 #[cfg(unix)]
 #[test]
 fn update_check_matches_golden() {
@@ -559,6 +555,7 @@ fn update_check_matches_golden() {
         .replace(exe.to_str().unwrap(), "<scribe>")
         .replace(exe.parent().unwrap().to_str().unwrap(), "<install-dir>")
         .replace(project.to_str().unwrap(), "<project>")
+        .replace(fx.root().to_str().unwrap(), "<root>")
         .replace(
             &format!("\"running\": \"{}\"", env!("CARGO_PKG_VERSION")),
             "\"running\": \"<running>\"",
