@@ -1,0 +1,95 @@
+---
+title: Worker — Overview
+owner: claude
+created_date: 2026-12-22
+updated_date: 2026-12-22
+last_validated: 2026-12-22
+status: Draft
+stage: designing
+next: "Independent review, then the owner approves or changes the design (ORB-40393)"
+feature: worker
+doc_role: overview
+type: design
+summary: Scribe saves typed messages itself and runs its own summaries, without Orbit.
+tags: [worker]
+paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**"]
+related_features: [0-scribe]
+related_artifacts: [ORB-40393, ORB-40381]
+---
+
+# Worker — Overview
+
+Scribe should do all of its own work. Today it needs Orbit, a separate
+program, to summarise chats and refresh its memory. This design gives Scribe a
+small worker of its own, and saves what the user types without any model.
+
+## 1. Motivation
+
+Someone who installs only Scribe gets hooks and search, but no summaries and
+no profile. Those need Orbit, its plugin, a workspace and an enabled routine.
+
+The split also fails quietly. On 2026-12-20 Scribe was upgraded and its Orbit
+plugin was not. Every session pass then failed for a day and a half, and
+nothing told the user. No typed message was lost, but only because the
+provider still had the transcripts.
+
+The owner decided on 2026-12-22 that Scribe should run its own agent work, and
+that those runs are confined with `cw-sandbox`. This replaces the November
+direction to run them as Orbit jobs.
+
+## 2. Core concepts
+
+- **Recorded chat:** a chat the user switched on with `/scribe on`. Nothing
+  here reads any other chat.
+- **Typed message:** the user's own words, with pasted blocks and code left
+  out, as today.
+- **Worker:** `scribe work`, a short command that does whatever is due and exits.
+- **Timer:** the operating system's own scheduler (launchd or systemd), which
+  starts the worker.
+- **Run:** one confined call to `claude` or `codex`, with no tools.
+
+## 3. What the user gets
+
+| Moment | What happens |
+|---|---|
+| `scribe init` | Hooks are installed. Scribe says what summaries send and to whom, and asks once |
+| The user types in a recorded chat | The hook saves the message at once. No model, no background job |
+| Up to five minutes later | The worker summarises what is due |
+| Once a week | The worker refreshes the profile |
+| Something fails | The next chat's brief says so, with the next step |
+| Any time | `scribe status` shows the state; `scribe summaries off` stops all runs |
+
+## 4. At a glance
+
+| Concern | Where it goes |
+|---|---|
+| Saving typed messages, and catching up | `app/hook`, sharing the group capture code |
+| Choosing work, checking answers | `prepare` and `apply`, unchanged |
+| Starting and confining a run | One new adapter beside `app/update/child.rs` |
+| Installing the timer | `app/init` |
+| Health | One function that the brief and `scribe status` share |
+
+The mechanisms are in [2_design.md](./2_design.md) and the choices, with what
+was rejected, in [4_decisions.md](./4_decisions.md).
+
+## 5. Order of work
+
+1. **Hooks save typed messages, with catch-up.** Needs no model and no sandbox.
+2. **`scribe status` and the brief's warning.** Works with Orbit still running
+   the passes, so a repeat of December's silence ends here.
+3. **The worker, by hand:** `scribe summaries run` for Claude Code.
+4. **The timer and the question at `scribe init`.**
+5. **Codex.**
+6. **Orbit's plugin leaves**, one release later.
+
+Steps 1 and 2 can ship at once. Steps 3 to 5 wait for the first public release
+of `cw-sandbox`.
+
+## Task References
+
+- [ORB-40381] is the epic: decouple Scribe from Orbit.
+- [ORB-40393] writes this design.
+- [ORB-40379] lets a pass resume after a parser change, which catch-up relies on.
+- [ORB-40380] reports the version mismatch of 2026-12-20.
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

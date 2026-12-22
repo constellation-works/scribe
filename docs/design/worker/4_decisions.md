@@ -1,0 +1,168 @@
+---
+title: Worker — Decisions
+owner: claude
+created_date: 2026-12-22
+updated_date: 2026-12-22
+last_validated: 2026-12-22
+status: Draft
+feature: worker
+doc_role: decisions
+type: design
+summary: The choices behind Scribe running its own confined summaries, each with what was rejected.
+tags: [worker]
+paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**"]
+related_features: [0-scribe]
+related_artifacts: [ORB-40393, ORB-40381]
+---
+
+# Worker — Decisions
+
+The first entry is the owner's decision. The others are recommendations until
+the owner approves this design. On approval they replace, in the project
+decisions, [Session passes run as an Orbit
+job](../0-scribe/4_decisions.md#session-passes-run-as-an-orbit-job-not-an-in-process-model-call)
+and [Scribe prepares and verifies model work that Orbit
+runs](../0-scribe/4_decisions.md#scribe-prepares-and-verifies-model-work-that-orbit-runs).
+
+## Scribe runs its own agent work, confined with cw-sandbox
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-7 over CP-3: one tool does its whole job, at the price of a second way to run a model.
+
+### Context
+
+Scribe needed Orbit for summaries and memory. A person with only Scribe did without, and a version mismatch between the two stopped all passes unnoticed.
+
+### Decision
+
+Scribe runs the user's own provider itself and confines each run with `cw-sandbox`. Decided by the owner on 2026-12-22.
+
+### Alternatives
+
+- **Keep Orbit jobs.** Rejected by the owner: Scribe should outlive Orbit and
+  be complete for a new user.
+
+### Consequences
+
+- Cost: Scribe takes on starting, limiting and confining a child process, and waits for a public `cw-sandbox` release.
+
+## The operating system's timer starts the work
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1 over CP-4: work that nothing owns is work that fails unseen.
+
+### Context
+
+A summary takes minutes, longer than a hook may block. The work must survive sleep, and a hook's detached child would have no owner and no outside limits.
+
+### Decision
+
+`scribe init` installs a launchd agent or a systemd user timer that runs `scribe work` every five minutes.
+
+### Alternatives
+
+- **A hook starts a supervised worker.** Rejected: on macOS nothing outside the
+  worker would limit it, it dies with the app that started it, and nobody
+  retries while no chat is open.
+- **A permanent background service.** Rejected: more to go wrong for work that
+  is idle most of the day.
+
+### Consequences
+
+- Cost: one background item on the user's computer, and up to five minutes of delay.
+
+## Typed messages are saved without a model
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1: never lose a record.
+
+### Context
+
+Recorded chats stored typed messages only as part of a summary, so a failed summary also held back the user's words.
+
+### Decision
+
+Hooks save them as they do for groups, and catch-up compares the whole transcript with the store.
+
+### Alternatives
+
+- **Keep saving with the summary.** Rejected: it ties the record to the least
+  reliable step.
+
+### Consequences
+
+- Cost: a message is stored even when its chat is never summarised, so the store grows a little faster.
+
+## Summaries need a yes
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1 over CP-4: consent before convenience.
+
+### Context
+
+A summary sends chat text to the provider and uses the user's plan, without the user present.
+
+### Decision
+
+`scribe init` asks once and only a yes turns summaries on.
+
+### Alternatives
+
+- **On by default with a notice.** Rejected: unattended use of someone's
+  account should be chosen.
+
+### Consequences
+
+- Cost: some users will press Enter and miss the feature; `scribe status` mentions it.
+
+## No sandbox means no summaries
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1: refuse rather than degrade silently.
+
+### Context
+
+Some systems cannot confine a process, for example Linux without user namespaces.
+
+### Decision
+
+Nothing runs there. Typed messages are still saved and `scribe status` says why.
+
+### Alternatives
+
+- **Run unconfined with a warning.** Rejected: the warning is read once and the
+  exposure stays.
+
+### Consequences
+
+- Cost: those users get no summaries.
+
+## The Orbit plugin is removed after one transition release
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-3 over CP-4: one way to do a thing, reached safely.
+
+### Context
+
+With two ways to run a pass, a chat could be summarised twice, and every change would need both.
+
+### Decision
+
+For one release the store names a single owner of the work, and the other is refused. The next breaking release removes the plugin.
+
+### Alternatives
+
+- **Keep it as an optional extra.** Rejected: it keeps the version mismatch that
+  caused the December failure.
+- **Remove it at once.** Rejected: it would stop a working setup before its
+  replacement is proven.
+
+### Consequences
+
+- Cost: two releases instead of one, and Orbit users lose Orbit's run history for summaries.
+
+## Task References
+
+- [ORB-40393] writes this design under the epic [ORB-40381].
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
