@@ -91,7 +91,8 @@ was rejected, in [4_decisions.md](./4_decisions.md).
    its counter and the daily count to the store, so they need a second breaking
    release after 0.9.0. Their tables do not go into 0.9.0, because `cw-sandbox`
    has no date and unused tables would be guesses.
-5. **Codex,** held until its own sign-in and that sign-in's renewal are proven.
+5. **Codex,** held on each platform until its own sign-in and that sign-in's
+   renewal are proven there.
 6. **Orbit's plugin leaves** in the breaking release after that.
 
 Steps 3 to 5 also wait for the first public release of `cw-sandbox`.
