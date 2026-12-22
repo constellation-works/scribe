@@ -13,6 +13,7 @@ use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
 use crate::error::CliError;
+use crate::output::common::replay::flag_words;
 use crate::output::{HitPayload, Output, Records};
 
 pub(super) const SEARCH_EXAMPLES: &str = "\
@@ -186,6 +187,11 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         empty: &empty,
     };
     let records = Records::Hits {
+        shared: if found.hits.iter().any(|hit| hit.message.is_some()) {
+            scribe_core::app::message::shared_ids(ctx)?
+        } else {
+            std::collections::BTreeSet::new()
+        },
         items: found.hits.iter().map(HitPayload::from).collect(),
         program: program(ctx),
     };
@@ -315,16 +321,5 @@ pub(super) fn program(ctx: &Context) -> String {
         format!("scribe --root={}", shell_root(ctx.root()))
     } else {
         String::from("scribe")
-    }
-}
-
-/// `--flag value` as shell words for a value that may hold any label
-/// character. A value that starts with a dash is attached with `=`, since
-/// clap reads a dash-leading word after `--flag` as another option.
-pub(super) fn flag_words(flag: &str, value: &str) -> String {
-    if value.starts_with('-') {
-        format!("{flag}={}", shell_word(value))
-    } else {
-        format!("{flag} {}", shell_word(value))
     }
 }

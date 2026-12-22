@@ -3,12 +3,13 @@
 use clap::{Args, Subcommand};
 use scribe_core::app::message::{self, Command, Filter};
 use scribe_core::composition::Context;
-use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic, shell_word};
+use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic};
 use std::num::NonZeroUsize;
 
-use super::search::{flag_words, program};
+use super::search::program;
 use crate::error::CliError;
 use crate::output::Output;
+use crate::output::common::replay::{flag_words, show_command};
 use crate::output::message::Listing;
 
 #[derive(Debug, Subcommand)]
@@ -150,7 +151,8 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
     let page = message::exec(ctx, request)?;
     Ok(Output::Messages {
         listing: Some(Listing {
-            show: format!("{program} message show"),
+            program,
+            shared: message::shared_ids(ctx)?,
             next: page
                 .next_cursor
                 .as_ref()
@@ -166,22 +168,15 @@ fn with_commands(error: CliError, around: u32, ctx: &Context) -> CliError {
     let Some(CommandError::MessageAmbiguous { message, sessions }) = error.command_error() else {
         return error;
     };
-    let around = if around == 0 {
-        String::new()
-    } else {
-        format!(" --around {around}")
-    };
-    let id = shell_word(message);
+    let program = program(ctx);
     CliError::MessageAmbiguous {
         message: message.clone(),
         commands: sessions
             .iter()
             .map(|session| {
-                format!(
-                    "{} message show {id} {}{around}",
-                    program(ctx),
-                    flag_words("--session", session.as_str())
-                )
+                let session = session.as_str();
+                show_command(&program, "message", Some(session), around, message)
+                    .unwrap_or_else(|| flag_words("--session", session))
             })
             .collect(),
     }

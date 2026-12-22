@@ -6,7 +6,7 @@
 //! lists those nouns under headings (`help`).
 
 use clap::error::ErrorKind;
-use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser, ValueEnum};
+use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser};
 use cw_cli::Format;
 use scribe_core::Provider;
 use std::path::PathBuf;
@@ -148,14 +148,14 @@ pub(crate) struct GlobalArgs {
     #[arg(long, global = true, value_name = "DIR", help_heading = GLOBAL)]
     pub(crate) root: Option<PathBuf>,
 
+    /// auto, table or json [default: $SCRIBE_FORMAT, else auto]
     #[arg(
         long,
         global = true,
         value_enum,
         value_name = "FORMAT",
         help_heading = GLOBAL,
-        hide_possible_values = true,
-        help = format!("{} [default: $SCRIBE_FORMAT, else auto]", one_of(&formats()))
+        hide_possible_values = true
     )]
     pub(crate) format: Option<Format>,
 
@@ -188,17 +188,8 @@ impl GlobalArgs {
     }
 }
 
-/// The `--format` values, from their one declaration (STD-01 R25).
-fn formats() -> Vec<String> {
-    Format::value_variants()
-        .iter()
-        .filter_map(ValueEnum::to_possible_value)
-        .map(|value| value.get_name().to_owned())
-        .collect()
-}
-
 /// `a, b or c`.
-fn one_of<S: AsRef<str>>(names: &[S]) -> String {
+pub(crate) fn one_of<S: AsRef<str>>(names: &[S]) -> String {
     let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
     match names.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),

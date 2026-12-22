@@ -5,11 +5,13 @@ use cw_cli::{Mode, Sink, wrap};
 use scribe_core::ShortIds;
 use scribe_core::app::message::{Outcome, Turn};
 use scribe_core::message::MessageFidelity;
+use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::io::Write;
 use time::{OffsetDateTime, UtcOffset};
 
 use super::common::detail::{Detail, emit_detail, emit_wrapped_detail};
+use super::common::replay::show_command;
 use super::common::table::{day, one_line};
 
 /// The lines kept from each end of a long turn in a terminal listing. A
@@ -22,8 +24,10 @@ const INDENT: usize = 6;
 /// The commands a terminal listing names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Listing {
-    /// `message show`, ready for a message id.
-    pub(crate) show: String,
+    /// `scribe` as the caller must run it to read the same store.
+    pub(crate) program: String,
+    /// Message ids that name one turn only beside their session.
+    pub(crate) shared: BTreeSet<String>,
     /// The next page, when there is one.
     pub(crate) next: Option<String>,
 }
@@ -195,12 +199,14 @@ fn row(
             if index == TURN_ENDS
                 && let Some(listing) = listing
             {
-                writeln!(
-                    out,
-                    "{pad}[{left_out} more lines: {} {}]",
-                    listing.show,
-                    scribe_core::shell_word(&item.message)
-                )?;
+                let session = listing
+                    .shared
+                    .contains(&item.message)
+                    .then(|| item.session.as_str());
+                match show_command(&listing.program, "message", session, 0, &item.message) {
+                    Some(show) => writeln!(out, "{pad}[{left_out} more lines: {show}]")?,
+                    None => writeln!(out, "{pad}[{left_out} more lines]")?,
+                }
             }
         } else if line.is_empty() {
             writeln!(out)?;

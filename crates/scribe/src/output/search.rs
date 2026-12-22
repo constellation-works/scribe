@@ -1,8 +1,9 @@
 //! Payloads and rendering for `scribe search`.
 
 use cw_cli::{Column, Mode, Role, wrap};
-use scribe_core::{ShortIds, shell_word};
+use scribe_core::ShortIds;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::io::Write;
 use time::OffsetDateTime;
@@ -12,6 +13,7 @@ use super::common::detail::{Detail, emit_wrapped_detail};
 use super::common::record::{
     AuthorPayload, Envelope, Timestamp, WarningPayload, date, envelope, strings,
 };
+use super::common::replay::show_command;
 use super::common::table::{Cell, Result, day, left, list_timestamp, one_line, shown_cite, table};
 
 /// One `scribe search` hit (docs/design/0-scribe/specs/output-contract.md).
@@ -93,6 +95,8 @@ pub(crate) struct Page<'a> {
     pub(crate) message_matches: Option<usize>,
     /// `scribe` as the caller must run it to read the same store.
     pub(crate) program: &'a str,
+    /// Message ids that name one turn only beside their session.
+    pub(crate) shared: &'a BTreeSet<String>,
 }
 
 /// Render a `scribe search` hit list: on a terminal each hit's id, title and
@@ -129,20 +133,30 @@ pub(crate) fn list<O: Write, E: Write>(
         }
         let mut opened = Vec::new();
         for payload in items {
-            let noun = payload.kind;
-            if !opened.contains(&noun) {
+            if opened.contains(&payload.kind) {
+                continue;
+            }
+            if let Some(open) = open_command(payload, page, shorts) {
                 let label = if opened.is_empty() { "Open one:" } else { "" };
-                writeln!(
-                    out,
-                    "{label:<9} {} {noun} show {}",
-                    page.program,
-                    shell_word(&open_id(payload, shorts))
-                )?;
-                opened.push(noun);
+                writeln!(out, "{label:<9} {open}")?;
+                opened.push(payload.kind);
             }
         }
         Ok(())
     })
+}
+
+/// The command that opens a hit, when one can: memory kept only as history
+/// has no reader.
+fn open_command(payload: &HitPayload, page: &Page<'_>, shorts: &ShortIds) -> Option<String> {
+    if payload.kind == "memory" && payload.status == "history" {
+        return None;
+    }
+    let id = open_id(payload, shorts);
+    // A message hit's own `id` is its session's.
+    let session =
+        (payload.message.is_some() && page.shared.contains(&id)).then_some(payload.id.as_str());
+    show_command(page.program, payload.kind, session, 0, &id)
 }
 
 /// What `<kind> show` takes to open a hit.

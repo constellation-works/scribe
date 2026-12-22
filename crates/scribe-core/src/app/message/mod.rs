@@ -123,6 +123,14 @@ impl crate::runtime::audit::Audited for Outcome {
 /// Failure while reading or validating the request.
 pub type Error = CommandError;
 
+/// The provider message ids that need a session beside them to name one turn.
+///
+/// # Errors
+/// Store errors.
+pub fn shared_ids(ctx: &Context) -> Result<BTreeSet<String>, CommandError> {
+    Ok(ctx.core().store.read().messages().shared_ids()?)
+}
+
 /// Read without audit or write access.
 ///
 /// # Errors

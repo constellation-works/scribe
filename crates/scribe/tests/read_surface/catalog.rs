@@ -866,27 +866,94 @@ fn a_terminal_listing_groups_turns_and_keeps_both_ends_of_a_long_one() {
     );
 }
 
+/// Run a command scribe printed as a person would paste it into a shell.
+fn paste(fixture: &Fixture, command: &str) -> Value {
+    let bin = std::path::Path::new(support::BIN).parent().unwrap();
+    let out = Success.observe(
+        std::process::Command::new("/bin/sh")
+            .args(["-c", command])
+            .env_clear()
+            .env("HOME", fixture.home())
+            .env("SCRIBE_ROOT", fixture.root())
+            .env("SCRIBE_FORMAT", "json")
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display())),
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn open_command(fixture: &Fixture, words: &str, kind: &str) -> Option<String> {
+    let args = [
+        "search", words, "--kind", kind, "--limit", "1", "--format", "table",
+    ];
+    let out = Success.observe(&mut fixture.cmd(&args));
+    let page = support::text(&out.stdout);
+    assert!(page.contains("2026"), "{}", support::text(&out.stderr));
+    page.lines()
+        .find_map(|line| line.strip_prefix("Open one: ").map(str::to_owned))
+}
+
 #[test]
 fn search_prints_a_command_that_opens_each_kind_of_hit() {
     let fixture = Fixture::seeded();
     put(&fixture, &["please squash the release"]);
-    let opened = |kind: &str| {
-        let args = [
-            "search", "squash", "--kind", kind, "--limit", "1", "--format", "table",
-        ];
-        let page = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
-        let command = page
-            .lines()
-            .find_map(|line| line.strip_prefix("Open one: scribe "))
-            .unwrap_or_else(|| panic!("{page}"))
-            .replace('\'', "");
-        let args: Vec<_> = command.split(' ').collect();
-        read(&fixture, &args)
-    };
+    let opened = |kind| paste(&fixture, &open_command(&fixture, "squash", kind).unwrap());
     assert_eq!(opened("entry")["id"], "decisions-2");
     assert!(opened("session")["id"].is_string());
     let message = opened("message");
     assert_eq!(message["messages"][0]["text"], "please squash the release");
+
+    sql(
+        &fixture.root(),
+        "INSERT INTO memory_history (item, kind, text, sources, removed_at)
+         VALUES ('2026-01-02-zeppelin', 'now', 'Zeppelin ride', '[]', '2026-01-03T00:00:00Z');",
+    );
+    assert_eq!(open_command(&fixture, "zeppelin", "memory"), None);
+}
+
+#[test]
+fn printed_commands_open_the_exact_turn_from_a_shell() {
+    for id in ["turn", "-notes", "it's a $(turn)"] {
+        let fixture = Fixture::seeded();
+        let sessions = read(&fixture, &["session", "list"]);
+        let other = sessions["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|session| session["id"].as_str().unwrap())
+            .find(|session| *session != SESSION)
+            .unwrap();
+        let long = "filler\n".repeat(20);
+        for (session, word) in [(SESSION, "walrus"), (other, "ostrich")] {
+            put_session(&fixture, session, &[&format!("{word}\n{long}")]);
+        }
+        sql(
+            &fixture.root(),
+            &format!("UPDATE messages SET message='{}'", id.replace('\'', "''")),
+        );
+        let text = |page: Value| page["messages"][0]["text"].as_str().unwrap().to_owned();
+        for word in ["walrus", "ostrich"] {
+            let open = open_command(&fixture, word, "message").unwrap();
+            assert!(text(paste(&fixture, &open)).starts_with(word), "{open}");
+        }
+
+        let args = ["message", "list", "--session", other, "--format", "table"];
+        let page = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+        let note = page.split_once(" more lines: ").unwrap().1;
+        let note = note.split_once("]\n").unwrap().0;
+        assert!(text(paste(&fixture, note)).starts_with("ostrich"), "{note}");
+
+        let args = ["message", "show", "--", id];
+        let refused = Capture.observe(&mut fixture.cmd(&args));
+        let refused = support::text(&refused.stderr);
+        let offered: Vec<_> = refused.lines().skip(1).map(str::trim).collect();
+        assert_eq!(offered.len(), 2, "{refused}");
+        let mut texts: Vec<_> = offered
+            .iter()
+            .map(|command| text(paste(&fixture, command)))
+            .collect();
+        texts.sort_unstable();
+        assert!(texts[0].starts_with("ostrich") && texts[1].starts_with("walrus"));
+    }
 }
 
 #[test]

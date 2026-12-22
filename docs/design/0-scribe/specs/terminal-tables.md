@@ -197,6 +197,9 @@ Open one: scribe entry show decision-2
           scribe session show 'session:s-3#1'
 ```
 
+A message ID that several sessions hold gets `--session`. Memory kept only as
+history has no reader, so no command is printed for it.
+
 The score, kind and project are left to `--json`. The ID of a superseded or
 retired entry, or of an inactive session, is muted.
 

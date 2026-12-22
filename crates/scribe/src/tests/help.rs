@@ -1,9 +1,10 @@
-use clap::CommandFactory;
 use clap::error::ErrorKind;
+use clap::{CommandFactory, ValueEnum};
+use cw_cli::Format;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
-use crate::cli::Cli;
+use crate::cli::{Cli, one_of};
 use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS};
 
 /// Every declared root command is in one group, and every grouped name is a
@@ -208,6 +209,16 @@ fn global_options_take_one_line_of_100_columns_each() {
     let block = page.split_once("\nGlobal options:\n").unwrap().1;
     let block = block.split("\n\n").next().unwrap();
     assert_eq!(block.lines().count(), 4, "{block}");
+    // The page hides the parser's own list, so its line must name them all.
+    let formats: Vec<String> = Format::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .collect();
+    assert!(
+        block.contains(&format!("  {} [", one_of(&formats))),
+        "{block}"
+    );
     assert!(
         block.lines().all(|line| line.chars().count() <= 100),
         "{block}"

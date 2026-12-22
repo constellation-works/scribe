@@ -1,5 +1,6 @@
 //! Scoped catalog reads and passage resolution.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::Path;
 use time::OffsetDateTime;
@@ -189,6 +190,35 @@ impl<A: Access> Messages<'_, A> {
             sessions.retain(|session| session == allowed);
         }
         Ok(sessions)
+    }
+
+    /// The provider ids that more than one session in the catalog holds.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn shared_ids(&self) -> Result<BTreeSet<String>> {
+        let read = A::read_context(&self.context);
+        let (found, _) = ReadContext::read_database(read.root, |conn, version, path| {
+            if version == 0 {
+                return Ok(None);
+            }
+            let source = catalog_rows(version);
+            let mut select = conn
+                .prepare(&format!(
+                    "WITH visible AS ({source})
+                     SELECT message FROM visible GROUP BY message
+                     HAVING count(DISTINCT session) > 1"
+                ))
+                .map_err(|error| db_error("read", path, error))?;
+            let rows = select
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|error| db_error("read", path, error))?;
+            rows.collect::<std::result::Result<_, _>>()
+                .map(Some)
+                .map_err(|error| db_error("read", path, error))
+        })?;
+        Ok(found.unwrap_or_default())
     }
 
     /// Read known coverage for an authorized session. An older database or a

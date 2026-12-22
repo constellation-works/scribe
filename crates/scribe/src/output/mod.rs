@@ -9,7 +9,7 @@
 //! module reads none of it (STD-02 R3, R7).
 
 mod brief;
-mod common;
+pub(crate) mod common;
 mod context;
 mod entry;
 mod export;
@@ -84,6 +84,8 @@ pub(crate) enum Records {
         items: Vec<HitPayload>,
         /// `scribe` as the caller must run it to read the same store.
         program: String,
+        /// Message ids that name one turn only beside their session.
+        shared: std::collections::BTreeSet<String>,
     },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
@@ -354,13 +356,18 @@ fn list<O: Write, E: Write>(
         ),
         Records::Proposals(items) => proposal::list(sink, shorts, now, items, total, warnings),
         Records::Tags(items) => tag::list(sink, items, total, warnings),
-        Records::Hits { items, program } => {
+        Records::Hits {
+            items,
+            program,
+            shared,
+        } => {
             let page = search::Page {
                 items,
                 total,
                 warnings,
                 message_matches,
                 program,
+                shared,
             };
             search::list(sink, shorts, now, &page)
         }
