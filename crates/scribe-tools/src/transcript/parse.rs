@@ -24,8 +24,8 @@ use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::borrow::Cow;
 use std::fmt;
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
+use super::timestamp::timestamp;
 use crate::control;
 use crate::entry::Speaker;
 use crate::marker::{PasteTag, next_paste_tag};
@@ -704,7 +704,7 @@ fn message_from(line: &RawLine<'_>) -> Option<Message> {
         return None;
     }
     let uuid = line.uuid.as_deref()?.to_owned();
-    let at = OffsetDateTime::parse(line.timestamp.as_deref()?, &Rfc3339).ok()?;
+    let at = timestamp(line.timestamp.as_deref()?)?;
     let blocks = match line.message.as_ref()?.content.as_ref()? {
         RawContent::Text(text) => vec![text.clone().into_owned()],
         RawContent::Blocks(items) => items
@@ -749,7 +749,7 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
         return None;
     }
     let uuid = queued.uuid.as_deref()?.to_owned();
-    let at = OffsetDateTime::parse(queued.timestamp.as_deref()?, &Rfc3339).ok()?;
+    let at = timestamp(queued.timestamp.as_deref()?)?;
     let prompt = attachment.prompt.as_deref()?;
     Some(Message {
         uuid,
