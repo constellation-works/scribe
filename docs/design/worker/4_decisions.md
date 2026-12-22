@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-22
 updated_date: 2026-12-22
 last_validated: 2026-12-22
-status: Draft
+status: Accepted
 feature: worker
 doc_role: decisions
 type: design
@@ -17,9 +17,9 @@ related_artifacts: [ORB-40393, ORB-40381]
 
 # Worker — Decisions
 
-The first entry is the owner's decision. The others are recommendations until
-the owner approves this design. On approval they replace, in the project
-decisions, [Session passes run as an Orbit
+The owner approved this design on 2026-12-22. For each provider that moves to the
+worker, these decisions replace two project decisions, which stay in force for
+Orbit's plugin until it leaves: [Session passes run as an Orbit
 job](../0-scribe/4_decisions.md#session-passes-run-as-an-orbit-job-not-an-in-process-model-call)
 and [Scribe prepares and verifies model work that Orbit
 runs](../0-scribe/4_decisions.md#scribe-prepares-and-verifies-model-work-that-orbit-runs).

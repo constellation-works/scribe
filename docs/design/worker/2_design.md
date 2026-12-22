@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-22
 updated_date: 2026-12-22
 last_validated: 2026-12-22
-status: Draft
+status: Accepted
 feature: worker
 doc_role: design
 type: design

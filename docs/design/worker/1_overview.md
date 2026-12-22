@@ -4,9 +4,9 @@ owner: claude
 created_date: 2026-12-22
 updated_date: 2026-12-22
 last_validated: 2026-12-22
-status: Draft
+status: Accepted
 stage: designing
-next: "The owner approves or changes the design (ORB-40393)"
+next: "Build step 2: scribe status and the brief's warning (ORB-40380)"
 feature: worker
 doc_role: overview
 type: design
