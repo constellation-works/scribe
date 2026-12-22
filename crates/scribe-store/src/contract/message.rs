@@ -132,6 +132,21 @@ pub struct MessageCoverage {
     pub order_unavailable: bool,
     /// The whole processed range cannot be read as exact provider text.
     pub text_unavailable: bool,
+    /// Every message of that snapshot as it was parsed, by id. Stored
+    /// positions move to these: a later parser may keep other lines. Not
+    /// stored with the coverage, so a read returns none.
+    pub turns: std::collections::BTreeMap<String, SnapshotTurn>,
+}
+
+/// One message's place and identity in a parsed transcript.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotTurn {
+    /// Its index in the parsed transcript.
+    pub position: i64,
+    /// Whose words it holds.
+    pub role: Speaker,
+    /// When the provider recorded it.
+    pub at: OffsetDateTime,
 }
 
 /// Filters applied together when listing eligible messages.

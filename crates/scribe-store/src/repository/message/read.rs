@@ -224,6 +224,7 @@ impl<A: Access> Messages<'_, A> {
                         source_revision: row.get(2)?,
                         order_unavailable: row.get(3)?,
                         text_unavailable: row.get(4)?,
+                        turns: std::collections::BTreeMap::new(),
                     })
                 },
             )

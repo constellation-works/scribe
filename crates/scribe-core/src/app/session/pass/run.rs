@@ -227,6 +227,77 @@ struct Conversation {
     conversation: Vec<PassMessage>,
     cwd: String,
     source_revision: String,
+    bytes: Vec<u8>,
+}
+
+impl Conversation {
+    /// Index of the first message after the record's mark. A mark the parser
+    /// no longer returns resumes after the transcript record that carries it,
+    /// so a parser change never reads finished windows again.
+    ///
+    /// # Errors
+    ///
+    /// `mark_missing` when the transcript does not hold the mark at all, and
+    /// `mark_ambiguous` when copies of it stand on both sides of a message:
+    /// where the finished windows end is then unknown.
+    fn start_after(&self, through: Option<&str>) -> Result<usize, PassError> {
+        let Some(through) = through else {
+            return Ok(0);
+        };
+        let kept = |message: &PassMessage| message.uuid == through;
+        if self.conversation.iter().any(kept) {
+            return Ok(window::start_after(&self.conversation, Some(through)));
+        }
+        // A message without words is still parsed, and places the mark exactly.
+        let parsed = self
+            .messages
+            .iter()
+            .position(|message| message.uuid == through)
+            .map(|index| (index + 1, index + 1));
+        let found = parsed.or_else(|| transcript::messages_through_record(&self.bytes, through));
+        let read = match found {
+            Some((first, last)) if first == last => first,
+            _ => {
+                let (code, why) = if found.is_some() {
+                    ("mark_ambiguous", "holds several copies of")
+                } else {
+                    ("mark_missing", "no longer holds")
+                };
+                return Err(PassError::new(
+                    code,
+                    format!(
+                        "the transcript {why} the last message already summarised, \
+                         so the next window has no known start"
+                    ),
+                ));
+            }
+        };
+        let read: std::collections::HashSet<&str> = self.messages[..read]
+            .iter()
+            .map(|message| message.uuid.as_str())
+            .collect();
+        Ok(self
+            .conversation
+            .iter()
+            .take_while(|message| read.contains(message.uuid.as_str()))
+            .count())
+    }
+
+    /// Every message's place and identity in this reading of the transcript.
+    fn snapshot(&self) -> std::collections::BTreeMap<String, crate::store::SnapshotTurn> {
+        self.messages
+            .iter()
+            .zip(0..)
+            .map(|(message, position)| {
+                let turn = crate::store::SnapshotTurn {
+                    position,
+                    role: message.role,
+                    at: message.at,
+                };
+                (message.uuid.clone(), turn)
+            })
+            .collect()
+    }
 }
 
 struct Window {
@@ -297,10 +368,8 @@ impl<E: PortError> Job<'_, E> {
         prepared_end: Option<(&str, bool)>,
     ) -> Result<Option<Window>, PassError> {
         let conversation = &data.conversation;
-        let offset = window::start_after(
-            conversation,
-            previous.and_then(|record| record.scribed_through.as_deref()),
-        );
+        let offset =
+            data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
         let limit = match prepared_end {
             Some((uuid, _)) => conversation[offset..]
                 .iter()
@@ -667,6 +736,7 @@ impl<E: PortError> Job<'_, E> {
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
             source_revision: scribe_store::digest::bytes_sha256(&bytes),
+            bytes,
         }))
     }
 
@@ -876,6 +946,7 @@ impl<E: PortError> Job<'_, E> {
                 start,
                 end: last + 1,
                 source_revision: data.source_revision.clone(),
+                turns: data.snapshot(),
                 order_unavailable: false,
                 // The pass keeps selected and transformed text. Its window
                 // cannot vouch for byte-for-byte provider coverage.

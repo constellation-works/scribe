@@ -876,3 +876,170 @@ fn failures_back_off_while_due_and_explicit_sessions_ignore_the_delay() {
     assert_eq!(setup.control()["consecutive_failures"], 0);
     assert_eq!(setup.control()["retry_after"], Value::Null);
 }
+
+#[test]
+fn a_pass_resumes_after_a_parser_change_moves_positions_and_drops_its_mark() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1");
+    // What a parser that kept one more line before `u-1`, and the line `gone`
+    // after `a-1`, would have stored. Today's keeps neither.
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "UPDATE messages SET source_order = source_order + 1 WHERE session = '{ON}';
+             INSERT INTO messages (session, message, role, at, text, sha256, source_order)
+                 SELECT session, 'gone', 'user', at, 'an older reading', sha256, 3
+                 FROM messages WHERE session = '{ON}' AND message = 'u-1';
+             UPDATE sessions SET scribed_through = 'gone' WHERE provider_session = '{ON}';
+             UPDATE segments SET last_message = 'gone' WHERE last_message = 'a-1';"
+        ),
+    );
+    let gone = json!({"type": "system", "uuid": "gone", "sessionId": ON});
+    let later = ["u-2", "u-3"].map(|id| line("user", id, "Fresh work after the change."));
+    setup.append(ON, &[gone, later[0].clone(), later[1].clone()]);
+    let mut body = answer();
+    body["terms"] = json!([]);
+    body["new"][0]["heading"] = json!("After the change");
+    answer_at_window_first(&setup, &body);
+
+    let out = setup.pass_session(ON);
+
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    let prompts = setup.prompts();
+    assert!(prompts[1].contains("· u-2 ---"));
+    assert!(
+        !prompts[1].contains("· u-1 ---"),
+        "an old message is read again"
+    );
+    let record = setup.record(ON).unwrap();
+    assert_eq!(record["scribed_through"], "u-3");
+    assert_eq!(record["log"].as_array().unwrap().len(), 2, "{record}");
+    let expected = |gone: Value, rest: [u64; 3]| {
+        let turns = ["u-1", "u-2", "u-3"];
+        let mut all: std::collections::BTreeMap<_, _> = turns
+            .map(str::to_owned)
+            .into_iter()
+            .zip(rest.map(Value::from))
+            .collect();
+        all.insert("gone".to_owned(), gone);
+        all
+    };
+    assert_eq!(positions(&setup), expected(Value::Null, [0, 2, 3]));
+
+    // A parser that keeps `gone` again gives it its place back.
+    let path = setup.transcript(ON);
+    let edit = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{text}");
+        std::fs::write(&path, text.replacen(from, to, 1)).unwrap();
+        make_private(&path);
+    };
+    edit(
+        &json!({"type": "system", "uuid": "gone", "sessionId": ON}).to_string(),
+        &line("user", "gone", "an older reading").to_string(),
+    );
+    setup.append(ON, &[line("assistant", "a-4", "Understood.")]);
+    let out = setup.pass_session(ON);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    assert_eq!(positions(&setup), expected(json!(2), [0, 3, 4]));
+
+    // A finished turn whose time changed is another message under the same
+    // id, so nothing of the pass is stored.
+    let kept = setup.record(ON).unwrap();
+    let first = line("user", "u-1", "").to_string();
+    let id = "\"uuid\":\"u-1\"";
+    assert!(first.contains(id));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let moved: String = text
+        .lines()
+        .map(|row| {
+            let row = if row.contains(id) {
+                row.replace("T06:00:00Z", "T07:00:00Z")
+            } else {
+                row.to_owned()
+            };
+            row + "\n"
+        })
+        .collect();
+    assert_ne!(moved, text);
+    std::fs::write(&path, moved).unwrap();
+    make_private(&path);
+    setup.append(ON, &[line("assistant", "a-5", "Understood.")]);
+    let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        report["passes"][0]["error_code"], "message_identity",
+        "{report}"
+    );
+    let record = setup.record(ON).unwrap();
+    for field in ["scribed_through", "log"] {
+        assert_eq!(record[field], kept[field]);
+    }
+    assert_eq!(positions(&setup), expected(json!(2), [0, 3, 4]));
+}
+
+/// Each listed turn's stored position by id.
+fn positions(setup: &Setup) -> std::collections::BTreeMap<String, Value> {
+    let listed: Value = setup
+        .fx
+        .check(Cli(&["message", "list", "--session", ON, "--json"]), Json);
+    listed["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| {
+            let id = turn["message"].as_str().unwrap().to_owned();
+            (id, turn["source_order"].clone())
+        })
+        .collect()
+}
+
+#[test]
+fn a_dropped_mark_with_several_copies_resumes_only_where_they_agree() {
+    // Records of `a-1` the pass never sends: `ignored` is no message to the
+    // parser at all, and `wordless` is one without text.
+    let wordless = line("assistant", "a-1", "");
+    let mut ignored = wordless.clone();
+    ignored["isSidechain"] = json!(true);
+    let turn = line("user", "u-1", DEFINED);
+    let next = line("user", "u-2", "Fresh work after the change.");
+    for (rows, code) in [
+        (vec![&turn, &ignored, &ignored, &next], None),
+        (vec![&ignored, &turn, &wordless, &next], None),
+        (
+            vec![&ignored, &turn, &ignored, &next],
+            Some("mark_ambiguous"),
+        ),
+        (
+            vec![&turn, &ignored, &next, &ignored],
+            Some("mark_ambiguous"),
+        ),
+        (vec![&turn, &next], Some("mark_missing")),
+    ] {
+        let rows: Vec<_> = rows.into_iter().cloned().collect();
+        let setup = Setup::new();
+        setup.scribe("/scribe on");
+        setup.pass();
+        assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1");
+        let prompts = setup.prompts().len();
+        std::fs::remove_file(setup.transcript(ON)).unwrap();
+        setup.append(ON, &rows);
+        let mut body = answer();
+        body["terms"] = json!([]);
+        answer_at_window_first(&setup, &body);
+
+        let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["passes"][0]["error_code"], json!(code), "{report}");
+        let sent = setup.prompts().split_off(prompts);
+        assert_eq!(sent.len(), usize::from(code.is_none()), "{code:?}");
+        for prompt in sent {
+            assert!(prompt.contains("· u-2 ---") && !prompt.contains("· u-1 ---"));
+        }
+    }
+}

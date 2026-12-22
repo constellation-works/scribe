@@ -65,11 +65,14 @@ impl Sessions<'_, ReadWrite> {
         let before = state.clone();
         if let Some(record) = record {
             row::put_record(&tx, path, record)?;
-            message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
             if let Some(coverage) = coverage {
                 if coverage.session != record.id {
                     return Err(crate::Error::MessageCoverage);
                 }
+                message::align_positions_in(&tx, path, coverage)?;
+            }
+            message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
+            if let Some(coverage) = coverage {
                 message::put_coverage_in(&tx, path, coverage)?;
             }
             if !memory_commit.is_empty()
