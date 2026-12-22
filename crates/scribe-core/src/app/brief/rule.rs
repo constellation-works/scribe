@@ -606,7 +606,8 @@ fn is_unsafe_control(ch: char) -> bool {
     ch.is_control()
         || matches!(
             ch,
-            '\u{2028}'
+            '\u{061C}'
+                | '\u{2028}'
                 | '\u{2029}'
                 | '\u{200E}'
                 | '\u{200F}'
