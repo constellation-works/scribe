@@ -4,7 +4,7 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-20
+updated_date: 2026-12-21
 last_validated: 2026-12-20
 ---
 
@@ -85,7 +85,7 @@ Calling apps enforce atomic product rules; the store enforces these persistence 
 | `check_log` | `codec/log.rs` | Validates session record log structure on read and write. |
 | `validate_entry` | `codec/entry.rs` | Validates entry format and fields during serialization. |
 | `Writer::scrub_journal` | `repository/memory/row.rs` | Scrubs erased sources from open memory journals. |
-| `export_target_exists` | `store/export.rs::prepare_target` | Refuses exporting into a non-empty or non-directory target. |
+| `export_target_exists` | `store/export.rs::prepare_target` | Refuses an existing target that is not an empty, owner-only directory of this user. |
 
 ### Message catalog
 

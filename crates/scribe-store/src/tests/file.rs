@@ -32,6 +32,32 @@ mod private_state {
     }
 
     #[test]
+    fn a_new_directory_is_owner_only_and_accepts_nothing_already_there() {
+        let dir = crate::testing::private_tempdir();
+        let new = dir.path().join("new");
+        file::create_new_dir(&new).unwrap();
+        assert_eq!(
+            fs::metadata(&new).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let link = dir.path().join("link");
+        symlink(&new, &link).unwrap();
+        for (path, expected) in [
+            (new, std::io::ErrorKind::AlreadyExists),
+            (link, std::io::ErrorKind::AlreadyExists),
+            (dir.path().join("missing/new"), std::io::ErrorKind::NotFound),
+        ] {
+            let err = file::create_new_dir(&path).unwrap_err();
+            let Error::Io { source, .. } = &err else {
+                panic!("expected Io, got {err:?}");
+            };
+            assert_eq!(source.kind(), expected, "{}", path.display());
+        }
+        assert!(!dir.path().join("missing").exists(), "no parent is created");
+    }
+
+    #[test]
     fn the_root_may_be_a_link_but_nothing_inside_it_may() {
         let dir = crate::testing::private_tempdir();
         let real = dir.path().join("real");

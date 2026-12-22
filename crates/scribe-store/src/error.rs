@@ -496,9 +496,10 @@ pub enum WriteRefusal {
     /// `migrate_blocked`: `store migrate` was refused: a session is switched
     /// on, a rebuild checkpoint waits, or no archive is left to import.
     MigrateBlocked,
-    /// `export_target_exists`: `export` was given a directory that is not
-    /// empty. The store refuses it itself, as the precondition of its own
-    /// export write.
+    /// `export_target_exists`: `export` was given an existing target that is
+    /// not an empty, owner-only directory of this user, or a missing one whose
+    /// path goes back up with `..` from a missing directory. The store refuses
+    /// it itself, as the precondition of its own export write.
     ExportTargetExists,
     /// `session_forgotten`: a write to a session `#scribe forget` erased
     /// (its record, or switching it on); a forgotten session takes none.

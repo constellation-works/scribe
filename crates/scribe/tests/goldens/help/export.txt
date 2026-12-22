@@ -6,7 +6,7 @@ Usage: scribe export [OPTIONS] <DIR>
 
 Arguments:
   <DIR>
-          Directory to write into: created owner-only, or refused unless empty
+          Directory to write to: created owner-only; an existing one must be empty, yours, owner-only
 
 Options:
       --as <FORMAT>

@@ -385,8 +385,8 @@ so hooks can acquire it outside a database transaction.
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
   - `export_target_exists` (`store/export.rs::prepare_target`):
-    `export` refuses a target that is not an empty directory. The check is
-    the precondition of the store's own filesystem write, and only the
+    `export` refuses a target that is not an empty, owner-only directory of
+    this user. The check is the precondition of the store's own filesystem write, and only the
     store touches the filesystem.
 - **`contract/` holds shapes only.** Allowed: type definitions, a
   constructor or parser that enforces the type's own invariant (`EntryId`
