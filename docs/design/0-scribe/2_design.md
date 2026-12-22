@@ -1382,6 +1382,9 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   the origin guard passes them; a
   `<pasted_content>` block is kept apart as pasted text, offered to the
   model marked as pasted and never accepted as a term's `said`.
+- When the parser no longer returns the `scribed_through` message, the next
+  window starts after that message's own transcript line, so finished windows
+  are not read again. With no such line it starts at the beginning.
 - Consecutive windows start after `scribed_through` and stop at either
   configured bound. Messages pass the redactor first; a single oversized
   message is then cut with a marker;
