@@ -975,7 +975,10 @@ fn a_pass_resumes_after_a_parser_change_moves_positions_and_drops_its_mark() {
         report["passes"][0]["error_code"], "message_identity",
         "{report}"
     );
-    assert_eq!(setup.record(ON).unwrap(), kept);
+    let record = setup.record(ON).unwrap();
+    for field in ["scribed_through", "log"] {
+        assert_eq!(record[field], kept[field]);
+    }
     assert_eq!(positions(&setup), expected(json!(2), [0, 3, 4]));
 }
 

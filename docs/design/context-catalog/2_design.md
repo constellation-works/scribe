@@ -192,8 +192,9 @@ that transcript snapshot. The pass reports incomplete exact text
 coverage because it keeps selected, potentially transformed turns.
 A position is only as stable as the parser: a version that keeps other lines
 moves every later one. Each pass therefore first moves the session's stored
-positions to those of the snapshot it reads, and clears the position of a
-stored message the parser no longer returns. The provider ID, speaker and
+positions to those of the snapshot it reads. It clears the position of a
+stored message the parser no longer returns, and sets it again if a later
+parser returns it. The provider ID, speaker and
 time stay the message's identity, and a conflict in them is still refused.
 The pass still advances the existing session cursor. Track each derived
 layer independently so an unavailable model never blocks reads of

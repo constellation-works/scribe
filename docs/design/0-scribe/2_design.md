@@ -1383,8 +1383,10 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   `<pasted_content>` block is kept apart as pasted text, offered to the
   model marked as pasted and never accepted as a term's `said`.
 - When the parser no longer returns the `scribed_through` message, the next
-  window starts after that message's own transcript line, so finished windows
-  are not read again. With no such line it starts at the beginning.
+  window starts after the transcript record that carries its ID, for every
+  provider, so finished windows are not read again. When no record carries it,
+  the pass is refused with `mark_missing`: where the finished windows end is
+  then unknown.
 - Consecutive windows start after `scribed_through` and stop at either
   configured bound. Messages pass the redactor first; a single oversized
   message is then cut with a marker;
