@@ -2,11 +2,11 @@
 title: Context catalog — Decisions
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: decisions
 type: design
@@ -117,16 +117,49 @@ Withdraw the interpretation layer. Keep dialogue retention, live
 scheduling and agent instructions as they are, and keep `scribe context`
 out of skills and guides.
 
-**Open:** the owner has not decided whether `scribe context` stays.
-Keeping it preserves a cheap, fully cited lookup that misses some
-sources. Removing it follows the design's own condition and is a
-breaking change. The command does not change until then.
+This entry left open whether `scribe context` stays. The owner has since
+decided to [remove it](#remove-scribe-context-at-the-next-breaking-release).
 
 ### Consequences
 
 **Cost:** Scribe carries an anchor layer that did not meet its own
-condition until the owner decides. Reopening interpretation needs new
+condition until the removal ships. Reopening interpretation needs new
 evidence from a new held-out set.
+
+## Remove `scribe context` at the next breaking release
+
+**Recorded:** 2026-12-22
+**Principles:** CP-5 over CP-4: a layer that does not beat plain search does not justify its upkeep.
+
+### Context
+
+Anchors lost the held-out comparison above. The owner then had both
+commands tried on 10 real questions. `scribe context` answered 1 fully and
+1 partly; `scribe search` answered 5 and 3. `context` nearly always returned
+one long passage. The anchor index had never been built in the owner's
+store, and with it built on a private copy all six test queries still
+returned one source each.
+
+### Decision
+
+Remove `scribe context`, `context inventory` and `context rebuild` in the
+next planned breaking release, with the anchor index only they build and the
+`message list` filters that depend on it. `scribe search` is the
+replacement. Until that release the command does not change and stays out of
+skills and guides.
+
+### Alternatives
+
+- **Keep it as a cheap, cited lookup.** Rejected: search found more in both
+  comparisons, and every message and entry write maintains the index.
+- **Remove it at once.** Rejected: removing a command is a breaking change
+  and belongs in a planned release.
+
+### Consequences
+
+**Cost:** A caller that wanted one cited passage in one call now searches and
+opens a hit. Rows derived for the index are dropped; no message, entry or
+session is.
 
 ## Task References
 

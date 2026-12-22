@@ -2,11 +2,11 @@
 title: Context catalog — Vision
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: vision
 type: design
