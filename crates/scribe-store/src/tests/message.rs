@@ -290,7 +290,7 @@ fn erasure_clears_stemmed_terms_and_coverage_and_refuses_resurrection() {
         source_revision: "a".repeat(64),
         order_unavailable: false,
         text_unavailable: true,
-        positions: std::collections::BTreeMap::new(),
+        turns: std::collections::BTreeMap::new(),
     };
     let set_coverage = |tx: &crate::Tx<'_>| {
         tx.context().step("write coverage to", |conn, path| {

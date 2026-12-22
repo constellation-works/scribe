@@ -212,6 +212,50 @@ fn add_pass(passes: &mut std::collections::BTreeMap<String, Value>, mut pass: Va
     passes.insert(session, pass);
 }
 
+/// Summarise `session`, rewrite its last message's record from `kept` to
+/// `dropped`, a form no parser keeps, add the record `next`, and summarise
+/// again. Returns the message ids the second window sent.
+pub fn window_after_a_dropped_mark(
+    fixture: &Fixture,
+    session: &str,
+    path: &std::path::Path,
+    (kept, dropped): (&str, &str),
+    next: &Value,
+) -> Vec<Value> {
+    let mut windows = Vec::new();
+    let mut pass = || {
+        let written = run(
+            |step, input| cli_step(fixture, &[], step, input),
+            json!({"sessions": [session]}),
+            |request, _| {
+                let sent = request["messages"].as_array().unwrap();
+                windows.push(sent.iter().map(|turn| turn["uuid"].clone()).collect());
+                let mut answer = json!({
+                    "title": "Widgets", "summary": "Chose widgets.", "goals": "Choose",
+                    "open": null, "next": [], "topics": [], "related": [], "terms": [],
+                    "new": [{
+                        "starts_at": "__window_first__", "heading": "Widgets",
+                        "text": "Chose widgets.", "topics": [], "related": [],
+                    }],
+                });
+                fill_window(&mut answer, request, false);
+                Ok(answer)
+            },
+        )
+        .unwrap();
+        assert_eq!(written["passes"][0]["result"], "written", "{written}");
+    };
+    pass();
+    let text = std::fs::read_to_string(path).unwrap();
+    assert_eq!(text.matches(kept).count(), 1, "{text}");
+    let text = format!("{}{next}\n", text.replace(kept, dropped));
+    std::fs::write(path, text).unwrap();
+    super::make_private(path);
+    pass();
+    assert_eq!(windows.len(), 2);
+    windows.remove(1)
+}
+
 pub fn fill_window(answer: &mut Value, request: &Value, force_new: bool) {
     if answer["new"][0]["starts_at"] == "__window_first__" {
         if !force_new && request["previous"]["open"].is_object() {

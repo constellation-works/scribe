@@ -1221,12 +1221,13 @@ fn prepare_one<E: PortError>(
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
     }
-    .map(|data| {
+    .and_then(|data| {
         data.map(|data| {
             let offset =
-                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()));
-            (data, offset)
+                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
+            Ok((data, offset))
         })
+        .transpose()
     });
     let settlement_redactor;
     if transcript_only {

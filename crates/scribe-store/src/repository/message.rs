@@ -181,9 +181,14 @@ pub(crate) fn put_coverage_in(
 
 /// Move the session's stored positions to those of the snapshot being
 /// processed. A position is an index into the parsed transcript, so a parser
-/// that keeps other lines moves every later one; the id, author, time and
-/// text stay the message's identity. A stored message the parser no longer
-/// returns has no position.
+/// that keeps other lines moves every later one. The id, speaker and time stay
+/// the message's identity. A stored message the parser no longer returns has
+/// no position, and gets one again when a later parser returns it.
+///
+/// # Errors
+///
+/// [`Error::MessageIdentity`] when a stored message and the snapshot disagree
+/// on the speaker or time of one id.
 pub(crate) fn align_positions_in(
     conn: &Connection,
     path: &Path,
@@ -192,36 +197,42 @@ pub(crate) fn align_positions_in(
     let fail = |error| db_error("write message positions to", path, error);
     let session = coverage.session.as_str();
     let mut select = conn
-        .prepare(
-            "SELECT message, source_order FROM messages
-             WHERE session = ?1 AND source_order IS NOT NULL",
-        )
+        .prepare("SELECT message, role, at, source_order FROM messages WHERE session = ?1")
         .map_err(fail)?;
     let stored = select
         .query_map([session], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+            ))
         })
         .map_err(fail)?
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(fail)?;
-    let moved: Vec<_> = stored
-        .iter()
-        .map(|(message, position)| (message, *position, coverage.positions.get(message)))
-        .filter(|(_, position, now)| *now != Some(position))
-        .collect();
+    let mut moved = Vec::new();
+    for (message, role, at, position) in &stored {
+        let turn = coverage.turns.get(message);
+        if turn.is_some_and(|turn| turn.role.as_str() != role || stamp(turn.at) != *at) {
+            return Err(Error::MessageIdentity);
+        }
+        let now = turn.map(|turn| turn.position);
+        if now != *position {
+            moved.push((message, now));
+        }
+    }
     let mut update = conn
         .prepare("UPDATE messages SET source_order = ?3 WHERE session = ?1 AND message = ?2")
         .map_err(fail)?;
     // Positions are unique within a session: clear them all before any moves.
-    for (message, _, _) in &moved {
+    for (message, _) in &moved {
         update
             .execute((session, message, None::<i64>))
             .map_err(fail)?;
     }
-    for (message, _, now) in &moved {
-        if now.is_some() {
-            update.execute((session, message, now)).map_err(fail)?;
-        }
+    for (message, now) in moved.iter().filter(|(_, now)| now.is_some()) {
+        update.execute((session, message, now)).map_err(fail)?;
     }
     Ok(())
 }

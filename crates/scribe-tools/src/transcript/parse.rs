@@ -557,23 +557,32 @@ pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>
     (analysis.messages, analysis.line_indices)
 }
 
-/// How many messages the transcript holds up to the line whose uuid is
-/// `through`, when no message has that uuid: a mark an earlier parser kept
-/// and this one does not. `None` when no line has it, or the format has no
-/// source lines.
+/// How many messages the transcript holds up to the record that carries the
+/// provider id `through`: where to resume when an earlier parser kept that
+/// record as a message and this one does not. `None` when no record has it.
 #[must_use]
-pub fn messages_through_line(bytes: &[u8], through: &str) -> Option<usize> {
-    #[derive(serde::Deserialize)]
-    struct Line<'a> {
-        #[serde(borrow, default)]
-        uuid: Option<std::borrow::Cow<'a, str>>,
-    }
-    let at = bytes.split(|&byte| byte == b'\n').position(|line| {
-        serde_json::from_slice::<Line<'_>>(line)
-            .is_ok_and(|line| line.uuid.as_deref() == Some(through))
-    })?;
-    let lines = parse_with_line_indices(bytes).1?;
-    Some(lines.iter().take_while(|line| **line <= at).count())
+pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<usize> {
+    let mut end = 0;
+    bytes
+        .split_inclusive(|&byte| byte == b'\n')
+        .find(|line| {
+            end += line.len();
+            carries(line, through)
+        })
+        .map(|_| parse(&bytes[..end]).len())
+}
+
+/// Whether a transcript line is the record any provider's parser would give
+/// the id `id`.
+fn carries(line: &[u8], id: &str) -> bool {
+    let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+        return false;
+    };
+    row["uuid"] == id
+        || row["step_index"]
+            .as_u64()
+            .is_some_and(|step| super::antigravity::message_id(step) == id)
+        || (row["type"] == "response_item" && super::codex::message_id(&row) == id)
 }
 
 /// The working directory the transcript's first message was written in
