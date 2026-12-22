@@ -173,9 +173,9 @@ pub struct Config {
     /// by default (docs/design/0-scribe/2_design.md §5.8).
     pub projects: BTreeMap<Project, Vec<String>>,
     /// `[user] name`: how prompts name the user; "the user" when unset.
-    pub user: crate::voice::UserName,
+    pub user: crate::config::voice::UserName,
     /// `[instructions]`: per-use instruction texts replacing the shipped ones.
-    pub instructions: crate::voice::Instructions,
+    pub instructions: crate::config::voice::Instructions,
 }
 
 impl Config {
@@ -223,8 +223,8 @@ impl Config {
             redact_env: raw.redact.env,
             projects: projects_from(text, raw.projects)?,
             user: match raw.user.name {
-                None => crate::voice::UserName::default(),
-                Some(name) => crate::voice::UserName::named(&name).map_err(unlocated)?,
+                None => crate::config::voice::UserName::default(),
+                Some(name) => crate::config::voice::UserName::named(&name).map_err(unlocated)?,
             },
             instructions: raw.instructions.resolve().map_err(unlocated)?,
         })
@@ -233,8 +233,8 @@ impl Config {
     /// What a request for `model_use` is voiced with: `[user] name` and
     /// that use's `[instructions]` text, when the file sets them.
     #[must_use]
-    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
-        crate::voice::Voice {
+    pub fn voice(&self, model_use: crate::config::voice::ModelUse) -> crate::config::voice::Voice {
+        crate::config::voice::Voice {
             user: self.user.clone(),
             instructions: self.instructions.get(model_use).map(str::to_owned),
         }
@@ -277,8 +277,8 @@ impl Default for Config {
             segment_windows: SEGMENT_WINDOWS,
             redact_env: Vec::new(),
             projects: BTreeMap::new(),
-            user: crate::voice::UserName::default(),
-            instructions: crate::voice::Instructions::default(),
+            user: crate::config::voice::UserName::default(),
+            instructions: crate::config::voice::Instructions::default(),
         }
     }
 }
@@ -310,7 +310,7 @@ struct RawUser {
 }
 
 /// `[instructions]`: one optional text per model use
-/// ([`crate::voice::ModelUse::key`]).
+/// ([`crate::config::voice::ModelUse::key`]).
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawInstructions {
@@ -330,15 +330,15 @@ struct RawInstructions {
 }
 
 impl RawInstructions {
-    fn resolve(self) -> Result<crate::voice::Instructions, String> {
-        use crate::voice::ModelUse;
-        let mut out = crate::voice::Instructions::default();
+    fn resolve(self) -> Result<crate::config::voice::Instructions, String> {
+        use crate::config::voice::ModelUse;
+        let mut out = crate::config::voice::Instructions::default();
         let mut set = |model_use: ModelUse, text: Option<String>| match text {
             Some(text) => out.set(model_use, &text),
             None => Ok(()),
         };
         let ignored = |key: &str, text: &Option<String>| match text {
-            Some(text) => crate::voice::check_instruction(key, text).map(|_| ()),
+            Some(text) => crate::config::voice::check_instruction(key, text).map(|_| ()),
             None => Ok(()),
         };
         ignored("annotation", &self.annotation)?;

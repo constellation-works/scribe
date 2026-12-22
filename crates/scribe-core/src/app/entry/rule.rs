@@ -42,7 +42,9 @@ use crate::app::tag::patch;
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
 use crate::store::Pickup;
 use crate::store::refusal;
+#[cfg(test)]
 use crate::transcript::{Message, user_turns};
+#[cfg(test)]
 use crate::verbatim;
 use crate::{AuthorName, Error, RelatedKind, Result, SessionId, WriteRefusal};
 use crate::{Proposal, ProposalId, ProposalState};
@@ -180,7 +182,7 @@ pub enum Settled {
 pub struct ActionState {
     /// How long ago it was created.
     pub age: Duration,
-    /// When its cancel window ends: `created` + [`CANCEL_WINDOW`] for an
+    /// When its cancel window ends: `created` + `CANCEL_WINDOW` for an
     /// agent-written entry; `None` for Daniel's own entries.
     pub cancel_window_ends: Option<OffsetDateTime>,
     /// Whether an intake may take it now: past its cancel window (always,
@@ -336,6 +338,7 @@ pub fn stuck(
 /// the messages alone cannot show: the transcript check
 /// (`verify::quote`) asks for that separately.
 #[must_use]
+#[cfg(test)]
 pub fn quote_found(messages: &[Message], quote: &str) -> bool {
     user_turns(messages).iter().any(|turn| {
         turn.own_segments

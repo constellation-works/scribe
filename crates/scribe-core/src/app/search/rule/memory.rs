@@ -13,7 +13,7 @@ use time::{Date, OffsetDateTime};
 
 use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, coverage, snippet};
 use crate::Project;
-use crate::repository::HistoryRow;
+use crate::store::repository::HistoryRow;
 use crate::store::{Milestone, NowItem};
 
 /// The memory a search ranks, loaded by the caller.

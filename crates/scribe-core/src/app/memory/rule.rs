@@ -34,6 +34,12 @@
 pub mod profile;
 mod when;
 
+/// The one part of `profile` the binary names, as `memory::profile`.
+#[cfg(not(test))]
+pub mod profile_limits {
+    pub use super::profile::PROFILE_CHARS;
+}
+
 use scribe_tools::session_distill::{MemoryAnswer, PassMessage};
 use scribe_tools::text::has_phrase;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
@@ -47,9 +53,7 @@ use crate::store::{
 };
 use crate::transcript;
 
-pub use scribe_tools::text::{
-    FINANCE_WORDS, SENSITIVE_WORDS, SensitiveKind, finance_word, sensitive_word,
-};
+pub use scribe_tools::text::{finance_word, sensitive_word};
 pub use when::when;
 
 /// The most memory elements one pass invocation takes per session, across

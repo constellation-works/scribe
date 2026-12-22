@@ -4,8 +4,8 @@
 
 use super::rule::tag::MergeStore;
 use crate::config::Config;
-use crate::repository::{Access, Tags};
 use crate::store::refusal;
+use crate::store::repository::{Access, Tags};
 use crate::{Result, TagDef, TagTable, WriteRefusal};
 
 /// The config reads on the store's tags handle.
