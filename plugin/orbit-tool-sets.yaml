@@ -2268,3 +2268,98 @@ versions:
         - scribe.session-pass-apply
         - scribe.session-pass-failover
         - scribe.session-pass-prepare
+  "0.8.1":
+    tools:
+      - memory-refresh-apply
+      - memory-refresh-prepare
+      - session-catalog-begin
+      - session-pass-apply
+      - session-pass-fail
+      - session-pass-failover
+      - session-pass-prepare
+    declarations:
+      memory-refresh-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/memory-refresh-apply.input.json
+          sha256: 0d4fb5c0e3acb1ea64a3dd230bafa4c4e1e5d8bc5eca5306bc41c87ed595ab8e
+        mcp_scope: none
+        output_schema:
+          ref: schemas/memory-refresh-apply.output.json
+          sha256: 7918cc3a11cca66667addecd43f2c29c26138d079f9d2b48ced0ea19ce54b3a5
+      memory-refresh-prepare:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/empty.input.json
+          sha256: 0315fc123cf5b3495e854ac63c47aaff76b34851a87baa07a783533f93acfe57
+        mcp_scope: none
+        output_schema:
+          ref: schemas/memory-refresh-prepare.output.json
+          sha256: 7f3ddd2a1e99cb0d41a1aed6e74a9e0e3ffe36f89f9289cf22eb9e090524ead8
+      session-catalog-begin:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-catalog-begin.input.json
+          sha256: 9711f89342ba1f0a4a53cbcf0b677ceb50bc6ed370ad345ba683b31f458bfd97
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-catalog-begin.output.json
+          sha256: 98da4737ba5ffbaa23d74d1de4b2929bd14e442e58a7d3531f4269f35ec65a4e
+      session-pass-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-apply.input.json
+          sha256: 01080aebfb95d1c4064c511fe538730676a0246de005b2217b2899f5f007d2c8
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-apply.output.json
+          sha256: b147f2e837bf8b77ca126afccfb20273d3de58fa8c6d8a9f2711f2e075a59e2b
+      session-pass-fail:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-fail.input.json
+          sha256: 6ea5b07a25db0cf686d789847e375f4a2dc6dc11e090800b48fa8a43f4d2a54f
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-fail.output.json
+          sha256: 0f14f67a67a0128024f87982ab57e08e47ba7b5db278dc14dc44f3a3719b9c5a
+      session-pass-failover:
+        agent_callable: false
+        execution_kind: read_only
+        input_schema:
+          ref: schemas/session-pass-failover.input.json
+          sha256: 6eb6cdc7d6efce4e5492c8d529163a5adcef9d7ea99d899a485b7d2c7e529b61
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-failover.output.json
+          sha256: 6f88ee6cb701ef42252ccecf58b990c2de3f0d64af6b6f4deeb51f1ccd5fb3d5
+      session-pass-prepare:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-prepare.input.json
+          sha256: d41204207860c8515b648387cccc15de021729034e4f5cea27cd2d94081aa4d5
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-prepare.output.json
+          sha256: d6213d9b0af3ef823d122202429ea175cece663c59ce4d7b71a6f4de43c5a7ae
+    definitions:
+      activities/session_pass_fail.yaml:
+        - scribe.session-pass-fail
+      jobs/memory_refresh.yaml:
+        - scribe.memory-refresh-apply
+        - scribe.memory-refresh-prepare
+      jobs/session_catalog.yaml:
+        - scribe.session-catalog-begin
+        - scribe.session-pass-apply
+        - scribe.session-pass-failover
+        - scribe.session-pass-prepare
+      jobs/session_pass.yaml:
+        - scribe.session-pass-apply
+        - scribe.session-pass-failover
+        - scribe.session-pass-prepare
