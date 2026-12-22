@@ -225,10 +225,11 @@ impl Guard {
         &self.names
     }
 
-    /// The local date of a turn sent `at`.
+    /// The local date of a turn sent `at`, or the date as sent when the local
+    /// one is past the last date `time` holds.
     #[must_use]
     pub fn local_date(&self, at: OffsetDateTime) -> Date {
-        at.to_offset(self.offset).date()
+        at.checked_to_offset(self.offset).unwrap_or(at).date()
     }
 }
 
