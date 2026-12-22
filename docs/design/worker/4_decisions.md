@@ -115,6 +115,35 @@ A summary sends chat text to the provider and uses the user's plan, without the 
 
 - Cost: some users will press Enter and miss the feature; `scribe status` mentions it.
 
+## One provider writes the profile, chosen by the user
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1 over CP-4: a company should not receive another's chats without the user knowing.
+
+### Context
+
+A chat is summarised by the provider that wrote it. The weekly profile reads
+all recorded chats at once. The owner allowed that for the present setup on
+2026-12-19, but a new user has not.
+
+### Decision
+
+With one provider, it writes the profile. With two, `scribe init` says what
+crosses over and asks which one, with none as the default. There is no fallback.
+
+### Alternatives
+
+- **One profile run per provider, then a merge.** Rejected: the merge sends one
+  provider's results to the other anyway.
+- **Pick the provider with the most chats.** Rejected: it decides for the user
+  and changes over time.
+- **Use only the chosen provider's chats.** Rejected: half a profile looks whole.
+
+### Consequences
+
+- Cost: a second question for people with both providers, and no profile for
+  those who press Enter.
+
 ## No sandbox means no summaries
 
 **Recorded:** 2026-12-22 · [ORB-40393]

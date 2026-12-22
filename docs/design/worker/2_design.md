@@ -79,7 +79,7 @@ its read-only mode with an output schema.
 
 | Limit | Default | Why |
 |---|---|---|
-| Model | Haiku, or Codex's cheapest supported model | Today's choice |
+| Model | Haiku for Claude Code, `luna` for Codex | Today's defaults |
 | One run | 5 minutes | Today's activity limit |
 | One worker | 10 windows or 15 minutes | Leaves the computer alone |
 | One day | 200 runs | The owner's store averages roughly 36 passes a day, and catch-up days can need well over 100 |
@@ -151,7 +151,27 @@ itself:
 
 The names follow the provider. Only a yes turns summaries on. A script passes
 `--summaries` or gets none. Saving typed messages sends nothing anywhere and
-needs no answer. A chat still goes only to the provider that wrote it.
+needs no answer. A chat's messages are summarised only by the provider that
+wrote it. As today, the request can carry the title and summary of a linked
+chat, which may come from another provider.
+
+**The weekly profile is one run over all recorded chats**, so it cannot follow
+that rule. It sends the current profile, the titles and summaries of up to 40
+chats, some of the user's own typed messages from three of them, and their
+approved preferences.
+
+- With one provider set up, that provider gets the run. The question above
+  gains a sentence: "Once a week it also sends your profile and recent
+  summaries, with some of your messages."
+- With two, `scribe init` asks separately, and the default is none:
+
+> The weekly profile is written from all your recorded chats, so one company
+> sees summaries and some messages from chats you had with the other. Who
+> should write it? [claude/codex/none]
+
+With none, chats are still summarised and the profile stays as it is. The
+answer is one setting. The run never falls back to the other provider, and
+adding a second provider later stops the profile run until the user chooses.
 
 ## 7. Failures are visible
 
@@ -194,6 +214,8 @@ The Orbit plugin goes away in two releases, so that no chat is summarised twice:
 
 **The owner's Mac:** upgrade, sign in once, `scribe summaries on`, then disable
 the routine. Progress lives in the store, so the next window follows the last.
+The owner allowed the profile run to read every provider's chats on 2026-12-19;
+the switch still asks which provider gets it.
 **dk-server-2:** has neither Scribe on its login path nor the plugin, so there
 is nothing to move. Check again when the first release is ready.
 
@@ -211,6 +233,9 @@ repository mention the plugin and need an edit when it goes.
 - Provider flags and sign-in storage can change without notice. The daily
   check finds that; it cannot prevent it.
 - A user who never signs in from a terminal has one extra step.
+- Antigravity chats get no summaries from the worker. Today they get them only
+  if the user has named an Orbit crew for them. The worker still saves their
+  typed messages.
 - Catch-up works only while the provider keeps the transcript, by default 30
   days for Claude Code.
 - Unproven until built: saving a renewed sign-in from inside the sandbox, all
