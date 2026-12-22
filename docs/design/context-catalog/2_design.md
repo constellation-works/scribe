@@ -2,11 +2,11 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: "Owner decides whether `scribe context` stays; anchors lost the held-out comparison (ORB-39982)"
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: design
 type: design
@@ -795,9 +795,10 @@ Gate 0 does not support interpretation either. An authorized count of
 stored history put 6.39% of user turns as self-contained ([ORB-39979]).
 
 The planned next step, the interpretation layer, is therefore withdrawn.
-Anchors had already shipped as `scribe context` when this ran. Whether
-that command stays is an [open owner
-decision](./4_decisions.md#stop-at-anchors-after-the-held-out-comparison).
+Anchors had already shipped as `scribe context` when this ran. The owner
+later decided to [remove that
+command](./4_decisions.md#remove-scribe-context-at-the-next-breaking-release)
+at the next breaking release.
 
 ## 7. Concerns & Honest Limitations
 
