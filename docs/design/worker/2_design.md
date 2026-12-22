@@ -76,8 +76,9 @@ file lock keeps two workers apart (below) and records when the worker began;
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
 only in part; the build records that as a deviation.
 
-**One worker at a time, and after a crash.** A worker holds the kit's file lock
-from start to end. The operating system releases it when the process ends for
+**One worker at a time, and after a crash.** A worker, started by the timer or
+by hand, holds the kit's file lock on one permanent file per store, from start
+to end and through every `apply`. The file is never deleted. The operating system releases it when the process ends for
 any reason, so the next worker starts without guessing whether the old one is
 dead. While the first is alive, asleep or hung, no second one can start, so
 there is never an old worker to shut out. The lock is not passed on to the
@@ -85,12 +86,13 @@ provider's process. The 30-minute deadline counts wall-clock time, so a laptop
 that slept past it stops its worker on waking, before another call or a write.
 
 If a worker is killed outright on macOS, its last provider call may run on
-without it. That is one call with no tools and nowhere to deliver its answer; it
-is accepted. On Linux systemd ends it with the job.
+without it. That is one call with no tools, and its answer has no way to reach
+`apply`. It may still use quota or, for Codex, touch Scribe's sign-in folder.
+This limit is accepted. On Linux systemd ends it with the job.
 
 Tests with a fake clock cover an orderly timeout and waking past the deadline.
-One test kills a real worker and shows that the next one starts and runs the
-same window.
+One test kills a real worker during a call and shows that the next one starts,
+runs the same window, and still counts the lost call.
 
 Setup records the full path of the provider's launcher, such as
 `~/.local/bin/claude`, because a background job has a shorter `PATH`. Each run
@@ -121,7 +123,8 @@ read-only mode with an output schema.
 
 The one setting is the **daily limit: 200 calls** by default. A window takes one
 to three calls (summary, correction, shorter header). The owner's store averages
-roughly 36 windows a day; a large catch-up continues the next day. At the limit
+roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
+one. At the limit
 the worker waits until midnight UTC, and `scribe status` says so.
 
 Supervision is `cw-supervise`: its own process group, a time limit, a stop
