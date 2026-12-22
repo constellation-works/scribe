@@ -6,7 +6,7 @@ updated_date: 2026-12-22
 last_validated: 2026-12-22
 status: Draft
 stage: designing
-next: "Independent review, then the owner approves or changes the design (ORB-40393)"
+next: "The owner runs the sign-in trials, then approves or changes the design (ORB-40393)"
 feature: worker
 doc_role: overview
 type: design
@@ -46,13 +46,15 @@ direction to run them as Orbit jobs.
 - **Worker:** `scribe work`, a short command that does whatever is due and exits.
 - **Timer:** the operating system's own scheduler (launchd or systemd), which
   starts the worker.
+- **Scribe's sign-in:** a separate one the user creates for Scribe, so runs never
+  touch the sign-in of their own chats.
 - **Run:** one confined call to `claude` or `codex`, with no tools.
 
 ## 3. What the user gets
 
 | Moment | What happens |
 |---|---|
-| `scribe init` | Hooks are installed. Scribe says what summaries send and to whom, and asks once |
+| `scribe init` | Hooks are installed. Scribe says what summaries send and to whom, and asks once. After a yes, the user creates a sign-in for Scribe |
 | The user types in a recorded chat | The hook saves the message at once. No model, no background job |
 | Up to five minutes later | The worker summarises what is due |
 | Once a week | The worker refreshes the profile |
@@ -74,16 +76,18 @@ was rejected, in [4_decisions.md](./4_decisions.md).
 
 ## 5. Order of work
 
-1. **Hooks save typed messages, with catch-up.** Needs no model and no sandbox.
-2. **`scribe status` and the brief's warning.** Works with Orbit still running
-   the passes, so a repeat of December's silence ends here.
-3. **The worker, by hand:** `scribe summaries run` for Claude Code.
+0. **The [sign-in trials](./specs/sign-in-trial.md)**, by the owner, before
+   approval.
+1. **Hooks save typed messages, with a saved place and catch-up.** Needs a
+   database migration, so it ships in a breaking release, after ORB-40379.
+2. **`scribe status` and the brief's warning,** for users whose passes worked
+   before. Settles ORB-40380, so December's silence cannot repeat.
+3. **The worker, by hand,** for Claude Code, with its own sign-in.
 4. **The timer and the question at `scribe init`.**
 5. **Codex.**
-6. **Orbit's plugin leaves**, one release later.
+6. **Orbit's plugin leaves** in the breaking release after that.
 
-Steps 1 and 2 can ship at once. Steps 3 to 5 wait for the first public release
-of `cw-sandbox`.
+Steps 3 to 5 also wait for the first public release of `cw-sandbox`.
 
 ## Task References
 

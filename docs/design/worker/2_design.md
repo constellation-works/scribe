@@ -24,43 +24,55 @@ between them changes.
 
 ## 1. Typed messages are saved by the hooks
 
-Group chats already work this way: each hook reads the new part of the
-transcript and stores the user's typed turns. Recorded chats use the same code
-and the same exclusions. A message is stored when the user sends it, or at
-the next hook if the transcript is not written yet.
+When the user sends a message in a recorded chat, the hook saves it, with
+today's exclusions (pasted blocks, code). If the transcript is not written yet,
+the next hook saves it. They are ordinary recorded messages, so the profile and
+`scribe message` see them. Group-only messages stay as they are.
 
-**Catch-up.** Whenever a hook or the worker touches a recorded chat, it compares
-the typed turns in the transcript with the stored ones, by message ID, over
-the whole chat. It adds what is missing. That covers:
+**A saved place per chat.** Recorded Claude chats on the owner's Mac have a
+median size of 16 MB and reach 80 MB, so a hook must not read a whole file each
+time. The store keeps, for each chat, how far its transcript has been read and
+which version of the reader did it. A hook reads only what follows.
 
-- a hook that did not run, for example after a crash;
-- a turn in a part already summarised that an earlier version skipped (one
-  such message was found on 2026-12-22);
-- chats recorded while passes were failing.
+**Catch-up** starts again from the beginning when there is no saved place, the
+file was replaced, or the reader's version changed. This also finds a typed
+message that an earlier version skipped inside a part already summarised (one
+was found on 2026-12-22). It works in slices:
 
-The hook does the comparison only while it can finish within its time limit
-and leaves the rest to the worker. A stored message is never rewritten by
-catch-up, and a forgotten one never returns. After this, a failed summary can
-delay a summary but cannot lose what the user typed.
+- a hook spends at most 200 ms at a prompt and 2 s when a turn ends, saves
+  its place, and leaves the rest to the next hook;
+- the worker, or `scribe session catch-up`, finishes in one go.
+
+So long chats finish even when summaries are off. Catch-up never rewrites a
+stored message and never brings back a forgotten one.
+
+This needs a database migration, and an older Scribe refuses a newer store. By
+our release rules that is a breaking change, so it ships in one.
 
 ## 2. The timer starts the worker
 
-`scribe init` installs one user-level job: a launchd agent on macOS, a systemd
-user timer on Linux. It runs `scribe work` every five minutes. With nothing due
-the worker reads one row and exits.
+Turning summaries on installs one user-level job that runs `scribe work` every
+five minutes: a launchd agent on macOS, a systemd user timer on Linux. The
+worker checks which chats are due and usually exits at once. A wider look at
+transcripts that hooks may have missed happens hourly.
 
-| Need | launchd | systemd |
+| Need | macOS (launchd) | Linux (systemd) |
 |---|---|---|
-| Laptop asleep | Missed times become one run on waking | `Persistent=true` does the same |
-| Limits enforced from outside | The job's own resource limits | `RuntimeMaxSec`, `MemoryMax`, `TasksMax` |
-| Only one at a time | The job itself, and a lease in the store | The same |
+| Missed while asleep | `StartCalendarInterval` combines them into one run on waking | `OnCalendar` with `Persistent=true` |
+| Memory and process limits | The job's limits, per process | `MemoryMax`, `TasksMax` for the whole job |
+| Time limit | None from launchd: the worker stops itself | `RuntimeMaxSec`, and the worker stops itself |
+| Logged out | Does not run | Runs only with lingering on; setup says so on a server |
 
-The service manager owns the process, so it is not a detached child of a hook
-([STD-03 §R16 and §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)).
-`scribe update` rewrites the job when the program's path changes, and
-`scribe summaries off` removes it. Where there is no service manager, as in
-many containers, `scribe init` says so and `scribe summaries run` does the
-same work by hand.
+A hung worker would block launchd's next starts, so the worker has its own
+20-minute deadline, enforced by a watchdog thread that ends the process. A
+lease in the store keeps two workers apart, and `scribe status` flags one held
+longer than that. macOS therefore meets
+[STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
+only in part; the build records that as a deviation.
+
+Setup records the full path of the provider's program, because a background job
+has a shorter `PATH`. `scribe update` refreshes the job. Where neither service
+manager exists, `scribe work` is safe to call by hand or from any scheduler.
 
 ## 3. One run
 
@@ -68,66 +80,74 @@ same work by hand.
 2. The worker starts the provider that wrote the chat, confined (§4), with the
    request on stdin. The model gets no tools.
 3. The answer comes back on stdout, with a size cap.
-4. `apply` checks it. A refused answer gets one correction attempt, then backs off.
+4. `apply` checks it and refuses if the chat's record changed meanwhile. A
+   refused answer gets one correction, then the chat backs off.
 
-The program and its flags are fixed in code; no shell is involved. Claude runs
-with `--print --safe-mode --tools "" --no-session-persistence` and a JSON
-schema. Codex runs `exec --ephemeral --ignore-user-config --ignore-rules` in
-its read-only mode with an output schema.
+The program and flags are fixed in code; no shell is involved. Claude runs with
+`--print --safe-mode --tools "" --no-session-persistence` and a JSON schema.
+Codex runs `exec --ephemeral --ignore-user-config --ignore-rules` in its
+read-only mode with an output schema.
 
-**Limits** (settings, with these defaults):
+| Fixed | Value |
+|---|---|
+| Claude Code model | `claude-haiku-5-5` at `xhigh` effort, as today |
+| Codex model | `gpt-6-luna` at `xhigh` effort, as today |
+| One call | 5 minutes |
+| One worker | 10 windows, starting none after 12 minutes |
 
-| Limit | Default | Why |
-|---|---|---|
-| Model | Haiku for Claude Code, `luna` for Codex | Today's defaults |
-| One run | 5 minutes | Today's activity limit |
-| One worker | 10 windows or 15 minutes | Leaves the computer alone |
-| One day | 200 runs | The owner's store averages roughly 36 passes a day, and catch-up days can need well over 100 |
+The one setting is the **daily limit: 200 calls** by default. A window takes one
+to three calls (summary, correction, shorter header). The owner's store averages
+roughly 36 windows a day; a large catch-up continues the next day. At the limit
+the worker waits until midnight UTC, and `scribe status` says so.
 
-At the daily limit the worker stops until midnight UTC, and `scribe status`
-says so.
+Supervision is `cw-supervise`: its own process group, a time limit, a stop
+signal then a kill, and a sweep. Scribe adds no process code of its own.
 
-**Supervision** is `cw-supervise`: its own process group, a time limit, a stop
-signal then a kill, and a sweep. Scribe adds no process code.
-
-## 4. Confinement
+## 4. Confinement and sign-in
 
 Each run goes through `cw-sandbox`: Seatbelt on macOS, Bubblewrap on Linux. It
-starts from nothing readable in the home folder and adds only:
+can read the provider's program and system libraries, and use one private empty
+working folder and the network. The rest of the home folder, Scribe's store and
+the transcripts are hidden. The environment is empty except for a short list.
+The network is all or nothing: the sandbox cannot allow only the provider.
 
-- the provider's own program and system libraries;
-- its sign-in (below);
-- one private empty working folder, removed afterwards;
-- the network.
+**Scribe gets its own sign-in; it does not share the user's.** The user's own
+sign-in renews itself, sometimes during a run. Sharing it would mean letting a
+confined run write to it, which on macOS means the keychain folder that holds
+all their saved passwords. A failed or simultaneous renewal could also sign the
+user out of their own chats.
 
-Scribe's store, the transcripts and the rest of the home folder stay hidden.
-The environment is empty except for a short allowlist. The network cannot be
-limited to the provider's address: the sandbox can only allow it or not.
+| | Claude Code | Codex |
+|---|---|---|
+| What the user does | Runs `claude setup-token`, then pastes the token once at a hidden prompt | Signs in once in the browser, started by Scribe |
+| How long it lasts | One year | Until it is revoked; Codex renews it |
+| Where it is kept | One private file in Scribe's folder | Scribe's own Codex folder, set by `CODEX_HOME` |
+| What a run may do with it | Receives it as one variable; nothing is writable | Reads and writes that folder only |
+| Who can read it | The user's own programs, as with any private file | The same |
+| Renewing | The brief says so 30 days before it ends | Nothing to do |
+| Removing | `scribe summaries off --forget-sign-in` deletes Scribe's copy | The same, after `codex logout` for that folder |
 
-**What the sign-in needs.** Trials on 2026-12-22 with a one-word prompt:
+Deleting Scribe's copy of the Claude token does not cancel the token. The
+documentation we read does not say how to cancel one early; setup says that.
+The token needs a paid Claude plan. An API key is not supported at first, and
+setup says so instead of failing later.
 
-| Case | Result |
-|---|---|
-| Claude, macOS, keychain | Found its sign-in with only the keychain folder readable, but could not renew it. An unconfined run afterwards failed the same way. The sign-in was last saved on 2026-11-01, so it had probably lapsed already; the trial does not prove that |
-| Claude, macOS, token variable | Answered in 0.7 s with the whole home folder hidden |
-| Codex, macOS | Started with a private state folder and stopped at "not logged in". Its sign-in was not tried |
-| Claude, Linux | Its credentials are a file. Bubblewrap works on the owner's server. No run was tried |
+The token is never an argument, and never appears in output, logs, audit lines,
+exports or the brief. Scribe's redactor knows its value and masks it anywhere.
 
-Two consequences:
+**When a sign-in stops working,** that provider pauses at the first failure,
+without retries. The brief shows `signin_expired` and the command that fixes it.
+The other provider and typed messages carry on.
 
-- **An app started from the desktop does not have the terminal's token
-  variable.** The timer will not either. So `scribe init` makes one harmless
-  confined run and, if it fails, asks the user to sign in with the provider's
-  own command.
-- **A sign-in can renew itself during a run.** If the sandbox stops the new one
-  from being saved, the user may be logged out. The provider's own credential
-  store must therefore stay writable, and only that. Step 3 of the plan starts
-  by proving this for each provider and system. A provider that fails the
-  test does not ship.
+**What is proven.** On 2026-12-22 Claude Code answered on macOS in 0.7 s with
+only the token variable and the whole home folder hidden. Codex started
+confined with a private folder and stopped at "not logged in". The rest waits
+for the owner, whose steps are in the
+[sign-in trial](./specs/sign-in-trial.md). Those trials come before approval,
+because they can change this section.
 
 **No sandbox, no runs.** If the machine cannot confine, there are no summaries.
-Typed messages are still saved, and `scribe status` gives the reason. Scribe
-never runs a provider unconfined.
+Typed messages are still saved, and `scribe status` gives the reason.
 
 ## 5. Scribe's own runs stay out of its records
 
@@ -144,50 +164,54 @@ itself:
 
 `scribe init` prints this and waits for an answer:
 
-> Scribe can summarise the chats you record with /scribe on. To do that it
-> sends their text to Anthropic through your own Claude sign-in, using a small
-> model, up to 200 times a day. It counts toward your plan. Turn it off any
-> time with `scribe summaries off`. Summarise recorded chats? [y/N]
+> Scribe can summarise the chats you record with /scribe on. It sends their
+> text to Anthropic with a sign-in you create for Scribe, using a small model,
+> up to 200 times a day. It counts toward your plan. Once a week it also sends
+> your profile, saved preferences and recent summaries, with some of your
+> messages. Turn it off any time with `scribe summaries off`.
+> Summarise recorded chats? [y/N]
 
 The names follow the provider. Only a yes turns summaries on. A script passes
-`--summaries` or gets none. Saving typed messages sends nothing anywhere and
-needs no answer. A chat's messages are summarised only by the provider that
-wrote it. As today, the request can carry the title and summary of a linked
-chat, which may come from another provider.
+`--summaries` or gets none. A user with only Codex is told that summaries are
+not available yet, until step 5 of the plan. Saving typed messages sends
+nothing anywhere and needs no answer.
 
-**The weekly profile is one run over all recorded chats**, so it cannot follow
-that rule. It sends the current profile, the titles and summaries of up to 40
-chats, some of the user's own typed messages from three of them, and their
-approved preferences.
+A chat goes only to the provider that wrote it. When a linked chat came from
+another provider, its title and summary are left out of the request.
 
-- With one provider set up, that provider gets the run. The question above
-  gains a sentence: "Once a week it also sends your profile and recent
-  summaries, with some of your messages."
-- With two, `scribe init` asks separately, and the default is none:
+**The weekly profile** is one run over all recorded chats. It sends the current
+profile, approved preferences, the titles and summaries of up to 40 chats, and
+some of the user's typed messages from three of them. As soon as the store
+holds recorded chats from more than one provider, that run stops until the user
+answers, with none as the default:
 
-> The weekly profile is written from all your recorded chats, so one company
-> sees summaries and some messages from chats you had with the other. Who
-> should write it? [claude/codex/none]
+> Your profile is written from all your recorded chats. Whoever writes it sees
+> your current profile, saved preferences, and summaries and some messages from
+> chats you had with the other company. Who should write it?
+> [claude/codex/none]
 
-With none, chats are still summarised and the profile stays as it is. The
-answer is one setting. The run never falls back to the other provider, and
-adding a second provider later stops the profile run until the user chooses.
+With none, chats are still summarised and the profile stays as it is. The run
+never falls back to the other provider.
 
 ## 7. Failures are visible
 
-One health check reads the store and answers three questions: is work overdue,
-did the last runs fail, and is the timer installed and pointing at this
-program? It does not depend on the worker, so it notices a worker that never
-starts.
+One health check, which only reads, asks: is work overdue, did the last runs
+fail, is a worker stuck, and is the timer installed and pointing at this
+program? It does not depend on the worker, so it notices one that never starts.
 
-- **The brief** shows one line when a recorded chat has waited more than two
-  hours of the user's activity, or three runs in a row failed. It names the
-  cause and the command that fixes it.
-- **`scribe status`** shows the whole picture: hooks, sign-in, sandbox, timer,
-  last success, waiting chats, runs used today, and the next step.
+- **The brief** shows one line when a chat has waited more than two hours of the
+  user's activity, or three runs in a row failed. It names the cause and the
+  command that fixes it.
+- **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
+  waiting chats, calls used today and the next step. It starts nothing.
+- **`scribe status --check`** also makes one small confined run, when asked.
+
+It warns only where summaries should work: when they are on, or when a pass
+succeeded before. A user who never turned them on, and chats from Antigravity
+or a provider that is not set up, never cause a warning.
 
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
-`timer_missing`, `daily_limit` and `answer_refused`.
+`timer_missing`, `worker_stuck`, `daily_limit` and `answer_refused`.
 
 ## 8. Why the first attempt left, and what differs
 
@@ -196,50 +220,59 @@ Scribe ran models inside its own process until November 2026.
 | Then | Now |
 |---|---|
 | A hook could not own a long process, so Orbit's routine did | The operating system's timer owns it |
-| Scribe had its own process supervision. Its tests gave a real child 60 ms and failed on a busy Mac (`issue-5`, `issue-6`) | Supervision is the kit's, tested there. Scribe tests the worker against a fake runner and a fake clock, and has one real confined run that waits for a result, never for a short timer |
-| Provider output shapes and flags were checked by hand | `scribe init` and `scribe status` make a harmless run, so a changed provider shows up as a named failure |
+| Scribe had its own process supervision. Its tests gave a real child 60 ms and failed on a busy Mac (`issue-5`, `issue-6`) | Supervision is the kit's, tested there. Scribe tests the worker with a fake runner and a fake clock, and has one real confined run that waits for a result, never for a short timer |
+| Runs used whatever sign-in the app had | Scribe has its own |
 | Runs could read the home folder | Runs are confined |
 
 ## 9. Moving over
 
-The Orbit plugin goes away in two releases, so that no chat is summarised twice:
+"Summaries on" is the only switch.
 
-1. **First release.** The store records who does the work: `orbit` or `scribe`.
-   New stores start with `scribe`; a store the plugin has used stays with
-   `orbit`. `prepare` refuses the other one, inside the same transaction that
-   reserves a window. `scribe summaries on` switches over and prints the
-   command that turns off Orbit's routine.
-2. **Next breaking release.** The plugin, its jobs, routines, schemas and the
-   generated Codex package are removed, and `orbit` is no longer accepted.
+- **Off:** Orbit's plugin works as today, until it is removed.
+- **On:** Scribe does the work. The plugin's `prepare` answers "nothing to do"
+  in the form old plugins already accept, so a forgotten routine stays quiet.
+  `apply` refuses the plugin's answers too. The same holds for the profile and
+  for cataloging a past chat.
 
-**The owner's Mac:** upgrade, sign in once, `scribe summaries on`, then disable
-the routine. Progress lives in the store, so the next window follows the last.
-The owner allowed the profile run to read every provider's chats on 2026-12-19;
-the switch still asks which provider gets it.
-**dk-server-2:** has neither Scribe on its login path nor the plugin, so there
-is nothing to move. Check again when the first release is ready.
+Two workers cannot store one window twice, because `apply` refuses when the
+record has changed. During the switch one window may be paid for twice.
 
-Cataloging a past chat and closing a group keep their commands; the worker
-does the runs that Orbit's catalog job did. Three documents in the umbrella
-repository mention the plugin and need an edit when it goes.
+**When nobody does the work,** the brief says so once: chats are waiting,
+summaries are off, and no pass has succeeded lately. That covers a disabled
+routine, a removed plugin and an old plugin with a new Scribe, which is what
+failed in December. ORB-40380 is settled in the same release or before.
+
+The next breaking release removes the plugin, its jobs, routines, schemas and
+the generated Codex package.
+
+**The owner's Mac:** upgrade, create the sign-ins, `scribe summaries on`, choose
+who writes the profile, then disable the routine. The owner allowed one provider
+to read all chats for the profile on 2026-12-19. Progress lives in the store, so
+the next window follows the last. **dk-server-2:** has neither Scribe on its
+login path nor the plugin, so there is nothing to move today.
+
+Three documents in the umbrella repository mention the plugin and need an edit
+when it goes.
 
 ## 10. Concerns & honest limitations
 
 - The provider's program could itself send the text elsewhere over the open
   network. That is the trust the user already gives it.
-- Summaries use the user's plan, and a run can fail because the plan's own
-  limit is reached.
+- Scribe now keeps a credential. Any program running as the user can read it, as
+  it can read the provider's own on Linux.
+- One extra step at setup, repeated yearly for Claude Code.
+- Summaries use the user's plan and can fail when the plan's limit is reached.
 - macOS shows a notice that Scribe added a background item.
-- Provider flags and sign-in storage can change without notice. The daily
-  check finds that; it cannot prevent it.
-- A user who never signs in from a terminal has one extra step.
+- Provider flags can change without notice. The next real run then fails and the
+  brief says so; nothing predicts it.
 - Antigravity chats get no summaries from the worker. Today they get them only
-  if the user has named an Orbit crew for them. The worker still saves their
-  typed messages.
+  if the user named an Orbit crew for them. Their typed messages are saved.
 - Catch-up works only while the provider keeps the transcript, by default 30
   days for Claude Code.
-- Unproven until built: saving a renewed sign-in from inside the sandbox, all
-  of Codex's sign-in, and any confined run on Linux.
+- We found no provider statement about another tool using such a token; the
+  documentation offers it for scripts.
+- Unproven: Codex's sign-in and its renewal while confined, and any confined run
+  on Linux.
 
 ## Task References
 

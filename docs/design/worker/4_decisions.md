@@ -82,16 +82,17 @@ Recorded chats stored typed messages only as part of a summary, so a failed summ
 
 ### Decision
 
-Hooks save them as they do for groups, and catch-up compares the whole transcript with the store.
+Hooks save them and remember their place in each chat. Catch-up reads from the start only when the place is missing or the reader changed, in short slices.
 
 ### Alternatives
 
 - **Keep saving with the summary.** Rejected: it ties the record to the least
   reliable step.
+- **Compare the whole chat at every hook.** Rejected: chats reach 80 MB.
 
 ### Consequences
 
-- Cost: a message is stored even when its chat is never summarised, so the store grows a little faster.
+- Cost: a database migration, and a store that grows a little faster.
 
 ## Summaries need a yes
 
@@ -128,8 +129,9 @@ all recorded chats at once. The owner allowed that for the present setup on
 
 ### Decision
 
-With one provider, it writes the profile. With two, `scribe init` says what
-crosses over and asks which one, with none as the default. There is no fallback.
+With chats from one provider, it writes the profile. Once the store holds chats
+from two, Scribe says what crosses over and asks which one, with none as the
+default. There is no fallback.
 
 ### Alternatives
 
@@ -166,29 +168,64 @@ Nothing runs there. Typed messages are still saved and `scribe status` says why.
 
 - Cost: those users get no summaries.
 
-## The Orbit plugin is removed after one transition release
+## One switch hands the work over from Orbit
 
 **Recorded:** 2026-12-22 · [ORB-40393]
 **Principles:** CP-3 over CP-4: one way to do a thing, reached safely.
 
 ### Context
 
-With two ways to run a pass, a chat could be summarised twice, and every change would need both.
+While both ways exist, a chat could be paid for twice or, worse, be summarised
+by nobody without notice.
 
 ### Decision
 
-For one release the store names a single owner of the work, and the other is refused. The next breaking release removes the plugin.
+"Summaries on" is the only state. When it is on, the Orbit plugin is told there
+is nothing to do. When it is off, the plugin works as today. The brief says so
+when nobody does the work. The breaking release after Codex support removes the
+plugin.
 
 ### Alternatives
 
-- **Keep it as an optional extra.** Rejected: it keeps the version mismatch that
-  caused the December failure.
+- **Record an owner in the store.** Rejected on review: it must guess whether
+  the plugin was used, and a wrong guess means no summaries.
+- **Keep the plugin as an optional extra.** Rejected: it keeps the version
+  mismatch that caused the December failure.
 - **Remove it at once.** Rejected: it would stop a working setup before its
   replacement is proven.
 
 ### Consequences
 
-- Cost: two releases instead of one, and Orbit users lose Orbit's run history for summaries.
+- Cost: one window may be paid for twice during the switch, and Orbit users lose
+  Orbit's run history for summaries.
+
+## Scribe has its own provider sign-in
+
+**Recorded:** 2026-12-22 · [ORB-40393]
+**Principles:** CP-1 over CP-4: the user's own sign-in must not be at risk for a summary.
+
+### Context
+
+Providers renew a sign-in while running. A confined run that shares the user's
+would need to write to it, and on macOS that means the login keychain.
+
+### Decision
+
+The user creates a separate sign-in for Scribe: a one-year token for Claude
+Code, and a private Codex folder.
+
+### Alternatives
+
+- **Share the user's sign-in, read-only.** Rejected: a renewal that cannot be
+  saved may sign the user out.
+- **Share it, writable.** Rejected: it exposes every saved sign-in to damage.
+- **Require an API key.** Rejected as the only way: most users have a plan, not
+  a key.
+
+### Consequences
+
+- Cost: an extra step at setup, repeated yearly for Claude Code, and a
+  credential that Scribe must protect.
 
 ## Task References
 
