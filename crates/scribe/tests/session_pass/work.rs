@@ -452,6 +452,33 @@ fn a_refused_sign_in_ends_the_worker_and_another_failure_backs_off() {
     );
     assert_eq!(setup.control()["retry_after"], Value::Null);
 
+    // The same for a token the provider itself refuses: HTTP 401, an
+    // authentication error.
+    provider(
+        &setup,
+        &format!(
+            "echo '{}'\necho 'PROVIDER-WORDS on stderr' >&2\nexit 1",
+            json!({
+                "is_error": true, "api_error_status": 401,
+                "api_error_type": "authentication_error",
+                "result": "PROVIDER-WORDS in the record",
+            })
+        ),
+    );
+    let refused = work_command(&setup).output().unwrap();
+    let report: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(
+        (&report["code"], &report["calls"], &report["failed"]),
+        (&json!("signin_expired"), &json!(1), &json!(0)),
+        "{report}"
+    );
+    assert_eq!(setup.control()["retry_after"], Value::Null);
+    assert!(
+        !format!("{}{}", text(&refused.stdout), text(&refused.stderr)).contains("PROVIDER-WORDS"),
+        "{}",
+        text(&refused.stderr)
+    );
+
     provider(&setup, &record("overloaded"));
     let failed = work_command(&setup).output().unwrap();
     let report: Value = serde_json::from_slice(&failed.stdout).unwrap();

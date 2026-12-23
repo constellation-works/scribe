@@ -40,6 +40,14 @@ const CLAUDE_ANSWER_FLAGS: &[&str] = &["--output-format", "json", "--json-schema
 /// sign-in it could use.
 const CLAUDE_NO_CREDENTIAL: &str = "no_credential";
 
+/// The HTTP status in Claude Code's record when the provider itself refused
+/// the sign-in it was given, as an expired or withdrawn token is. Seen in
+/// the first real calls, with an invented token.
+const CLAUDE_REFUSED_STATUS: u64 = 401;
+
+/// The provider's own type of error in that record.
+const CLAUDE_REFUSED_TYPE: &str = "authentication_error";
+
 /// The variable Claude Code reads the token of `claude setup-token` from.
 const CLAUDE_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
@@ -266,11 +274,7 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
     let error = record
         .as_ref()
         .is_some_and(|record| record["is_error"] == true);
-    if error
-        && record
-            .as_ref()
-            .is_some_and(|record| record["api_error"] == CLAUDE_NO_CREDENTIAL)
-    {
+    if error && record.as_ref().is_some_and(sign_in_refused) {
         return Err(Failed::SignIn);
     }
     if !status.success() {
@@ -292,6 +296,15 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
             how: String::from("the provider's output held no answer in the form asked for"),
             said: String::new(),
         })
+}
+
+/// Whether an error `record` of Claude Code's says that the sign-in is the
+/// problem: it was given none it could use, or the provider refused the one
+/// it was given. Only these two exact forms; any other error is the call's.
+fn sign_in_refused(record: &Value) -> bool {
+    record["api_error"] == CLAUDE_NO_CREDENTIAL
+        || (record["api_error_status"] == CLAUDE_REFUSED_STATUS
+            && record["api_error_type"] == CLAUDE_REFUSED_TYPE)
 }
 
 /// Every secret a call's text may carry: the sign-in, and the credentials

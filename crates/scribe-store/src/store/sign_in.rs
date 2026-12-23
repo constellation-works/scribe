@@ -3,11 +3,11 @@
 //! nowhere else. Nothing that copies the store names this folder: an export
 //! writes only the files it lists, and a snapshot only the database.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::Store;
 use crate::driver::file;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::redact::MIN_SECRET_CHARS;
 
 /// The folder under the root that holds Scribe's own sign-ins.
@@ -63,13 +63,17 @@ impl Store {
     /// [`crate::Error::Symlink`], [`crate::Error::ForeignOwner`],
     /// [`crate::Error::Permissions`] or [`crate::Error::NotRegular`] when
     /// the folder or the file is not this user's own private one: a link, a
-    /// file of another user, or one a group or others can open. The store's
+    /// file of another user, one a group or others can open, or a file with
+    /// a second hard link. The store's
     /// read errors otherwise.
     pub fn claude_sign_in(&self) -> Result<SignInFile> {
         let Some(root) = file::resolve_root(&self.root)? else {
             return Ok(SignInFile::Missing);
         };
         let dir = root.join(SIGN_IN_DIR);
+        // Before anything is read: a link at the folder or the file is
+        // refused by the read itself.
+        check_single_link(&dir.join(CLAUDE_CODE))?;
         let Some(bytes) = file::read_private(&dir, CLAUDE_CODE)? else {
             return Ok(SignInFile::Missing);
         };
@@ -90,4 +94,28 @@ impl Store {
         }
         Ok(SignInFile::Ready(SignIn(line.to_owned())))
     }
+}
+
+/// Refuse a sign-in file that has a second name: whoever holds that name
+/// reads or replaces the file without coming here, as with a lock file.
+#[cfg(unix)]
+fn check_single_link(path: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    match file::symlink_metadata(path)?.map(|meta| meta.nlink()) {
+        None | Some(1) => Ok(()),
+        Some(links) => Err(Error::NotRegular {
+            path: path.to_path_buf(),
+            found: format!("a file with {links} hard links"),
+        }),
+    }
+}
+
+/// No link count to check on this platform.
+#[cfg(not(unix))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the Unix twin can fail, and the caller treats both alike"
+)]
+fn check_single_link(_path: &Path) -> Result<()> {
+    Ok(())
 }

@@ -313,15 +313,15 @@ pub(super) const fn shown(position: Summaries) -> &'static str {
     }
 }
 
-/// Set `provider`'s summary switch. Only Claude Code can be turned on: no
-/// other provider has a run of Scribe's own yet. Any provider can be turned
-/// off, which also ends Orbit's turn for it.
 /// Whether Scribe can summarise `provider`'s chats with a run of its own.
 #[must_use]
 pub const fn available(provider: Provider) -> bool {
     matches!(provider, Provider::ClaudeCode)
 }
 
+/// Set `provider`'s summary switch. Only Claude Code can be turned on: no
+/// other provider has a run of Scribe's own yet. Any provider can be turned
+/// off, which also ends Orbit's turn for it.
 fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, CommandError> {
     if on && !available(provider) {
         return Err(CommandError::Usage(format!(

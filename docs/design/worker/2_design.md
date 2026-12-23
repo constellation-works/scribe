@@ -274,8 +274,8 @@ exports or the brief. Scribe's redactor knows its value and masks it anywhere.
 
 The Claude Code file is `<root>/sign-in/claude-code`: one line, mode 600, in a
 folder of mode 700, both the user's own. Scribe reads it only then. A link,
-another user's file or one open to a group or others is refused unread, with a
-code and the step that fixes it. An export never includes the folder.
+another user's file, one open to a group or others, or a file with a second
+hard link is refused unread, with a code and the step that fixes it. An export never includes the folder.
 
 **When a sign-in stops working,** that provider pauses at the first failure,
 without retries. The brief shows `signin_expired` and the command that fixes it.
@@ -408,12 +408,14 @@ and password in a proxy's address are masked with the sign-in. The fix printed
 for `signin_permissions` is a `chmod` with the path as one quoted word, safe to
 paste for any path.
 
-`signin_expired` is read from the provider's own record: an error whose
-`api_error` is `no_credential`, which is what Claude Code answers when it is
-given no sign-in. Only that exact record is read so. What it answers to a
-sign-in that has expired needs a real call to see; until that is recorded,
-such a refusal is a `call_failed`, with the provider's words in the check and
-without them in a worker. `call_stopped` is a call that was stopped with its
+`signin_expired` is read from the provider's own record, in two exact forms and
+no other. An error whose `api_error` is `no_credential` is what Claude Code
+answers when it is given no sign-in. An error whose `api_error_status` is 401
+and whose `api_error_type` is `authentication_error` is what it answers when the
+provider refuses the sign-in it was given, as an expired or withdrawn token is;
+the first real calls showed that form, with an invented token. Any other error,
+a refused permission or a busy provider among them, is a `call_failed`, with the
+provider's words in the check and without them in a worker. `call_stopped` is a call that was stopped with its
 worker. The lasting pause after a refused sign-in, with its line in the brief,
 comes with the timer of step 4, which would otherwise try again every five
 minutes; a worker run by hand ends at once and tries again when it is next

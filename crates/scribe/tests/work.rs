@@ -464,11 +464,18 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
     if skipped_without_a_sandbox(&setup) {
         return;
     }
+    let printed = |record: Value| format!("#!/bin/sh\necho '{record}'\nexit 1\n");
     let record = |error: &str, said: &str| {
-        format!(
-            "#!/bin/sh\necho '{}'\nexit 1\n",
-            json!({"type": "result", "is_error": true, "api_error": error, "result": said})
-        )
+        printed(json!({"type": "result", "is_error": true, "api_error": error, "result": said}))
+    };
+    // What the provider answers to a token it refuses, as the first real
+    // call showed it, with invented words.
+    let answered = |status: u64, kind: &str| {
+        printed(json!({
+            "type": "result", "is_error": true, "terminal_reason": "api_error",
+            "api_error_status": status, "api_error_type": kind,
+            "api_error_origin": "first_party", "result": "Provider words about the token",
+        }))
     };
 
     let refused = setup.check(&record("no_credential", "Not logged in - run the login"));
@@ -476,9 +483,25 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
     assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
     assert!(!refused.to_string().contains("Not logged in"), "{refused}");
 
+    let refused = setup.check(&answered(401, "authentication_error"));
+
+    assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
+    assert!(!refused.to_string().contains("Provider words"), "{refused}");
+
     let other = setup.check(&record("overloaded", "Too busy just now"));
 
     assert_eq!(other["answer"]["code"], "call_failed", "{other}");
+    // Only that exact pair is the sign-in's: another status or another
+    // type of error is the call's.
+    for (status, kind) in [
+        (401, "permission_error"),
+        (403, "authentication_error"),
+        (429, "rate_limit_error"),
+        (529, "overloaded_error"),
+    ] {
+        let other = setup.check(&answered(status, kind));
+        assert_eq!(other["answer"]["code"], "call_failed", "{status} {kind}");
+    }
     // A record that only says it is an error is no refusal of the sign-in.
     let plain = setup.check("#!/bin/sh\necho '{\"is_error\":true}'\n");
     assert_eq!(plain["answer"]["code"], "call_failed", "{plain}");
@@ -580,7 +603,7 @@ fn a_run_leaves_no_process_behind() {
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 11] = [
+    let cases: [(&str, Stage, &str, &str); 12] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -649,6 +672,14 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             },
             "signin_permissions",
             "chmod -- 700 '",
+        ),
+        (
+            "a second hard link",
+            |setup| {
+                std::fs::hard_link(setup.sign_in_path(), setup.fx.elsewhere("other-name")).unwrap();
+            },
+            "signin_not_regular",
+            "remove ",
         ),
         (
             "a link",
