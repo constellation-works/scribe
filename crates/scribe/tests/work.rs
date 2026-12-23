@@ -389,6 +389,68 @@ fn a_repeated_sign_in_is_masked() {
     }
 }
 
+/// What a provider repeats is masked before anything is cut, so no cut
+/// leaves the first part of the sign-in: neither the cut to what a failure
+/// quotes, nor the cap on how much of stderr is kept. The user and password
+/// in a proxy's address, which a run is given, are masked as well.
+#[test]
+fn a_sign_in_across_a_cut_and_a_proxys_credentials_are_masked() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let both_formats = |case: &str, script: &str, proxy: Option<&str>| {
+        let mut all = String::new();
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command(script);
+            if let Some(proxy) = proxy {
+                command.env("HTTPS_PROXY", proxy);
+            }
+            let out = command.args(format).output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+            all.push_str(&text(&out.stdout));
+            all.push_str(&text(&out.stderr));
+        }
+        assert!(all.contains("call_failed"), "{case}: {all}");
+        all
+    };
+    // Ten characters of the sign-in lie before each cut.
+    let start = &TOKEN[..10];
+    for (case, script) in [
+        (
+            "across the cut to what is quoted (2048 bytes)",
+            "#!/bin/sh\nprintf '%2038s' '' | tr ' ' a >&2\n\
+             printf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+        (
+            "across the cap on stderr (64 KiB)",
+            "#!/bin/sh\nprintf 'x%65525s' '' >&2\n\
+             printf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+    ] {
+        let all = both_formats(case, script, None);
+        assert!(!all.contains(start), "{case}: {all}");
+    }
+
+    let echo = "#!/bin/sh\necho \"no route through $HTTPS_PROXY\" >&2\nexit 1\n";
+    let all = both_formats(
+        "a proxy with a user and a password",
+        echo,
+        Some("http://proxy-user:proxy-pass-0123@127.0.0.1:9"),
+    );
+    assert!(
+        !all.contains("proxy-pass-0123") && !all.contains("proxy-user"),
+        "{all}"
+    );
+    assert!(all.contains("[redacted:HTTPS_PROXY]"), "{all}");
+    // Too short for a mask of their own, so the whole address is masked.
+    let all = both_formats("a short password", echo, Some("http://u:pw@127.0.0.1:9"));
+    assert!(!all.contains("u:pw@"), "{all}");
+    // An address without a user is no secret and stays readable.
+    let all = both_formats("no user", echo, Some("http://127.0.0.1:9"));
+    assert!(all.contains("no route through http://127.0.0.1:9"), "{all}");
+}
+
 /// The record Claude Code prints when it has no sign-in it can use is read
 /// as `signin_expired`, and its words are not repeated. Any other error
 /// record is an ordinary failed call.

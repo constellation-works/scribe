@@ -9,7 +9,7 @@
 //! A [`Run`] or a [`Command`] is never formatted with `{:?}`: that prints
 //! the environment.
 
-use cw_supervise::{Cap, End, Run};
+use cw_supervise::{Cap, Captured, End, Run};
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
@@ -72,6 +72,17 @@ const PASSED: &[&str] = &[
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "NODE_EXTRA_CA_CERTS",
+];
+
+/// Those of [`PASSED`] that hold a proxy's address, which may carry a user
+/// and a password.
+const PROXIES: &[&str] = &[
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
 ];
 
 /// The wall-clock limit of one call.
@@ -230,10 +241,9 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
             cw-supervise owns the group, deadline and sweep"
     )]
     let outcome = run.run();
-    let mask = Redactor::new([(
-        String::from(CLAUDE_TOKEN),
-        request.sign_in.expose().to_owned(),
-    )]);
+    let secrets = secrets(ctx, request.sign_in);
+    let longest = secrets.iter().map(|(_, value)| value.len()).max();
+    let mask = Redactor::new(secrets);
     let outcome = outcome.map_err(|error| {
         Failed::NotStarted(mask.mask(&format!("the provider could not run: {error}")))
     })?;
@@ -243,10 +253,15 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
         End::TimedOut => return Err(Failed::TimedOut(request.deadline)),
         End::OutputLimit => return Err(Failed::TooLarge(request.cap)),
     };
-    let said = || mask.mask(&quoted(&outcome.stderr.bytes, &outcome.stdout.bytes));
     // The record is read from the masked text, so no field of the answer
     // can carry the sign-in on.
     let printed = mask.mask(&String::from_utf8_lossy(&outcome.stdout.bytes));
+    // Masked whole, and only then cut to what a failure quotes: a cut
+    // first could leave the start of a secret, which no mask would know.
+    let said = || {
+        let stderr = mask.mask(&whole(&outcome.stderr, longest.unwrap_or(0)));
+        quoted(&stderr, &printed)
+    };
     let record = serde_json::from_str::<Value>(&printed).ok();
     let error = record
         .as_ref()
@@ -279,15 +294,62 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
         })
 }
 
+/// Every secret a call's text may carry: the sign-in, and the credentials
+/// in a proxy's address, which the provider is given and may repeat.
+fn secrets(ctx: &Context, sign_in: &SignIn) -> Vec<(String, String)> {
+    let mut all = vec![(String::from(CLAUDE_TOKEN), sign_in.expose().to_owned())];
+    for (name, value) in ctx.child_env(PROXIES) {
+        let (Some(name), Some(value)) = (name.to_str(), value.to_str()) else {
+            continue;
+        };
+        all.extend(
+            credentials(value)
+                .into_iter()
+                .map(|part| (name.to_owned(), part)),
+        );
+    }
+    all
+}
+
+/// What is secret in a proxy's address `scheme://user:password@host`: the
+/// user and password together, the password alone, and, because either may
+/// be shorter than the redactor masks, the whole address. Nothing when the
+/// address names no user.
+fn credentials(address: &str) -> Vec<String> {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let Some((user, _host)) = authority.rsplit_once('@') else {
+        return Vec::new();
+    };
+    let mut parts = vec![address.to_owned(), user.to_owned()];
+    if let Some((_, password)) = user.split_once(':') {
+        parts.push(password.to_owned());
+    }
+    parts
+}
+
+/// What a provider wrote on stderr, as far as it can be masked. A capture
+/// that was cut at its cap may end in the first part of a secret, so the
+/// last bytes that could hold such a part, one fewer than the `longest`
+/// secret, are dropped.
+fn whole(stderr: &Captured, longest: usize) -> String {
+    let kept = if stderr.truncated {
+        stderr.bytes.len().saturating_sub(longest.saturating_sub(1))
+    } else {
+        stderr.bytes.len()
+    };
+    String::from_utf8_lossy(stderr.bytes.get(..kept).unwrap_or_default()).into_owned()
+}
+
 /// `: <text>` with what the provider said on one line and at most
 /// [`QUOTED`] bytes of it: its stderr, or its stdout when stderr is empty.
-fn quoted(stderr: &[u8], stdout: &[u8]) -> String {
-    let said = if stderr.iter().all(u8::is_ascii_whitespace) {
+/// Both are masked before they come here.
+fn quoted(stderr: &str, stdout: &str) -> String {
+    let text = if stderr.trim().is_empty() {
         stdout
     } else {
         stderr
     };
-    let text = String::from_utf8_lossy(said);
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.is_empty() {
         return String::new();
