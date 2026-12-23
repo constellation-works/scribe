@@ -574,6 +574,12 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     assert_eq!(report["release"], NEWEST);
     assert_eq!(report["channel"], "installer");
     assert_eq!(report["binary"], "replaced");
+    assert!(
+        report["next"]
+            .to_string()
+            .contains("orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs"),
+        "{report}"
+    );
     assert_eq!(report["projects"][0]["provider"], "claude-code");
     assert_eq!(report["projects"][0]["status"], "updated");
     assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());

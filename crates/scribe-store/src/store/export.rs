@@ -84,6 +84,20 @@ struct DbExport {
     rows: Vec<(&'static str, serde_json::Value)>,
 }
 
+/// One provider hook in the audit log ([`Store::hook_runs`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookRun {
+    /// When it ran.
+    pub at: time::OffsetDateTime,
+    /// The event, such as `stop`.
+    pub event: String,
+    /// Whether it did what it reports. A run Scribe does not follow, such as a
+    /// headless one, fails its provenance check.
+    pub succeeded: bool,
+    /// What it wrote, such as `session:<id>`.
+    pub target: Option<String>,
+}
+
 impl Store {
     /// `scribe export`: write every record to `target`, a directory that is
     /// created owner-only, or is empty, this user's and owner-only. Reads the store only: no lock,
@@ -222,14 +236,13 @@ impl Store {
         Ok(out)
     }
 
-    /// When provider hooks ran, from the audit log, in its order. A hook that
-    /// changed nothing leaves no line. Reads only, and skips a line it cannot
-    /// read.
+    /// The provider hooks in the audit log, in its order. A hook that changed
+    /// nothing leaves no line. Reads only, and skips a line it cannot read.
     ///
     /// # Errors
     ///
     /// When the audit log cannot be opened.
-    pub fn hook_times(&self) -> Result<Vec<time::OffsetDateTime>> {
+    pub fn hook_runs(&self) -> Result<Vec<HookRun>> {
         let audit = cw_app::AuditLog::new(self.audit_root()?);
         let records = audit
             .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
@@ -237,13 +250,19 @@ impl Store {
         Ok(records
             .into_iter()
             .filter_map(std::result::Result::ok)
-            .filter(|record| record.command.starts_with("hook "))
             .filter_map(|record| {
-                time::OffsetDateTime::parse(
+                let event = record.command.strip_prefix("hook ")?.to_owned();
+                let at = time::OffsetDateTime::parse(
                     &record.at,
                     &time::format_description::well_known::Rfc3339,
                 )
-                .ok()
+                .ok()?;
+                Some(HookRun {
+                    at,
+                    event,
+                    succeeded: record.status == cw_app::audit::Status::Success,
+                    target: record.target,
+                })
             })
             .collect())
     }

@@ -1287,12 +1287,14 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 `passes_failing` or `null`; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
-count as waiting, and Antigravity's never do. A problem needs an earlier
-success and either three failures in a row on one chat, or more than two hours
-of the user's activity since the last success, with gaps over 30 minutes left
-out. Activity is when hooks ran, from the audit log, and when the user typed,
-from the ends of up to eight waiting transcripts. A hook that changes nothing
-leaves no audit line, so a long chat full of tool output may be reported late.
+count as waiting, and Antigravity's never do. There is a problem when one chat
+failed three times in a row, or when a provider's chats waited through more
+than two hours of the user's activity since its last success. The wait starts
+when a hook marked the first such chat due, else at its last pass or
+`/scribe on`. Activity is when hooks succeeded, from the audit log, and when the
+user typed, from the ends of the eight waiting transcripts written last. Gaps
+over 30 minutes are left out. A hook that changes nothing leaves no audit line,
+so a long chat full of tool output may be reported late.
 
 ## Brief
 

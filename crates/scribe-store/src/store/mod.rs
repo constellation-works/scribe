@@ -15,7 +15,7 @@ use crate::error::Result;
 use crate::legacy::refuse;
 use crate::repository::session::{self, SessionLock};
 
-pub use export::{ExportCounts, ExportFormat};
+pub use export::{ExportCounts, ExportFormat, HookRun};
 pub use snapshot::Snapshot;
 pub use tx::Tx;
 

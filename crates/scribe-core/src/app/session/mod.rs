@@ -41,7 +41,7 @@ pub use catalog::{
 };
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub(crate) use health::read as health;
-pub use health::{Cause, FAILURE_LIMIT, FailingChat, Health, WAIT_LIMIT};
+pub use health::{Cause, FAILURE_LIMIT, FailingChat, Health, Stall, WAIT_LIMIT};
 pub use list::{ListInput, Listed};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
@@ -394,14 +394,8 @@ pub(crate) fn run<E: PortError>(
         Command::List(input) => Outcome::Listed(Box::new(list::list(ctx, *input)?)),
         Command::Health => {
             ctx.store.preflight().map_err(ReadError::from)?;
-            let mut found =
-                health::read(ctx, &ctx.store.read_snapshot()).map_err(ReadError::from)?;
-            found.last_hook = ctx
-                .store
-                .hook_times()
-                .map_err(ReadError::from)?
-                .into_iter()
-                .max();
+            let found =
+                health::read(ctx, &ctx.store.read_snapshot(), true).map_err(ReadError::from)?;
             Outcome::Health(Box::new(found))
         }
         Command::Show { id, segment } => Outcome::Shown(Box::new(show::show(ctx, &id, segment)?)),

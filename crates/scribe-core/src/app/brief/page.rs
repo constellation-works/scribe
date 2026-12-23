@@ -109,7 +109,7 @@ fn build<E: PortError>(
         &brief::open_proposals(&proposals),
     );
     brief.memory = memory;
-    brief.warning = crate::app::session::health(ctx, &ctx.store.read())?.warning();
+    brief.warning = crate::app::session::health(ctx, &ctx.store.read(), false)?.warning();
     if let Some(project) = project {
         brief.last_group = ctx.store.read().groups().last(project)?;
     }

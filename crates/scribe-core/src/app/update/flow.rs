@@ -19,8 +19,10 @@ use crate::runtime::error::CommandError;
 /// The step a new binary leaves to a user of the Orbit plugin: an older
 /// plugin can refuse a newer Scribe's answers, and summaries then stop.
 const PLUGIN_STEP: &str = concat!(
-    "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too: ",
-    "docs/guide/update.md#upgrade-the-orbit-plugin-too. ",
+    "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too. ",
+    "From the Orbit workspace that hosts Scribe's routines, with a checkout of this release ",
+    "outside that workspace: ",
+    "orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs. ",
     "scribe status shows whether summaries still work.",
 );
 

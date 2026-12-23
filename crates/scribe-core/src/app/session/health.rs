@@ -4,8 +4,9 @@
 //! log's hook times and the ends of the waiting transcripts. It never needs a pass to have reported
 //! anything, because Orbit can refuse a pass before Scribe records a failure.
 
+use scribe_store::HookRun;
 use scribe_tools::window;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use time::{Duration, OffsetDateTime};
 
 use crate::runtime::{Ctx, PortError};
@@ -20,7 +21,7 @@ pub const FAILURE_LIMIT: u32 = 3;
 /// A longer gap between two signs of the user is time away, not activity.
 const IDLE_GAP: Duration = Duration::minutes(30);
 
-/// The most waiting transcripts read for activity, oldest wait first.
+/// The most waiting transcripts read for activity, last written first.
 const MAX_READ: usize = 8;
 
 /// Why summaries need attention.
@@ -48,12 +49,25 @@ impl Cause {
 pub struct FailingChat {
     /// The chat.
     pub session: SessionId,
+    /// Its provider.
+    pub provider: Provider,
     /// Failed passes in a row.
     pub failures: u32,
     /// The latest failure's code, when the store kept it.
     pub code: Option<String>,
     /// When it last failed.
     pub at: Option<OffsetDateTime>,
+}
+
+/// A provider whose chats wait and see activity while nothing succeeds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stall {
+    /// The provider.
+    pub provider: Provider,
+    /// When one of its passes last succeeded.
+    pub since: OffsetDateTime,
+    /// How many of its chats wait.
+    pub waiting: usize,
 }
 
 /// What the store says about session summaries.
@@ -65,9 +79,9 @@ pub struct Health {
     pub last_success: Option<OffsetDateTime>,
     /// Waiting chats whose latest passes failed, most failures first.
     pub failing: Vec<FailingChat>,
-    /// The user's activity since the last success, while chats waited: when
-    /// hooks ran and when the user typed in the waiting chats.
-    pub waited: Duration,
+    /// The provider whose chats waited past [`WAIT_LIMIT`], the one that
+    /// succeeded longest ago first.
+    pub stall: Option<Stall>,
     /// When a provider hook last ran, from the audit log. Read for
     /// `scribe status` only.
     pub last_hook: Option<OffsetDateTime>,
@@ -78,35 +92,40 @@ impl Health {
     /// holds counts, a time and a code only, never a chat's words.
     #[must_use]
     pub fn warning(&self) -> Option<String> {
-        let waiting = self.waiting.len();
-        let chats = if waiting == 1 {
-            "chat waits"
-        } else {
-            "chats wait"
+        let chats = |waiting: usize| {
+            if waiting == 1 {
+                String::from("1 chat waits")
+            } else {
+                format!("{waiting} chats wait")
+            }
         };
-        let since = self.last_success.map(short).unwrap_or_default();
-        Some(match self.cause()? {
-            Cause::NoPass => format!(
-                "Scribe summaries have stopped: {waiting} {chats} and none was summarised since {since}. Run `scribe status` for the cause and the fix."
-            ),
-            Cause::Failing => {
+        let see = "Run `scribe status` for the cause and the fix.";
+        match (self.cause()?, self.stall) {
+            (Cause::NoPass, Some(stall)) => Some(format!(
+                "Scribe summaries have stopped: {} and none was summarised since {}. {see}",
+                chats(stall.waiting),
+                short(stall.since),
+            )),
+            (Cause::NoPass, None) => None,
+            (Cause::Failing, _) => {
                 let code = self
                     .failing
                     .first()
                     .and_then(|chat| chat.code.as_deref())
+                    .filter(|code| is_code(code))
                     .unwrap_or("unknown");
-                format!(
-                    "Scribe summaries are failing ({code}): {waiting} {chats}. Run `scribe status` for the cause and the fix."
-                )
+                Some(format!(
+                    "Scribe summaries are failing ({code}): {}. {see}",
+                    chats(self.waiting.len()),
+                ))
             }
-        })
+        }
     }
 
     /// Why the user should be told, or `None` when nothing is wrong or
     /// summaries never worked here.
     #[must_use]
     pub fn cause(&self) -> Option<Cause> {
-        self.last_success?;
         if self
             .failing
             .first()
@@ -114,101 +133,208 @@ impl Health {
         {
             return Some(Cause::Failing);
         }
-        if self.waiting.is_empty() || self.waited <= WAIT_LIMIT {
-            return None;
-        }
-        Some(if self.failing.is_empty() {
-            Cause::NoPass
-        } else {
-            Cause::Failing
-        })
+        let stall = self.stall?;
+        Some(
+            if self
+                .failing
+                .iter()
+                .any(|chat| chat.provider == stall.provider)
+            {
+                Cause::Failing
+            } else {
+                Cause::NoPass
+            },
+        )
     }
 }
 
-/// Read the health of session summaries.
+/// One waiting chat.
+struct Waiting<'a> {
+    id: &'a SessionId,
+    provider: Provider,
+    /// The later of its last pass and when it was switched on.
+    from: Option<OffsetDateTime>,
+}
+
+/// Read the health of session summaries. `with_hooks` reads the audit log for
+/// [`Health::last_hook`] also when nothing waits.
 ///
 /// # Errors
 ///
 /// A store read error. A transcript that cannot be read counts no activity.
 pub(crate) fn read<E: PortError>(
     ctx: &Ctx<'_, E>,
-    sessions: &scribe_store::Snapshot<'_>,
+    store: &scribe_store::Snapshot<'_>,
+    with_hooks: bool,
 ) -> crate::Result<Health> {
-    let loaded = sessions.sessions().loaded()?;
-    let succeeded = || loaded.records.iter().filter(|record| record.passes > 0);
-    let worked = |provider: Provider| {
-        provider != Provider::Antigravity
-            && succeeded().any(|record| record.provider.as_str() == provider.as_str())
-    };
-    let last_success = succeeded().map(|record| record.updated).max();
-    let mut waiting: Vec<_> = loaded
+    let loaded = store.sessions().loaded()?;
+    let mut updated = BTreeMap::new();
+    let mut successes = Vec::new();
+    for provider in Provider::ALL {
+        if provider == Provider::Antigravity {
+            continue;
+        }
+        let last = loaded
+            .records
+            .iter()
+            .filter(|record| record.passes > 0 && record.provider.as_str() == provider.as_str())
+            .map(|record| record.updated)
+            .max();
+        successes.extend(last.map(|at| (provider, at)));
+    }
+    for record in &loaded.records {
+        updated.insert(&record.id, record.updated);
+    }
+    let waiting: Vec<Waiting<'_>> = loaded
         .control
         .sessions
         .iter()
         .filter(|(id, switch)| {
             switch.on
                 && switch.due
-                && worked(switch.provider)
+                && successes
+                    .iter()
+                    .any(|(provider, _)| *provider == switch.provider)
                 && !loaded.forgotten.contains_key(*id)
         })
+        .map(|(id, switch)| Waiting {
+            id,
+            provider: switch.provider,
+            from: updated.get(id).copied().max(switch.since),
+        })
         .collect();
-    let updated = |id: &SessionId| {
-        loaded
-            .records
-            .iter()
-            .find(|record| &record.id == id)
-            .map(|record| record.updated)
-    };
-    waiting.sort_by_key(|(id, switch)| (updated(id).or(switch.since), (*id).clone()));
 
-    let codes = sessions.sessions().pass_failures()?;
+    let codes = store.sessions().pass_failures()?;
     let mut failing: Vec<FailingChat> = waiting
         .iter()
-        .filter(|(_, switch)| switch.consecutive_failures > 0)
-        .map(|(id, switch)| {
-            let last = codes.get(*id);
-            FailingChat {
-                session: (*id).clone(),
-                failures: switch.consecutive_failures,
+        .filter_map(|chat| {
+            let failures = loaded.control.sessions.get(chat.id)?.consecutive_failures;
+            let last = codes.get(chat.id);
+            (failures > 0).then(|| FailingChat {
+                session: chat.id.clone(),
+                provider: chat.provider,
+                failures,
                 code: last.map(|failure| failure.code.clone()),
                 at: last.map(|failure| failure.at),
-            }
+            })
         })
         .collect();
     failing.sort_by_key(|chat| (std::cmp::Reverse(chat.failures), chat.session.clone()));
 
     // Most starts stop here: nothing waits, or the last success is recent.
-    let waited = match last_success {
-        Some(since) if !waiting.is_empty() && ctx.clock.now() - since > WAIT_LIMIT => {
-            let mut seen = ctx.store.hook_times()?;
-            seen.retain(|at| *at > since);
-            for (id, switch) in waiting.iter().take(MAX_READ) {
-                seen.extend(typed_after(ctx, switch.provider, id, since));
-            }
-            activity(seen)
-        }
-        Some(_) | None => Duration::ZERO,
+    let now = ctx.clock.now();
+    let suspects: Vec<_> = successes
+        .iter()
+        .filter(|(provider, since)| {
+            now - *since > WAIT_LIMIT && waiting.iter().any(|chat| chat.provider == *provider)
+        })
+        .copied()
+        .collect();
+    let hooks = if with_hooks || !suspects.is_empty() {
+        ctx.store.hook_runs()?
+    } else {
+        Vec::new()
     };
+    let stall = suspects
+        .into_iter()
+        .filter_map(|(provider, since)| {
+            let chats: Vec<_> = waiting
+                .iter()
+                .filter(|chat| chat.provider == provider)
+                .collect();
+            (waited(ctx, provider, since, &chats, &hooks) > WAIT_LIMIT).then_some(Stall {
+                provider,
+                since,
+                waiting: chats.len(),
+            })
+        })
+        .min_by_key(|stall| stall.since);
     Ok(Health {
-        waiting: waiting.into_iter().map(|(id, _)| id.clone()).collect(),
-        last_success,
+        waiting: waiting.iter().map(|chat| chat.id.clone()).collect(),
+        last_success: successes.iter().map(|(_, at)| *at).max(),
         failing,
-        waited,
-        last_hook: None,
+        stall,
+        last_hook: hooks.iter().map(|run| run.at).max(),
     })
 }
 
-/// When the user typed in `session` after `since`, from its transcript's end.
+/// The user's activity since the first of `chats` began to wait, after
+/// `provider`'s last success at `since`.
+fn waited<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    since: OffsetDateTime,
+    chats: &[&Waiting<'_>],
+    hooks: &[HookRun],
+) -> Duration {
+    let begun: Vec<_> = chats
+        .iter()
+        .map(|chat| {
+            let from = chat.from.map_or(since, |from| from.max(since));
+            (chat.id, marked_due(hooks, chat.id, from).unwrap_or(from))
+        })
+        .collect();
+    let Some(first) = begun.iter().map(|(_, at)| *at).min() else {
+        return Duration::ZERO;
+    };
+    let mut seen: Vec<_> = hooks
+        .iter()
+        .filter(|run| run.succeeded && run.at >= first)
+        .map(|run| run.at)
+        .collect();
+    let mut paths: Vec<_> = ctx
+        .transcripts
+        .listed(provider)
+        .map(|found| found.files)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, path)| {
+            let (_, begun) = begun.iter().find(|(chat, _)| **chat == id)?;
+            Some((ctx.transcripts.modified(&path), id, path, *begun))
+        })
+        .collect();
+    // The chats in use are the last written ones.
+    paths.sort_by_key(|(modified, ..)| std::cmp::Reverse(*modified));
+    for (_, id, path, begun) in paths.into_iter().take(MAX_READ) {
+        seen.extend(typed_after(ctx, provider, &path, &id, begun));
+    }
+    activity(seen)
+}
+
+/// When a hook marked `session` due after `from`: the first `Stop` or
+/// `SessionEnd` that reports the session as its target.
+fn marked_due(
+    hooks: &[HookRun],
+    session: &SessionId,
+    from: OffsetDateTime,
+) -> Option<OffsetDateTime> {
+    let target = format!("session:{session}");
+    hooks
+        .iter()
+        .filter(|run| run.succeeded && run.at > from)
+        .filter(|run| matches!(run.event.as_str(), "stop" | "session-end"))
+        .filter(|run| run.target.as_deref() == Some(target.as_str()))
+        .map(|run| run.at)
+        .min()
+}
+
+/// Whether `code` reads as a stable error code.
+fn is_code(code: &str) -> bool {
+    !code.is_empty()
+        && code
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// When the user typed in `session` from `since` on, from its transcript's end.
 fn typed_after<E: PortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
+    path: &std::path::Path,
     session: &SessionId,
     since: OffsetDateTime,
 ) -> Vec<OffsetDateTime> {
-    let Ok(Some(path)) = ctx.transcripts.locate_own(provider, session) else {
-        return Vec::new();
-    };
-    let Ok(Some(messages)) = ctx.transcripts.read_tail(provider, &path, session) else {
+    let Ok(Some(messages)) = ctx.transcripts.read_tail(provider, path, session) else {
         return Vec::new();
     };
     let typed: BTreeSet<String> = window::conversation(&messages)
