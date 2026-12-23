@@ -114,6 +114,9 @@ without it. That is one call with no tools, and its answer has no way to reach
 This limit is accepted. On Linux systemd ends it with the job.
 
 Tests with a fake clock cover an orderly timeout and waking past the deadline.
+One test lets a real watchdog fire by time during a confined call: the worker
+began three seconds short of its deadline, and ends by the signal with its
+provider stopped.
 One test kills a real worker during a call and shows that the next one starts,
 runs the same window, and still counts the lost call.
 
@@ -434,6 +437,9 @@ When the switch changes:
   and it stops when that provider is off. Until one is chosen it is paused.
   The plugin's profile `prepare` then answers "nothing to do" as above, and
   its `apply` refuses an answer it still holds, checked inside its write.
+  `scribe memory prepare` and `memory apply` run by hand are unchanged: they
+  send nothing themselves, and Orbit's routine reaches Scribe only through
+  `scribe plugin call`, which this rule covers.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
 
