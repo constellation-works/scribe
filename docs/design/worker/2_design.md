@@ -10,7 +10,7 @@ doc_role: design
 type: design
 summary: How Scribe saves typed messages by hook, runs a confined provider call on a timer, and reports failures.
 tags: [worker]
-paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**"]
+paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**", "crates/scribe-core/src/app/work/**"]
 related_features: [0-scribe]
 related_artifacts: [ORB-40393, ORB-40381]
 ---
@@ -156,6 +156,29 @@ working folder and the network. The rest of the home folder, Scribe's store and
 the transcripts are hidden. The environment is empty except for a short list.
 The network is all or nothing: the sandbox cannot allow only the provider.
 
+The confinement starts from nothing and adds an allow-list; it has no deny
+rule to get wrong. On macOS that is a deny-by-default Seatbelt profile; on
+Linux an empty Bubblewrap root. The provider's program is named by its real
+path, behind every link, and is readable with its application bundle and no
+more of the folder it sits in. The working folder is created for the run,
+outside the home folder and the store, and removed after it.
+
+| A run's variable | Value |
+|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Scribe's own sign-in |
+| `HOME`, `TMPDIR` | The working folder |
+| `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
+| `SCRIBE_WORKER_RUN` | `1` (§5) |
+| The locale, proxy and certificate variables | The caller's, when set |
+
+Nothing else of the caller's environment reaches a run: not an API key, not
+the user's own sign-in, not an agent socket.
+
+On macOS the keychain is out of reach as well: a run can neither ask the
+keychain service nor read a keychain file. Claude Code falls back on the
+user's keychain sign-in when its token does not work, and a run must never
+use that one.
+
 **Scribe gets its own sign-in; it does not share the user's.** The user's own
 sign-in renews itself, sometimes during a run. Sharing it would mean letting a
 confined run write to it, which on macOS means the keychain folder that holds
@@ -179,6 +202,11 @@ setup says so instead of failing later.
 
 The token is never an argument, and never appears in output, logs, audit lines,
 exports or the brief. Scribe's redactor knows its value and masks it anywhere.
+
+The Claude Code file is `<root>/sign-in/claude-code`: one line, mode 600, in a
+folder of mode 700, both the user's own. Scribe reads it only then. A link,
+another user's file or one open to a group or others is refused unread, with a
+code and the step that fixes it. An export never includes the folder.
 
 **When a sign-in stops working,** that provider pauses at the first failure,
 without retries. The brief shows `signin_expired` and the command that fixes it.
@@ -218,8 +246,9 @@ Three independent guards, because one missed flag would make Scribe summarise
 itself:
 
 1. The provider flags above turn off hooks, plugins and saved sessions.
-2. The worker sets a marker variable, and every Scribe hook exits at once when
-   it sees it.
+2. Every run carries the marker variable `SCRIBE_WORKER_RUN`, and every Scribe
+   hook exits at once when it sees it: before it reads its input, and without
+   output or an audit line.
 3. The sandbox hides the store and the transcripts, so a hook that ran anyway
    could write nothing.
 
@@ -269,6 +298,11 @@ program? It does not depend on the worker, so it notices one that never starts.
 - **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
   waiting chats, calls used today and the next step. It starts nothing.
 - **`scribe status --check`** also makes one small confined run, when asked.
+  It sends one invented sentence and reports four parts in order: the sign-in,
+  the sandbox, the provider's program and the answer. Each is in order or has
+  a code, what was found and the step that fixes it. No run is made unless
+  the first three are in order (`not_run`). The command writes nothing, and
+  its exit status is that of `scribe status`: what it found is in the parts.
 
 It warns only where summaries should work: when they are on, or when a pass
 succeeded before. A user who never turned them on, and chats from Antigravity
@@ -277,6 +311,17 @@ or a provider that is not set up, never cause a warning.
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 `timer_missing`, `worker_stuck`, `daily_limit`, `profile_paused` and
 `answer_refused`.
+
+| Part of the check | Codes |
+|---|---|
+| Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
+| Sandbox | `sandbox_unavailable` |
+| Provider | `provider_missing` |
+| Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `call_failed` |
+
+`signin_expired` is read from the provider's own refusal, which only a real
+call shows; until that is recorded, a refused sign-in is a `call_failed` with
+the provider's words.
 
 ## 8. Why the first attempt left, and what differs
 

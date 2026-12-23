@@ -151,6 +151,8 @@ user's file could pass for one of Daniel's records.
 ├── scribe.db                            0600, SQLite in WAL mode, created by the first write that needs it (phase 4)
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
 ├── audit.jsonl                          0600, kit audit starts and outcomes
+├── sign-in/                             0700, Scribe's own provider sign-ins, made by the user ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); never exported
+├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read only for a run, refused unread when it is a link, another user's or open to others
 ├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```

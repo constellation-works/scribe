@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-19
+updated_date: 2026-12-23
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -130,6 +130,12 @@ Check that chats are still being summarised, and what to do if not:
 
 ```sh
 scribe status
+```
+
+Add `--check` to try Scribe's own summary run once. It sends one invented sentence to Anthropic with Scribe's own sign-in (`<root>/sign-in/claude-code`), from a sandbox that hides your home folder, the store and your chats, and reports the sign-in, the sandbox, the provider and the answer. A part that is not in order has a code and the step that fixes it.
+
+```sh
+scribe status --check
 ```
 
 Print the brief (the summary injected at session start) and inspect or refresh memory:
