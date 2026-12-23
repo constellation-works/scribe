@@ -1,0 +1,172 @@
+//! The summary switch of each provider and the worker's calls of each day
+//! (docs/design/worker/2_design.md §3, §9). A provider without a row was
+//! never set, and a switch that was set never returns to that.
+
+use time::{Date, OffsetDateTime};
+
+use super::Sessions;
+use crate::driver::sqlite::schema::SUMMARIES_VERSION;
+use crate::driver::sqlite::{Conn, OptionalExtension, db_error};
+use crate::repository::{Access, ReadWrite};
+use crate::session::{Summaries, SummarySwitch};
+use crate::{Provider, Result};
+
+impl<A: Access> Sessions<'_, A> {
+    /// Where `provider`'s summary switch stands.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summaries(&self, provider: Provider) -> Result<SummarySwitch> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(SummarySwitch::default());
+        }
+        let (switch, _) = context.read_with(|conn, version, path| {
+            if version < SUMMARIES_VERSION {
+                return Ok(SummarySwitch::default());
+            }
+            switch(conn, path, provider)
+        })?;
+        Ok(switch)
+    }
+
+    /// How many calls the worker counted on `day`, a UTC date.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summary_calls(&self, day: Date) -> Result<u32> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(0);
+        }
+        let (calls, _) = context.read_with(|conn, version, path| {
+            if version < SUMMARIES_VERSION {
+                return Ok(0);
+            }
+            calls(conn, path, day)
+        })?;
+        Ok(calls)
+    }
+}
+
+impl Sessions<'_, ReadWrite> {
+    /// Set `provider`'s switch on or off and return it. Setting it to where
+    /// it stands changes nothing; any other set adds one to its counter.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn set_summaries(
+        &self,
+        provider: Provider,
+        on: bool,
+        now: OffsetDateTime,
+    ) -> Result<SummarySwitch> {
+        let position = if on { Summaries::On } else { Summaries::Off };
+        self.context.step("write to", |conn, path| {
+            let before = switch(conn, path, provider)?;
+            if before.position == position {
+                return Ok(before);
+            }
+            let after = SummarySwitch {
+                position,
+                changes: before.changes.saturating_add(1),
+            };
+            conn.execute(
+                "INSERT INTO summary_switches (provider, state, changes, changed)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (provider) DO UPDATE
+                 SET state = excluded.state, changes = excluded.changes,
+                     changed = excluded.changed",
+                (
+                    provider.as_str(),
+                    state(position),
+                    after.changes,
+                    stamp(now),
+                ),
+            )
+            .map_err(|error| db_error("write a summary switch to", path, error))?;
+            Ok(after)
+        })
+    }
+
+    /// The switch of `provider`, read inside the write under way: what a
+    /// write that depends on it checks.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summaries_now(&self, provider: Provider) -> Result<SummarySwitch> {
+        self.context
+            .step("write to", |conn, path| switch(conn, path, provider))
+    }
+
+    /// Count one call on `day`, before it is sent, and return the day's new
+    /// count; `None`, counting nothing, when the day already holds `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn count_summary_call(&self, day: Date, limit: u32) -> Result<Option<u32>> {
+        self.context.step("write to", |conn, path| {
+            let before = calls(conn, path, day)?;
+            if before >= limit {
+                return Ok(None);
+            }
+            let after = before.saturating_add(1);
+            conn.execute(
+                "INSERT INTO summary_calls (day, calls) VALUES (?1, ?2)
+                 ON CONFLICT (day) DO UPDATE SET calls = excluded.calls",
+                (day.to_string(), after),
+            )
+            .map_err(|error| db_error("count a summary call in", path, error))?;
+            Ok(Some(after))
+        })
+    }
+}
+
+fn state(position: Summaries) -> &'static str {
+    match position {
+        Summaries::On => "on",
+        Summaries::Off | Summaries::NeverSet => "off",
+    }
+}
+
+fn stamp(at: OffsetDateTime) -> String {
+    at.format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
+fn switch(conn: &Conn, path: &std::path::Path, provider: Provider) -> Result<SummarySwitch> {
+    conn.query_row(
+        "SELECT state, changes FROM summary_switches WHERE provider = ?1",
+        [provider.as_str()],
+        |row| {
+            let state: String = row.get(0)?;
+            Ok(SummarySwitch {
+                position: if state == "on" {
+                    Summaries::On
+                } else {
+                    Summaries::Off
+                },
+                changes: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+    .map(Option::unwrap_or_default)
+    .map_err(|error| db_error("read a summary switch from", path, error))
+}
+
+fn calls(conn: &Conn, path: &std::path::Path, day: Date) -> Result<u32> {
+    conn.query_row(
+        "SELECT calls FROM summary_calls WHERE day = ?1",
+        [day.to_string()],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(|found| found.unwrap_or(0))
+    .map_err(|error| db_error("read a day's summary calls from", path, error))
+}

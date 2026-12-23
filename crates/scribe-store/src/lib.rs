@@ -123,6 +123,7 @@ pub use repository::memory::{
 pub use repository::memory::{bare, not_found};
 pub use repository::session::{
     LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionResolver, SessionRow,
+    Summaries, SummarySwitch,
 };
 pub use store::{
     ExportCounts, ExportFormat, HookRun, SIGN_IN_DIR, SignIn, SignInFile, Snapshot, Store, Tx,

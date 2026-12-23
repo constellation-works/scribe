@@ -311,7 +311,14 @@ each recorded Claude chat, and the hashed message ids they met. Both are rebuilt
 by reading the transcript again, are omitted from exports, and are deleted when
 the session is forgotten.
 
-### Tables (version 32)
+Version 33 adds `summary_switches` and `summary_calls`: who summarises each
+provider's chats, and how many calls Scribe's own worker counted on each UTC
+day ([worker design §3 and §9](../../worker/2_design.md#9-moving-over)). A
+provider without a row was never set, and a row is never deleted, so a switch
+that was set does not return to that. Both are omitted from exports, and reads
+of an older database find every switch never set and no call counted.
+
+### Tables (version 33)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -336,6 +343,8 @@ the session is forgotten.
 | `init_targets` | `provider TEXT NOT NULL`, one of `claude-code`, `codex`, `antigravity`; `target BLOB NOT NULL`, nonempty, the canonical project directory's path bytes; `PRIMARY KEY (provider, target)` (version 31) | `scribe init`, after it scaffolds the project; read by `scribe update` |
 | `message_places` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `reader INTEGER`, positive, the version of what a hook keeps; `file_id TEXT`, `offset INTEGER`, positive, `modified TEXT` and `boundary TEXT`, as in `group_claude_progress` (version 32) | a hook of a recorded Claude chat, with the messages it saves |
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
+| `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 33) | setting a provider's summary switch; one row per provider ever set |
+| `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 33) | the worker, before it sends each call |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

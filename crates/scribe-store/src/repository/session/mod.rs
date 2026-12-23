@@ -6,6 +6,7 @@ mod export_row;
 mod forget;
 mod resolve;
 mod row;
+mod summary;
 mod write;
 
 use std::collections::BTreeMap;
@@ -20,7 +21,7 @@ use crate::{
 };
 
 pub(crate) use super::tombstone::{forgotten, moved};
-pub use crate::session::SessionForget;
+pub use crate::session::{SessionForget, Summaries, SummarySwitch};
 pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_row::export_rows;

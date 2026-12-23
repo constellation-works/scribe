@@ -738,6 +738,29 @@ pub enum SessionField {
     Project,
 }
 
+/// Who summarises a provider's chats (docs/design/worker/2_design.md §9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Summaries {
+    /// Nobody chose: Orbit's plugin summarises, as before the worker.
+    #[default]
+    NeverSet,
+    /// Scribe's own worker, and nobody else.
+    On,
+    /// Nobody.
+    Off,
+}
+
+/// A provider's summary switch and how often it changed. A run of Scribe's
+/// own carries `changes`, so an answer that comes back after any change is
+/// refused, an off-and-on included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SummarySwitch {
+    /// Where the switch stands.
+    pub position: Summaries,
+    /// How often it was set to another position: 0 while never set.
+    pub changes: u32,
+}
+
 /// What `#scribe forget s-<n>` did (`ProposalVerbs::settle` in scribe-core).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionForget {
