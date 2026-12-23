@@ -43,11 +43,11 @@ This build no longer reads an unmigrated file store: one whose records never mov
 
 Scribe refuses to open a store in three cases:
 
-- Another user owns or could write the store.
+- Another user owns the store, or a group or other permission bit is set on it.
 - A store file is a symbolic link.
 - A record was written by a newer build.
 
-Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and rebuilds, and `session deactivate` and `session activate` are audited.
+Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and memory refreshes, and `session deactivate` and `session activate` are audited.
 
 ## Store format
 
