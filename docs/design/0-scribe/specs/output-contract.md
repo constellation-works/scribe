@@ -1294,7 +1294,10 @@ Scribe's own sign-in, its summaries are on, and the refused file is still in
 place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
 `next` is then two steps, replace the sign-in, or run `scribe summaries on`
 if `scribe status --check` finds every part in order, and the text shows
-`paused (signin_expired)`. Only chats of a provider whose passes succeeded before
+`paused (signin_expired)`. The first step names the sign-in's path. In
+the text each step is one line whatever that path holds, and so are the
+brief's warning, which also drops control and direction characters, and the
+reason `scribe work` gives. Only chats of a provider whose passes succeeded before
 count as waiting, and Antigravity's never do. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
 than two hours of the user's activity since its last success. The wait starts

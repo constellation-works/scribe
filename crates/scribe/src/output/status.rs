@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use super::common::console::Sink;
 use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
-use super::common::table::Result;
+use super::common::table::{Result, one_line};
 
 /// The second way out of a pause, for a refusal that was not the sign-in's
 /// fault.
@@ -164,8 +164,9 @@ pub(crate) fn show<O: Write, E: Write>(
         if status.unfinished > 0 {
             writeln!(out, "unfinished:   {}", status.unfinished)?;
         }
+        // A step can name a path: one line each, whatever the path holds.
         for step in &status.next {
-            writeln!(out, "next:         {step}")?;
+            writeln!(out, "next:         {}", one_line(step))?;
         }
         Ok(())
     })
@@ -241,7 +242,10 @@ pub(crate) fn show_worked<O: Write, E: Write>(
         )?;
         writeln!(out, "{:<13} {}", "waiting:", report.waiting)?;
         match (report.code, &report.detail) {
-            (Some(code), Some(detail)) => writeln!(out, "{:<13} {code} · {detail}", "stopped:")?,
+            // The detail of a pause names the sign-in's path.
+            (Some(code), Some(detail)) => {
+                writeln!(out, "{:<13} {code} · {}", "stopped:", one_line(detail))?;
+            }
             (Some(code), None) => writeln!(out, "{:<13} {code}", "stopped:")?,
             (None, _) => {}
         }
