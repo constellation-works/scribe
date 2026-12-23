@@ -25,12 +25,12 @@ repository = "https://github.com/constellation-works/scribe"
 # (cw-sqlite), the output sink (cw-cli), command execution and audit (cw-app),
 # the shared command error type (cw-base), and `scribe update`'s supervised
 # children (cw-supervise). Pin all kit crates together.
-cw-base = "=0.1.0"
-cw-fs = "=0.1.0"
+cw-base = "=0.1.1"
+cw-fs = "=0.1.1"
 cw-sqlite = "=0.1.1"
 cw-cli = "=0.1.1"
 cw-app = "=0.1.0"
-cw-supervise = "=0.1.0"
+cw-supervise = "=0.1.1"
 scribe-store = { path = "crates/scribe-store" }
 scribe-tools = { path = "crates/scribe-tools" }
 scribe-core = { path = "crates/scribe-core" }

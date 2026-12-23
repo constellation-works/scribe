@@ -211,9 +211,9 @@ dependencies = [
 
 [[package]]
 name = "cw-base"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9968c5ce721f685ba56cc3fbd5fe73bdd0f817a35ca198d33c6103d74dd4ce2"
+checksum = "05760589c2fd2573bff453c3a29dbd5c849b3279dd3d276ae8a8e836cc338796"
 dependencies = [
  "thiserror",
  "time",
@@ -240,9 +240,9 @@ dependencies = [
 
 [[package]]
 name = "cw-fs"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b37831a5c0aa1a279f8275f5e00bc7cd10b4536a5f39f9a8652743c55c017056"
+checksum = "8cb03c6f55b5612972ce28bee1bc946bf3ec88ac9db5497fe16882df4bd8bccd"
 dependencies = [
  "cw-base",
  "rustix",
@@ -265,9 +265,9 @@ dependencies = [
 
 [[package]]
 name = "cw-supervise"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c81f91976f6cf8837bb7e23ece948e061bf81b60feb2d5ec290ba18d51d60d74"
+checksum = "d5e0e02d090003f69f2b1955e3774940e04ce02b696185678af4bc762f7107ba"
 dependencies = [
  "libc",
  "rustix",
