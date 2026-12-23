@@ -2,7 +2,7 @@
 title: Worker — Decisions
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -82,13 +82,16 @@ Recorded chats stored typed messages only as part of a summary, so a failed summ
 
 ### Decision
 
-Hooks save them and remember their place in each chat. Catch-up reads from the start only when the place is missing or the reader changed, in short slices.
+Hooks save them and remember their place in each chat. Catch-up reads from the start only when the place is missing or the reader changed, in slices bounded by size.
 
 ### Alternatives
 
 - **Keep saving with the summary.** Rejected: it ties the record to the least
   reliable step.
 - **Compare the whole chat at every hook.** Rejected: chats reach 80 MB.
+- **A second saved place for catch-up,** as first approved. Dropped while
+  building ([ORB-40708]): a full read of 80 MB takes about 0.3 s. A second place
+  that starts mid-file also cannot tell a repeated agent message from a typed one.
 
 ### Consequences
 
@@ -234,5 +237,6 @@ Code, and a private Codex folder.
 ## Task References
 
 - [ORB-40393] writes this design under the epic [ORB-40381].
+- [ORB-40708] builds the saved messages.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

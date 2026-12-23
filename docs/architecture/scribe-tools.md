@@ -20,7 +20,6 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
-- **Anchors (`anchor.rs`):** Deterministic reference spans and stable subject IDs, plus read-only JSON manifests opened only at the caller-named path through `fs.rs`. No repository discovery.
 - **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, and POSIX single-quote shell-word quoting (`shell_word`).
 
 ## Main modules
@@ -28,7 +27,6 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 ```text
 lib.rs                           crate root declarations and compatibility imports
 fs.rs                            the crate's only file access
-anchor.rs                        fixed-rule anchors and explicitly named structural manifests
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
@@ -46,10 +44,10 @@ text/                            tokens, normalization, verbatim comparison, cla
 
 ### In-layer module order
 
-The 14 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
+The 13 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
 
 ```text
-activity_output < fs < anchor < host < origin < text < voice < marker < project < payload < transcript < window < memory_refresh < session_distill
+activity_output < fs < host < origin < text < voice < marker < project < payload < transcript < window < memory_refresh < session_distill
 ```
 
 ## Dependencies
@@ -74,6 +72,6 @@ The `test-support` feature gates prompt text and schema constants that only test
 
 ## Entry points
 
-- `crates/scribe-tools/src/lib.rs`: exports all 14 tool modules (`activity_output`, `anchor`, `fs`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
+- `crates/scribe-tools/src/lib.rs`: exports all 13 tool modules (`activity_output`, `fs`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the catchers spec](../design/0-scribe/specs/catchers.md).

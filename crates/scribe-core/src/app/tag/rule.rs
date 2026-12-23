@@ -4,7 +4,7 @@
 //! - The count of retired and rejected agent entries per action tag.
 //! - The checks of an agent-channel write that every app's writes share
 //!   ([`check_agent_author`]; the tag app is its lowest user), and of a store
-//!   tag write (`scribe tag add`, `scribe tag update`).
+//!   tag write (`scribe entry tag add`, `scribe entry tag update`).
 //! - [`patch`], the add-and-remove edit of a list field that `tag update`
 //!   and `entry update` both apply; the tag app is its lowest user.
 

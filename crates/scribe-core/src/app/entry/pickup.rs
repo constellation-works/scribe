@@ -54,7 +54,7 @@ impl PickupVerbs for Store {
                 return Err(refusal(
                     WriteRefusal::NotActionTag,
                     format!(
-                        "{} is not an action tag; only action entries are picked up (run 'scribe tag list')",
+                        "{} is not an action tag; only action entries are picked up (run 'scribe entry tag list')",
                         entry.tag
                     ),
                 ));

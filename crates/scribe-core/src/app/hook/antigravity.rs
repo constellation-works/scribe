@@ -31,6 +31,7 @@ use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
 use crate::app::group::HookError;
+use crate::app::session::typed;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, TranscriptState};
 use crate::transcript::{self, Message};
@@ -205,6 +206,12 @@ pub fn run<E: HookPortError>(
         .collect();
     let mut outcomes: Vec<HookOutcome> = group::message_turns(ctx, provider, &id, &typed)?
         .into_iter()
+        .chain(typed::whole(
+            ctx,
+            provider,
+            &id,
+            group::group_messages(&id, typed.iter()),
+        ))
         .collect();
     // The prompt counts only as the log's last typed turn.
     if !stop
@@ -313,6 +320,13 @@ pub fn run<E: HookPortError>(
             });
         }
     }
+    // The replayed turns may have switched the chat on.
+    outcomes.extend(typed::whole(
+        ctx,
+        provider,
+        &id,
+        group::group_messages(&id, typed.iter()),
+    ));
     let mut context = (!contexts.is_empty()).then(|| contexts.join("\n"));
     if stop {
         let reply = stop::run(

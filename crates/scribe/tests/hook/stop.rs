@@ -240,6 +240,7 @@ fn store_tag_capture_and_daniel_approval_of_agent_proposal() {
     let fx = Fixture::new();
     fx.check(
         Cli(&[
+            "entry",
             "tag",
             "add",
             "notes",

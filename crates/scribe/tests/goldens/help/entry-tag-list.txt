@@ -1,0 +1,17 @@
+List config and store tags, their aliases, sources and entry counts
+
+Usage: scribe entry tag list [OPTIONS]
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
+
+Examples:
+  scribe entry tag list
+  scribe entry tag list --json

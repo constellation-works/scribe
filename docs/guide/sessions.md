@@ -19,6 +19,12 @@ A **session pass** reads a switched-on session's transcript, writes its catalog 
 
 Running `scribe session pass` by hand settles empty or unchanged windows and points you to the Orbit job when it finds new work.
 
+Hooks save what you type in a recorded Claude Code chat as you go. When a chat ended before a hook saved its last messages, `scribe status` shows it as unfinished. Save them, without a model:
+
+```sh
+scribe session catch-up
+```
+
 ## Typed controls and links
 
 A prompt whose first line is a `/scribe` control (or `/scribe:scribe …`) is answered by the `UserPromptSubmit` hook (the hook your coding tool runs when you submit a prompt) and never reaches the model.

@@ -75,9 +75,9 @@ Use these commands to view or define tags and to review [proposals](marks.md#set
 List, add, and alias tags:
 
 ```sh
-scribe tag list
-scribe tag add notes --author opus --description 'Agent notes'
-scribe tag update notes --author opus --add-alias note
+scribe entry tag list
+scribe entry tag add notes --author opus --description 'Agent notes'
+scribe entry tag update notes --author opus --add-alias note
 ```
 
 List, open, and settle proposals:
@@ -113,6 +113,12 @@ scribe session pass --session <id> --json
 orbit run job scribe-session-pass --input 'sessions=["<id>"]'
 scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
+```
+
+Save messages you typed that no hook saved, when `scribe status` shows unfinished chats:
+
+```sh
+scribe session catch-up
 ```
 
 Mark a session inactive or bring it back as active:

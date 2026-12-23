@@ -46,8 +46,8 @@ Orbit (the job runner for scribe's background passes) installs its copy of the p
 | Hook event | Command | What it does |
 | --- | --- | --- |
 | `SessionStart` | `scribe hook session-start` | Shows open proposal and open-item counts when nonzero; injects the brief in interactive sessions. |
-| `UserPromptSubmit` | `scribe hook user-prompt-submit` | Echoes `#scribe` markers, runs whole-line settling commands, and replies with what it marked, settled or refused. |
-| `Stop` | `scribe hook stop` | Hands open markers to the agent, fills older entry cite IDs, and marks switched-on passes due. |
+| `UserPromptSubmit` | `scribe hook user-prompt-submit` | Echoes `#scribe` markers, runs whole-line settling commands, and replies with what it marked, settled or refused. In a recorded chat it saves what you typed. |
+| `Stop` | `scribe hook stop` | Saves what you typed in a recorded chat, hands open markers to the agent, fills older entry cite IDs, and marks switched-on passes due. |
 | `SessionEnd` | `scribe hook session-end` | Marks the last pass due and final for a switched-on session. |
 
 ### SessionStart: counts and the brief

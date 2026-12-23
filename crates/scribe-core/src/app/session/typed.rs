@@ -1,0 +1,244 @@
+//! Save what the user types in a recorded chat, without a model, as the hooks
+//! run or by `session catch-up` (docs/design/worker/2_design.md §1). A hook
+//! that fails or never runs loses nothing: the next read goes on from the same
+//! place.
+
+use std::path::Path;
+
+use crate::app::entry::ClaudeGroupTurns;
+use crate::app::tag::ConfigReads;
+use crate::runtime::audit::HookOutcome;
+use crate::runtime::error::ReadError;
+use crate::runtime::{Ctx, PortError, Unreadable};
+use crate::store::NewMessage;
+use crate::{Provider, Redactor, SessionId, Store};
+
+/// The version of what a hook keeps from a transcript. Raise it when the
+/// parser or the typed-turn rule starts to keep messages it left out before:
+/// every recorded chat is then read again from its beginning.
+pub(super) const READER: u32 = 1;
+
+/// The most transcript bytes a prompt waits for. A full read of an 80 MB chat
+/// took 0.27 s on a busy Mac (ORB-40708), so this stays within 200 ms. A
+/// longer rest is left to the hook at the turn's end.
+pub(crate) const PROMPT_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The most transcript bytes the hook at a turn's end reads.
+pub(crate) const STOP_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The code of a save that failed outside the store and is left to the next hook.
+const SAVE_FAILED: &str = "message_save_failed";
+
+/// Save the typed messages of the Claude transcript at `path` after the saved
+/// place, reading at most `limit` bytes, when `session` is recorded.
+pub(crate) fn claude<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    session: &SessionId,
+    path: &Path,
+    limit: u64,
+) -> Option<HookOutcome> {
+    settled(session, read_on(ctx, session, path, Some(limit)))
+}
+
+/// Save the ones of `typed`, a whole transcript's typed messages, that are
+/// not stored yet, when `session` is recorded.
+pub(crate) fn whole<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+    typed: Vec<NewMessage>,
+) -> Option<HookOutcome> {
+    settled(session, save_missing(ctx, provider, session, typed))
+}
+
+/// The audit outcome of a save. Its target is not `session:<id>`, which the
+/// health check reads as a pass that became due.
+fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option<HookOutcome> {
+    let error_code = match saved {
+        Ok(0) => return None,
+        Ok(_) => None,
+        // The hook reports a refused transcript itself.
+        Err(ReadError::TranscriptRefused { reason, .. }) => {
+            tracing::warn!(%session, %reason, "not saving typed messages");
+            return None;
+        }
+        Err(error) => {
+            let code = match &error {
+                ReadError::Core(error) => error.code(),
+                ReadError::Port(_)
+                | ReadError::Read { .. }
+                | ReadError::TranscriptRefused { .. }
+                | ReadError::TranscriptNotFound { .. }
+                | ReadError::SegmentNotFound { .. }
+                | ReadError::Usage(_) => SAVE_FAILED,
+            };
+            tracing::warn!(%session, code, "typed messages wait for the next hook");
+            Some(code)
+        }
+    };
+    Some(HookOutcome {
+        target: Some(format!("messages:{session}")),
+        error_code,
+    })
+}
+
+/// Save the typed messages after the saved place, reading at most `limit`
+/// bytes: how many were missing.
+#[cfg(unix)]
+pub(super) fn read_on<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    session: &SessionId,
+    path: &Path,
+    limit: Option<u64>,
+) -> Result<usize, ReadError<E>> {
+    use crate::runtime::ClaudeRead;
+
+    // A concurrent hook may commit between the read and the write. Read again
+    // from its place without holding a lock over the file.
+    for _ in 0..3 {
+        if !recorded(ctx.store, Provider::ClaudeCode, session)? {
+            return Ok(0);
+        }
+        let before = ctx.store.read().messages().place(session, READER)?;
+        let window = match ctx.transcripts.claude_window(
+            Provider::ClaudeCode,
+            path,
+            session,
+            before.as_ref(),
+            limit,
+        ) {
+            Ok(None | Some(ClaudeRead::Window(None))) => return Ok(0),
+            Ok(Some(ClaudeRead::Retry)) => continue,
+            Ok(Some(ClaudeRead::Window(Some(window)))) => window,
+            Err(error) => return Err(unreadable(session, path, error)),
+        };
+        let batch = ClaudeGroupTurns::parse(&window.bytes, session);
+        let redactor = if batch.has_user_messages() {
+            redactor(ctx)?
+        } else {
+            Redactor::default()
+        };
+        let saved = ctx.store.write(|tx| {
+            let messages = tx.messages();
+            if messages.place(session, READER)? != before
+                || !recorded(ctx.store, Provider::ClaudeCode, session)?
+            {
+                return Ok(None);
+            }
+            let resolved = messages.with_seen(session, |seen| {
+                batch.resolve(|id| {
+                    if window.resumed {
+                        seen(id)
+                    } else {
+                        Ok(crate::store::ClaudeSeen::default())
+                    }
+                })
+            })?;
+            let settled = messages.settled_ids(session)?;
+            let missing = missing(resolved.turns, &settled);
+            let saved = messages.put(&missing, &redactor)?;
+            messages.keep_place(
+                session,
+                READER,
+                window.resumed,
+                &window.position,
+                &resolved.seen,
+            )?;
+            Ok::<_, crate::Error>(Some(saved))
+        })?;
+        if let Some(saved) = saved {
+            return Ok(saved);
+        }
+    }
+    tracing::debug!(%session, "the transcript or its saved place changed during every attempt");
+    Ok(0)
+}
+
+#[cfg(not(unix))]
+pub(super) fn read_on<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    session: &SessionId,
+    path: &Path,
+    _limit: Option<u64>,
+) -> Result<usize, ReadError<E>> {
+    if !recorded(ctx.store, Provider::ClaudeCode, session)? {
+        return Ok(0);
+    }
+    match ctx
+        .transcripts
+        .read_checked(Provider::ClaudeCode, path, session)
+    {
+        Ok(None) => Ok(0),
+        Ok(Some(bytes)) => save_missing(
+            ctx,
+            Provider::ClaudeCode,
+            session,
+            crate::app::entry::claude_group_turns(&bytes, session),
+        ),
+        Err(error) => Err(unreadable(session, path, error)),
+    }
+}
+
+fn unreadable<E>(session: &SessionId, path: &Path, error: Unreadable) -> ReadError<E> {
+    match error {
+        Unreadable::Refused(reason) => ReadError::TranscriptRefused {
+            id: session.clone(),
+            reason,
+        },
+        Unreadable::Io(source) => ReadError::Read {
+            what: path.display().to_string(),
+            source,
+        },
+    }
+}
+
+fn save_missing<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+    typed: Vec<NewMessage>,
+) -> Result<usize, ReadError<E>> {
+    if typed.is_empty() || !recorded(ctx.store, provider, session)? {
+        return Ok(0);
+    }
+    let waiting = missing(typed, &ctx.store.read().messages().settled_ids(session)?);
+    if waiting.is_empty() {
+        return Ok(0);
+    }
+    let redactor = redactor(ctx)?;
+    Ok(ctx.store.write(|tx| {
+        if !recorded(ctx.store, provider, session)? {
+            return Ok(0);
+        }
+        let messages = tx.messages();
+        let settled = messages.settled_ids(session)?;
+        messages.put(&missing(waiting, &settled), &redactor)
+    })?)
+}
+
+/// The messages to write: a stored one is never written again, and a
+/// forgotten one never returns.
+fn missing(
+    turns: Vec<NewMessage>,
+    settled: &std::collections::BTreeSet<String>,
+) -> Vec<NewMessage> {
+    turns
+        .into_iter()
+        .filter(|turn| !settled.contains(&turn.message))
+        .collect()
+}
+
+/// Whether the user has `session` switched on, as `provider`'s chat.
+fn recorded(store: &Store, provider: Provider, session: &SessionId) -> crate::Result<bool> {
+    Ok(store
+        .read()
+        .sessions()
+        .control()?
+        .get(session)
+        .is_some_and(|control| control.on && control.provider == provider))
+}
+
+fn redactor<E: PortError>(ctx: &Ctx<'_, E>) -> Result<Redactor, ReadError<E>> {
+    let config = ctx.store.read().tags().config()?;
+    ctx.redaction.redactor(&config).map_err(ReadError::Port)
+}

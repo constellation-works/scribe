@@ -14,7 +14,7 @@ use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError};
 
 pub use query::Searched;
-pub(crate) use rule::{Corpus, SearchQuery, search};
+pub(crate) use rule::SearchQuery;
 
 /// A `search` command: the query, scoped to the sessions of `group` when
 /// given (an id, prefix or slug).

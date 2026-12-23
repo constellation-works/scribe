@@ -1,5 +1,5 @@
-//! Additive V27 anchor storage, generations and transactional invalidation, the V28 scope
-//! correction for stores that already hold V27, and the V29 isolated-scope spelling.
+//! The anchor index of the removed `scribe context`: V27 to V29 built it, and V33 drops it
+//! with the stemmed message index only it read.
 
 /// V26 belongs to the message foundation; anchors append a new step.
 const V27: &str = "
@@ -194,6 +194,72 @@ UPDATE catalog_generations SET visible = 0, staged = NULL, staged_epoch = NULL,
     epoch = epoch + 1;
 ";
 
+/// Drop what only `scribe context` read: every row was derived from messages and entries, or
+/// copied from a manifest the user keeps. The message triggers stay, without the stemmed index:
+/// they retire coverage and advance the generation a listing cursor is bound to.
+pub(super) const V33: &str = "
+DROP TRIGGER IF EXISTS anchors_message_update;
+DROP TRIGGER IF EXISTS anchors_message_delete;
+DROP TRIGGER IF EXISTS anchors_message_insert;
+DROP TRIGGER IF EXISTS anchors_entry_update;
+DROP TRIGGER IF EXISTS anchors_entry_delete;
+DROP TRIGGER IF EXISTS anchors_entry_insert;
+DROP TRIGGER IF EXISTS anchors_session_update;
+DROP TRIGGER IF EXISTS anchors_session_insert;
+DROP TRIGGER IF EXISTS anchors_session_delete;
+DROP VIEW IF EXISTS anchor_sources;
+DROP TABLE IF EXISTS anchors;
+DROP TABLE IF EXISTS declared_anchors;
+DROP TABLE IF EXISTS declared_facts;
+DROP TABLE IF EXISTS catalog_checkpoints;
+DROP TABLE IF EXISTS catalog_tombstones;
+DROP TABLE IF EXISTS catalog_generations;
+
+DROP TRIGGER IF EXISTS catalog_message_ai;
+DROP TRIGGER IF EXISTS catalog_message_ad;
+DROP TRIGGER IF EXISTS catalog_message_au;
+DROP TRIGGER IF EXISTS catalog_session_ai;
+DROP TRIGGER IF EXISTS catalog_session_au;
+DROP TABLE IF EXISTS messages_fts_stemmed;
+
+CREATE TRIGGER catalog_message_ai AFTER INSERT ON messages
+WHEN EXISTS (SELECT 1 FROM catalog_messages WHERE id = new.id)
+BEGIN
+    UPDATE meta SET message_generation = message_generation + 1;
+END;
+CREATE TRIGGER catalog_message_ad AFTER DELETE ON messages
+WHEN old.group_only = 0
+BEGIN
+    DELETE FROM message_coverage WHERE session = old.session;
+    UPDATE meta SET message_generation = message_generation + 1;
+END;
+CREATE TRIGGER catalog_message_au AFTER UPDATE ON messages
+WHEN EXISTS (SELECT 1 FROM catalog_messages WHERE id = new.id)
+    OR (old.group_only = 0 AND NOT EXISTS (
+        SELECT 1 FROM sessions s WHERE s.provider_session = old.session
+          AND (s.forgotten IS NOT NULL OR s.active = 0)
+    ))
+BEGIN
+    DELETE FROM message_coverage
+        WHERE session = old.session
+          AND (new.group_only = 1 OR old.text <> new.text OR old.fidelity <> new.fidelity);
+    UPDATE meta SET message_generation = message_generation + 1;
+END;
+CREATE TRIGGER catalog_session_ai AFTER INSERT ON sessions
+WHEN new.active IS 0 OR new.forgotten IS NOT NULL
+BEGIN
+    DELETE FROM message_coverage WHERE session = new.provider_session;
+    UPDATE meta SET message_generation = message_generation + 1;
+END;
+CREATE TRIGGER catalog_session_au AFTER UPDATE OF active, forgotten ON sessions
+WHEN (old.active IS 0 OR old.forgotten IS NOT NULL) <>
+     (new.active IS 0 OR new.forgotten IS NOT NULL)
+BEGIN
+    DELETE FROM message_coverage WHERE session = new.provider_session;
+    UPDATE meta SET message_generation = message_generation + 1;
+END;
+";
+
 /// Append anchors without replaying a fixture's already-installed tables.
 pub(super) fn migrate_v27(
     tx: &cw_sqlite::rusqlite::Transaction<'_>,
@@ -225,211 +291,173 @@ pub(super) fn migrate_v29(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::path::Path;
+    use std::num::NonZeroU32;
 
-    use crate::catalog::{AnchorKey, AnchorSpan, CatalogPassage};
     use crate::driver::sqlite::schema::MIGRATIONS;
-    use crate::driver::sqlite::{self, DB_FILE, db_error};
+    use crate::driver::sqlite::{self, DB_FILE};
     use crate::fixture::{T0, entry, session};
-    use crate::record::Project;
     use crate::testing::private_tempdir;
-    use crate::{NewMessage, Redactor, Speaker, Store};
+    use crate::{MessageListFilter, MessageReadScope, NewMessage, Redactor, Speaker, Store};
 
-    #[test]
-    fn upgrades_v26_without_changing_retained_sources() {
-        let directory = private_tempdir();
-        let path = directory.path().join(DB_FILE);
-        let previous = cw_sqlite::Db::new(&path, &MIGRATIONS[..26]);
-        let writer = previous.open_writer().unwrap();
-        writer
-            .execute_batch(
-                "INSERT INTO messages(session, message, role, at, text, sha256, group_only)
-             VALUES ('s-1', 'one', 'user', '2026-11-01T10:00:00Z', 'ORB-1',
-                     printf('%064d',0), 0);",
-            )
-            .unwrap();
-        drop(writer);
-        let writer = sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
-        assert_eq!(writer.version(), sqlite::schema());
-        let retained: String = writer
-            .query_row(
-                "SELECT text FROM messages WHERE message = 'one'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(retained, "ORB-1");
-        let visible: i64 = writer
-            .query_row("SELECT visible FROM catalog_generations", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(visible, 0);
+    /// Retained tables the removed index was derived from, or that share its triggers.
+    const KEPT: [&str; 6] = [
+        "messages",
+        "entries",
+        "sessions",
+        "message_coverage",
+        "forgotten_messages",
+        "groups",
+    ];
+
+    fn turn(message: &str, text: &str) -> NewMessage {
+        NewMessage {
+            session: "s-1".parse().unwrap(),
+            message: message.to_owned(),
+            role: Speaker::User,
+            at: T0,
+            source_order: None,
+            text: text.to_owned(),
+        }
     }
 
-    /// A V27 store initialized before the scope correction: the shared-scope view, retained
-    /// records copied from a populated store, and anchors derived through that view.
-    fn legacy_v27(source: &Path) -> String {
-        format!(
-            "DROP VIEW anchor_sources;
-CREATE VIEW anchor_sources AS
-    SELECT 'message' AS kind, session, message, cast(revision AS TEXT) AS revision,
-           text, coalesce((SELECT nullif(project, '') FROM sessions
-                  WHERE provider_session = session), 'session:' || session) AS scope
-    FROM catalog_messages
-    WHERE NOT EXISTS (SELECT 1 FROM forgotten_messages f
-                      WHERE f.session = catalog_messages.session
-                        AND f.message = catalog_messages.message)
-    UNION ALL
-    SELECT 'entry', '', id, updated, content, project FROM entries
-    WHERE status = 'active';
-ATTACH DATABASE '{}' AS source;
-INSERT INTO sessions SELECT * FROM source.sessions;
-INSERT INTO entries SELECT * FROM source.entries;
-INSERT INTO messages SELECT * FROM source.messages;
-DETACH DATABASE source;
-INSERT INTO anchors VALUES (1, 'task', 'ORB-1', 'global', 'message', 's-1', 'one', '1', 0, 5, 'w');
-INSERT INTO anchors VALUES (1, 'task', 'ORB-2', 'global', 'entry', '', 'e-1', 'x', 0, 5, 'w');
-INSERT INTO catalog_checkpoints VALUES ('message', 's-1', 'one', '1', 'complete');
-UPDATE catalog_generations SET visible = 1, next_generation = 2;",
-            source.display()
+    /// Every row of `table` as one text, in key order.
+    fn rows(conn: &cw_sqlite::rusqlite::Connection, table: &str) -> Vec<String> {
+        let mut select = conn
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+            .unwrap();
+        let columns = select.column_count();
+        select
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|column| Ok(format!("{:?}", row.get_ref(column)?)))
+                    .collect::<cw_sqlite::rusqlite::Result<Vec<_>>>()
+                    .map(|values| values.join("|"))
+            })
+            .unwrap()
+            .collect::<cw_sqlite::rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn view(store: &Store) -> (String, String) {
+        let messages = store.read().messages();
+        let listed = messages
+            .list_messages(
+                &MessageListFilter::default(),
+                &MessageReadScope::Catalog,
+                NonZeroU32::MAX,
+                None,
+            )
+            .unwrap();
+        let found = messages.search(&["orchard".to_owned()]).unwrap();
+        (
+            format!("{:?}", listed.messages),
+            format!("{:?}", found.matches),
         )
     }
 
-    fn scopes(store: &Store) -> BTreeMap<String, String> {
-        store
-            .read()
-            .catalog()
-            .inventory()
-            .unwrap()
-            .sources
-            .into_iter()
-            .map(|source| (source.id, source.scope))
-            .collect()
-    }
-
-    fn rebuild(store: &Store) -> Vec<(String, String)> {
-        let inventory = store.read().catalog().inventory().unwrap();
-        let passages = inventory
-            .sources
-            .iter()
-            .map(|source| CatalogPassage {
-                source: source.clone(),
-                window_id: "w".to_owned(),
-                anchors: vec![AnchorSpan {
-                    key: AnchorKey {
-                        kind: "task".to_owned(),
-                        value: source.text.clone(),
-                        scope: source.scope.clone(),
-                    },
-                    start: 0,
-                    end: source.text.len(),
-                }],
-            })
-            .collect::<Vec<_>>();
-        let generation = store
-            .write(|tx| tx.catalog().stage(&inventory, &passages))
-            .unwrap()
-            .unwrap();
-        assert!(store.write(|tx| tx.catalog().publish(generation)).unwrap());
-        let mut anchors = store
-            .read()
-            .catalog()
-            .anchors()
-            .unwrap()
-            .into_iter()
-            .map(|anchor| (anchor.message, anchor.span.key.scope))
-            .collect::<Vec<_>>();
-        anchors.sort();
-        anchors
-    }
-
-    fn populate(store: &Store) {
-        let mut recorded = session("s-1", T0);
-        recorded.project = Project::sanitized("");
-        let mut global = entry("e-1", T0);
-        global.project = Project::sanitized("");
-        global.content = "ORB-2".to_owned();
-        let mut local = entry("e-2", T0);
-        local.content = "ORB-3".to_owned();
-        store
+    /// A V32 store with a built index: retained rows copied from a populated store.
+    fn indexed_v32(root: &std::path::Path) {
+        let source = private_tempdir();
+        let seeded = Store::open(source.path());
+        seeded
             .write(|tx| {
-                tx.sessions().put(&recorded)?;
-                tx.entries().put(&global, true)?;
-                tx.entries().put(&local, true)?;
+                tx.sessions().put(&session("s-1", T0))?;
+                tx.entries().put(&entry("e-1", T0), true)?;
                 tx.messages().put(
-                    &[NewMessage {
-                        session: "s-1".parse().unwrap(),
-                        message: "one".to_owned(),
-                        role: Speaker::User,
-                        at: T0,
-                        source_order: None,
-                        text: "ORB-1".to_owned(),
-                    }],
+                    &[turn("one", "The orchard opens."), turn("two", "It closes.")],
                     &Redactor::default(),
                 )
             })
             .unwrap();
-    }
-
-    fn count(store: &Store, table: &str) -> i64 {
-        store
-            .with_conn(|conn, path| {
-                conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
-                .map_err(|error| db_error("count fixture rows in", path, error))
-            })
+        drop(seeded);
+        let previous = cw_sqlite::Db::new(root.join(DB_FILE), &MIGRATIONS[..32]);
+        let writer = previous.open_writer().unwrap();
+        // ATTACH refuses a link anywhere in the name it is given, and macOS temp dirs sit
+        // under the `/var` link, so name the resolved source directory.
+        let source_root = crate::driver::file::resolve_root(source.path())
             .unwrap()
+            .unwrap();
+        writer
+            .execute_batch(&format!(
+                "ATTACH DATABASE '{}' AS source;
+                 INSERT INTO sessions SELECT * FROM source.sessions;
+                 INSERT INTO entries SELECT * FROM source.entries;
+                 INSERT INTO messages SELECT * FROM source.messages;
+                 DETACH DATABASE source;
+                 INSERT INTO message_coverage VALUES ('s-1', 0, 2, printf('%064d', 0), 0, 0);
+                 INSERT INTO forgotten_messages VALUES ('s-1', 'gone');
+                 INSERT INTO anchors VALUES
+                     (1, 'task', 'ORB-1', 'g', 'message', 's-1', 'one', '1', 0, 5, 'w');
+                 INSERT INTO declared_anchors VALUES
+                     ('m', printf('%064d', 0), 'orchard', 'Orchard', 'g');
+                 UPDATE catalog_generations SET visible = 1, next_generation = 2;",
+                source_root.join(DB_FILE).display()
+            ))
+            .unwrap();
+        assert_eq!(writer.version(), 32);
     }
 
     #[test]
-    fn upgrades_v27_with_the_shared_scope_view_to_isolated_scopes() {
-        let fresh_directory = private_tempdir();
-        let fresh = Store::open(fresh_directory.path());
-        populate(&fresh);
-        let expected = rebuild(&fresh);
-        assert_eq!(scopes(&fresh)["one"], "session s-1");
-        assert_eq!(scopes(&fresh)["e-1"], "entry e-1");
-
-        // A store from the preceding build: V27 with the shared-scope view and anchors
-        // derived through it.
-        let source = private_tempdir();
-        {
-            let seeded = Store::open(source.path());
-            populate(&seeded);
-        }
+    fn dropping_the_index_keeps_every_retained_row_and_read() {
         let directory = private_tempdir();
-        {
-            let previous = cw_sqlite::Db::new(directory.path().join(DB_FILE), &MIGRATIONS[..27]);
-            let writer = previous.open_writer().unwrap();
-            // ATTACH refuses a link anywhere in the name it is given (the connection
-            // opens with SQLITE_OPEN_NOFOLLOW), and macOS temp dirs sit under the
-            // `/var` link, so name the resolved source directory.
-            let source_root = crate::driver::file::resolve_root(source.path())
-                .unwrap()
-                .unwrap();
-            writer
-                .execute_batch(&legacy_v27(&source_root.join(DB_FILE)))
-                .unwrap();
-            assert_eq!(writer.version(), 27);
-            let shared: i64 = writer
-                .query_row(
-                    "SELECT count(*) FROM anchor_sources WHERE scope = 'global'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(shared, 2);
-        }
+        indexed_v32(directory.path());
         let store = Store::open(directory.path());
-        assert_eq!(count(&store, "anchors"), 0);
-        assert_eq!(count(&store, "catalog_checkpoints"), 0);
-        assert_eq!(store.read().catalog().generation().unwrap(), None);
-        assert_eq!(count(&store, "messages"), 1);
-        assert_eq!(count(&store, "entries"), 2);
-        assert_eq!(scopes(&store), scopes(&fresh));
-        assert_eq!(rebuild(&store), expected);
+        // Reads never migrate, so this is what the store answered before.
+        let before = view(&store);
+        let old = cw_sqlite::Db::new(directory.path().join(DB_FILE), &MIGRATIONS[..32]);
+        let kept = {
+            let read = old.read().unwrap();
+            KEPT.map(|table| rows(&read, table))
+        };
+        assert_eq!(kept[3].len(), 1, "the fixture has coverage");
+
+        let writer = sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
+        assert_eq!(writer.version(), sqlite::schema());
+        assert_eq!(KEPT.map(|table| rows(&writer, table)), kept);
+        assert_eq!(view(&store), before);
+        let left: i64 = writer
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name LIKE '%anchor%'
+                    OR name LIKE 'declared%' OR name LIKE '%stemmed%'
+                    OR name IN ('catalog_generations', 'catalog_checkpoints',
+                                'catalog_tombstones')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// The rewritten triggers keep what the listing depends on.
+    #[test]
+    fn message_and_session_changes_still_retire_coverage_and_cursors() {
+        for (change, covered) in [
+            (
+                "INSERT INTO messages(session, message, role, at, text, sha256, group_only)
+                 VALUES ('s-1', 'new', 'user', '2026-11-01T10:00:00Z', 'x', printf('%064d',0), 0)",
+                true,
+            ),
+            (
+                "UPDATE messages SET text = 'Edited.' WHERE message = 'one'",
+                false,
+            ),
+            ("DELETE FROM messages WHERE message = 'two'", false),
+            ("UPDATE sessions SET active = 0", false),
+        ] {
+            let directory = private_tempdir();
+            indexed_v32(directory.path());
+            let writer =
+                sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
+            let store = Store::open(directory.path());
+            let stamp = || store.read().messages().catalog_stamp().unwrap();
+            let before = stamp();
+            writer.execute_batch(change).unwrap();
+            assert_ne!(stamp(), before, "{change}");
+            assert_eq!(
+                rows(&writer, "message_coverage").len(),
+                usize::from(covered),
+                "{change}"
+            );
+        }
     }
 }

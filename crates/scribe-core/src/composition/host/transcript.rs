@@ -117,6 +117,7 @@ pub(crate) fn claude_window(
     path: &Path,
     session: &SessionId,
     prior: Option<&crate::ClaudeCapturePosition>,
+    limit: Option<u64>,
 ) -> Result<Option<ClaudeRead>, Unreadable> {
-    transcript::claude_window(&scope(ctx), path, session, prior)
+    transcript::claude_window(&scope(ctx), path, session, prior, limit)
 }

@@ -104,6 +104,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
     );
     fx.check(
         Cli(&[
+            "entry",
             "tag",
             "add",
             "notes",
@@ -118,7 +119,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
     // or changed by this one.
     support::sql(&fx.root(), "PRAGMA user_version = 999");
     let before = support::snapshot(&fx.root());
-    let out = fx.check(Cli(&["tag", "list", "--json"]), Capture);
+    let out = fx.check(Cli(&["entry", "tag", "list", "--json"]), Capture);
     assert_eq!(json(&out.stderr)["code"], "store_too_new");
     let moved = changed(&before, &support::snapshot(&fx.root()));
     assert!(
@@ -130,6 +131,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
     let before = support::snapshot(&fx.root());
     let out = fx.check(
         Cli(&[
+            "entry",
             "tag",
             "update",
             "notes",
@@ -425,6 +427,7 @@ fn reserved_author_names_are_refused_on_every_agent_write() {
                 "--json",
             ],
             vec![
+                "entry",
                 "tag",
                 "add",
                 "notes",
@@ -435,6 +438,7 @@ fn reserved_author_names_are_refused_on_every_agent_write() {
                 "--json",
             ],
             vec![
+                "entry",
                 "tag",
                 "update",
                 "notes",

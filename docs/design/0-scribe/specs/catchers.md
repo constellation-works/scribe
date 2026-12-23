@@ -15,7 +15,7 @@ A tag without that table still holds entries, typed with `#scribe` or
 written by an agent, but the pass catches nothing under it. A new catcher
 is config only: no code change, no format step.
 
-`scribe tag show <tag>` prints each field's effective value and its origin
+`scribe entry tag show <tag>` prints each field's effective value and its origin
 (`shipped`, `config` with the file and line, or `none`).
 
 ## Why This Exists

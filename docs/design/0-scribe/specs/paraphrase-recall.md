@@ -89,7 +89,7 @@ Use generated synthetic catalogs for the scale acceptance below. Pin the generat
 
 Report candidate recall over the full labeled set and ranking recall conditional on admission. The first measures coverage loss, including the deliberately omitted targets. The second measures ranking quality. Require each admission and disclosure check above, including scope exclusion before the cap is applied.
 
-Require zero leaked or invalid citations, read-only and revocation coverage, deterministic fail-closed fixtures and clean native Scribe gates. Return any live-store acceptance to the operator or a separately authorized local run, with aggregates only. A paraphrase result is a candidate for a reader. It cannot identify two catalog subjects, create an assertion, widen scope, or pass the context catalog’s [§6 evidence gates](../../context-catalog/2_design.md#6-prove-each-layer-before-building-the-next), tracked separately by [ORB-39979].
+Require zero leaked or invalid citations, read-only and revocation coverage, deterministic fail-closed fixtures and clean native Scribe gates. Return any live-store acceptance to the operator or a separately authorized local run, with aggregates only. A paraphrase result is a candidate for a reader. It cannot identify two catalog subjects, create an assertion, widen scope, or pass the context catalog’s [§6 evidence gates](../../_archived/context-catalog/2_design.md#6-prove-each-layer-before-building-the-next), tracked separately by [ORB-39979].
 
 ### Delivery sequence
 
@@ -158,9 +158,8 @@ Phase 1 embeds the exact units ranked by default `scribe search` (`crates/scribe
 
 **Deferred out of Phase 1:**
 
-- `--kind message` (stored transcript turns): orders of magnitude larger, already served by `messages_fts` and `messages_fts_stemmed` (Porter stemmer), and explicitly deferred in [2_design.md §15.12](../2_design.md#1512-limits-and-what-is-not-built-until-seen).
+- `--kind message` (stored transcript turns): orders of magnitude larger, already served by `messages_fts`, and explicitly deferred in [2_design.md §15.12](../2_design.md#1512-limits-and-what-is-not-built-until-seen).
 - `--kind memory` (`now/`, `milestones/`, `memory_history`): small, separately filtered corpus; can reuse the same `Embedder` later if paraphrase misses appear there.
-- `scribe context` ([context-catalog/2_design.md](../../context-catalog/2_design.md#32-anchor-by-rule)): remains independent; anchor linking stays exact and rule-based.
 
 ### 2.4 Ranking and weighted RRF fusion
 
@@ -258,7 +257,7 @@ Local embeddings create a real tension with two standing design rules. Rather th
 | Output | Free-form generated text; can hallucinate or misquote | **Fixed-length float vector** used solely as a ranking signal; never alters displayed text or quotes |
 | Determinism | Non-deterministic across runs | **Deterministic** for a pinned `(model_id, model_sha256)` |
 | Read-only store (`STD-01 §R31`) | N/A | **Strictly preserved** — `scribe search` only reads `unit_embeddings` and never writes, locks, or downloads |
-| Sync & drift risk | N/A | **Bounded inside `scribe.db`** — same database file, same transaction invalidation triggers as `messages_fts` and `anchors` ([store.md](./store.md#tables-version-31)) |
+| Sync & drift risk | N/A | **Bounded inside `scribe.db`** — same database file, same transaction invalidation triggers as `messages_fts` ([store.md](./store.md#tables-version-33)) |
 
 ### 4.3 Amendments proposed for the historical embedding alternative
 
@@ -271,7 +270,7 @@ The earlier embedding proposal called for two documentation updates after Stage 
 
 ### 5.1 SQLite schema (`V31`, derived, no `FORMAT` bump)
 
-Embeddings are a derived index inside `scribe.db`, following the same pattern as `messages_fts_stemmed` (`V26`) and `anchors` (`V27`) in [specs/store.md](./store.md#tables-version-31) and [specs/store-layout.md](./store-layout.md#schema-steps):
+Embeddings are a derived index inside `scribe.db`, following the pattern of `messages_fts` in [specs/store.md](./store.md#tables-version-33) and [specs/store-layout.md](./store-layout.md#schema-steps):
 
 - Append one migration step (`V31` in `crates/scribe-store/src/driver/sqlite/schema/embedding.rs`, registered in `schema/mod.rs::MIGRATIONS`).
 - **Do not bump `FORMAT`** in `crates/scribe-store/src/codec/mod.rs`: no exported document shape changes, and `scribe export` omits both embedding tables.
@@ -324,7 +323,7 @@ Vectors are small enough that `scribe.db` stays a single compact file with no ex
 Vector erasure has two distinct phases across the SQLite transaction boundary. Trigger invalidation deletes rows regardless of generation, including stale rows:
 
 1. **Transactional invalidation (inside `Store::write` / `Store::transaction`):**
-   SQLite triggers run inside the existing `Store::write` transaction on every source mutation — matching `catalog.rs` (`V27`):
+   SQLite triggers run inside the existing `Store::write` transaction on every source mutation:
 
    - `AFTER UPDATE` / `AFTER DELETE` on `entries`: `DELETE FROM unit_embeddings WHERE unit_kind = 'entry' AND record_id = old.id;` whenever `content`, `quote`, `tag`, or `status` changes (and unconditionally when `new.status = 'forgotten'`).
    - `AFTER UPDATE` / `AFTER DELETE` on `sessions`: delete `session_header` (and `session_segment` when `forgotten IS NOT NULL` or deleted) for `old.provider_session`.
@@ -355,7 +354,7 @@ Vector erasure has two distinct phases across the SQLite transaction boundary. T
 Per `AGENTS.md` and `STD-01 §R31`, **never hold a `Store::transaction` across inference, and never write during `scribe search`**:
 
 1. **Explicit build / rebuild (`scribe index rebuild [--full]`):**
-   - Audited mutating command (follows `scribe context rebuild --layer anchors`).
+   - Audited mutating command.
    - Only an explicit rebuild may activate a different identity. In a short `Store::write`, compare the observed active generation (or absence on first build) with the current singleton; if it changed, abort the rebuild and require a fresh invocation. Otherwise, if the requested identity differs, atomically increment the generation and install its metadata before inference. First build installs generation 1. An unchanged identity keeps its generation; `--full` re-embeds all units without changing identity. A competing switch cannot silently undo the winner.
    - Phase A (read snapshot, no write lock): capture the active generation and identity, eligible entries, sessions, segments and existing `(unit_kind, record_id, segment_n, generation_id, text_sha256, vector)` rows. Verify the generation still equals the activation or observed token and its identity equals the requested encoder; otherwise abort. Apply the same §5.1 vector validity criteria as search (dimensions, byte length, finite values, and normalization against the active identity's `dims`/`dtype`) to the captured `vector` bytes during the dirty check: a current-generation row whose `text_sha256` matches but whose `vector` fails validation is dirty and must be re-embedded, never skipped. Only a row that passes vector validation with matching generation and hash is clean; `--full` forces all units dirty.
    - Phase B (outside any transaction): embed missing/changed units in batches of 64 using the captured identity.

@@ -10,6 +10,10 @@
 //!   no transaction, and a `SAVEPOINT` inside one. A step that refuses rolls
 //!   back to its savepoint, and only the outermost commit makes anything
 //!   durable.
+//! - **The version, again.** A writer checks the schema version when it
+//!   opens, then waits for the lock. Another build may upgrade the store in
+//!   between, so the outermost `BEGIN IMMEDIATE` reads the version once
+//!   more and refuses a store that changed ([`lock`]).
 //! - **After the commit.** A WAL `TRUNCATE` checkpoint cannot run inside a
 //!   transaction, so a forget inside one asks for it here
 //!   ([`Scope::truncate_later`]) and the outermost commit runs it.
@@ -26,7 +30,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use super::{db_error, write_error};
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// The writer connection of the store write in progress on this thread.
 struct Active {
@@ -120,16 +124,19 @@ pub(crate) struct Tx<'c> {
 impl<'c> Tx<'c> {
     /// Begin. `action` names the write in a [`crate::Error::Locked`] or
     /// database error; `path` is the database.
-    pub(crate) fn begin(conn: &'c Connection, path: &Path, action: &'static str) -> Result<Self> {
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`lock`] when this is the outermost transaction.
+    pub(crate) fn begin(conn: &'c SqliteWriter, path: &Path, action: &'static str) -> Result<Self> {
         let started = Instant::now();
         let nested = !conn.is_autocommit();
-        let sql = if nested {
-            "SAVEPOINT scribe_step"
+        if nested {
+            conn.execute_batch("SAVEPOINT scribe_step")
+                .map_err(|error| write_error(action, path, started, error))?;
         } else {
-            "BEGIN IMMEDIATE"
-        };
-        conn.execute_batch(sql)
-            .map_err(|error| write_error(action, path, started, error))?;
+            lock(conn, path, action, started)?;
+        }
         Ok(Self {
             conn,
             nested,
@@ -208,10 +215,52 @@ pub(crate) fn active(root: &Path) -> Option<Rc<SqliteWriter>> {
 
 /// Begin the outermost transaction of a store write: `BEGIN IMMEDIATE`,
 /// waiting up to the lock wait for another writer.
-pub(crate) fn begin_outer(conn: &Connection, path: &Path) -> Result<()> {
-    let started = Instant::now();
+///
+/// # Errors
+///
+/// The errors of [`lock`].
+pub(crate) fn begin_outer(conn: &SqliteWriter, path: &Path) -> Result<()> {
+    lock(conn, path, "write to", Instant::now())
+}
+
+/// Take the write lock on `conn` and refuse a store whose schema version is
+/// no longer the one `conn` opened at. Its statements are written for that
+/// version, and nobody can change the version while the lock is held.
+///
+/// # Errors
+///
+/// [`Error::Locked`] past the lock wait. [`Error::NewerFormat`], the refusal
+/// of a newer store at open, when another build upgraded the store while
+/// this write waited. A database error when the version went down: the next
+/// open migrates the store again.
+fn lock(conn: &SqliteWriter, path: &Path, action: &'static str, started: Instant) -> Result<()> {
     conn.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|error| write_error("write to", path, started, error))
+        .map_err(|error| write_error(action, path, started, error))?;
+    let opened = conn.version();
+    let unchanged = conn
+        .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+        .map_err(|error| write_error(action, path, started, error))
+        .and_then(|found| match found.cmp(&opened) {
+            std::cmp::Ordering::Equal => Ok(()),
+            std::cmp::Ordering::Greater => Err(Error::NewerFormat {
+                path: path.to_path_buf(),
+                found,
+                supported: opened,
+            }),
+            std::cmp::Ordering::Less => Err(Error::Database {
+                action,
+                path: path.to_path_buf(),
+                source: format!(
+                    "its schema version went from {opened} to {found} while this write waited \
+                     for the lock; run the command again"
+                )
+                .into(),
+            }),
+        });
+    if unchanged.is_err() {
+        rollback_outer(conn);
+    }
+    unchanged
 }
 
 /// Commit the outermost transaction; a failed commit is rolled back, so the

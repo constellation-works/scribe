@@ -191,8 +191,9 @@ impl Transcripts for Context {
         path: &Path,
         session: &SessionId,
         prior: Option<&ClaudeCapturePosition>,
+        limit: Option<u64>,
     ) -> Result<Option<ClaudeRead>, Unreadable> {
-        payload::claude_window(&self.with_provider(provider), path, session, prior)
+        payload::claude_window(&self.with_provider(provider), path, session, prior, limit)
     }
 }
 

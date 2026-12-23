@@ -18,6 +18,9 @@ Review:
   close      Close an open item once carried out, with its decision or a note
   pickup     Record pickup or rejection of an action entry
 
+Labels:
+  tag        The labels entries are filed under
+
 Options:
   -h, --help     Print help
   -V, --version  Print version

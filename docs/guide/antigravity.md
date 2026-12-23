@@ -41,7 +41,7 @@ The hooks run inside the plugin folder as `sh ./bin/scribe-hook <event>`, which 
 | --- | --- | --- |
 | `SessionStart` | `SessionStart` runs `hook session-start` | Injects the brief as the system message; prints `{}` when there is no brief. |
 | `PreInvocation` | `PreInvocation` runs `hook user-prompt-submit` | Verifies typed prompts against the log, applies controls and settling lines, and echoes `#scribe` markers to the agent. |
-| `Stop` | `Stop` runs `hook stop` | Hands unrecorded `#scribe` markers to the agent once, replays deferred lines, and marks switched-on passes due. |
+| `Stop` | `Stop` runs `hook stop` | Hands unrecorded `#scribe` markers to the agent once, replays deferred lines, saves what you typed in a recorded chat, and marks switched-on passes due. |
 | `SessionEnd` | `hook session-end` (refused) | Antigravity has no `SessionEnd` hook; `hook session-end` refuses it. |
 
 ### SessionStart

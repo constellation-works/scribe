@@ -379,6 +379,7 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
     let tag = json(
         &fx.check(
             Cli(&[
+                "entry",
                 "tag",
                 "add",
                 "notes",
@@ -402,6 +403,7 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
     );
     fx.check(
         Cli(&[
+            "entry",
             "tag",
             "update",
             "notes",
@@ -435,6 +437,7 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
     for name in ["preferences", "pref", "note"] {
         let out = fx.check(
             Cli(&[
+                "entry",
                 "tag",
                 "add",
                 name,
@@ -450,6 +453,7 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
     }
     let out = fx.check(
         Cli(&[
+            "entry",
             "tag",
             "update",
             "preferences",
@@ -466,7 +470,7 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
     std::fs::write(&config, "[tags.other]\naliases = [\"memo\"]\n").unwrap();
     support::make_private(&config);
     let before = support::snapshot(&fx.root());
-    let out = fx.check(Cli(&["tag", "list", "--json"]), Success);
+    let out = fx.check(Cli(&["entry", "tag", "list", "--json"]), Success);
     assert!(text(&out.stderr).contains("shadowed"));
     let tags = json(&out.stdout);
     let source = |name: &str| {
@@ -490,8 +494,8 @@ fn all_agent_verbs_require_author_and_ambiguous_prefixes_exit_two() {
         vec!["entry", "add", "--tag", "preferences", "content"],
         vec!["entry", "update", "preferences-1", "--content", "new"],
         vec!["entry", "retire", "preferences-1", "--reason", "old"],
-        vec!["tag", "add", "notes", "--description", "notes"],
-        vec!["tag", "update", "notes", "--description", "new"],
+        vec!["entry", "tag", "add", "notes", "--description", "notes"],
+        vec!["entry", "tag", "update", "notes", "--description", "new"],
         vec![
             "proposal",
             "add",
@@ -571,10 +575,10 @@ fn a_single_write_stays_audited_when_post_commit_archive_cleanup_fails() {
     // The committed add is audited as a success, not as the cleanup failure.
     let records = support::audit_lines(&fx.root());
     assert_eq!(records.len(), 2, "{records:?}");
-    assert_eq!(records[0]["command"], "tag add");
+    assert_eq!(records[0]["command"], "entry tag add");
     assert_eq!(records[0]["status"], "success");
     assert_eq!(records[0]["target"], "finding");
-    assert_eq!(records[1]["command"], "tag add");
+    assert_eq!(records[1]["command"], "entry tag add");
     assert_eq!(records[1]["status"], "failure");
     assert_eq!(records[1]["error_code"], "tag_conflict");
 }

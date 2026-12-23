@@ -26,7 +26,7 @@ impl<'s, A: Access> Tags<'s, A> {
         Ok(Some((path, text.to_owned())))
     }
 
-    /// The store tags (`scribe tag add`), without writing.
+    /// The store tags (`scribe entry tag add`), without writing.
     ///
     /// # Errors
     ///

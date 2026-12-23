@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-11-29
 ---
 
@@ -585,7 +585,7 @@ kept (2_design.md, Codex integration).
 
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
 retire`, `entry supersede`, `entry pickup` (format 8; prints the entry it noted),
-`entry answer`, `entry close`, `tag add`, `tag update`, `proposal add`,
+`entry answer`, `entry close`, `entry tag add`, `entry tag update`, `proposal add`,
 `proposal settle`, `session activate` and `session
 deactivate` print the record they wrote in its `show` shape (`--json`: the
 record object). `entry supersede` prints the superseded entry in its `show`
@@ -747,7 +747,7 @@ a handoff's `session:` reference),
 decision or spoken-instruction quote that redaction would alter), `not_agent_note`
 (`entry update --content` on an approved claim rather than a direct agent
 note), for `session pass`
-`session_pass_failed` and `session_not_on`. A hook's refusals
+`session_pass_failed`, `session_catch_up_failed` and `session_not_on`. A hook's refusals
 are not errors and appear only in its reply and audit lines:
 `unknown_tag`, `unparsed_instruction`, `too_many_marks`,
 `provenance_failed` and `unknown_scribe_command`; `agent_handoff` records a
@@ -873,7 +873,8 @@ checkpoint; the provider transcript was left untouched` on a repair, or
 `entry_not_active`) or `scribe: could not apply "<line>" — <error>`. A
 change writes one audit line whose `target` is the proposal or entry id (a
 session forget's is `s-<n>`); a
-refusal one line with `target` `session:<id>` and its code; a repeat or an
+refusal one line with `target` `session:<id>` and its code. A hook that saved
+typed messages writes one line with `target` `messages:<id>`; a repeat or an
 already-covered approval none. A covered approval is a change: one audit
 line, target the proposal id, and no error code. Replaying it is a refusal.
 A forgotten session is absent from session listings. `session show`
@@ -1283,7 +1284,7 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 ## Status
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
-"waiting", "failing", "last_hook", "next"}`. `problem` is `no_pass_ran`,
+"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `no_pass_ran`,
 `passes_failing` or `null`; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
@@ -1294,7 +1295,18 @@ at `/scribe on` for a chat not passed since, else when a hook marked the first
 such chat due after its last pass. Activity is when hooks succeeded, from the audit log, and when the
 user typed, from the ends of the eight waiting transcripts written last. Gaps
 over 30 minutes are left out. A hook that changes nothing leaves no audit line,
-so a long chat full of tool output may be reported late.
+so a long chat full of tool output may be reported late. `unfinished` counts
+recorded Claude Code chats whose transcript was not written to for an hour and
+was never read, or holds an unsaved typed message after the saved place; the text shows it above 0 only. It is
+no problem, and adds one step to `next`.
+
+`session catch-up` reads every recorded Claude Code chat to its end and saves
+the typed messages that are missing. JSON: `{"chats", "saved", "no_transcript",
+"failed"}`: `chats` the number read, `saved` `{"session", "messages"}` for each
+that missed some, `no_transcript` the number with no transcript here, `failed`
+`{"session", "error_code"}`. When a chat failed, the report is printed and the
+run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
+audit line with the target `messages:<id>`.
 
 ## Brief
 

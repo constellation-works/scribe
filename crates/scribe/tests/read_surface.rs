@@ -92,7 +92,7 @@ fn brief_reads_only_and_calls_no_model() {
         &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", called.display()),
     );
     // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
-    fx.check(Cli(&["tag", "list"]), Success);
+    fx.check(Cli(&["entry", "tag", "list"]), Success);
     assert!(fx.root().join("scribe.db-wal").is_file());
     let before = snapshot(&fx.root());
     let out = fx.check(
@@ -304,7 +304,7 @@ fn brief_sessions_out_of_range_is_a_usage_error() {
 fn search_ranks_the_store_reads_only_and_calls_nothing() {
     let fx = Fixture::seeded();
     // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
-    fx.check(Cli(&["tag", "list"]), Success);
+    fx.check(Cli(&["entry", "tag", "list"]), Success);
     assert!(fx.root().join("scribe.db-wal").is_file());
     let before = snapshot(&fx.root());
     let found = ok_json(&fx, &["search", "merge agent PRs"]);

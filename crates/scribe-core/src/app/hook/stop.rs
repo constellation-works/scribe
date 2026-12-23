@@ -34,7 +34,7 @@ use super::reply::{HookReply, PROVENANCE_FAILED};
 use crate::app::entry;
 use crate::app::group;
 use crate::app::group::HookError;
-use crate::app::session::{self, Since};
+use crate::app::session::{self, Since, typed};
 use crate::app::tag::ConfigReads;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::resolve::refuse_forgotten;
@@ -121,6 +121,12 @@ pub fn run<E: PortError>(
     let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
         group::claude_turns(ctx, provider, &session, transcript_path)?
             .into_iter()
+            .chain(typed::claude(
+                ctx,
+                &session,
+                transcript_path,
+                typed::STOP_BYTES,
+            ))
             .collect()
     } else {
         Vec::new()

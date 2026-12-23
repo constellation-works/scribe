@@ -228,6 +228,7 @@ pub trait Transcripts {
         path: &Path,
         session: &SessionId,
         prior: Option<&ClaudeCapturePosition>,
+        limit: Option<u64>,
     ) -> Result<Option<ClaudeRead>, Unreadable>;
 }
 

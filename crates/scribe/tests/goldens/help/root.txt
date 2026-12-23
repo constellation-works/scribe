@@ -12,14 +12,12 @@ Find:
   brief        What a new chat is told: memory, open items and recent sessions
   search       Search entries and sessions by words, or messages with --kind message
   message      Read stored chat messages word for word
-  context      Find passages related to a topic
   transcript   Chats Scribe has not recorded, from the provider's own files
 
 Records:
   entry        Preferences, decisions, notes and open items
   session      What happened in each chat recorded with /scribe on
   memory       What Scribe has noticed about you
-  tag          The labels entries are filed under
 
 Shared:
   group        The chats that worked together on one piece of work
@@ -50,7 +48,7 @@ Examples:
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list
-  scribe tag list
+  scribe entry tag list
   scribe search "merge policy" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 

@@ -82,21 +82,29 @@ fn every_help_page_has_a_golden() {
     let root = fx.check(&["--help"], Text);
     let nouns = commands_in(&root);
     let hidden = [
+        "context",
         "memory-apply",
         "memory-prepare",
         "session-pass-apply",
         "session-pass-prepare",
+        "tag",
     ];
     let mut pages: Vec<String> = hidden.map(String::from).into();
     pages.push(String::from("root"));
     for noun in &nouns {
         pages.push(noun.clone());
         let help = fx.check(&[noun.as_str(), "--help"], Text);
-        pages.extend(
-            commands_in(&help)
-                .into_iter()
-                .map(|verb| format!("{noun}-{verb}")),
-        );
+        for verb in commands_in(&help) {
+            pages.push(format!("{noun}-{verb}"));
+            if (noun.as_str(), verb.as_str()) == ("entry", "tag") {
+                let help = fx.check(&["entry", "tag", "--help"], Text);
+                pages.extend(
+                    commands_in(&help)
+                        .into_iter()
+                        .map(|verb| format!("entry-tag-{verb}")),
+                );
+            }
+        }
     }
     pages.sort_unstable();
     let mut pinned: Vec<String> = HELP.iter().map(|(name, _)| (*name).to_owned()).collect();
@@ -390,7 +398,6 @@ fn message_search_hint_matches_goldens() {
 
     let commands: &[(&str, &[&str])] = &[
         ("message-show", &["message", "show", SESSION, "u-1"]),
-        ("context-passage", &["context", "rollout"]),
         ("search-message-hint", &["search", "rollout"]),
         (
             "search-message-hint-filtered",

@@ -369,7 +369,7 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
         ("[instructions]\nmemory_pairs = \"x\"\n", "memory_pairs"),
     ] {
         setup.config(toml);
-        let out = setup.run_any(&["tag", "list", "--json"], b"");
+        let out = setup.run_any(&["entry", "tag", "list", "--json"], b"");
         assert_eq!(out.status.code(), Some(1), "{toml}");
         let err = text(&out.stderr);
         assert!(err.contains("config_invalid"), "{toml}: {err}");
@@ -380,7 +380,7 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
     setup.config(
         "[instructions]\nsession = \"Keep {user}'s record.\"\nsession_header = \"Shorten for {user}.\"\nprofile = \"Emphasize {user}'s work.\"\ngroup_summary = \"Emphasize outcomes.\"\n",
     );
-    setup.run(&["tag", "list", "--json"], b"");
+    setup.run(&["entry", "tag", "list", "--json"], b"");
 }
 
 #[test]

@@ -169,7 +169,7 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
     );
     let list: Value = serde_json::from_slice(&list.stdout).unwrap();
     assert_eq!(list["total"], 1, "{list}");
-    let tags = fx.check(Cli(&["tag", "list", "--json"]), Success);
+    let tags = fx.check(Cli(&["entry", "tag", "list", "--json"]), Success);
     let tags: Value = serde_json::from_slice(&tags.stdout).unwrap();
     let names: Vec<&str> = tags["tags"]
         .as_array()
@@ -188,7 +188,7 @@ fn entries_under_decisions_in_a_store_without_that_tag_stay_readable_and_settlea
     let claude = Claude::new(&fx);
     fx.seed();
     write_config(&fx, "# no tag table: the defaults apply\n");
-    let tags = fx.check(Cli(&["tag", "list", "--json"]), Success);
+    let tags = fx.check(Cli(&["entry", "tag", "list", "--json"]), Success);
     let tags: Value = serde_json::from_slice(&tags.stdout).unwrap();
     let row = tags["tags"]
         .as_array()

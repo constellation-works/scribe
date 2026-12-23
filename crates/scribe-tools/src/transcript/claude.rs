@@ -21,6 +21,7 @@ pub(super) fn read_window(
     file: &mut (impl Read + Seek),
     meta: &Metadata,
     prior: Option<&ClaudeCapturePosition>,
+    limit: Option<u64>,
 ) -> io::Result<Option<Window>> {
     let file_id = format!("{}:{}", meta.dev(), meta.ino());
     let modified = format!("{}:{}", meta.mtime(), meta.mtime_nsec());
@@ -39,7 +40,13 @@ pub(super) fn read_window(
     }
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
-    file.take(len - start).read_to_end(&mut bytes)?;
+    let rest = len - start;
+    let part = limit.map_or(rest, |limit| rest.min(limit));
+    file.by_ref().take(part).read_to_end(&mut bytes)?;
+    // A record longer than the limit is read whole, or no read would pass it.
+    if part < rest && !bytes.contains(&b'\n') {
+        file.take(rest - part).read_to_end(&mut bytes)?;
+    }
     let delimited = bytes
         .iter()
         .rposition(|&byte| byte == b'\n')
