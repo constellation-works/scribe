@@ -57,6 +57,5 @@
   "required": [
     "pass",
     "attempts"
-  ],
-  "additionalProperties": false
+  ]
 }
