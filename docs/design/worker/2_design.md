@@ -55,8 +55,8 @@ at the prompt.
 
 A chat still in use therefore finishes even when summaries are off. A chat that
 has ended gets no more hooks: `scribe status` counts the unfinished ones, those
-not written to for an hour that hold an unsaved typed message, and names the
-command. One chat that cannot be read does not stop the others. Catch-up never rewrites a stored message and never brings
+not written to for an hour that were never read or hold an unsaved typed message
+after their saved place, and names the command. One chat that cannot be read does not stop the others. Catch-up never rewrites a stored message and never brings
 back a forgotten one.
 
 **The same words as a summary keeps.** Both take a message from the transcript

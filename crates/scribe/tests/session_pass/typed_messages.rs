@@ -347,7 +347,6 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
         .map(|line| line["target"].clone())
         .collect();
     assert_eq!(lines, [json!(format!("messages:{ON}"))]);
-    age(&setup, ON, 2);
     assert_eq!(status(&setup)["unfinished"], 0);
     assert_eq!(catch_up(&setup)["saved"], json!([]));
 
@@ -382,8 +381,9 @@ fn catch_up_leaves_forgotten_and_stored_messages_alone() {
         "UPDATE messages SET text = 'As stored.'; DELETE FROM message_places;",
     );
     age(&setup, ON, 2);
-    assert_eq!(status(&setup)["unfinished"], 0, "nothing is missing");
-    catch_up(&setup);
+    assert_eq!(status(&setup)["unfinished"], 1, "never read");
+    assert_eq!(catch_up(&setup)["saved"], json!([]));
+    assert_eq!(status(&setup)["unfinished"], 0);
     assert_eq!(stored(&setup)[0].1, "As stored.");
     assert_eq!(stored(&setup).len(), 1);
 }

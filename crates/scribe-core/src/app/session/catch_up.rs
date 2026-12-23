@@ -16,6 +16,12 @@ use crate::{Provider, SessionId};
 #[cfg(unix)]
 const IN_USE: Duration = Duration::hours(1);
 
+/// The most transcript bytes `scribe status` reads at once. A chat with no
+/// saved place counts as unfinished after one such read, so status stays quick
+/// when many chats were never read, as after an upgrade.
+#[cfg(unix)]
+const STATUS_BYTES: u64 = 256 * 1024;
+
 /// A chat `catch-up` could not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotCaughtUp {
@@ -83,8 +89,8 @@ fn code<E: PortError>(error: &ReadError<E>) -> &'static str {
     }
 }
 
-/// How many recorded chats are no longer in use and have typed messages that
-/// are not saved. Reads only; a transcript that cannot be read counts as
+/// How many recorded chats are no longer in use and were never read, or have
+/// typed messages after their saved place that are not saved. Reads only; a transcript that cannot be read counts as
 /// finished here, and `session catch-up` says why.
 #[cfg(unix)]
 pub(super) fn unfinished<E: PortError>(
@@ -121,6 +127,7 @@ pub(super) fn unfinished<E: PortError>(
     Ok(0)
 }
 
+/// Whether `session` has no usable saved place, or a message missing after it.
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -132,18 +139,29 @@ fn is_unfinished<E: PortError>(
     use crate::runtime::ClaudeRead;
     use crate::store::ClaudeSeen;
 
-    let place = store.messages().place(session, typed::READER)?;
-    let Ok(Some(ClaudeRead::Window(Some(rest)))) =
-        ctx.transcripts
-            .claude_window(Provider::ClaudeCode, path, session, place.as_ref(), None)
-    else {
-        return Ok(false);
-    };
-    let turns = ClaudeGroupTurns::parse(&rest.bytes, session)
-        .resolve(|_| Ok::<_, crate::Error>(ClaudeSeen::default()))?
-        .turns;
+    let mut place = store.messages().place(session, typed::READER)?;
     let settled = store.messages().settled_ids(session)?;
-    Ok(turns.iter().any(|turn| !settled.contains(&turn.message)))
+    loop {
+        let Ok(Some(ClaudeRead::Window(Some(rest)))) = ctx.transcripts.claude_window(
+            Provider::ClaudeCode,
+            path,
+            session,
+            place.as_ref(),
+            Some(STATUS_BYTES),
+        ) else {
+            return Ok(false);
+        };
+        if !rest.resumed {
+            return Ok(true);
+        }
+        let turns = ClaudeGroupTurns::parse(&rest.bytes, session)
+            .resolve(|_| Ok::<_, crate::Error>(ClaudeSeen::default()))?
+            .turns;
+        if turns.iter().any(|turn| !settled.contains(&turn.message)) {
+            return Ok(true);
+        }
+        place = Some(rest.position);
+    }
 }
 
 /// The recorded Claude chats, without the forgotten ones.

@@ -1297,7 +1297,7 @@ user typed, from the ends of the eight waiting transcripts written last. Gaps
 over 30 minutes are left out. A hook that changes nothing leaves no audit line,
 so a long chat full of tool output may be reported late. `unfinished` counts
 recorded Claude Code chats whose transcript was not written to for an hour and
-holds a typed message that is not saved; the text shows it above 0 only. It is
+was never read, or holds an unsaved typed message after the saved place; the text shows it above 0 only. It is
 no problem, and adds one step to `next`.
 
 `session catch-up` reads every recorded Claude Code chat to its end and saves
