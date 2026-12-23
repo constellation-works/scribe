@@ -433,11 +433,25 @@ fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
     }
 }
 
-/// The command that closes what `error` found open to other users.
+/// The step that closes what `error` found open to other users, in the
+/// kit's own words: a `chmod` that can be pasted into a shell, with the
+/// path as one quoted word, or, for a path no command can name, what to
+/// do by hand.
 fn loosened(error: &StoreError) -> Option<String> {
-    if let StoreError::Permissions { path, fix, .. } = error {
-        Some(format!("chmod {fix} {}", path.display()))
-    } else {
-        None
-    }
+    let StoreError::Permissions { path, mode, .. } = error else {
+        return None;
+    };
+    // The error's text is the kit's: what was found, then the remedy.
+    let found = format!(
+        "refusing {}: mode {mode:o} is open to other users; ",
+        path.display()
+    );
+    let text = error.to_string();
+    let remedy = text.strip_prefix(&found)?;
+    Some(
+        remedy
+            .strip_prefix("fix with: ")
+            .unwrap_or(remedy)
+            .to_owned(),
+    )
 }

@@ -617,7 +617,7 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
                 .unwrap()
             },
             "signin_permissions",
-            "chmod 600 ",
+            "chmod -- 600 '",
         ),
         (
             "folder open to others",
@@ -626,7 +626,7 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
                 std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
             },
             "signin_permissions",
-            "chmod 700 ",
+            "chmod -- 700 '",
         ),
         (
             "a link",
@@ -651,6 +651,51 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
         assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
     }
+}
+
+/// The command the check prints for a sign-in open to other users can be
+/// pasted into a shell as it is, whatever the root's path holds: here a
+/// space, a quote and a word that would run as a command if the path were
+/// not one quoted word.
+#[test]
+fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
+    let fx = Fixture::new();
+    let root = fx.elsewhere("the user's root; touch hacked");
+    let dir = root.join("sign-in");
+    private_dir_all(&dir);
+    let file = dir.join("claude-code");
+    std::fs::write(&file, format!("{TOKEN}\n")).unwrap();
+    let check = || {
+        let mut command = fx.cmd(&["status", "--check", "--json"]);
+        let out = command
+            .env("SCRIBE_ROOT", &root)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for (path, open, closed) in [(&file, 0o644, 0o600), (&dir, 0o755, 0o700)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(open)).unwrap();
+        let found = check();
+        assert_eq!(found["sign_in"]["code"], "signin_permissions", "{found}");
+        let fix = found["sign_in"]["fix"].as_str().unwrap();
+
+        // Run in an empty folder, so a word that ran would leave a file.
+        let scratch = fx.elsewhere("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let ran = Command::new("/bin/sh")
+            .args(["-c", fix])
+            .current_dir(&scratch)
+            .output()
+            .unwrap();
+
+        assert!(ran.status.success(), "{fix}: {}", text(&ran.stderr));
+        assert_eq!(mode(path), closed, "{fix}");
+        assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "{fix}");
+    }
+    let found = check();
+    assert_eq!(found["sign_in"]["code"], Value::Null, "{found}");
 }
 
 #[test]
