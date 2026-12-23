@@ -33,6 +33,11 @@ const CLAUDE_FLAGS: &[&str] = &[
 /// The variable Claude Code reads the token of `claude setup-token` from.
 const CLAUDE_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
+/// The variable Claude Code reads the place of its own temporary files
+/// from. Without it Claude Code makes a folder under `/tmp`, which a run
+/// cannot write, and stops before it reads its request.
+const CLAUDE_TMPDIR: &str = "CLAUDE_CODE_TMPDIR";
+
 /// The programs a provider may start: the system's own.
 const CHILD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
@@ -147,6 +152,7 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Vec<u8>, Fai
         .env("PATH", CHILD_PATH)
         .env("HOME", work)
         .env("TMPDIR", work)
+        .env(CLAUDE_TMPDIR, work)
         .env(WORKER_RUN.name_for(APP), "1")
         .env(CLAUDE_TOKEN, request.sign_in.expose())
         .current_dir(work);

@@ -261,6 +261,7 @@ fn a_run_gets_fixed_flags_the_request_on_stdin_and_a_short_environment() {
         variables,
         [
             "CLAUDE_CODE_OAUTH_TOKEN=[redacted:CLAUDE_CODE_OAUTH_TOKEN]",
+            &format!("CLAUDE_CODE_TMPDIR={folder}"),
             &format!("HOME={folder}"),
             "LANG=en_US.UTF-8",
             "PATH=/usr/bin:/bin:/usr/sbin:/sbin",

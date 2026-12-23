@@ -166,7 +166,7 @@ outside the home folder and the store, and removed after it.
 | A run's variable | Value |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Scribe's own sign-in |
-| `HOME`, `TMPDIR` | The working folder |
+| `HOME`, `TMPDIR`, `CLAUDE_CODE_TMPDIR` | The working folder. Without the last, Claude Code makes its own folder under `/tmp`, which a run cannot write |
 | `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
 | `SCRIBE_WORKER_RUN` | `1` (§5) |
 | The locale, proxy and certificate variables | The caller's, when set |
@@ -219,7 +219,7 @@ yet; steps 3 and 5 test those.
 
 | Run | Evidence | Still to prove |
 |---|---|---|
-| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]) | The same through `cw-sandbox`, in step 3 |
+| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]) | One answer through `cw-sandbox` with Scribe's own sign-in, in step 3 |
 | Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible, so this does not satisfy step 3 | One answer with the home folder hidden: the worker's first run by hand in step 3, before it ships on Linux |
 | Codex on macOS, confined | A real model answered on 2026-11-12 inside Orbit's sandbox ([ORB-24197]). It read the user's own sign-in, which could not be written | An answer with a sign-in in Scribe's own folder, together with its renewal, in step 5 |
 | Codex on Linux, confined | None | The same as on macOS, on Linux itself, in step 5 |
@@ -425,5 +425,6 @@ when it goes.
 - [ORB-40393] writes this design under the epic [ORB-40381].
 - [ORB-28142] and [ORB-28144] moved the runs to Orbit, which this reverses.
 - [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
+- [ORB-40709] builds the confined call of sections 3 to 5 and `scribe status --check`, and counts its starts and real calls.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
