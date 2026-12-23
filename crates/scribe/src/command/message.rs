@@ -63,11 +63,11 @@ pub(crate) struct List {
     /// Turns on a page
     #[arg(long, default_value = "20")]
     limit: NonZeroUsize,
-    /// Exact normalized kind:value from the last anchor rebuild
-    #[arg(long)]
+    /// Removed in 0.9.0: matches nothing
+    #[arg(long, hide = true)]
     anchor: Option<String>,
-    /// Subject filter (layer unavailable)
-    #[arg(long)]
+    /// Removed in 0.9.0: matches nothing
+    #[arg(long, hide = true)]
     subject: Option<String>,
     /// Latest first by time, across sessions, instead of session by session
     #[arg(long)]
@@ -125,18 +125,29 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         flag("--tag", args.tag.as_ref().map(ToString::to_string));
         flag("--speaker", args.speaker.clone());
         flag("--project", args.project.as_ref().map(ToString::to_string));
-        flag("--anchor", args.anchor.clone());
-        flag("--subject", args.subject.clone());
         flag("--limit", Some(args.limit.to_string()));
     }
     if args.newest {
         next.push(String::from("--newest"));
     }
-    let notices = args
+    let mut notices: Vec<_> = args
         .cursor
         .iter()
         .map(|_| String::from("warning: '--cursor' is deprecated; use '--page <N>'"))
         .collect();
+    let mut removed = Vec::new();
+    for (given, flag, warning) in [
+        (&args.anchor, "--anchor", "anchor layer unavailable"),
+        (&args.subject, "--subject", "subject layer unavailable"),
+    ] {
+        if given.is_some() {
+            notices.push(format!(
+                "warning: '{flag}' was removed in 0.9.0 and matches nothing; \
+                 use 'scribe search <words> --kind message'"
+            ));
+            removed.push(warning);
+        }
+    }
     let request = Command::List(
         Filter {
             session: args.session,
@@ -150,8 +161,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
                 }
             }),
             project: args.project,
-            anchor: args.anchor,
-            subject: args.subject,
+            removed,
             newest: args.newest,
         },
         args.limit,

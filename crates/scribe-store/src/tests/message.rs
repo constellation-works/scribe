@@ -29,11 +29,11 @@ fn write(store: &Store, messages: &[NewMessage], redactor: &Redactor) -> crate::
     store.write(|tx| tx.messages().put(messages, redactor))
 }
 
-fn stems(store: &Store, token: &str) -> usize {
+fn hits(store: &Store, token: &str) -> usize {
     store
         .read()
         .messages()
-        .search_stemmed(&[token.to_owned()], &CATALOG)
+        .search(&[token.to_owned()])
         .unwrap()
         .matches
         .len()
@@ -76,13 +76,6 @@ fn verified_sequence_preserves_repeated_sentences_and_lists_context() {
             .show_message_around(&later.session, "a", 1, &restricted)
             .unwrap()
             .is_none()
-    );
-    assert!(
-        messages
-            .search_stemmed(&["sentence".to_owned()], &restricted)
-            .unwrap()
-            .matches
-            .is_empty()
     );
 }
 
@@ -221,7 +214,7 @@ fn conflicting_identities_roll_back_the_batch() {
             .unwrap()
             .is_none()
     );
-    assert_eq!(stems(&store, "original"), 1);
+    assert_eq!(hits(&store, "original"), 1);
 }
 
 #[test]
@@ -240,7 +233,7 @@ fn masked_unicode_passage_addresses_the_stored_revision() {
     };
     write(&store, std::slice::from_ref(&input), &Redactor::default()).unwrap();
     assert_eq!(read().revision, 1);
-    assert_eq!(stems(&store, "secretphrase"), 1);
+    assert_eq!(hits(&store, "secretphrase"), 1);
     let redactor = Redactor::new([("TOKEN".into(), "secretphrase".into())]);
     assert_eq!(
         write(&store, std::slice::from_ref(&input), &redactor).unwrap(),
@@ -254,8 +247,8 @@ fn masked_unicode_passage_addresses_the_stored_revision() {
     assert_eq!(stored.revision, 2);
     assert_eq!(stored.fidelity, MessageFidelity::Masked);
     assert!(!stored.text.contains("secretphrase"));
-    assert_eq!(stems(&store, "secretphrase"), 0);
-    assert_eq!(stems(&store, "runs"), 1);
+    assert_eq!(hits(&store, "secretphrase"), 0);
+    assert_eq!(hits(&store, "run"), 1);
     let mut span = PassageSpan {
         session: input.session.clone(),
         message: input.message.clone(),
@@ -277,7 +270,7 @@ fn masked_unicode_passage_addresses_the_stored_revision() {
 }
 
 #[test]
-fn erasure_clears_stemmed_terms_and_coverage_and_refuses_resurrection() {
+fn erasure_clears_search_terms_and_coverage_and_refuses_resurrection() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let mut record = session("s-1", T0);
@@ -314,23 +307,12 @@ fn erasure_clears_stemmed_terms_and_coverage_and_refuses_resurrection() {
             .unwrap()
     };
     assert_eq!(read_coverage(), Some(coverage.clone()));
-    assert_eq!(stems(&store, "reservation"), 1);
+    assert_eq!(hits(&store, "reservation"), 1);
 
     record.active = false;
     store.write(|tx| tx.sessions().put(&record)).unwrap();
-    assert_eq!(stems(&store, "reservation"), 0);
     assert!(read_coverage().is_none());
-    assert_eq!(
-        store
-            .read()
-            .messages()
-            .search(&["reservation".into()])
-            .unwrap()
-            .matches
-            .len(),
-        1,
-        "legacy search remains available"
-    );
+    assert_eq!(hits(&store, "reservation"), 1, "search still reads it");
     record.active = true;
     store
         .write(|tx| {
@@ -338,15 +320,15 @@ fn erasure_clears_stemmed_terms_and_coverage_and_refuses_resurrection() {
             set_coverage(tx)
         })
         .unwrap();
-    assert_eq!(stems(&store, "reservation"), 1);
+    assert_eq!(hits(&store, "reservation"), 1);
 
     let mut cited = entry("notes-1", T0);
     cited.cite.as_mut().unwrap().message = Some(source.message.clone());
     store
         .write(|tx| tx.erase_entry_residue(&cited, &[]))
         .unwrap();
-    assert_eq!(stems(&store, "reservation"), 0);
-    assert_eq!(stems(&store, "speak"), 1);
+    assert_eq!(hits(&store, "reservation"), 0);
+    assert_eq!(hits(&store, "speak"), 1);
     assert!(read_coverage().is_none());
     assert_eq!(
         write(&store, std::slice::from_ref(&source), &redactor).unwrap(),
@@ -359,7 +341,7 @@ fn erasure_clears_stemmed_terms_and_coverage_and_refuses_resurrection() {
                 .map(drop)
         })
         .unwrap();
-    assert_eq!(stems(&store, "speak"), 0);
+    assert_eq!(hits(&store, "speak"), 0);
     assert!(read_coverage().is_none());
     assert!(write(&store, &[retained], &redactor).is_err());
 }
@@ -382,8 +364,7 @@ fn withdrawing_group_consent_erases_group_turns_without_touching_catalog_sources
                 .map(drop)
         })
         .unwrap();
-    assert_eq!(stems(&store, "gather"), 0);
-    assert_eq!(stems(&store, "reserving"), 1);
+    assert_eq!(hits(&store, "reserved"), 1);
     let tokens = || [String::from("gather")];
     assert_eq!(
         store
@@ -413,5 +394,5 @@ fn withdrawing_group_consent_erases_group_turns_without_touching_catalog_sources
             .matches
             .is_empty()
     );
-    assert_eq!(stems(&store, "reserving"), 1);
+    assert_eq!(hits(&store, "reserved"), 1);
 }

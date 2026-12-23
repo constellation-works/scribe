@@ -12,7 +12,6 @@
 //! rather than one file per verb (STD-02 R18, R49).
 
 pub(in crate::command) mod brief;
-mod context;
 mod entry;
 mod export;
 mod group;
@@ -107,9 +106,13 @@ pub(crate) enum Command {
     /// Read stored chat messages word for word
     #[command(subcommand, after_help = "Examples:\n  scribe message list --json")]
     Message(message::MessageCommand),
-    /// Find passages related to a topic
-    #[command(after_help = "Examples:\n  scribe context --about workshop-site --stdin --json")]
-    Context(context::ContextArgs),
+    /// Removed in 0.9.0: use `scribe search`
+    #[command(hide = true)]
+    Context {
+        /// Whatever an older caller passes
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        rest: Vec<std::ffi::OsString>,
+    },
     /// Search entries and sessions by words, or messages with --kind message
     ///
     /// Ranks entries, session headers and segments for words, best first, with no model call.
@@ -283,7 +286,6 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
         | Output::PassStep(_)
-        | Output::Context(_)
         | Output::CaughtUp(_)
         | Output::GroupEvidence(_) => false,
     };
@@ -338,7 +340,10 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Proposal(command) => proposal::run(command, ctx),
         Command::Memory(command) => memory::run(command, ctx),
         Command::Message(args) => message::run(args, ctx),
-        Command::Context(args) => context::run(args, ctx),
+        Command::Context { .. } => Err(CliError::Usage(String::from(
+            "'scribe context' was removed in 0.9.0; use 'scribe search <words>', \
+             with --kind message for messages",
+        ))),
         Command::Search(args) => search::run(args, ctx),
         Command::Store(command) => store::run(command, ctx),
         Command::Export(args) => export::run(&args, ctx),

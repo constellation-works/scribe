@@ -57,7 +57,6 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `tag` | `tag` |
 | `search` | `search` |
 | `message` | `message` |
-| `context` | `context` |
 | `brief` | `brief` |
 | `hook` | `hook` |
 | `init` | `init` |
@@ -81,13 +80,13 @@ Both `command/` and `output/` declare a strict one-way import order so sibling m
 `command/` (19 modules):
 
 ```text
-instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < status < tag < transcript < plugin
+instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < tag < transcript < plugin
 ```
 
-`output/` (19 modules: `common/` plus one file per top-level command, STD-02 R48):
+`output/` (20 modules: `common/` plus one file per top-level command, STD-02 R48):
 
 ```text
-common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < catch_up < status < store < tag < transcript < brief < plugin
+common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < catch_up < status < store < tag < transcript < brief < plugin
 ```
 
 ## Dependencies

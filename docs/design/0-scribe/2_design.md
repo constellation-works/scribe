@@ -1954,12 +1954,13 @@ are built in S12.
   1.0×; session units get 0.5×. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
-### Retained evidence and context
+### Retained evidence
 
-`scribe message list` and `scribe message show` inspect retained evidence.
-`scribe context` ranks sources and `scribe context inventory` measures the
-retained sample. These reads share catalog eligibility and leave
-search independent. Only `context rebuild --layer anchors` writes the derived index. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
+`scribe message list` and `scribe message show` inspect retained evidence,
+independent of search. `scribe context`, which ranked the same sources, is
+removed since 0.9.0 ([why](../_archived/context-catalog/4_decisions.md)). For one
+release it exits 2 and names `scribe search`, and `message list --anchor` and
+`--subject` print a warning and match nothing.
 
 ### 6.8 `scribe search`
 
@@ -8578,9 +8579,3 @@ asks for another. `Stop` never prints `injectSteps`, which its parser rejects
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.
 Cites, group turns and the pass cadence work as under Claude Code.
-
-
-The context catalog's rule-based anchor layer stores derived generations through
-`scribe-store` and extracts references through `scribe-tools`. Use `message list --anchor` and
-`context --expand` to inspect published evidence without model calls. See [the catalog design](../context-catalog/2_design.md)
-for its manifest format, revision checks and deletion contract.

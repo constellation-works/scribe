@@ -2,17 +2,17 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-13
-status: Accepted
-stage: building
-next: "Remove `scribe context` and its anchor index at the next breaking release"
+status: Deprecated
+stage: shipped
+next: Removed in 0.9.0; the design history stays archived.
 feature: context-catalog
 doc_role: design
 type: design
 summary: How Scribe could link sources by rule, interpret them with cited and dated assertions, and return one hop of history from a new request.
 tags: [context-catalog]
-paths: ["docs/design/context-catalog/**"]
+paths: ["docs/design/_archived/context-catalog/**"]
 related_features: [0-scribe]
 related_artifacts: []
 ---
@@ -48,19 +48,19 @@ new problem can discover related evidence, even when nobody filed an
 entry.
 
 Today the [message
-store](../../../crates/scribe-store/src/driver/sqlite/schema/message.rs)
+store](../../../../crates/scribe-store/src/driver/sqlite/schema/message.rs)
 already has stable session and message keys, speakers, timestamps,
 stored text and full-text search. The [message search
-rule](../../../crates/scribe-core/src/app/search/rule.rs) takes topics
+rule](../../../../crates/scribe-core/src/app/search/rule.rs) takes topics
 from the session and excludes messages under a tag filter. A long
 session can mention ten projects and have a single broad topic. Adding a
 topic can therefore hide an exact word match. Assigning every turn the
 session's topics would also include nine unrelated conversations.
 
 Keep the [session
-log](../../../crates/scribe-store/src/contract/session.rs) for
+log](../../../../crates/scribe-store/src/contract/session.rs) for
 chronology and the
-[entry](../../../crates/scribe-store/src/contract/entry.rs) for authored
+[entry](../../../../crates/scribe-store/src/contract/entry.rs) for authored
 records. Build three derived layers over their evidence. A bad
 classification must be reversible without rewriting the source.
 
@@ -457,7 +457,7 @@ A provider message ID is unique only within its session. `message show` finds
 the session when one visible session holds the ID. When several do it refuses
 with `id_ambiguous` and prints a command for each; `--session` then names one.
 On a terminal, `message list` groups turns by session
-([terminal tables](../0-scribe/specs/terminal-tables.md#31-message-list-and-message-show)).
+([terminal tables](../../0-scribe/specs/terminal-tables.md#31-message-list-and-message-show)).
 
 Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
 `--project`, `--tag` and `--topic` with `--limit` (default 20). Use
@@ -804,7 +804,7 @@ seen before the final run.
 
 Both out-of-scope returns were group-only turns of the requested project,
 from `search --kind message --project`, which the
-[store spec](../0-scribe/specs/store.md) documents. Neither arm returned
+[store spec](../../0-scribe/specs/store.md) documents. Neither arm returned
 another project's record or an inactive one. The set is small: one
 inactive record, one group-only record and one reply with missing
 referents.

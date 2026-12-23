@@ -1,8 +1,7 @@
-//! Read-only catalog generation, citation visibility and scoped FTS routes.
+//! Read-only catalog generation, coverage and citation visibility.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use super::read::catalog_rows;
 use crate::driver::sqlite::db_error;
 use crate::driver::sqlite::schema::CATALOG_VERSION;
 use crate::repository::{Access, Messages, ReadContext};
@@ -111,68 +110,5 @@ impl<A: Access> Messages<'_, A> {
                 .map_err(fail)
         })?;
         Ok(covered)
-    }
-
-    /// Match eligible sessions only. Return the first matched byte and hit count
-    /// per source. Local counts avoid corpus statistics from outside the scope.
-    ///
-    /// # Errors
-    /// Returns index availability and store read errors.
-    pub fn passage_hits(
-        &self,
-        tokens: &[String],
-        sessions: &[&SessionId],
-        stemmed: bool,
-    ) -> Result<BTreeMap<(String, String), (usize, usize)>> {
-        let read = A::read_context(&self.context);
-        let query = if stemmed {
-            tokens
-                .iter()
-                .map(|token| format!("\"{}\"", token.replace('"', "\"\"")))
-                .collect::<Vec<_>>()
-                .join(" OR ")
-        } else {
-            super::fts_query(tokens)
-        };
-        let (hits, _) = ReadContext::read_database(read.root, |conn, version, path| {
-            if version == 0 || (stemmed && version < CATALOG_VERSION) {
-                return Err(Error::MessageIndexUnavailable);
-            }
-            let index = if stemmed {
-                "messages_fts_stemmed"
-            } else {
-                "messages_fts"
-            };
-            let source = catalog_rows(version);
-            let ids =
-                serde_json::to_string(sessions).map_err(|error| Error::corrupt(path, error))?;
-            let fail = |error| db_error("read", path, error);
-            let mut stmt = conn
-                .prepare(&format!(
-                    "SELECT m.session, m.message, m.text, highlight({index}, 0, char(1), '')
-                 FROM {index} JOIN ({source}) m ON m.id = {index}.rowid
-                 WHERE m.session IN (SELECT value FROM json_each(?1)) AND {index} MATCH ?2"
-                ))
-                .map_err(fail)?;
-            let mut rows = stmt.query((ids, query)).map_err(fail)?;
-            let mut hits = BTreeMap::new();
-            while let Some(row) = rows.next().map_err(fail)? {
-                let text: String = row.get(2).map_err(fail)?;
-                let marked: String = row.get(3).map_err(fail)?;
-                // Compare original bytes so control characters in stored text
-                // cannot manufacture hits. FTS tokens cannot start with U+0001.
-                let start = text
-                    .bytes()
-                    .zip(marked.bytes())
-                    .position(|(original, highlighted)| original != highlighted)
-                    .unwrap_or(0);
-                hits.insert(
-                    (row.get(0).map_err(fail)?, row.get(1).map_err(fail)?),
-                    (start, marked.len().saturating_sub(text.len())),
-                );
-            }
-            Ok(hits)
-        })?;
-        Ok(hits)
     }
 }

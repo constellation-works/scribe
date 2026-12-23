@@ -28,10 +28,10 @@ pub struct Filter {
     pub speaker: Option<Speaker>,
     /// Restrict to sessions of this project.
     pub project: Option<Project>,
-    /// Requires the anchor layer.
-    pub anchor: Option<String>,
-    /// Requires the subject layer.
-    pub subject: Option<String>,
+    /// Warnings of removed filters the caller still gave: nothing matches
+    /// them, so the page is empty and says why.
+    #[serde(skip)]
+    pub removed: Vec<&'static str>,
     /// Order by time, latest first, across sessions. Left out of the
     /// continuation identity when unset, as before the option existed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -249,18 +249,8 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         }
         Command::List(filter, limit, from) => (filter, limit.get(), from),
     };
-    let generation = if filter.anchor.is_some() {
-        read.catalog().generation()?
-    } else {
-        None
-    };
-    if filter.anchor.is_some() && generation.is_none() {
-        result.warnings.push("anchor layer unavailable");
-    }
-    if filter.subject.is_some() {
-        result.warnings.push("subject layer unavailable");
-    }
-    if !result.warnings.is_empty() {
+    if !filter.removed.is_empty() {
+        result.warnings = filter.removed;
         return Ok(result);
     }
     let stamp = read.messages().catalog_stamp()?;
@@ -332,14 +322,6 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
     }
     if stamp != read.messages().catalog_stamp()? {
         return Err(crate::Error::MessageCursor.into());
-    }
-    let mut stamp = stamp;
-    if let Some(anchor) = &filter.anchor {
-        select_anchor(read, anchor, &mut result)?;
-        if generation != read.catalog().generation()? {
-            return Err(crate::Error::MessageCursor.into());
-        }
-        stamp = Some(format!("{stamp:?}:{generation:?}"));
     }
     if filter.newest {
         // Stable after the reversal: turns of one instant keep the reverse of
@@ -417,45 +399,4 @@ fn paginate(
     result.remaining_pages = (result.total - end).div_ceil(limit);
     result.next_cursor = (end < result.total).then(|| format!("{end}.{}", token(end)));
     Ok(result)
-}
-
-fn select_anchor(read: Snapshot<'_>, anchor: &str, result: &mut Outcome) -> Result<(), Error> {
-    let (kind, value) = anchor
-        .split_once(':')
-        .filter(|(candidate, value)| !candidate.is_empty() && !value.is_empty())
-        .ok_or_else(|| CommandError::Usage("give --anchor kind:value".into()))?;
-    let mut matches = std::collections::BTreeMap::new();
-    for item in read.catalog().anchors()? {
-        if item.source_kind == "message"
-            && item.span.key.kind == kind
-            && item.span.key.value == value
-        {
-            matches
-                .entry((item.session, item.message))
-                .or_insert_with(Vec::new)
-                .push(item.span);
-        }
-    }
-    result.messages.retain_mut(|turn| {
-        let record = &turn.record;
-        let Some(spans) = matches.remove(&(record.session.to_string(), record.message.clone()))
-        else {
-            return false;
-        };
-        turn.reason = "anchor";
-        turn.passages = spans
-            .into_iter()
-            .filter_map(|hit| {
-                let source = turn.passages.iter().find(|entry| {
-                    entry.passage.start <= hit.start && entry.passage.end >= hit.end
-                })?;
-                Some(Evidence {
-                    passage: span(record, hit.start, hit.end),
-                    ..source.clone()
-                })
-            })
-            .collect();
-        !turn.passages.is_empty()
-    });
-    Ok(())
 }
