@@ -93,7 +93,12 @@ and then ends the worker, since nothing else on macOS would stop that child. It
 does both with one stop signal to the worker's own process, and to no group: the
 kit's supervision holds the signal while it stops the provider, then lets it end
 the worker. The signal reaches no parent and no shell, and the worker says why
-in one line on stderr before it. A
+in one line on stderr before it. A parent that started the worker with the stop
+signal ignored takes this away: an ignored signal stays ignored in the worker
+and in the kit. The call in flight then runs to its own 5-minute limit, `apply`
+still refuses its answer when the switch changed, and the worker ends at its
+next check. Step 4's timers must therefore start the worker with the signal at
+its default. A
 file lock keeps two workers apart (below) and records when the worker began;
 `scribe status` flags one held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
@@ -200,6 +205,13 @@ accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
 or Docker's in the home folder, except the system resolver's
 (`/private/var/run/mDNSResponder`), through which a name is looked up. On Linux
 a socket file outside the run's folder is not in its view at all.
+
+Two things of the machine itself stay reachable, and the worker does not claim
+otherwise. A run can connect to the machine's own loopback addresses on both
+systems, so to any local service that listens there. On Linux it shares the
+network namespace, so it can also connect to an abstract Unix socket, one that
+has a name and no file. Closing either needs a filter of connections by
+destination, which neither sandbox offers.
 
 The confinement starts from nothing and adds an allow-list; it has no deny
 rule to get wrong. On macOS that is a deny-by-default Seatbelt profile; on
@@ -387,6 +399,14 @@ Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
+
+`signin_malformed` is a file that is not one line of printable text, and also a
+line that Scribe could not mask everywhere: shorter than 8 characters, or with a
+quote or a backslash, which a JSON text writes differently. What a provider
+writes is masked whole, and only then cut to the part a failure quotes; the user
+and password in a proxy's address are masked with the sign-in. The fix printed
+for `signin_permissions` is a `chmod` with the path as one quoted word, safe to
+paste for any path.
 
 `signin_expired` is read from the provider's own record: an error whose
 `api_error` is `no_credential`, which is what Claude Code answers when it is
