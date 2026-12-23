@@ -1,31 +1,16 @@
-Find passages related to a topic
+Removed in 0.9.0: use `scribe search`
 
-Usage: scribe context [OPTIONS] [TERMS]
-       scribe context <COMMAND>
-
-Commands:
-  inventory  Estimate self-contained turns by kind without writing records
-  rebuild    Rebuild derived anchors from eligible retained records
-  help       Print this message or the help of the given subcommand(s)
+Usage: scribe context [OPTIONS] [REST]...
 
 Arguments:
-  [TERMS]  Task words when not reading standard input
+  [REST]...  Whatever an older caller passes
 
 Options:
-      --about <ABOUT>      Prefer this project for ambiguous matches without restricting results
-      --project <PROJECT>  Restrict results to this project
-      --expand <EXPAND>    Open one hop from a returned subject ID
-      --slot <SLOT>        Restrict expansion to one exact slot
-      --cursor <CURSOR>    Continue the same directory and scope
-      --stdin              Read the task from standard input (up to 64 KiB)
-  -h, --help               Print help
-  -V, --version            Print version
+  -h, --help     Print help
+  -V, --version  Print version
 
 Global options:
       --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
       --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
       --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
       --json             Same as --format json
-
-Examples:
-  scribe context --about workshop-site --stdin --json

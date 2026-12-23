@@ -12,7 +12,6 @@ Find:
   brief        What a new chat is told: memory, open items and recent sessions
   search       Search entries and sessions by words, or messages with --kind message
   message      Read stored chat messages word for word
-  context      Find passages related to a topic
   transcript   Chats Scribe has not recorded, from the provider's own files
 
 Records:

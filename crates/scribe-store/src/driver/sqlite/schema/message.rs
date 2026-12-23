@@ -1,4 +1,4 @@
-//! Message catalog coverage, revision and the derived stemmed index.
+//! Message catalog coverage and revision, and a stemmed index that V33 drops.
 
 use cw_sqlite::rusqlite::{self, Transaction};
 
@@ -143,7 +143,7 @@ mod tests {
     use crate::{MessageListFilter, MessageReadScope, OrderCertainty, Store};
 
     #[test]
-    fn appends_to_v25_and_backfills_only_catalog_eligible_text() {
+    fn appends_to_v25_and_keeps_its_messages() {
         let dir = private_tempdir();
         let path = dir.path().join(DB_FILE);
         let previous = cw_sqlite::Db::new(&path, &MIGRATIONS[..25]);
@@ -176,23 +176,11 @@ mod tests {
         };
         assert_eq!(list().messages[0].order, OrderCertainty::Uncertain);
         assert_eq!(previous.read().unwrap().version(), 25);
-        assert!(matches!(
-            messages.search_stemmed(&["runs".to_owned()], &MessageReadScope::Catalog),
-            Err(crate::Error::MessageIndexUnavailable)
-        ));
 
         let writer = sqlite::open_new_writer(dir.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
         assert_eq!(writer.version(), sqlite::schema());
         assert_eq!(list().messages[0].source_order, None);
         assert_eq!(list().messages[0].revision, 1);
-        assert_eq!(
-            messages
-                .search_stemmed(&["runs".to_owned()], &MessageReadScope::Catalog)
-                .unwrap()
-                .matches
-                .len(),
-            1
-        );
         assert_eq!(
             messages
                 .search(&["running".to_owned()])
@@ -205,12 +193,5 @@ mod tests {
             .query_row("SELECT count(*) FROM pass_failures", [], |row| row.get(0))
             .unwrap();
         assert_eq!(failures, 1);
-        writer
-            .execute(
-                "INSERT INTO messages_fts_stemmed(messages_fts_stemmed, rank)
-             VALUES ('integrity-check', 1)",
-                [],
-            )
-            .unwrap();
     }
 }

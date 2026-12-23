@@ -1334,7 +1334,7 @@ done
 
 # The downward twins of the grouped and relative spellings above are legal.
 for spec in \
-  'app/context/mod.rs|use super::message::Command;' \
+  'app/brief/mod.rs|use super::message::Command;' \
   'app/entry/mod.rs|use super::tag::Command;' \
   'app/entry/mod.rs|use super::tag::helper;' \
   'app/entry/mod.rs|use super::tag::{helper, Other};' \

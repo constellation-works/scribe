@@ -2,22 +2,27 @@
 title: Context catalog — Overview
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-13
-status: Accepted
-stage: building
-next: "Remove `scribe context` and its anchor index at the next breaking release"
+status: Deprecated
+stage: shipped
+next: Removed in 0.9.0; the design history stays archived.
 feature: context-catalog
 doc_role: overview
 type: design
 summary: Follow an idea across sessions, recover its original wording and see what changed.
 tags: [context-catalog]
-paths: ["docs/design/context-catalog/**"]
+paths: ["docs/design/_archived/context-catalog/**"]
 related_features: [0-scribe]
 related_artifacts: []
 ---
 
 # Context catalog — Overview
+
+`scribe context` and its anchor index are gone since 0.9.0: plain search found more in both
+[comparisons](./4_decisions.md#stop-at-anchors-after-the-held-out-comparison). Use `scribe search`,
+with `--kind message` for messages. `scribe message list` and `show`, built here first, stay and are
+described in the [Scribe design](../../0-scribe/2_design.md#retained-evidence).
 
 Someone asks for a public directory of equipment at a shared workshop.
 The sketches all show how to find a machine. None explains what happens

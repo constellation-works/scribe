@@ -167,7 +167,7 @@ TOOLS=crates/scribe-tools/src
 # imports only apps earlier in it, and only through what that app's mod.rs
 # exports (`crate::app::entry::Item`), never a flow file
 # (`crate::app::entry::flow::…`). A new app fails until it is given a place.
-APP_ORDER='tag mark memory entry proposal session transcript group search message context
+APP_ORDER='tag mark memory entry proposal session transcript group search message
   brief hook init update store'
 for shared in common shared util; do
   [[ -e "$CORE/app/$shared" ]] &&
@@ -269,9 +269,9 @@ REPOSITORY_ORDER='sealed catalog id init_target tombstone stamp document message
 TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory
-  proposal search message context session status tag transcript plugin'
+  proposal search message session status tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
-  context session status store tag transcript brief plugin'
+  session status store tag transcript brief plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
   STORE_ORDER="$STORE_ORDER" \

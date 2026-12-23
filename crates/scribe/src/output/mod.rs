@@ -10,7 +10,6 @@
 
 mod brief;
 pub(crate) mod common;
-mod context;
 mod entry;
 mod export;
 mod group;
@@ -158,7 +157,6 @@ pub(crate) enum Output {
         /// Lines for stderr.
         notices: Vec<String>,
     },
-    Context(Box<scribe_core::app::context::Outcome>),
     /// Provider integration scaffold result.
     Init(scribe_core::app::init::InitReport),
     /// What `update` found and did.
@@ -237,7 +235,6 @@ impl RenderOutput for Output {
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::Messages { .. }
-            | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }
@@ -264,7 +261,6 @@ impl RenderOutput for Output {
                 }
                 message::emit(sink, shorts, now, page, listing.as_ref())
             }
-            Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),
             Self::Update(report) => update::emit(sink, report),
             Self::List {
@@ -307,7 +303,6 @@ impl RenderOutput for Output {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
             Self::Messages { .. }
-            | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }

@@ -143,7 +143,6 @@ Invariants:
 | `tag` | `tag` |
 | `search` | `search` |
 | `message` | `message` |
-| `context` | `context` |
 | `brief` | `brief` |
 | `hook` | `hook` |
 | `init` | `init` |
@@ -205,10 +204,7 @@ config/voice.rs      the prompt half of voice
   builds the `Audit` from them; the binary declares none. The hook app
   declares on its `Event`. The read-only `message` app passes no audit,
   like `search`. It owns visible passage
-  resolution and pagination. The `context` app combines its eligible
-  records with the ranking rules exported by `search`. Inventory, discovery
-  and expansion are reads. Only the explicit anchor rebuild declares a
-  single command audit with an empty subject.
+  resolution and pagination.
 - Under it, each app has `pub(crate) fn run(ctx: &Ctx<'_, E>, command: Command)`,
   which is `exec` without surface dispatch. Other apps call `run`. Tests
   reach a flow through `exec`, or through the entry points the crate's
@@ -416,7 +412,6 @@ module or import from scribe-store as needed. instead of creating logics
 spread across multiple places".
 
 ```
-anchor.rs                        deterministic reference spans and explicit read-only manifests
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 fs.rs                            the crate's only file access
 host.rs                          host-file reads the transcript and project tools share
@@ -744,13 +739,3 @@ A departure from the crates, from "one repository per record", from
 "contracts hold shapes only" or from the tools' limits (a tool that
 writes takes the caller's `Tx`; tools never name `scribe-core`) goes back to Daniel
 through the captain.
-
-
-### Anchor catalog ownership
-
-The stateless `scribe-tools` anchor module reads only an explicitly named
-manifest through its file adapter. Its in-layer position is immediately after
-`fs`, before `host`. The store owns source inventories, generation staging and
-publication, declared provenance, checkpoints and transactional invalidation.
-The catalog contract precedes provider contracts; its repository follows the
-sealed capability module. No core dependency or new crate edge is introduced.

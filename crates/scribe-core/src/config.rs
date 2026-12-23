@@ -159,8 +159,6 @@ pub struct Config {
     /// Retired keys this file still sets, each a sentence naming the key and
     /// what to use instead. [`load`] prints them on stderr (STD-01 R35).
     pub retired_keys: Vec<String>,
-    /// Only read on explicit anchor rebuild.
-    pub anchor_manifest: Option<std::path::PathBuf>,
     /// How often an opted-in session gets a pass.
     pub catalog: Cadence,
     /// Per-call message bounds, also configured under `[catalog]`.
@@ -206,11 +204,15 @@ impl Config {
                 "[sessions] inactive_after_days is ignored since 0.8.0: nothing deactivates a session by age; use scribe session deactivate",
             ));
         }
+        if raw.catalog.manifest.is_some() {
+            retired_keys.push(String::from(
+                "[catalog] manifest is ignored since 0.9.0: scribe context is gone; use scribe search",
+            ));
+        }
         Ok(Self {
             tags,
             tag_warnings,
             retired_keys,
-            anchor_manifest: raw.catalog.manifest,
             catalog: Cadence {
                 every_minutes: raw.catalog.every_minutes.unwrap_or(cadence.every_minutes),
                 every_turns: raw.catalog.every_turns.unwrap_or(cadence.every_turns),
@@ -271,7 +273,6 @@ impl Default for Config {
             tags: TagTable::defaults(),
             tag_warnings: Vec::new(),
             retired_keys: Vec::new(),
-            anchor_manifest: None,
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
             segment_windows: SEGMENT_WINDOWS,
@@ -357,7 +358,9 @@ impl RawInstructions {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawCatalog {
-    manifest: Option<std::path::PathBuf>,
+    /// Retired with `scribe context`: accepted for one release and ignored; setting it adds a
+    /// [`Config::retired_keys`] warning.
+    manifest: Option<toml::Value>,
     every_minutes: Option<NonZeroU32>,
     every_turns: Option<NonZeroU32>,
     window_messages: Option<NonZeroUsize>,
