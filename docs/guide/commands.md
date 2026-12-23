@@ -126,6 +126,12 @@ scribe session activate <id> --author opus --pin
 
 Use these commands to print the session-start brief, manage long-term memory, search stored records, and inspect raw host transcripts.
 
+Check that chats are still being summarised, and what to do if not:
+
+```sh
+scribe status
+```
+
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 
 ```sh

@@ -6504,6 +6504,34 @@ Publish one package per platform holding the binary. An install would need only
 the registry, but each release would publish five immutable packages whose
 binaries have to be proved equal to the release assets.
 
+## A released plugin accepts fields it does not know
+
+**Recorded:** 2026-12-22 · [ORB-40380]
+
+### Context
+
+Scribe 0.8.0 added a field to a pass step's output. The installed 0.7.2 plugin
+declared that output closed (`additionalProperties: false`), so Orbit refused
+every step, Scribe recorded no failure and summaries stopped for a day and a
+half.
+
+### Decision
+
+The top level of each plugin output schema stops refusing undeclared fields.
+The schemas are part of the plugin's recorded contract, so the change goes in
+with the next release's version bump. Scribe's tests still refuse a field no
+schema declares. `scribe status` and the brief report any other mismatch by the
+absence of a success.
+
+### Alternatives
+
+- **Compare versions at each step.** Rejected: released plugins send none.
+
+### Consequences
+
+- Cost: plugins up to 0.8.1 still refuse an added field, so Scribe and its
+  plugin are upgraded together.
+
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.

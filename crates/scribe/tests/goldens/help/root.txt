@@ -26,6 +26,7 @@ Shared:
   proposal     Suggested entries and changes waiting for a decision
 
 Upkeep:
+  status       Whether chats are still being summarised, and what to do if not
   mark         #scribe lines typed in a chat that have no entry yet
   export       Save a copy of every session as Markdown or JSONL
   store        Import archives left by versions that kept records in files

@@ -16,6 +16,16 @@ use crate::Provider;
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
 
+/// The step a new binary leaves to a user of the Orbit plugin: an older
+/// plugin can refuse a newer Scribe's answers, and summaries then stop.
+const PLUGIN_STEP: &str = concat!(
+    "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too. ",
+    "From the Orbit workspace that hosts Scribe's routines, with a checkout of this release ",
+    "outside that workspace: ",
+    "orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs. ",
+    "scribe status shows whether summaries still work.",
+);
+
 /// The most bytes a release document or sidecar may have.
 const METADATA_CAP: usize = 1024 * 1024;
 
@@ -320,6 +330,7 @@ pub(super) fn update(
             }
         };
         report.changed = true;
+        report.next.push(String::from(PLUGIN_STEP));
     }
     for project in &mut projects {
         let changed = converge(children, &executable.invoked, project, &root)?;

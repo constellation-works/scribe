@@ -122,7 +122,7 @@ pub use repository::memory::{bare, not_found};
 pub use repository::session::{
     LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionResolver, SessionRow,
 };
-pub use store::{ExportCounts, ExportFormat, Snapshot, Store, Tx};
+pub use store::{ExportCounts, ExportFormat, HookRun, Snapshot, Store, Tx};
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
 pub use contract::{catalog, entry, handoff, provider, record};
