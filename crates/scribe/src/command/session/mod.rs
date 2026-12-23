@@ -10,6 +10,7 @@
 //! enabled routine or by hand, lives in `pass.rs`; `catalog` writes a
 //! catalog switch and names the `scribe-session-catalog` job in
 //! `catalog.rs`;
+//! `catch-up` saves the typed messages no hook saved;
 //! `deactivate` and `activate`, the `manual` route of the `active` flag, in
 //! `activity.rs`.
 
@@ -28,7 +29,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 use super::{DateArgs, ListNotice, list_output};
 use crate::error::CliError;
 use crate::output::{
-    Kin, Output, Record, Records, SessionHandoffsPayload, SessionPayload, TreeRow,
+    CatchUpPayload, Kin, Output, Record, Records, SessionHandoffsPayload, SessionPayload, TreeRow,
 };
 
 pub(crate) use scribe_core::app::session::{SessionRef, parse_session_ref};
@@ -57,6 +58,11 @@ Examples:
   scribe session show <id> --segment 2
   scribe session show 'session:<id>#2'
   scribe session show <id> --json | jq -r '.log[].heading'";
+
+const CATCH_UP_EXAMPLES: &str = "\
+Examples:
+  scribe session catch-up
+  scribe session catch-up --json | jq '.saved'";
 
 /// Verbs on the `session` noun.
 #[derive(Debug, Subcommand)]
@@ -108,6 +114,13 @@ pub(crate) enum SessionCommand {
     /// window of its transcript.
     #[command(after_help = catalog::EXAMPLES)]
     Catalog(catalog::CatalogArgs),
+    /// Save the typed messages of recorded chats that no hook saved
+    ///
+    /// Reads every recorded Claude Code chat to the end of its transcript and saves the messages
+    /// you typed that are not stored yet, without a model. Hooks do this while a chat is in use;
+    /// `scribe status` says when a chat that is no longer in use needs it.
+    #[command(name = "catch-up", after_help = CATCH_UP_EXAMPLES)]
+    CatchUp,
 }
 
 /// Arguments to `session list`.
@@ -215,6 +228,7 @@ pub(super) fn run(command: SessionCommand, ctx: &Context) -> Result<Output, CliE
         SessionCommand::Deactivate(args) => activity::deactivate(args, ctx),
         SessionCommand::Activate(args) => activity::activate(args, ctx),
         SessionCommand::Catalog(args) => catalog::run(&args, ctx),
+        SessionCommand::CatchUp => Ok(output(exec(ctx, Command::CatchUp)?, View::default(), ctx)),
     }
 }
 
@@ -403,6 +417,7 @@ pub(in crate::command) fn output(outcome: Outcome, view: View<'_>, ctx: &Context
         Outcome::Shown(read) => shown(*read, view.log, view.segment),
         Outcome::Passed(report) => Output::Pass(*report),
         Outcome::Activity(written) => activity::output(*written),
+        Outcome::CaughtUp(done) => Output::CaughtUp(CatchUpPayload::new(&done)),
         Outcome::PassPrepared(_)
         | Outcome::PassApplied(_)
         | Outcome::PassFailed(_)

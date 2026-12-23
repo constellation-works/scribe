@@ -278,3 +278,145 @@ fn a_store_from_before_saved_places_is_upgraded_by_the_first_save() {
     assert_eq!(after[1].1, "After the upgrade.");
     assert_eq!(place_rows(&setup).0, 1);
 }
+
+/// Make the chat's transcript look `hours` old.
+fn age(setup: &Setup, session: &str, hours: u64) {
+    let file = std::fs::File::options()
+        .append(true)
+        .open(setup.transcript(session))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600))
+        .unwrap();
+}
+
+fn catch_up(setup: &Setup) -> Value {
+    let out = setup.run(&["session", "catch-up", "--json"], b"");
+    assert!(out.status.success(), "{}", support::text(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
+    let whole = Setup::new();
+    whole.write(ON, &awkward());
+    whole.scribe("/scribe on");
+    stop_hook(&whole);
+    let expected = stored(&whole);
+
+    // The chat was summarised by a version that skipped a message, ended, and
+    // its last turns met no hook.
+    let setup = Setup::new();
+    setup.write(ON, &awkward()[..5]);
+    setup.scribe("/scribe on");
+    setup.answer(&answer());
+    setup.pass_session(ON);
+    let root = setup.fx.root();
+    support::sql(
+        &root,
+        "DELETE FROM messages WHERE message IN ('claim', 'code')",
+    );
+    setup.append(ON, &awkward()[5..]);
+    assert_eq!(status(&setup)["unfinished"], 0, "still in use");
+    age(&setup, ON, 2);
+    let before = support::snapshot(&root);
+    let shown = status(&setup);
+    assert!(support::snapshot(&root) == before, "status wrote");
+    assert_eq!(shown["unfinished"], 1);
+    assert_eq!(shown["problem"], Value::Null);
+    assert!(
+        shown["next"]
+            .to_string()
+            .contains("scribe session catch-up"),
+        "{shown}"
+    );
+
+    let done = catch_up(&setup);
+    assert_eq!(
+        done,
+        json!({"chats": 1, "saved": [{"session": ON, "messages": 2}], "no_transcript": 0,
+               "failed": []})
+    );
+    let mut found = stored(&setup);
+    found.sort();
+    let mut sorted = expected;
+    sorted.sort();
+    assert_eq!(found, sorted);
+    let lines: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["command"] == "session catch-up")
+        .map(|line| line["target"].clone())
+        .collect();
+    assert_eq!(lines, [json!(format!("messages:{ON}"))]);
+    assert_eq!(status(&setup)["unfinished"], 0);
+    assert_eq!(catch_up(&setup)["saved"], json!([]));
+
+    // Off is off, also for the count.
+    setup.append(ON, &[line("user", "u-9", "While it is off.")]);
+    setup.scribe("/scribe off");
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 0);
+    assert_eq!(catch_up(&setup)["chats"], 0);
+}
+
+#[test]
+fn catch_up_leaves_forgotten_and_stored_messages_alone() {
+    let setup = Setup::new();
+    setup.write(
+        ON,
+        &[
+            line("user", "u-1", "Kept."),
+            line("user", "u-2", "Forgotten."),
+        ],
+    );
+    setup.scribe("/scribe on");
+    support::sql(
+        &setup.fx.root(),
+        &format!("INSERT INTO forgotten_messages (session, message) VALUES ('{ON}', 'u-2');"),
+    );
+    catch_up(&setup);
+    let first = stored(&setup);
+    assert_eq!(first, [(String::from("u-1"), String::from("Kept."))]);
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE messages SET text = 'As stored.'; DELETE FROM message_places;",
+    );
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 1, "never read");
+    assert_eq!(catch_up(&setup)["saved"], json!([]));
+    assert_eq!(status(&setup)["unfinished"], 0);
+    assert_eq!(stored(&setup)[0].1, "As stored.");
+    assert_eq!(stored(&setup).len(), 1);
+}
+
+/// One chat that cannot be read is named with its code; the others are read.
+#[cfg(unix)]
+#[test]
+fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let other = "0b0b0b0b-0000-4000-8000-000000000001";
+    let gone = "0c0c0c0c-0000-4000-8000-000000000001";
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    copied(&setup, other, "sw_due = 0");
+    copied(&setup, gone, "sw_due = 0");
+    let mut turn = line("user", "o-1", "In the other chat.");
+    turn["sessionId"] = json!(other);
+    setup.write(other, &[turn]);
+    let path = setup.transcript(ON);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let out = setup.run_any(&["session", "catch-up", "--json"], b"");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert_eq!(out.status.code(), Some(1));
+    let done: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(done["saved"], json!([{"session": other, "messages": 1}]));
+    assert_eq!(done["no_transcript"], 1);
+    assert_eq!(
+        done["failed"],
+        json!([{"session": ON, "error_code": "io_error"}])
+    );
+    let error = support::text(&out.stderr);
+    assert!(error.contains("session_catch_up_failed"), "{error}");
+    assert!(stored(&setup).is_empty());
+}

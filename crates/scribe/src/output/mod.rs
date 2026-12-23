@@ -9,6 +9,7 @@
 //! module reads none of it (STD-02 R3, R7).
 
 mod brief;
+mod catch_up;
 pub(crate) mod common;
 mod entry;
 mod export;
@@ -37,6 +38,7 @@ use common::console::{RenderOutput, SinkStyle, emit_list_diagnostics, notice};
 use session::ActiveColumn;
 
 pub(crate) use brief::BriefPayload;
+pub(crate) use catch_up::CatchUpPayload;
 pub(crate) use common::console::{
     Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
 };
@@ -204,6 +206,8 @@ pub(crate) enum Output {
     AntigravityHook(HookReply),
     /// A session pass's report.
     Pass(PassReport),
+    /// What `session catch-up` saved.
+    CaughtUp(CatchUpPayload),
     /// A session pass prepare or apply result.
     PassStep(serde_json::Value),
     /// A plugin tool call's envelope.
@@ -240,6 +244,7 @@ impl RenderOutput for Output {
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
+            | Self::CaughtUp(_)
             | Self::Pass(_) => SinkStyle::Pretty,
         }
     }
@@ -294,6 +299,7 @@ impl RenderOutput for Output {
             Self::Hook(reply) => hook::emit(sink, reply),
             Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
+            Self::CaughtUp(done) => catch_up::emit(sink, now, done),
             Self::PassStep(value) => session::emit_pass_step(sink, value),
             Self::Plugin(reply) => plugin::emit(sink, reply),
         }
@@ -302,6 +308,7 @@ impl RenderOutput for Output {
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
+            Self::CaughtUp(done) => done.failure().map_or(Ok(()), Err),
             Self::Messages { .. }
             | Self::Init(_)
             | Self::Update(_)

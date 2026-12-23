@@ -204,8 +204,13 @@ files and the kit audit log.
   `synchronous = FULL`, `foreign_keys = ON`, and `secure_delete = ON`. Every
   write runs in a `BEGIN IMMEDIATE` transaction inside scribe's thread-local
   write scope and savepoints; a busy database past the wait is
-  `store_locked` (holder `another scribe.db connection`). Writers do not take
-  `.lock` (phase 7 retires the lock protocol).
+  `store_locked` (holder `another scribe.db connection`). A writer checks the
+  schema version when it opens, and another build may upgrade the store while
+  it waits for the lock. So the outermost transaction reads
+  `PRAGMA user_version` again once it holds the lock, and rolls back when the
+  version is no longer the one its connection opened at: `store_too_new` when
+  it is newer, a database error that asks for the command again when it is
+  older. Writers do not take `.lock` (phase 7 retires the lock protocol).
 - **Readers** open through `cw-sqlite` (`Db::read`), taking no lock and
   writing no database row: `SQLITE_OPEN_READ_ONLY`, `query_only = ON`, and
   one `BEGIN DEFERRED` snapshot for the reader's life. A missing or empty

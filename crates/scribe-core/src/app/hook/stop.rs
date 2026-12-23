@@ -31,11 +31,10 @@ use std::path::Path;
 
 use super::annotation::{self, AnnotationInput};
 use super::reply::{HookReply, PROVENANCE_FAILED};
-use super::typed;
 use crate::app::entry;
 use crate::app::group;
 use crate::app::group::HookError;
-use crate::app::session::{self, Since};
+use crate::app::session::{self, Since, typed};
 use crate::app::tag::ConfigReads;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::resolve::refuse_forgotten;

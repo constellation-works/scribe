@@ -86,7 +86,7 @@ instruction < store < brief < entry < export < group < hook < init < update < ma
 `output/` (19 modules: `common/` plus one file per top-level command, STD-02 R48):
 
 ```text
-common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < store < tag < transcript < brief < plugin
+common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < catch_up < status < store < tag < transcript < brief < plugin
 ```
 
 ## Dependencies
