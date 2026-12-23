@@ -139,6 +139,7 @@ user's file could pass for one of Daniel's records.
 ├── control.json                         0600, optional; after the move only the format stamp
 ├── pre-sqlite-<yyyy-mm-dd>/             0700, the files the phase 6–7 move took in (`sessions/`, `entries/`, the JSON documents, `audit.jsonl`, `.codex-<id>.lock`); imported into the archive tables and removed by the next write (phase 8)
 ├── locks/codex-<id>.lock                0600, the Codex ingestion lock of a session (phase 6)
+├── locks/worker.lock                    0600, the lock one `scribe work` holds from start to end; never deleted
 ├── proposals.json                       0600, optional until the move (formats 1–26); after it an empty format stamp
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
@@ -606,6 +607,11 @@ steps (ORB-28143).
 - **Locks.** The Codex ingestion lock is `locks/codex-<id>.lock`, created
   `0600` in a `0700` directory and kept after release. The phase 6 rebuild
   lock (`locks/rebuild-<id>.lock`) was retired with the job (ORB-28143).
+  The worker's lock is `locks/worker.lock`: one `scribe work` holds it from
+  start to end without waiting for it, so a second worker ends at once. The
+  operating system releases it when the worker's process ends, and the
+  provider a worker starts does not inherit it
+  ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
 - **`scribe export <dir>`** writes every session to a missing or empty
   directory, created `0700`, reading the store only (no lock, no write):
   `--as markdown` (the default) as `sessions/<yyyy>/<mm>/<id>.md` record
