@@ -228,9 +228,11 @@ fn a_run_reaches_only_its_own_empty_folder() {
 }
 
 /// A run has the network, and nothing else a socket can reach: it connects
-/// to an address, and cannot connect to a Unix socket outside its folder,
-/// such as an agent's in the home folder. The same program connects to
-/// both when nothing confines it.
+/// to an address, by number and by a local name, and cannot connect to a
+/// Unix socket outside its folder, such as an agent's in the home folder.
+/// The same program connects to both when nothing confines it. The local
+/// name resolves without the resolver's socket, so a name of another
+/// machine is not shown here: no test reaches the network.
 #[test]
 fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
     let setup = Setup::new();
@@ -265,6 +267,8 @@ fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
          echo 'CONNECTED socket' >&2; found=1; fi\n\
          if ! {nc} -w 2 127.0.0.1 {port} </dev/null >/dev/null 2>&1; then\n\
          echo 'NO-NETWORK address' >&2; found=1; fi\n\
+         if ! {nc} -w 2 localhost {port} </dev/null >/dev/null 2>&1; then\n\
+         echo 'NO-NETWORK local name' >&2; found=1; fi\n\
          {resolver}[ \"$found\" = 0 ] || exit 9\necho ready\n",
         socket.display()
     );
