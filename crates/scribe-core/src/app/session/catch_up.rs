@@ -90,8 +90,9 @@ fn code<E: PortError>(error: &ReadError<E>) -> &'static str {
 }
 
 /// How many recorded chats are no longer in use and were never read, or have
-/// typed messages after their saved place that are not saved. Reads only; a transcript that cannot be read counts as
-/// finished here, and `session catch-up` says why.
+/// typed messages after their saved place that are not saved. Reads only. A
+/// transcript that cannot be read counts as finished here, and
+/// `session catch-up` says why.
 #[cfg(unix)]
 pub(super) fn unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
