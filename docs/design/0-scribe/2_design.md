@@ -186,7 +186,7 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | One record | `entry show <id>`, `session show <id> [--log] [--segment <n>]`; `session show session:<id>#<n>` shows one segment | none |
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
 | Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>`; `scribe entry supersede <older> --by <newer> --author <name> --reason <text>` | none |
-| A tag | `scribe tag add <name> --author <name> --description <text> [--alias <a>]… [--stale-after-days <n>]`; `scribe tag update <name> --author <name> [--description <text>] [--add-alias <a>]… [--remove-alias <a>]… [--stale-after-days <n>]` | none |
+| A tag | `scribe entry tag add <name> --author <name> --description <text> [--alias <a>]… [--stale-after-days <n>]`; `scribe entry tag update <name> --author <name> [--description <text>] [--add-alias <a>]… [--remove-alias <a>]… [--stale-after-days <n>]` | none |
 | A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
 
@@ -697,7 +697,7 @@ Format 10 adds `role` (`user` for an upgraded candidate) and `evidence`
 
 **Tags store** (`tags.json`, from S12): `{"format": 4, "tags": [{"name",
 "aliases", "description", "stale_after_days", "author", "created",
-"updated"}]}`, the tags agents created with `scribe tag add`. The tag table
+"updated"}]}`, the tags agents created with `scribe entry tag add`. The tag table
 scribe uses is the config's tags merged with these. Config tags win: a
 store tag may not take a name or alias a config tag claims (`tag add` and
 `tag update` refuse it, `tag_conflict`), a word a later config edit claims
@@ -1954,12 +1954,13 @@ are built in S12.
   1.0×; session units get 0.5×. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
-### Retained evidence and context
+### Retained evidence
 
-`scribe message list` and `scribe message show` inspect retained evidence.
-`scribe context` ranks sources and `scribe context inventory` measures the
-retained sample. These reads share catalog eligibility and leave
-search independent. Only `context rebuild --layer anchors` writes the derived index. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
+`scribe message list` and `scribe message show` inspect retained evidence,
+independent of search. `scribe context`, which ranked the same sources, is
+removed since 0.9.0 ([why](../_archived/context-catalog/4_decisions.md)). For one
+release it exits 2 and names `scribe search`, and `message list --anchor` and
+`--subject` print a warning and match nothing.
 
 ### 6.8 `scribe search`
 
@@ -3138,7 +3139,7 @@ of the turn (verbatim, at most 120 characters) and the `criteria` text in
 force. A later config change does not rewrite it. `proposal list` and
 `entry show` print it.
 
-**Reading the rules.** `scribe tag show <tag>` (new, read-only, no lock,
+**Reading the rules.** `scribe entry tag show <tag>` (new, read-only, no lock,
 no audit) prints the tag's settings and its effective capture rules, each
 field with its origin: `shipped`, `config` (with the file and line) or
 `none`. `--json` gives `{tag, action, capture: {from, route, triggers,
@@ -8578,9 +8579,3 @@ asks for another. `Stop` never prints `injectSteps`, which its parser rejects
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.
 Cites, group turns and the pass cadence work as under Claude Code.
-
-
-The context catalog's rule-based anchor layer stores derived generations through
-`scribe-store` and extracts references through `scribe-tools`. Use `message list --anchor` and
-`context --expand` to inspect published evidence without model calls. See [the catalog design](../context-catalog/2_design.md)
-for its manifest format, revision checks and deletion contract.

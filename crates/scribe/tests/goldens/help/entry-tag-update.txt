@@ -2,7 +2,7 @@ Update an agent-owned store tag
 
 Updates a store tag; configured tags remain in config.toml.
 
-Usage: scribe tag update [OPTIONS] --author <AUTHOR> <NAME>
+Usage: scribe entry tag update [OPTIONS] --author <AUTHOR> <NAME>
 
 Arguments:
   <NAME>
@@ -44,4 +44,4 @@ Global options:
           Same as --format json
 
 Examples:
-  scribe tag update notes --author opus --add-alias note
+  scribe entry tag update notes --author opus --add-alias note

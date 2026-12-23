@@ -194,7 +194,7 @@ pub(super) fn marks_json(fx: &Fixture) -> Vec<Value> {
 }
 
 pub(super) fn tag_row(fx: &Fixture, name: &str) -> Value {
-    let tags = json_of(&fx.check(Cli(&["tag", "list", "--json"]), Success));
+    let tags = json_of(&fx.check(Cli(&["entry", "tag", "list", "--json"]), Success));
     tags["tags"]
         .as_array()
         .unwrap()

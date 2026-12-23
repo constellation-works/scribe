@@ -2,17 +2,17 @@
 title: Context catalog — Decisions
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-13
-status: Accepted
-stage: building
-next: "Remove `scribe context` and its anchor index at the next breaking release"
+status: Deprecated
+stage: shipped
+next: Removed in 0.9.0; the design history stays archived.
 feature: context-catalog
 doc_role: decisions
 type: design
 summary: Operator-approved defaults for catalog evidence, discovery and search.
 tags: [context-catalog]
-paths: ["docs/design/context-catalog/**"]
+paths: ["docs/design/_archived/context-catalog/**"]
 related_features: [0-scribe]
 related_artifacts: []
 ---

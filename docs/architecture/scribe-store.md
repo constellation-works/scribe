@@ -70,8 +70,8 @@ contract < error < digest, redact < driver < codec < repository < legacy < store
 | Layer | Declared import order (lowest first) |
 |---|---|
 | `store/` | `snapshot < tx < export < seed < sign_in < worker` |
-| `contract/` | `catalog < provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
-| `repository/` | `sealed < catalog < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
+| `contract/` | `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
+| `repository/` | `sealed < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
 
 ### Persistence invariants
 
@@ -79,7 +79,6 @@ Calling apps enforce atomic product rules; the store enforces these persistence 
 
 | Check | Location | What it protects |
 |---|---|---|
-| `Catalog::stage` and `DeclaredManifest::validate` | `repository/catalog.rs`, `contract/catalog.rs` | Rejects stale sources, invalid byte spans and malformed declarations. |
 | `forgotten_refusal` | `error.rs`, `repository/session/`, `repository/message.rs`, `crates/scribe-core/src/app/session/verb.rs` | Blocks writes, switches, or links on a forgotten session. |
 | `refuse_file_store` | `legacy/refuse.rs` | Refuses an unmigrated pre-SQLite file store. |
 | `check_log` | `codec/log.rs` | Validates session record log structure on read and write. |
@@ -93,43 +92,18 @@ Calling apps enforce atomic product rules; the store enforces these persistence 
 fidelity, coverage and the listing cursor. `repository/message.rs`
 writes eligible messages through the existing pass and group paths.
 `repository/message/read.rs` checks passage boundaries against the
-retained revision and exposes catalog listing and context. Its
-`search_stemmed` is test-only.
-
-The stemmed FTS index is maintained, and
-`repository/message/discovery.rs` owns production stemmed search:
-`passage_hits` with `stemmed: true` serves stemmed passage search used by
-context ranking (`crates/scribe-core/src/app/context/rank.rs`). A page
+retained revision and exposes catalog listing and neighbors. A page
 shares one SQLite read snapshot with its generation check and binds
 continuation to the store, scope and filters.
 
 `driver/sqlite/schema/message.rs` appends V26 after the existing
-pass-failure migration. The external-content Porter index follows the
-catalog-eligible view through triggers. Session deactivation removes
-index entries and coverage; reactivation indexes eligible retained text
-again. Deletion paths optimize the indexes in the write transaction.
-Entry and memory erasure reserve message keys, and session erasure
-keeps the session tombstone. The legacy Unicode prefix index still
-serves existing search.
+pass-failure migration. Session deactivation removes coverage. Deletion paths
+optimize the search index in the write transaction. Entry and memory erasure
+reserve message keys, and session erasure keeps the session tombstone.
 
-### Anchor catalog
-
-`contract/catalog.rs` defines anchor keys, byte spans, manifest declarations and
-source inventories. `repository/catalog.rs` provides `Catalog` handles from
-`Snapshot::catalog` and `Tx::catalog`. A full replacement is staged beside the
-visible generation, checked against the mutation epoch again and atomically
-published. Old generations are deleted, never retained for replay. Checkpoints
-are independent of capture cursors. Reads do not advance either cursor.
-
-`driver/sqlite/schema/catalog.rs` appends V27 because V26 already belongs to
-the message foundation, V28 to replace the `anchor_sources` view in stores that
-already hold V27 with the isolated-scope view, and V29 to respell the isolated scopes with a
-space so no project label can equal one; each discards anchors derived from the old view. Triggers invalidate affected source anchors within the
-original write transaction and retain deletion tombstones. Source edits and
-eligibility or scope changes increment an epoch, rejecting stale workers even after an
-edit is reverted. Manifest replacement removes old declared matches and facts.
-Discard clears derived data while retaining the epoch and tombstones; original
-messages, entry state and capture settings are untouched. Export shape is unchanged.
+`driver/sqlite/schema/catalog.rs` holds V27 to V29, the anchor index of the
+removed `scribe context`, and V33, which drops it with the stemmed message index
+and rewrites the message triggers to keep only coverage and the generation.
 
 ### Upgrade boundary
 

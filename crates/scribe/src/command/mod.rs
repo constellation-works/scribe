@@ -12,7 +12,6 @@
 //! rather than one file per verb (STD-02 R18, R49).
 
 pub(in crate::command) mod brief;
-mod context;
 mod entry;
 mod export;
 mod group;
@@ -29,7 +28,6 @@ mod session;
 mod status;
 mod store;
 mod summaries;
-mod tag;
 mod transcript;
 mod update;
 mod work;
@@ -50,7 +48,6 @@ pub(crate) use plugin::PluginCommand;
 pub(crate) use proposal::ProposalCommand;
 pub(crate) use session::SessionCommand;
 pub(crate) use store::StoreCommand;
-pub(crate) use tag::TagCommand;
 
 /// Top-level nouns.
 #[derive(Debug, Subcommand)]
@@ -109,9 +106,13 @@ pub(crate) enum Command {
     /// Read stored chat messages word for word
     #[command(subcommand, after_help = "Examples:\n  scribe message list --json")]
     Message(message::MessageCommand),
-    /// Find passages related to a topic
-    #[command(after_help = "Examples:\n  scribe context --about workshop-site --stdin --json")]
-    Context(context::ContextArgs),
+    /// Removed in 0.9.0: use `scribe search`
+    #[command(hide = true)]
+    Context {
+        /// Whatever an older caller passes
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        rest: Vec<std::ffi::OsString>,
+    },
     /// Search entries and sessions by words, or messages with --kind message
     ///
     /// Ranks entries, session headers and segments for words, best first, with no model call.
@@ -129,9 +130,9 @@ pub(crate) enum Command {
     /// as JSONL, one line per row; the backup and the way out, writing nothing to the store.
     #[command(after_help = export::EXAMPLES)]
     Export(export::ExportArgs),
-    /// The labels entries are filed under
-    #[command(subcommand, after_help = tag::TAG_EXAMPLES)]
-    Tag(TagCommand),
+    /// Moved: use `scribe entry tag`
+    #[command(subcommand, hide = true, after_help = entry::tag::TAG_EXAMPLES)]
+    Tag(entry::tag::TagCommand),
     /// What a new chat is told: memory, open items and recent sessions
     ///
     /// Shows the session-start page the hook injects: the memory page, the open items across
@@ -298,7 +299,6 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
         | Output::PassStep(_)
-        | Output::Context(_)
         | Output::CaughtUp(_)
         | Output::GroupEvidence(_) => false,
     };
@@ -353,11 +353,17 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Proposal(command) => proposal::run(command, ctx),
         Command::Memory(command) => memory::run(command, ctx),
         Command::Message(args) => message::run(args, ctx),
-        Command::Context(args) => context::run(args, ctx),
+        Command::Context { .. } => Err(CliError::Usage(String::from(
+            "'scribe context' was removed in 0.9.0; use 'scribe search <words>', \
+             with --kind message for messages",
+        ))),
         Command::Search(args) => search::run(args, ctx),
         Command::Store(command) => store::run(command, ctx),
         Command::Export(args) => export::run(&args, ctx),
-        Command::Tag(command) => tag::run(command, ctx),
+        Command::Tag(command) => {
+            scribe_core::app::tag::warn_moved();
+            entry::tag::run(command, ctx)
+        }
         Command::Hook(command) => hook::run(command, ctx),
         Command::Status(args) => status::run(&args, ctx),
         Command::Summaries(command) => summaries::run(&command, ctx),

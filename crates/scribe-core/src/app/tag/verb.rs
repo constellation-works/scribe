@@ -1,5 +1,5 @@
 //! Tag verbs: adding and updating an agent's store tag, and the checks the
-//! CLI runs before it builds a redactor (`scribe tag add`, `scribe tag
+//! CLI runs before it builds a redactor (`scribe entry tag add`, `scribe entry tag
 //! update`).
 
 use time::OffsetDateTime;

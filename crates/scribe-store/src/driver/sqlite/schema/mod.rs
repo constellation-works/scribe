@@ -69,5 +69,6 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(meta::migrate_v30),
     Step::sql(init_target::V31),
     Step::sql(place::V32),
-    Step::sql(summary::V33),
+    Step::sql(catalog::V33),
+    Step::sql(summary::V34),
 ];

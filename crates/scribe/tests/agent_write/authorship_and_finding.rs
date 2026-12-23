@@ -273,7 +273,10 @@ fn the_fourth_finding_of_a_session_is_refused_and_names_the_cap() {
 fn stored_remind_and_finding_entries_stay_readable_searchable_and_asked_without_config() {
     let fx = Fixture::new();
     // Without tag config, `tag list` lists neither `remind` nor `finding`.
-    let empty_tags = json(&fx.check(Cli(&["tag", "list", "--json"]), Success).stdout);
+    let empty_tags = json(
+        &fx.check(Cli(&["entry", "tag", "list", "--json"]), Success)
+            .stdout,
+    );
     let tag_names: Vec<&str> = empty_tags["tags"]
         .as_array()
         .unwrap()

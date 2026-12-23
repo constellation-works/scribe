@@ -204,7 +204,7 @@ fn task_friction_remind_and_finding_are_unknown_tags_without_config_and_not_in_t
         assert_eq!(mark["code"], "agent_handoff", "{tag}");
         assert!(!entries_of_tag(&fx, tag));
     }
-    let tags = json_of(&fx.check(Cli(&["tag", "list", "--json"]), Success));
+    let tags = json_of(&fx.check(Cli(&["entry", "tag", "list", "--json"]), Success));
     let action: Vec<&str> = tags["tags"]
         .as_array()
         .unwrap()

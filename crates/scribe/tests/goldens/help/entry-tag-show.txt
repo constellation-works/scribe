@@ -1,6 +1,6 @@
 Show one tag's settings and capture rules, with each field's origin
 
-Usage: scribe tag show [OPTIONS] <TAG>
+Usage: scribe entry tag show [OPTIONS] <TAG>
 
 Arguments:
   <TAG>  The tag's name or one of its aliases
@@ -24,5 +24,5 @@ from a turn of the speaker its from names (user, assistant or both) where
 one of its triggers occurs (docs/design/0-scribe/specs/catchers.md).
 
 Examples:
-  scribe tag show preferences
-  scribe tag show pref --json | jq '.capture.triggers'
+  scribe entry tag show preferences
+  scribe entry tag show pref --json | jq '.capture.triggers'

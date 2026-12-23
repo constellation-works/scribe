@@ -139,7 +139,7 @@ mod unix {
             );
         }
         chmod(&root, 0o770);
-        let out = fx.check(&["tag", "list", "--json"], Capture);
+        let out = fx.check(&["entry", "tag", "list", "--json"], Capture);
         chmod(&root, 0o700);
         assert_eq!(super::json(&out.stderr)["code"], "store_permissions");
     }
@@ -160,11 +160,11 @@ mod unix {
         ] {
             chmod(&path, loose);
             let read = if path.ends_with("config.toml") {
-                "tag"
+                &["--root", at, "entry", "tag", "list"][..]
             } else {
-                "entry"
+                &["--root", at, "entry", "list"]
             };
-            let out = fx.check(&["--root", at, read, "list", "--json"], Capture);
+            let out = fx.check(&[read, &["--json"]].concat(), Capture);
             assert_eq!(out.status.code(), Some(1), "{}", path.display());
             let error = super::json(&out.stderr);
             assert_eq!(error["code"], "store_permissions");
@@ -175,7 +175,7 @@ mod unix {
             assert!(status.success(), "{command}");
             let mode = std::fs::metadata(&path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, fixed, "{command}");
-            fx.check(&["--root", at, read, "list"], Success);
+            fx.check(read, Success);
         }
     }
 
@@ -192,7 +192,7 @@ mod unix {
             &["entry", "list", "--json"][..],
             &["entry", "show", "decisions-2", "--json"][..],
             &["session", "list", "--json"][..],
-            &["tag", "list", "--json"][..],
+            &["entry", "tag", "list", "--json"][..],
         ] {
             let out = fx.check(args, Capture);
             assert_eq!(out.status.code(), Some(1), "{args:?}");
@@ -210,7 +210,7 @@ mod unix {
         let elsewhere = fx.elsewhere("config.toml");
         fs::rename(&config, &elsewhere).unwrap();
         symlink(&elsewhere, &config).unwrap();
-        let out = fx.check(&["tag", "list", "--json"], Capture);
+        let out = fx.check(&["entry", "tag", "list", "--json"], Capture);
         assert_eq!(super::json(&out.stderr)["code"], "store_symlink");
     }
 
@@ -259,7 +259,7 @@ const LISTS: &[(&[&str], &str)] = &[
     (&["entry", "list"], "entries"),
     (&["session", "list"], "sessions"),
     (&["proposal", "list"], "proposals"),
-    (&["tag", "list"], "tags"),
+    (&["entry", "tag", "list"], "tags"),
 ];
 
 fn json(bytes: &[u8]) -> serde_json::Value {
@@ -274,7 +274,7 @@ fn all_reads() -> Vec<Vec<&'static str>> {
         &["session", "list"],
         &["session", "show", OPEN_SESSION],
         &["proposal", "list"],
-        &["tag", "list"],
+        &["entry", "tag", "list"],
     ];
     let modes: [&[&str]; 3] = [&[], &["--format", "table"], &["--json"]];
     let mut all = Vec::new();
@@ -307,7 +307,7 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
             );
         }
     }
-    let tags = fx.check(&["tag", "list"], Text);
+    let tags = fx.check(&["entry", "tag", "list"], Text);
     let names: Vec<&str> = tags
         .lines()
         .map(|line| line.split('\t').next().unwrap())
@@ -324,7 +324,10 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
         ],
         "the shipped tags"
     );
-    let data = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let data = json(
+        &fx.check(&["entry", "tag", "list", "--json"], Success)
+            .stdout,
+    );
     let rule = data["tags"]
         .as_array()
         .unwrap()
@@ -346,6 +349,7 @@ fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
     let fx = Fixture::new();
     fx.check(
         &[
+            "entry",
             "tag",
             "add",
             "notes",
@@ -372,7 +376,10 @@ fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
         &fx.root(),
         "UPDATE agent_tags SET name = 'rules', aliases = '[\"rule\"]' WHERE name = 'notes'; UPDATE entries SET id = 'rules-1', tag = 'rules' WHERE id = 'notes-1';",
     );
-    let tags = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let tags = json(
+        &fx.check(&["entry", "tag", "list", "--json"], Success)
+            .stdout,
+    );
     let matching: Vec<_> = tags["tags"]
         .as_array()
         .unwrap()
@@ -388,7 +395,10 @@ fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
                 .stdout,
         );
         assert_eq!(entries["entries"][0]["id"], "rules-1");
-        let tag = json(&fx.check(&["tag", "show", word, "--json"], Success).stdout);
+        let tag = json(
+            &fx.check(&["entry", "tag", "show", word, "--json"], Success)
+                .stdout,
+        );
         assert_eq!(tag["tag"], "rules");
     }
 }
@@ -611,7 +621,10 @@ fn json_list_and_show_are_typed_documents() {
     assert_eq!(ids, ["p-1", "p-2"], "sorted by id, not file order");
     assert_eq!(proposals["proposals"][1]["settled_by"]["line"], 1);
 
-    let tags = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let tags = json(
+        &fx.check(&["entry", "tag", "list", "--json"], Success)
+            .stdout,
+    );
     let tag = |name| {
         tags["tags"]
             .as_array()
@@ -979,6 +992,7 @@ fn usage_errors_exit_two() {
         &["note", "list"],
         &["--json", "entry", "list", "--format", "table"],
         &["entry"],
+        &["entry", "tag"],
         &["tag"],
     ] {
         let out = fx.check(args, Capture);
@@ -1129,3 +1143,18 @@ fn completions_output_error_respects_json_and_format_selection() {
 }
 
 include!("cli/store_access.rs");
+
+/// One release after the move, the old spelling answers the same and says
+/// what to type instead.
+#[test]
+fn the_old_tag_command_answers_the_same_and_names_the_new_one() {
+    let fx = Fixture::seeded();
+    for rest in [&["list", "--json"][..], &["show", "preferences", "--json"]] {
+        let old = fx.check(&[&["tag"], rest].concat(), Success);
+        let new = fx.check(&[&["entry", "tag"], rest].concat(), Success);
+        assert_eq!(old.stdout, new.stdout, "{rest:?}");
+        assert!(new.stderr.is_empty(), "{}", support::text(&new.stderr));
+        let warning = support::text(&old.stderr);
+        assert!(warning.contains("use 'scribe entry tag'"), "{warning}");
+    }
+}

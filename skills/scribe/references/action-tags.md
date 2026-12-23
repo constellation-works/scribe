@@ -1,7 +1,7 @@
 # Action tags
 
 An action tag's entries are work for a consumer outside scribe (for example,
-an intake that turns a `standard` entry into a standards change). `scribe tag
+an intake that turns a `standard` entry into a standards change). `scribe entry tag
 list` shows them in its ACTION column: `free` or `ask-first`, plus `quote`
 when an entry needs the human's own words. `standard` ships; config can
 mark any other tag (an `idea` tag, for example).

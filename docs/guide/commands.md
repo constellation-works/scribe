@@ -75,9 +75,9 @@ Use these commands to view or define tags and to review [proposals](marks.md#set
 List, add, and alias tags:
 
 ```sh
-scribe tag list
-scribe tag add notes --author opus --description 'Agent notes'
-scribe tag update notes --author opus --add-alias note
+scribe entry tag list
+scribe entry tag add notes --author opus --description 'Agent notes'
+scribe entry tag update notes --author opus --add-alias note
 ```
 
 List, open, and settle proposals:

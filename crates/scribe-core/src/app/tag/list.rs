@@ -1,4 +1,4 @@
-//! `scribe tag list`: the config and store tags. Read-only: no lock, no
+//! `scribe entry tag list`: the config and store tags. Read-only: no lock, no
 //! audit, no write.
 
 use super::ConfigReads;

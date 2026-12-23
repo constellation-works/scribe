@@ -7,7 +7,6 @@
 //! `mod.rs` exports (scripts/check-dependency-direction.sh).
 
 pub mod brief;
-pub mod context;
 pub mod entry;
 pub mod group;
 pub mod hook;

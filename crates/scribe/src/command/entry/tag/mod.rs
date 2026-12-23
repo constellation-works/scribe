@@ -16,13 +16,13 @@ use list::ListArgs;
 use show::ShowArgs;
 use update::UpdateArgs;
 
-pub(super) const TAG_EXAMPLES: &str = "\
+pub(in crate::command) const TAG_EXAMPLES: &str = "\
 Examples:
-  scribe tag list
-  scribe tag list --json | jq -r '.tags[].name'
-  scribe tag show preferences";
+  scribe entry tag list
+  scribe entry tag list --json | jq -r '.tags[].name'
+  scribe entry tag show preferences";
 
-/// Verbs on the `tag` noun.
+/// Verbs on `entry tag`.
 #[derive(Debug, Subcommand)]
 pub(crate) enum TagCommand {
     /// Create an agent-owned tag in the store
@@ -41,8 +41,8 @@ pub(crate) enum TagCommand {
     Show(ShowArgs),
 }
 
-/// Run one `tag` verb.
-pub(super) fn run(command: TagCommand, ctx: &Context) -> Result<Output, CliError> {
+/// Run one `entry tag` verb.
+pub(in crate::command) fn run(command: TagCommand, ctx: &Context) -> Result<Output, CliError> {
     match command {
         TagCommand::Add(args) => add::run(args, ctx),
         TagCommand::Update(args) => update::run(args, ctx),

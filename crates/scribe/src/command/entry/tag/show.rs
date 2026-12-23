@@ -16,8 +16,8 @@ from a turn of the speaker its from names (user, assistant or both) where
 one of its triggers occurs (docs/design/0-scribe/specs/catchers.md).
 
 Examples:
-  scribe tag show preferences
-  scribe tag show pref --json | jq '.capture.triggers'";
+  scribe entry tag show preferences
+  scribe entry tag show pref --json | jq '.capture.triggers'";
 
 /// Arguments to `tag show`.
 #[derive(Debug, Args)]

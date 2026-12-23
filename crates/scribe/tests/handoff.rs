@@ -45,7 +45,8 @@ fn handoff_requires_verbatim_user_quote_and_session_ref_and_works_for_off_unreco
     ]);
 
     // Shipped `handoff` tag is visible in `tag show` as a non-action tag with no capture rules.
-    let shown_tag = json_of(&fx.check(Cli(&["tag", "show", "handoff", "--json"]), Success));
+    let shown_tag =
+        json_of(&fx.check(Cli(&["entry", "tag", "show", "handoff", "--json"]), Success));
     assert_eq!(shown_tag["tag"], "handoff");
     assert_eq!(shown_tag["action"], Value::Null);
     assert_eq!(shown_tag["capture"]["route"], Value::Null);

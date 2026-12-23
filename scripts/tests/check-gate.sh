@@ -1334,7 +1334,7 @@ done
 
 # The downward twins of the grouped and relative spellings above are legal.
 for spec in \
-  'app/context/mod.rs|use super::message::Command;' \
+  'app/brief/mod.rs|use super::message::Command;' \
   'app/entry/mod.rs|use super::tag::Command;' \
   'app/entry/mod.rs|use super::tag::helper;' \
   'app/entry/mod.rs|use super::tag::{helper, Other};' \
@@ -2496,19 +2496,19 @@ if ! grep -Fq "scribe::output: module 'extra' has no place in the declared order
   fail=1
 fi
 
-# Anchor contracts and repositories are declared units, including their order.
-anchor_store=$(store_tree anchor-store-order)
-mkdir -p "$anchor_store/crates/scribe-store/src/contract"
-printf '//! anchor contracts\n' >"$anchor_store/crates/scribe-store/src/contract/catalog.rs"
-printf '//! anchor repository\nuse crate::contract::catalog;\n' \
-  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
-expect pass check-dependency-direction.sh "$anchor_store" \
-  "anchor repository imports its lower contract"
-printf '//! anchor repository\nuse super::message;\n' \
-  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
-printf '//! message repository\n' >"$anchor_store/crates/scribe-store/src/repository/message.rs"
-expect fail check-dependency-direction.sh "$anchor_store" \
-  "anchor repository cannot import the higher message repository"
+# Contracts and repositories are declared units, including their order.
+unit_store=$(store_tree unit-store-order)
+mkdir -p "$unit_store/crates/scribe-store/src/contract"
+printf '//! record contracts\n' >"$unit_store/crates/scribe-store/src/contract/record.rs"
+printf '//! document repository\nuse crate::contract::record;\n' \
+  >"$unit_store/crates/scribe-store/src/repository/document.rs"
+expect pass check-dependency-direction.sh "$unit_store" \
+  "a repository imports its lower contract"
+printf '//! document repository\nuse super::message;\n' \
+  >"$unit_store/crates/scribe-store/src/repository/document.rs"
+printf '//! message repository\n' >"$unit_store/crates/scribe-store/src/repository/message.rs"
+expect fail check-dependency-direction.sh "$unit_store" \
+  "a repository cannot import the higher message repository"
 
 cyc_store_ok=$(store_tree cycle-store-clean)
 printf '//! tx\n' >"$cyc_store_ok/crates/scribe-store/src/store/tx.rs"

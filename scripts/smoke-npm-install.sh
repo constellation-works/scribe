@@ -272,7 +272,7 @@ local_binary_check() {
   check_postinstall "$SCRATCH/prefix"
   assert_equal "scribe --version through the command" "scribe $PKG_VERSION" "$("$CLI" --version)"
   assert_same_as_binary "scribe --help" "$binary" --help
-  assert_same_as_binary "scribe tag list --json" "$binary" tag list --json
+  assert_same_as_binary "scribe entry tag list --json" "$binary" entry tag list --json
   assert_same_as_binary "usage error" "$binary" --no-such-flag
   echo "PASS: local binary check ($binary through $NPM_PKG@$PKG_VERSION)"
 }
@@ -310,10 +310,10 @@ published_check() {
   assert_equal "scribe --version" "scribe $version" "$("$CLI" --version)"
 
   echo "--- step 4: the command reads an empty data directory ---"
-  "$CLI" tag list --json >"$SCRATCH/tags.json"
+  "$CLI" entry tag list --json >"$SCRATCH/tags.json"
   node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' \
-    "$SCRATCH/tags.json" || fail "scribe tag list --json did not print JSON"
-  echo "ok: scribe tag list --json"
+    "$SCRATCH/tags.json" || fail "scribe entry tag list --json did not print JSON"
+  echo "ok: scribe entry tag list --json"
 
   echo "PASS: published smoke ($NPM_PKG@$version on $target)"
 }

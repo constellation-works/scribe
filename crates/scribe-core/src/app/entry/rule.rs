@@ -371,7 +371,7 @@ pub fn check_reason(reason: &str) -> Result<()> {
 pub fn unknown_tag() -> Error {
     refusal(
         WriteRefusal::TagNotFound,
-        "unknown tag; run 'scribe tag list'",
+        "unknown tag; run 'scribe entry tag list'",
     )
 }
 

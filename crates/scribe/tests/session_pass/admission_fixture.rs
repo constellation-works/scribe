@@ -189,7 +189,10 @@ fn a_local_not_override_replaces_the_shipped_exclusions_and_keeps_the_criteria()
     let file = root.join("config.toml");
     std::fs::write(&file, &config).unwrap();
     make_private(&file);
-    let shown: Value = fx.check(Cli(&["tag", "show", "preferences", "--json"]), Json);
+    let shown: Value = fx.check(
+        Cli(&["entry", "tag", "show", "preferences", "--json"]),
+        Json,
+    );
     assert_eq!(shown["capture"]["not"], override_not);
     assert_eq!(shown["capture"]["criteria"], support::PREFERENCE_CRITERIA);
     assert_eq!(shown["capture"]["origin"]["not"]["source"], "config");

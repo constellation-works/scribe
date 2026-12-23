@@ -6,7 +6,6 @@
 )]
 
 mod activity_output;
-mod anchor;
 mod claim;
 mod control;
 mod marker;

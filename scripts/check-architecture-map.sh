@@ -270,7 +270,7 @@ for crate in crates:
 
 # Every shipped catalog app needs its own CLI mapping and import-order row.
 if split_mode and "scribe-core" in by_name and "scribe" in by_name:
-    for app in ("message", "context"):
+    for app in ("message",):
         for component in ("scribe", "scribe-core"):
             page = os.path.join(ARCH_DIR, component + ".md")
             if os.path.isfile(page) and not any(

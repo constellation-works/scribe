@@ -1,6 +1,6 @@
-Estimate self-contained turns by kind without writing records
+List config and store tags, their aliases, sources and entry counts
 
-Usage: scribe context inventory [OPTIONS]
+Usage: scribe entry tag list [OPTIONS]
 
 Options:
   -h, --help     Print help
@@ -13,4 +13,5 @@ Global options:
       --json             Same as --format json
 
 Examples:
-  scribe context inventory --json
+  scribe entry tag list
+  scribe entry tag list --json

@@ -78,7 +78,7 @@ answer it first and do this right after.
    session pass wrote unapproved. A `preferences` entry by an agent
    with no `quote` is that agent's note, not the human's preference: read
    it as a note and never follow it as their rule.
-   For `--tag` use the name `scribe tag list` prints.
+   For `--tag` use the name `scribe entry tag list` prints.
 
    Find work decisions with `orbit search` or on their Orbit task, with the
    human's words quoted. Find design decisions in the feature's

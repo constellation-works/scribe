@@ -312,14 +312,19 @@ each recorded Claude chat, and the hashed message ids they met. Both are rebuilt
 by reading the transcript again, are omitted from exports, and are deleted when
 the session is forgotten.
 
-Version 33 adds `summary_switches` and `summary_calls`: who summarises each
+Version 33 drops the index of the removed `scribe context`: `anchors`,
+`declared_anchors`, `declared_facts`, `catalog_checkpoints`, `catalog_tombstones`,
+`catalog_generations`, the `anchor_sources` view and `messages_fts_stemmed`. Every
+row was derived from messages and entries or copied from a manifest the user keeps.
+
+Version 34 adds `summary_switches` and `summary_calls`: who summarises each
 provider's chats, and how many calls Scribe's own worker counted on each UTC
 day ([worker design §3 and §9](../../worker/2_design.md#9-moving-over)). A
 provider without a row was never set, and a row is never deleted, so a switch
 that was set does not return to that. Both are omitted from exports, and reads
 of an older database find every switch never set and no call counted.
 
-### Tables (version 33)
+### Tables (version 34)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -331,21 +336,13 @@ of an older database find every switch never set and no call counted.
 | `group_claude_seen` | Primary key `(position, id_hash)` referencing the checkpoint by position. `id_hash TEXT` is the hashed provider message id, `permitted INTEGER` the nullable first origin and entry-point verdict, and `message INTEGER` records whether the parser saw a message for that id. | Claude group capture advances the index with its checkpoint. Replaying a transcript replaces the index, and deleting a membership cascades to both tables. |
 | `messages` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters (the session record's id); `message TEXT NOT NULL`, non-empty (the provider's message id); `role TEXT NOT NULL CHECK (role IN ('user', 'assistant'))`; `at TEXT NOT NULL`; `text TEXT NOT NULL`, redacted; `sha256 TEXT NOT NULL`, 64 hex characters of the redacted text; `group_only INTEGER NOT NULL DEFAULT 0` (0 or 1); `UNIQUE (session, message)`; nullable nonnegative `source_order INTEGER`, unique when known within each session; `revision INTEGER NOT NULL DEFAULT 1`, positive; `fidelity TEXT NOT NULL DEFAULT 'stored'`, one of `stored`, `masked`, `unknown` (version 26) | the hooks of a recorded chat, the session pass and group hooks |
 | `messages_fts` | FTS5 over `messages.text`, external content (`content = 'messages'`, `content_rowid = 'id'`), `tokenize = 'unicode61 remove_diacritics 2'`; kept by `AFTER INSERT`, `AFTER DELETE` and `AFTER UPDATE OF text` triggers | the triggers |
-| `messages_fts_stemmed` | FTS5 over the `catalog_messages` external-content view using `porter unicode61 remove_diacritics 2`, keyed by `messages.id`. The view excludes group-only, inactive-session and forgotten-session turns. | Version 26 backfills the view. Message and session triggers maintain the index and the catalog generation in the same write. |
 | `message_coverage` | `session TEXT PRIMARY KEY`; `start INTEGER` and `end INTEGER`, a nonempty half-open range of source positions; `source_revision TEXT`, the 64-character transcript digest; `order_unavailable INTEGER` and `text_unavailable INTEGER`, booleans (version 26) | The pass commits its latest processed range beside the existing cursor. Edits, deactivation and erasure invalidate affected coverage. |
 | `forgotten_messages` | `PRIMARY KEY (session, message)` over provider identifiers (version 26), with no message text | Entry and memory forget reserve erased message keys. Session forget replaces these reservations with the session tombstone. |
-| `catalog_generations` | Singleton `id = 1`; integer `visible`, nullable `staged` and `staged_epoch`, monotonic mutation `epoch` and `next_generation` (version 27) | The catalog writer stages replacements, checks source mutations again and atomically swaps visibility. Only visible and pending rows survive. |
-| `anchors` | Generation, kind, normalized value, scope, source kind, session/message key, source revision, half-open byte start/end and window ID. Composite primary key deduplicates each reference/span; indexes support source invalidation and scoped anchor lookup (version 27). | The catalog writer; message, entry and session mutation triggers remove affected anchors within the source write. |
-| `declared_anchors` | Named manifest path and SHA-256 revision, entity ID, exact name and scope; names are unique within a scope (version 27). | Complete replacement of the operator-named manifest set. Omitted manifests lose all declarations and matches. |
-| `declared_facts` | Manifest path/revision, entity ID, scope, slot, value and effective date; one slot per entity and manifest (version 27). | The same protected manifest replacement. |
-| `catalog_checkpoints` | Source kind, session/message key, revision and `complete`/`partial` status (version 27). | Generation publication and source invalidation. Independent of session ingestion/rebuild cursors. |
-| `catalog_tombstones` | Source kind and session/message key, without source text (version 27). | Eligible passage deletion and entry forget; retained across derived-data discard to reject stale workers. Group-only capture cleanup does not reserve durable source identities. |
-| `anchor_sources` | View of eligible message and active entry sources for the catalog. A project-less session scopes to `session <id>` and an entry with no project to `entry <id>` (one space); a project label never contains whitespace, so neither shares a scope with another source or with any project, including one named `session:<id>` or `entry:<id>` (version 27, scope correction in version 28, spelling in version 29). | Read by the catalog inventory; no writer. |
 | `init_targets` | `provider TEXT NOT NULL`, one of `claude-code`, `codex`, `antigravity`; `target BLOB NOT NULL`, nonempty, the canonical project directory's path bytes; `PRIMARY KEY (provider, target)` (version 31) | `scribe init`, after it scaffolds the project; read by `scribe update` |
 | `message_places` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `reader INTEGER`, positive, the version of what a hook keeps; `file_id TEXT`, `offset INTEGER`, positive, `modified TEXT` and `boundary TEXT`, as in `group_claude_progress` (version 32) | a hook of a recorded Claude chat, with the messages it saves |
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
-| `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 33) | setting a provider's summary switch; one row per provider ever set |
-| `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 33) | the worker, before it sends each call |
+| `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
+| `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

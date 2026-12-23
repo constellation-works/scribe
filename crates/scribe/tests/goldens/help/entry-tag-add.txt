@@ -1,6 +1,6 @@
 Create an agent-owned tag in the store
 
-Usage: scribe tag add [OPTIONS] --author <AUTHOR> --description <DESCRIPTION> <NAME>
+Usage: scribe entry tag add [OPTIONS] --author <AUTHOR> --description <DESCRIPTION> <NAME>
 
 Arguments:
   <NAME>  Canonical tag name
@@ -20,4 +20,4 @@ Global options:
       --json             Same as --format json
 
 Examples:
-  scribe tag add notes --author opus --description 'Agent notes'
+  scribe entry tag add notes --author opus --description 'Agent notes'

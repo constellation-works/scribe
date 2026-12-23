@@ -178,7 +178,7 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        33
+        34
     );
     let audit = support::audit_lines(&fx.root());
     assert_eq!(audit.len(), 1, "{audit:?}");
@@ -360,7 +360,7 @@ fn newer_stamp_without_database_refuses_exports_and_reads() {
     for args in [
         &["entry", "list", "--json"][..],
         &["proposal", "list", "--json"],
-        &["tag", "list", "--json"],
+        &["entry", "tag", "list", "--json"],
         &["session", "list", "--json"],
     ] {
         let out = fx.check(Cli(args), Code(1));
@@ -426,7 +426,7 @@ fn refused_store_exports_leave_missing_targets_and_parents_untouched() {
 fn export_writes_every_session_and_writes_nothing_to_the_store() {
     let fx = Fixture::seeded();
     // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
-    fx.check(Cli(&["tag", "list"]), Success);
+    fx.check(Cli(&["entry", "tag", "list"]), Success);
     assert!(fx.root().join("scribe.db-wal").is_file());
     let before = support::snapshot(&fx.root());
     let target = fx.elsewhere("export");
@@ -998,6 +998,7 @@ fn a_single_mutation_keeps_its_start_and_failure_after_the_sqlite_lock_wait() {
 fn a_single_refusal_keeps_the_canonical_subject_on_both_lines() {
     let fx = Fixture::new();
     let args = [
+        "entry",
         "tag",
         "add",
         "notes",

@@ -254,6 +254,7 @@ fn the_table_detail_view_separates_a_long_label_from_its_value() {
 fn adding_an_existing_tag_says_it_exists() {
     let fx = support::Fixture::seeded();
     let args = [
+        "entry",
         "tag",
         "add",
         "qa-tag",
@@ -272,6 +273,7 @@ fn adding_an_existing_tag_says_it_exists() {
     let configured = failure(
         &fx,
         &[
+            "entry",
             "tag",
             "add",
             "preferences",
@@ -292,6 +294,7 @@ fn adding_an_existing_tag_says_it_exists() {
     let alias = failure(
         &fx,
         &[
+            "entry",
             "tag",
             "add",
             "pref",
@@ -314,6 +317,7 @@ fn an_unknown_tag_update_target_is_reported_before_an_unset_redact_name() {
     let err = without_secret(
         &fx,
         &[
+            "entry",
             "tag",
             "update",
             "missing-tag",
@@ -327,6 +331,7 @@ fn an_unknown_tag_update_target_is_reported_before_an_unset_redact_name() {
 
     fx.check(
         &[
+            "entry",
             "tag",
             "add",
             "qa-tag",
@@ -340,6 +345,7 @@ fn an_unknown_tag_update_target_is_reported_before_an_unset_redact_name() {
     let err = without_secret(
         &fx,
         &[
+            "entry",
             "tag",
             "update",
             "qa-tag",
@@ -432,6 +438,7 @@ fn a_bad_argument_is_reported_before_an_unset_redact_name() {
         ),
         (
             vec![
+                "entry",
                 "tag",
                 "add",
                 "preferences",
@@ -444,6 +451,7 @@ fn a_bad_argument_is_reported_before_an_unset_redact_name() {
         ),
         (
             vec![
+                "entry",
                 "tag",
                 "add",
                 "new-tag",
