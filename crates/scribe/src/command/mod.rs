@@ -28,6 +28,7 @@ mod search;
 mod session;
 mod status;
 mod store;
+mod summaries;
 mod tag;
 mod transcript;
 mod update;
@@ -144,6 +145,12 @@ pub(crate) enum Command {
     /// one small confined run with Scribe's own sign-in instead and reports that.
     #[command(after_help = status::EXAMPLES)]
     Status(status::StatusArgs),
+    /// Turn Scribe's own summaries of recorded chats on or off
+    ///
+    /// Each provider has its own switch. On sends chat text to the provider and needs a yes; off
+    /// stops it, and stops Orbit's plugin from summarising that provider's chats too.
+    #[command(subcommand)]
+    Summaries(summaries::SummariesCommand),
     /// Called by Claude Code, Codex and Antigravity as you chat
     ///
     /// Runs a provider hook to record #scribe lines and settle proposals, switch /scribe on and
@@ -346,6 +353,7 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Tag(command) => tag::run(command, ctx),
         Command::Hook(command) => hook::run(command, ctx),
         Command::Status(args) => status::run(&args, ctx),
+        Command::Summaries(command) => summaries::run(&command, ctx),
         Command::Brief(args) => brief::run(&args, ctx),
         Command::Plugin(command) => plugin::run(command),
     }

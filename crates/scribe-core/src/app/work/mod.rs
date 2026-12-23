@@ -3,10 +3,14 @@
 //! (`confine.rs`), supervised and capped (`call.rs`), and signed in with
 //! Scribe's own sign-in, never the user's.
 //!
-//! So far it has one command, the check behind `scribe status --check`: one
-//! small confined run with an invented request, to show that the sign-in,
-//! the sandbox and the provider work together on this machine. It writes
-//! nothing to the store and calls no other app.
+//! The check behind `scribe status --check` makes one small confined run
+//! with an invented request, to show that the sign-in, the sandbox and the
+//! provider work together on this machine. It writes nothing to the store
+//! and calls no other app.
+//!
+//! `summaries on` and `summaries off` set a provider's summary switch
+//! (§9): whether Scribe's own runs summarise that provider's chats, or
+//! nobody does.
 
 mod call;
 mod confine;
@@ -15,9 +19,11 @@ mod tests;
 
 use serde::Serialize;
 
+use crate::Provider;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
+use crate::session::Summaries;
 use crate::store::{Error as StoreError, SignIn, SignInFile};
 
 /// The request the check sends. Invented text: it holds nothing of the
@@ -28,24 +34,57 @@ const CHECK_REQUEST: &[u8] = b"Reply with the single word: ready\n";
 pub enum Command {
     /// `status --check`: make one small confined run and report each part.
     Check,
+    /// `summaries on` or `summaries off`: set `provider`'s summary switch.
+    Summaries {
+        /// The provider whose chats the switch is for.
+        provider: Provider,
+        /// On: Scribe's own runs summarise them. Off: nobody does.
+        on: bool,
+    },
 }
 
 impl Command {
-    /// What the audit log records for this command: nothing, because the
-    /// check writes nothing (STD-01 R31). Exhaustive, so a new command
-    /// cannot compile without deciding (STD-02 R27).
+    /// What the audit log records for this command: nothing for the check,
+    /// which writes nothing (STD-01 R31), and one line for a switch that
+    /// changed. Exhaustive, so a new command cannot compile without deciding
+    /// (STD-02 R27).
     #[must_use]
     pub fn audit(&self) -> Option<AuditMeta> {
         match self {
             Self::Check => None,
+            Self::Summaries { on: true, .. } => Some(AuditMeta {
+                command: "summaries on",
+                mode: Mode::Items,
+            }),
+            Self::Summaries { on: false, .. } => Some(AuditMeta {
+                command: "summaries off",
+                mode: Mode::Items,
+            }),
         }
     }
 
-    /// The record and agent this command names: none.
+    /// The record this command names: the provider of a switch.
     #[must_use]
     pub fn subject(&self, _ctx: &Context) -> AuditSubject {
-        AuditSubject::default()
+        match self {
+            Self::Check => AuditSubject::default(),
+            Self::Summaries { provider, .. } => AuditSubject {
+                target: Some(provider.as_str().to_owned()),
+                author: None,
+            },
+        }
     }
+}
+
+/// Where a provider's summary switch stands after `summaries on` or `off`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Switched {
+    /// The provider.
+    pub provider: &'static str,
+    /// `on` or `off`.
+    pub summaries: &'static str,
+    /// Whether this command changed it.
+    pub changed: bool,
 }
 
 /// One part of the check: in order when `code` is `None`.
@@ -92,13 +131,19 @@ pub struct Check {
 pub enum Outcome {
     /// What the check found.
     Checked(Box<Check>),
+    /// Where the switch stands now.
+    Switched(Switched),
 }
 
-/// The check writes nothing, so it has no line.
+/// The check writes nothing, so it has no line. A switch names its provider
+/// when it changed, and writes no line when it did not.
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Checked(_) => vec![Line::success(None)],
+            Self::Switched(switched) => {
+                Line::written(Some(switched.provider.to_owned()), switched.changed)
+            }
         }
     }
 }
@@ -114,7 +159,45 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     execute(ctx, audit, |_handle| {
         Ok(match command {
             Command::Check => Outcome::Checked(Box::new(check(ctx))),
+            Command::Summaries { provider, on } => Outcome::Switched(switch(ctx, provider, on)?),
         })
+    })
+}
+
+/// Where `provider`'s summary switch stands, as `summaries on` and `off`
+/// report it: `on`, or `off` for a switch that is off or was never set. An
+/// unreadable store reads as `off`; the command that writes reports it.
+#[must_use]
+pub fn summaries(ctx: &Context, provider: Provider) -> &'static str {
+    match ctx.store().read().sessions().summaries(provider) {
+        Ok(switch) if switch.position == Summaries::On => "on",
+        Ok(_) | Err(_) => "off",
+    }
+}
+
+/// Set `provider`'s summary switch. Only Claude Code can be turned on: no
+/// other provider has a run of Scribe's own yet. Any provider can be turned
+/// off, which also ends Orbit's turn for it.
+fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, CommandError> {
+    if on && provider != Provider::ClaudeCode {
+        return Err(CommandError::Usage(format!(
+            "summaries are not available for {provider} yet; nothing changed"
+        )));
+    }
+    let core = ctx.core();
+    let now = core.clock.now();
+    let (before, after) = core.store.write(|tx| -> crate::Result<_> {
+        let sessions = tx.sessions();
+        let before = sessions.summaries_now(provider)?;
+        Ok((before, sessions.set_summaries(provider, on, now)?))
+    })?;
+    Ok(Switched {
+        provider: provider.as_str(),
+        summaries: match after.position {
+            Summaries::On => "on",
+            Summaries::Off | Summaries::NeverSet => "off",
+        },
+        changed: before != after,
     })
 }
 

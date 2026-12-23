@@ -35,7 +35,9 @@ pub(crate) struct StatusArgs {
 /// store of any schema and leaves the root as it was.
 pub(super) fn run(args: &StatusArgs, ctx: &Context) -> Result<Output, CliError> {
     if args.check {
-        let work::Outcome::Checked(check) = work::exec(ctx, work::Command::Check)?;
+        let work::Outcome::Checked(check) = work::exec(ctx, work::Command::Check)? else {
+            unreachable!("the check returns its own outcome")
+        };
         return Ok(Output::Show {
             record: Record::StatusCheck(check),
         });

@@ -178,6 +178,10 @@ Don't act on an item unless the human asks.
   writing under the human's name still applies to every other name.
   Limit changes to the human's entries to topics and related references.
   Leave proposals about their entries for the human to settle.
+- Run `scribe summaries on` only when the human's own turn says to turn
+  summaries on, and pass `--yes` only then: it sends the text of their
+  recorded chats to the provider. `scribe summaries off` needs no such
+  instruction.
 - Write a preference or memory entry only when the human explicitly asks.
   Leave unprompted capture to the session pass and its proposals. Let the
   human supply their capture commands.

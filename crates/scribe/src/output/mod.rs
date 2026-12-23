@@ -41,7 +41,8 @@ use session::ActiveColumn;
 pub(crate) use brief::BriefPayload;
 pub(crate) use catch_up::CatchUpPayload;
 pub(crate) use common::console::{
-    Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
+    Console, Sink, ask, finish, finish_parse_error, help_width, init_logging,
+    try_handle_completions,
 };
 pub(crate) use common::record::WarningPayload;
 pub(crate) use entry::EntryPayload;
@@ -149,6 +150,8 @@ pub(crate) enum Record {
     Status(Box<StatusPayload>),
     /// `status --check`.
     StatusCheck(Box<scribe_core::app::work::Check>),
+    /// `summaries on` or `summaries off`.
+    Summaries(Box<scribe_core::app::work::Switched>),
 }
 
 /// What a command produced, before rendering.
@@ -415,6 +418,7 @@ fn show<O: Write, E: Write>(
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
         Record::Status(status) => status::show(sink, now, status),
         Record::StatusCheck(check) => status::show_check(sink, now, check),
+        Record::Summaries(switched) => status::show_summaries(sink, now, switched),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }

@@ -721,7 +721,9 @@ Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 (phase 4) `store_database`,
 `store_symlink`, `store_foreign_owner`, `store_permissions`, `no_data_dir`,
 `output_error`, `usage_error`, `hook_payload_invalid`,
-`segment_not_found`, `sealed_segment_changed`, `confirm_required`,
+`segment_not_found`, `sealed_segment_changed`, `summaries_changed` (a pass
+answer that came back after its provider's summary switch was set; nothing
+is written), `confirm_required`,
 `transcript_missing`, `session_busy` (exit 1), (S11) `id_ambiguous` (exit 2;
 the message lists up to ten candidates, sorted, and how many more; for a `message show` ID that several sessions hold, one runnable command per session, each on its own line), `user_only`, `reserved_author`, `tag_not_found`, `tag_conflict`, `tag_configured`,
 `proposal_not_found`, `proposal_settled`, `entry_not_active`,

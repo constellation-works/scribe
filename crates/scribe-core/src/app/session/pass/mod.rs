@@ -16,6 +16,7 @@ use crate::app::proposal::{
     checked_outcome, has_context_and_subject, open_under, pass_entry, written_from,
 };
 use crate::app::tag::ConfigReads;
+use crate::session::{Summaries, SummarySwitch};
 use crate::{
     Author, EntryId, Error, MemoryWritten, Proposal, ProposalId, ProposalKind, ProposalState,
     Redactor, Result, SessionId, SessionLink, SessionRecord, Store, Tx,
@@ -146,7 +147,7 @@ impl PassVerbs for Store {
             PassWrite::Settle(ran_final),
             expected,
             redactor,
-            None,
+            Held::default(),
         )
     }
 
@@ -165,7 +166,7 @@ impl PassVerbs for Store {
             PassWrite::Checkpoint,
             expected,
             redactor,
-            None,
+            Held::default(),
         )
     }
 
@@ -184,7 +185,7 @@ impl PassVerbs for Store {
             PassWrite::CatalogLive,
             expected,
             redactor,
-            None,
+            Held::default(),
         )
     }
 
@@ -202,7 +203,7 @@ impl PassVerbs for Store {
             PassWrite::CatalogFinal,
             expected,
             redactor,
-            None,
+            Held::default(),
         )
     }
 
@@ -214,7 +215,15 @@ impl PassVerbs for Store {
         window: PassWindow<'_>,
         redactor: &Redactor,
     ) -> Result<PassWritten> {
-        write_window(self, record, expected, kind, window, redactor, None)
+        write_window(
+            self,
+            record,
+            expected,
+            kind,
+            window,
+            redactor,
+            Held::default(),
+        )
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -243,7 +252,39 @@ pub struct PassWindow<'a> {
 struct PassParts<'a> {
     /// A window write also opens candidates and closes retired-tag ones.
     window: Option<PassWindow<'a>>,
-    expected_switch: Option<&'a crate::SessionControl>,
+    held: Held<'a>,
+}
+
+/// What a pass write requires to stand as it did at prepare, checked under
+/// the store lock.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Held<'a> {
+    /// The session's switch.
+    pub(crate) switch: Option<&'a crate::SessionControl>,
+    /// The provider's summary switch.
+    pub(crate) summaries: Option<SummaryGate>,
+}
+
+/// Whose turn a window was prepared in, as its write requires the
+/// provider's summary switch to stand (docs/design/worker/2_design.md §9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SummaryGate {
+    /// The provider of the chat.
+    pub(crate) provider: crate::Provider,
+    /// The switch's counter when Scribe's own worker prepared the window.
+    /// `None` for Orbit's plugin, whose turn lasts while the switch was
+    /// never set.
+    pub(crate) changes: Option<u32>,
+}
+
+impl SummaryGate {
+    /// Whether `switch` still gives this turn.
+    pub(crate) fn admits(self, switch: SummarySwitch) -> bool {
+        match self.changes {
+            None => switch.position == Summaries::NeverSet,
+            Some(changes) => switch.position == Summaries::On && switch.changes == changes,
+        }
+    }
 }
 
 /// How `PassVerbs::write_pass_window` (scribe-core) leaves the switch.
@@ -283,7 +324,7 @@ fn write_window(
     kind: PassWrite,
     window: PassWindow<'_>,
     redactor: &Redactor,
-    expected_switch: Option<&crate::SessionControl>,
+    held: Held<'_>,
 ) -> Result<PassWritten> {
     let session = record.id.clone();
     write_pass_candidates(
@@ -294,7 +335,7 @@ fn write_window(
         expected,
         PassParts {
             window: Some(window),
-            expected_switch,
+            held,
         },
         redactor,
     )
@@ -307,7 +348,7 @@ fn write_pass(
     kind: PassWrite,
     expected: Option<time::OffsetDateTime>,
     redactor: &Redactor,
-    expected_switch: Option<&crate::SessionControl>,
+    held: Held<'_>,
 ) -> Result<Option<SessionRecord>> {
     Ok(write_pass_candidates(
         store,
@@ -315,10 +356,7 @@ fn write_pass(
         record,
         kind,
         expected,
-        PassParts {
-            window: None,
-            expected_switch,
-        },
+        PassParts { window: None, held },
         redactor,
     )?
     .record)
@@ -334,6 +372,15 @@ fn write_pass_candidates(
     redactor: &Redactor,
 ) -> Result<PassWritten> {
     store.write(|tx| {
+        // The turn first: a window prepared before the provider's summary
+        // switch changed writes nothing, whatever else still matches.
+        if let Some(gate) = parts.held.summaries
+            && !gate.admits(tx.sessions().summaries_now(gate.provider)?)
+        {
+            return Err(Error::SummariesChanged {
+                provider: gate.provider,
+            });
+        }
         // Compare the revision the pass loaded with the stored one before
         // any write, so a rebuild that finished while the model ran is
         // never overwritten by this stale pass. A link keeps `updated`, so
@@ -342,7 +389,8 @@ fn write_pass_candidates(
         let current = loaded.take(session).transpose()?;
         if current.as_ref().map(|record| record.updated) != expected
             || parts
-                .expected_switch
+                .held
+                .switch
                 .is_some_and(|switch| loaded.control.get(session) != Some(switch))
         {
             return Err(Error::RecordChanged {

@@ -181,6 +181,20 @@ pub(crate) fn show_check<O: Write, E: Write>(
     })
 }
 
+/// Render where a provider's summary switch stands.
+pub(crate) fn show_summaries<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    switched: &scribe_core::app::work::Switched,
+) -> Result {
+    emit_detail(sink, now, switched, |out, mode| {
+        if mode != Mode::Json {
+            writeln!(out, "{}\t{}", switched.provider, switched.summaries)?;
+        }
+        Ok(())
+    })
+}
+
 /// One part of `--check`: `ok`, or its code, what was found and the fix.
 fn write_part(out: &mut impl std::fmt::Write, name: &str, part: &Part) -> std::fmt::Result {
     match (part.code, &part.detail) {

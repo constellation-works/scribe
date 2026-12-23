@@ -11,6 +11,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use crate::Provider;
 use crate::entry::EntryId;
 use crate::session::{LinkError, SessionId};
 
@@ -87,6 +88,14 @@ pub enum Error {
     RecordChanged {
         /// Session whose record changed.
         id: SessionId,
+    },
+    /// The provider's summary switch is not where this window was prepared.
+    #[error(
+        "summaries for {provider} were switched since this window was prepared; nothing was written"
+    )]
+    SummariesChanged {
+        /// The provider whose switch changed.
+        provider: Provider,
     },
     /// A due live session must finish its pass before rebuilding.
     #[error(
@@ -303,6 +312,7 @@ impl Error {
             Self::SessionNotFound { .. } => "session_not_found",
             Self::SealedSegmentChanged { .. } => "sealed_segment_changed",
             Self::RecordChanged { .. } => "record_changed",
+            Self::SummariesChanged { .. } => "summaries_changed",
             Self::MessageIdentity => "message_identity",
             Self::MessageCursor => "message_cursor",
             Self::MessageIndexUnavailable => "message_index_unavailable",

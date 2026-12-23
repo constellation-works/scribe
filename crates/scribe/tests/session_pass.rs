@@ -391,6 +391,8 @@ include!("session_pass/typed_messages.rs");
 
 include!("session_pass/switch_and_pass.rs");
 
+include!("session_pass/summaries_switch.rs");
+
 include!("session_pass/links_and_rebuild.rs");
 
 include!("session_pass/candidate_lifecycle.rs");

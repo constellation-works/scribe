@@ -16,10 +16,11 @@ use super::{
     PortError, Redactor, SessionControl, SessionId, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
-use crate::app::session::pass::PassWrite;
+use crate::app::session::pass::{PassWrite, SummaryGate};
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
+use crate::session::Summaries;
 use selection::ProbeMode;
 
 pub use crew::{CrewDraw, CrewPool};
@@ -56,6 +57,13 @@ pub struct SessionPassInput {
     /// entries and candidates. Never read from the job's input.
     #[serde(skip)]
     pub bound_providers: Option<Vec<Provider>>,
+    /// Set by Scribe's own worker: the provider whose chats this run
+    /// summarises, while that provider's summary switch is on. A run without
+    /// it is Orbit's plugin's, which summarises a provider only while its
+    /// switch was never set (docs/design/worker/2_design.md §9). Never read
+    /// from a job's input.
+    #[serde(skip)]
+    pub worker: Option<Provider>,
 }
 
 /// What the `scribe-session-catalog` job passes to each prepare, from its
@@ -238,6 +246,11 @@ pub struct Basis {
     /// window's exclusions from that provider's records only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     provider_bound: bool,
+    /// Prepared for Scribe's own worker: the counter of the provider's
+    /// summary switch then. A basis without it is the plugin's. Apply
+    /// refuses either once the switch no longer gives that turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    summaries: Option<u32>,
     #[serde(default)]
     cursor_seal: String,
     #[serde(default)]
@@ -268,6 +281,25 @@ impl Basis {
     #[must_use]
     pub fn session(&self) -> &SessionId {
         &self.session_id
+    }
+
+    /// Whose turn this window was prepared in, as its writes require the
+    /// provider's summary switch to stand.
+    fn gate(&self) -> SummaryGate {
+        SummaryGate {
+            provider: self.switch.provider,
+            changes: self.summaries,
+        }
+    }
+
+    /// What must still stand for a failure of this window to be recorded.
+    fn current(&self) -> Current<'_> {
+        Current {
+            switch: &self.switch,
+            updated: self.expected_updated,
+            check_record: true,
+            summaries: Some(self.gate()),
+        }
     }
 
     fn failure_due(&self) -> FailureDue {
@@ -315,6 +347,10 @@ impl Basis {
         // Sealed only when set, so an unbound basis keeps its seal.
         if self.provider_bound {
             fields.push(json!("provider_bound"));
+        }
+        // Sealed only when set, so the plugin's basis keeps its seal.
+        if let Some(changes) = self.summaries {
+            fields.push(json!(["summaries", changes]));
         }
         fields.push(json!(self.cursor_seal));
         Value::Array(fields)
@@ -717,6 +753,15 @@ enum Preparation {
     Window(Box<(Basis, Value)>),
 }
 
+/// What must stand as it did at prepare for a failure to be recorded.
+struct Current<'a> {
+    switch: &'a SessionControl,
+    updated: Option<OffsetDateTime>,
+    /// Whether `updated` is compared; not when the record cannot be read.
+    check_record: bool,
+    summaries: Option<SummaryGate>,
+}
+
 /// The answers one apply checks, routed: the first model's answer, else
 /// the alternate model's, never both.
 struct Routed {
@@ -818,6 +863,11 @@ pub(crate) fn fail<E: PortError>(
         return Ok(report);
     };
     let basis = basis.checked()?;
+    // A failure whose turn has passed is not recorded.
+    let gate = basis.gate();
+    if !gate.admits(ctx.store.read().sessions().summaries(gate.provider)?) {
+        return Ok(report);
+    }
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx
         .redaction
@@ -862,9 +912,7 @@ pub(crate) fn fail<E: PortError>(
     let Some(retry_after) = record_failure(
         ctx,
         &basis.session_id,
-        &basis.switch,
-        basis.expected_updated,
-        true,
+        &basis.current(),
         basis.failure_due(),
         code,
     )?
@@ -989,11 +1037,22 @@ fn select<E: PortError>(
         ..Cursor::default()
     };
     if named.is_empty() && input.catalog.is_none() {
+        // A provider whose chats are not this caller's to summarise is left
+        // out whole: neither selected nor counted as waiting.
+        let mut ours = Vec::new();
+        for provider in Provider::ALL {
+            if turn(ctx, input.worker, provider)?.is_some() {
+                ours.push(provider);
+            }
+        }
         selection::automatic(
             ctx,
             max,
             probes,
-            input.bound_providers.as_deref(),
+            selection::Providers {
+                ours: &ours,
+                bound: input.bound_providers.as_deref(),
+            },
             &mut cursor,
         )?;
     } else {
@@ -1006,6 +1065,26 @@ fn select<E: PortError>(
         cursor.sessions = chosen.into_iter().take(max).map(|(id, _)| id).collect();
     }
     Ok(cursor)
+}
+
+/// Whose turn `provider`'s chats are for this caller, as the write gate of a
+/// window prepared now; `None` when they are not this caller's to summarise.
+/// Orbit's plugin has the turn while the switch was never set, and Scribe's
+/// own worker while it is on for the worker's provider
+/// (docs/design/worker/2_design.md §9).
+fn turn<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    worker: Option<Provider>,
+    provider: Provider,
+) -> crate::Result<Option<SummaryGate>> {
+    let switch = ctx.store.read().sessions().summaries(provider)?;
+    let changes = match (worker, switch.position) {
+        (None, Summaries::NeverSet) => None,
+        (Some(own), Summaries::On) if own == provider => Some(switch.changes),
+        (None, Summaries::On | Summaries::Off)
+        | (Some(_), Summaries::NeverSet | Summaries::On | Summaries::Off) => return Ok(None),
+    };
+    Ok(Some(SummaryGate { provider, changes }))
 }
 
 pub(crate) fn prepare<E: PortError>(
@@ -1179,6 +1258,18 @@ fn prepare_one<E: PortError>(
         result.cursor.advance();
         return Ok(result);
     };
+    // A pass by hand calls no model and is nobody's turn to refuse. Any
+    // other prepare leaves a chat alone whose provider is not its caller's
+    // to summarise: it settles nothing for it and prepares no window.
+    let gate = if cli_provider.is_some() {
+        None
+    } else {
+        let Some(gate) = turn(ctx, selection.worker, switch.provider)? else {
+            result.cursor.advance();
+            return Ok(result);
+        };
+        Some(gate)
+    };
     let previous = found.records.iter().find(|record| record.id == id);
     let catch_up = automatic && !switch.due;
     if (automatic && switch.retry_after.is_some_and(|at| ctx.clock.now() < at))
@@ -1217,6 +1308,7 @@ fn prepare_one<E: PortError>(
         .as_ref()
         .and_then(|catalog| catalog.project.clone());
     job.provider_bound = selection.bound_providers.is_some();
+    job.summaries = gate;
     let data = match corrupt {
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
@@ -1291,6 +1383,7 @@ fn prepare_one<E: PortError>(
             catalog: selection.catalog.clone(),
             catch_up,
             provider_bound: selection.bound_providers.is_some(),
+            summaries: gate.and_then(|gate| gate.changes),
             cursor_seal: result.cursor.seal_of(),
             seal: String::new(),
         }
@@ -1314,6 +1407,9 @@ fn prepare_one<E: PortError>(
             result.settled.push(*payload);
             result.cursor.advance();
         }
+        // The switch changed while this prepare ran: the chat is no longer
+        // this caller's, and nothing is recorded for it.
+        Err(err) if err.code == "summaries_changed" => result.cursor.advance(),
         Err(err) => {
             // A store or transcript error backs the session off like any
             // failed pass, so the next run moves on to the sessions after it.
@@ -1323,9 +1419,12 @@ fn prepare_one<E: PortError>(
                 record_failure(
                     ctx,
                     &id,
-                    switch,
-                    previous.map(|record| record.updated),
-                    corrupt.is_none(),
+                    &Current {
+                        switch,
+                        updated: previous.map(|record| record.updated),
+                        check_record: corrupt.is_none(),
+                        summaries: gate,
+                    },
                     if catch_up {
                         FailureDue::ProbeAgain
                     } else {
@@ -1504,6 +1603,13 @@ fn apply_routed<E: PortError>(
             "the pass cursor does not name the prepared session",
         ));
     }
+    // An answer whose turn has passed is refused before anything is read
+    // for it: the provider's summary switch was set, or set again, since
+    // the window was prepared. The write below checks again under the lock.
+    let gate = basis.gate();
+    if !gate.admits(ctx.store.read().sessions().summaries(gate.provider)?) {
+        return Ok(turned(cursor));
+    }
     let answer = if previous_status == Some(ApplyStatus::RetryWindow) {
         retry_answer
     } else {
@@ -1536,6 +1642,7 @@ fn apply_routed<E: PortError>(
         .as_ref()
         .and_then(|catalog| catalog.project.clone());
     job.provider_bound = basis.provider_bound;
+    job.summaries = Some(gate);
 
     // The activity failed: its fallback recorded backoff (this records it
     // when nothing did), and the run moves on to the next session.
@@ -1543,9 +1650,7 @@ fn apply_routed<E: PortError>(
         let recorded = record_failure(
             ctx,
             id,
-            &basis.switch,
-            basis.expected_updated,
-            true,
+            &basis.current(),
             basis.failure_due(),
             "model_failed",
         )?;
@@ -1576,9 +1681,10 @@ fn apply_routed<E: PortError>(
                 record_failure(
                     ctx,
                     id,
-                    &basis.switch,
-                    previous.map(|record| record.updated),
-                    true,
+                    &Current {
+                        updated: previous.map(|record| record.updated),
+                        ..basis.current()
+                    },
                     basis.failure_due(),
                     "record_changed",
                 )?
@@ -1600,15 +1706,8 @@ fn apply_routed<E: PortError>(
                   job: &mut Job<'_, E>,
                   err: PassError|
      -> Result<ApplyOutput, PassRunError<E>> {
-        let Some(retry_after) = record_failure(
-            ctx,
-            id,
-            &basis.switch,
-            basis.expected_updated,
-            true,
-            basis.failure_due(),
-            err.code,
-        )?
+        let Some(retry_after) =
+            record_failure(ctx, id, &basis.current(), basis.failure_due(), err.code)?
         else {
             return stale(cursor, job);
         };
@@ -1721,6 +1820,7 @@ fn apply_routed<E: PortError>(
             let record = match job.commit(previous, &data, &window, distilled, checkpoint) {
                 Ok(record) => record,
                 Err(err) if err.code == "record_changed" => return stale(cursor, &mut job),
+                Err(err) if err.code == "summaries_changed" => return Ok(turned(cursor)),
                 Err(err) => return failed(cursor, &mut job, err),
             };
             let payload = job.payload("written", record.as_ref());
@@ -1735,9 +1835,7 @@ fn apply_routed<E: PortError>(
             let Some(retry_after) = record_failure(
                 ctx,
                 id,
-                &basis.switch,
-                basis.expected_updated,
-                true,
+                &basis.current(),
                 basis.failure_due(),
                 "session_answer_invalid",
             )?
@@ -1755,6 +1853,15 @@ fn apply_routed<E: PortError>(
     }
 }
 
+/// The reply to an answer whose turn has passed: nothing is written, not
+/// even a failure, and the run moves on.
+fn turned(mut cursor: Cursor) -> ApplyOutput {
+    cursor.advance();
+    let mut reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
+    reply.error_code = Some("summaries_changed");
+    reply
+}
+
 /// Back the session off and keep `code` as its last error, in one write.
 /// Returns when the next automatic attempt may start, or `None` when the
 /// basis is no longer current: a fallback retried after a commit or another
@@ -1762,24 +1869,28 @@ fn apply_routed<E: PortError>(
 fn record_failure<E: PortError>(
     ctx: &Ctx<'_, E>,
     id: &SessionId,
-    expected_switch: &SessionControl,
-    expected_updated: Option<OffsetDateTime>,
-    check_record: bool,
+    current: &Current<'_>,
     due: FailureDue,
     code: &str,
 ) -> crate::Result<Option<OffsetDateTime>> {
     ctx.store.write(|tx| {
+        // A window whose turn has passed records nothing, a failure included.
+        if let Some(gate) = current.summaries
+            && !gate.admits(tx.sessions().summaries_now(gate.provider)?)
+        {
+            return Ok(None);
+        }
         let mut loaded = tx.sessions().loaded()?;
-        if loaded.control.get(id) != Some(expected_switch)
-            || !expected_switch.on
+        if loaded.control.get(id) != Some(current.switch)
+            || !current.switch.on
             || loaded.forgotten.contains_key(id)
-            || (check_record
+            || (current.check_record
                 && loaded
                     .take(id)
                     .transpose()?
                     .as_ref()
                     .map(|record| record.updated)
-                    != expected_updated)
+                    != current.updated)
         {
             return Ok(None);
         }
@@ -1905,6 +2016,7 @@ fn new_job<'a, E>(
         catalog: None,
         catalog_project: None,
         provider_bound: false,
+        summaries: None,
         persisted_targets: Vec::new(),
         guard: tally.guard.clone(),
     }

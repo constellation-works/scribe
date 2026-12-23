@@ -27,6 +27,7 @@ Shared:
 
 Upkeep:
   status       Whether chats are still being summarised, and what to do if not
+  summaries    Turn Scribe's own summaries of recorded chats on or off
   mark         #scribe lines typed in a chat that have no entry yet
   export       Save a copy of every session as Markdown or JSONL
   store        Import archives left by versions that kept records in files

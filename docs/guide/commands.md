@@ -144,6 +144,13 @@ Add `--check` to try Scribe's own summary run once. It sends one invented senten
 scribe status --check
 ```
 
+Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well.
+
+```sh
+scribe summaries on
+scribe summaries off
+```
+
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 
 ```sh

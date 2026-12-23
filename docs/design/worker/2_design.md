@@ -281,6 +281,16 @@ The names follow the provider. Only a yes turns summaries on. A script passes
 not available yet, until step 5 of the plan. Saving typed messages sends
 nothing anywhere and needs no answer.
 
+**`scribe summaries on`** asks the same question outside `scribe init`. On a
+terminal it prints the notice and waits, and only `y` or `yes` turns summaries
+on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
+the flag by which a caller states that the user has read the notice and agreed.
+An agent passes it only when the user's own turn says to turn summaries on.
+Until the timer of step 4 exists, the notice says that chats are summarised
+when `scribe work` is run, and it leaves out the weekly profile, which that
+build does not send. `scribe summaries off` asks nothing. Both take
+`--provider`; `on` refuses a provider that has no run of Scribe's own yet.
+
 A chat goes only to the provider that wrote it. When a linked chat came from
 another provider, its title and summary are left out of the request.
 
@@ -385,6 +395,11 @@ When the switch changes:
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
 
+A late answer is refused with the code `summaries_changed`. Nothing is stored
+for it, not even a failure, so a chat does not back off because its provider
+was switched. The check is made twice: when `apply` starts, and again inside
+its write, under the store lock.
+
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
 Enter there must not change what works. It names `scribe summaries on` instead.
 
@@ -441,5 +456,6 @@ when it goes.
 - [ORB-28142] and [ORB-28144] moved the runs to Orbit, which this reverses.
 - [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
 - [ORB-40709] builds the confined call of sections 3 to 5 and `scribe status --check`, and counts its starts and real calls.
+- [ORB-40711] builds `scribe work`, the switch of section 9, and `scribe summaries on` and `off` with the `--yes` flag of section 6.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
