@@ -260,3 +260,123 @@ fn the_plugins_profile_job_gets_nothing_once_a_switch_is_set() {
     assert_eq!(stored["status"], "written", "{stored}");
     assert!(memory_text(&twin).contains("a memory store"));
 }
+
+/// Every row of every table but the summary family's, as text, by table.
+fn rows_outside_the_summary_family(
+    setup: &Setup,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let conn = rusqlite::Connection::open_with_flags(
+        setup.fx.root().join("scribe.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let tables: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' \
+             AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'summary_%'",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut all = std::collections::BTreeMap::new();
+    for table in tables {
+        let mut statement = conn.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+        let columns = statement.column_count();
+        let mut rows: Vec<String> = statement
+            .query_map([], |row| {
+                Ok((0..columns)
+                    .map(|at| format!("{:?}", row.get_unwrap::<_, rusqlite::types::Value>(at)))
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.sort();
+        all.insert(table, rows);
+    }
+    all
+}
+
+/// The store's schema version and the summary family's tables.
+fn version_and_summary_tables(setup: &Setup) -> (i64, Vec<String>) {
+    let conn = rusqlite::Connection::open_with_flags(
+        setup.fx.root().join("scribe.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let version = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let tables = conn
+        .prepare("SELECT name FROM sqlite_master WHERE name LIKE 'summary_%' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    (version, tables)
+}
+
+/// A store written before the switch existed, version 33, with a recorded
+/// chat and its summary in it. It reads as never set and no read upgrades
+/// it. The first change of the switch upgrades it to 34, adds the two
+/// tables and changes no row that was there.
+#[test]
+fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let config = pass::claude_config(&setup.fx);
+    let passed = pass::run(
+        |step, input| pass::plugin_step(&setup.fx, &[], step, input, &config),
+        json!({}),
+        |_, _| Ok(work_answer()),
+    )
+    .unwrap();
+    assert_eq!(passed["passes"][0]["result"], "written", "{passed}");
+    support::sql(
+        &setup.fx.root(),
+        "DROP TABLE summary_switches; DROP TABLE summary_calls; PRAGMA user_version = 33;",
+    );
+    let before = rows_outside_the_summary_family(&setup);
+    assert!(
+        ["sessions", "messages", "segments"]
+            .iter()
+            .all(|table| before.get(*table).is_some_and(|rows| !rows.is_empty())),
+        "{:?}",
+        before.keys().collect::<Vec<_>>()
+    );
+
+    // Reads: never set, and the store stays as it was.
+    let worker = switched(&setup, &["work", "--json"]);
+    let report: Value = serde_json::from_slice(&worker.stdout).unwrap();
+    assert_eq!(report["status"], "never_set", "{report}");
+    let asked = switched(&setup, &["summaries", "on"]);
+    assert_eq!(asked.status.code(), Some(2), "{}", text(&asked.stderr));
+    let prepared = plugin_pass(&setup, "prepare", json!({}));
+    assert_eq!(prepared["done"], true, "{prepared}");
+    assert_eq!(version_and_summary_tables(&setup), (33, Vec::new()));
+
+    set_summaries(&setup, &["off"]);
+
+    assert_eq!(
+        version_and_summary_tables(&setup),
+        (
+            34,
+            vec![
+                String::from("summary_calls"),
+                String::from("summary_switches")
+            ]
+        )
+    );
+    assert_eq!(rows_outside_the_summary_family(&setup), before);
+    let shown = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(
+        shown,
+        json!({"provider": "claude-code", "summaries": "on", "changed": true})
+    );
+    assert_eq!(said(&setup)["title"], "Defining crew levels");
+}
