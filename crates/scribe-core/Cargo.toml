@@ -30,6 +30,9 @@ cw-fs = { workspace = true }
 # `scribe update`'s children (curl, npm, the new binary's init), each in its
 # own process group with a deadline, a sweep and capped output (STD-03 R11-R15).
 cw-supervise = { workspace = true }
+# Scribe's own provider runs, confined: Seatbelt on macOS, Bubblewrap on Linux
+# (docs/design/worker/2_design.md §4).
+cw-sandbox = { workspace = true }
 scribe-store = { workspace = true }
 scribe-tools = { workspace = true }
 rsa = { workspace = true }

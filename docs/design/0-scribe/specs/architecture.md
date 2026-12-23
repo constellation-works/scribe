@@ -236,7 +236,7 @@ config/voice.rs      the prompt half of voice
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < work < store
   ```
 - There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about

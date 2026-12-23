@@ -140,6 +140,14 @@ pub const RELEASE_PUBLIC_KEY_FILE_ACK: EnvVar = EnvVar::app(
     "Set to `1` to acknowledge trusting the key named by `SCRIBE_RELEASE_PUBLIC_KEY_FILE`.",
 );
 
+/// `SCRIBE_WORKER_RUN`: set by Scribe on the provider it starts for its own
+/// runs. Every `scribe hook` exits at once when it is set, so Scribe never
+/// records its own runs (docs/design/worker/2_design.md §5).
+pub const WORKER_RUN: EnvVar = EnvVar::app(
+    "WORKER_RUN",
+    "Set by Scribe on the provider it starts for its own summaries. Every `scribe hook` exits at once when it is set, so Scribe's own runs are never recorded.",
+);
+
 /// Every variable scribe reads, in the order the usage table lists them. The
 /// kit's declarations supply the rows for the root, color, width and home
 /// variables.
@@ -166,6 +174,7 @@ pub const ENV_VARS: &[EnvVar] = &[
     COMPUTERNAME,
     RELEASE_PUBLIC_KEY_FILE,
     RELEASE_PUBLIC_KEY_FILE_ACK,
+    WORKER_RUN,
 ];
 
 /// The host label used when the host name cannot be read or is not a label.
@@ -536,6 +545,21 @@ impl Context {
         find_on_path(program)
     }
 
+    /// The provider program named `program` on `PATH`, with every link
+    /// resolved: a launcher such as `~/.local/bin/claude` points at a file
+    /// that moves with each update, and a confinement names the file itself.
+    #[must_use]
+    pub(crate) fn provider_program(&self, program: &str) -> Option<PathBuf> {
+        find_on_path(program).and_then(|found| physical_path(&found))
+    }
+
+    /// Whether this process runs inside one of Scribe's own provider runs
+    /// ([`WORKER_RUN`]), where every hook exits at once.
+    #[must_use]
+    pub fn worker_run(&self) -> bool {
+        read(&WORKER_RUN).is_some_and(|value| !value.is_empty())
+    }
+
     /// The working directory, when it can be read: the project `update`
     /// converges when no `--target` is given.
     #[must_use]
@@ -820,6 +844,15 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
                 }
             })
         })
+}
+
+/// `path` with every link resolved, when it exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "composition resolves the provider's launcher to the program it names"
+)]
+fn physical_path(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok()
 }
 
 /// Metadata for `path`, for checking that an executable is on `PATH`.

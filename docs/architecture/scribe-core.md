@@ -90,12 +90,12 @@ Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch
 Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` exports. Import store and tools items directly or through crate-root shapes. There is no `common`, `shared`, or `util` app, preventing hidden cycles.
 
 ```text
-tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
+tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < work < store
 ```
 
 | App | Lower apps it calls |
 |---|---|
-| `tag`, `mark`, `init`, `update`, `store` | None |
+| `tag`, `mark`, `init`, `update`, `work`, `store` | None |
 | `memory`, `entry` | `tag` |
 | `proposal` | `entry`, `tag` |
 | `session` | `entry`, `memory`, `proposal`, `tag` |
@@ -122,7 +122,8 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Area | Location | Behavior |
 |---|---|---|
 | Scaffold and updater locks | `app/init/install.rs`, `app/update/flow.rs` | Use `cw-fs` for project scaffold writes, init locking, and the updater installation lock. |
-| Supervised child runs | `app/update/child.rs` | Sole child-process spawner (`curl`, `npm`, new-binary `init`), running each through `cw-supervise`. |
+| Supervised child runs | `app/update/child.rs` | Spawns `curl`, `npm` and the new binary's `init`, each through `cw-supervise`. |
+| Confined provider runs | `app/work/call.rs`, `app/work/confine/` | Spawns the provider for Scribe's own runs: confined by `cw-sandbox` (Seatbelt on macOS, Bubblewrap on Linux), supervised by `cw-supervise`, with Scribe's own sign-in as one variable. No run starts where the sandbox cannot be applied. |
 | Orbit activities | `session`, `memory`, `scribe-tools` | Session pass, catalog, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close is a CLI command; its optional `--if-evidence` flag checks the evidence digest only when supplied. |
 
 ## Dependencies
@@ -135,7 +136,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Guard | Rule | Why |
 |---|---|---|
 | Composition isolation | `composition.rs` imports no app. | Keeps host wiring below all subject apps so apps can depend on `Context`. |
-| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
+| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs` and `app/work/call.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
 | Sockets and subprocesses | `clippy.toml` bans `std::net` sockets and the `std::process::Command` run methods (`spawn`, `status`, `output`); `scripts/tests/check-gate.sh` proves boundary leaks fail. | Prevents unapproved network calls or unsupervised subprocesses. |
 | No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps library diagnostics on `tracing` and output in `scribe`. |
 

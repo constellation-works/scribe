@@ -168,7 +168,7 @@ TOOLS=crates/scribe-tools/src
 # exports (`crate::app::entry::Item`), never a flow file
 # (`crate::app::entry::flow::…`). A new app fails until it is given a place.
 APP_ORDER='tag mark memory entry proposal session transcript group search message context
-  brief hook init update store'
+  brief hook init update work store'
 for shared in common shared util; do
   [[ -e "$CORE/app/$shared" ]] &&
     err "app/$shared: code two apps need goes to the lower one, to runtime or to the tools"
