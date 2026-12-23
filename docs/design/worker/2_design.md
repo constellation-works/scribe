@@ -195,6 +195,11 @@ can read the provider's program and system libraries, and use one private empty
 working folder and the network. The rest of the home folder, Scribe's store and
 the transcripts are hidden. The environment is empty except for a short list.
 The network is all or nothing: the sandbox cannot allow only the provider.
+On macOS "the network" is outbound connections to an address. A run binds and
+accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
+or Docker's in the home folder, except the system resolver's
+(`/private/var/run/mDNSResponder`), through which a name is looked up. On Linux
+a socket file outside the run's folder is not in its view at all.
 
 The confinement starts from nothing and adds an allow-list; it has no deny
 rule to get wrong. On macOS that is a deny-by-default Seatbelt profile; on

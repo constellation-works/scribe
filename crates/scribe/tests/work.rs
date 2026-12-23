@@ -227,6 +227,56 @@ fn a_run_reaches_only_its_own_empty_folder() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// A run has the network, and nothing else a socket can reach: it connects
+/// to an address, and cannot connect to a Unix socket outside its folder,
+/// such as an agent's in the home folder. The same program connects to
+/// both when nothing confines it.
+#[test]
+fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let socket = setup.fx.home().join("agent.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let address = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = address.local_addr().unwrap().port();
+    // Whoever connects is let in and hung up on.
+    std::thread::spawn(move || listener.incoming().for_each(drop));
+    std::thread::spawn(move || address.incoming().for_each(drop));
+    // On macOS a name is looked up through the resolver's socket, the one
+    // Unix socket a run may reach.
+    let resolver = if cfg!(target_os = "macos") {
+        "if ! nc -w 2 -U /private/var/run/mDNSResponder </dev/null >/dev/null 2>&1; then\n\
+         echo 'NO-NETWORK resolver' >&2; found=1; fi\n"
+    } else {
+        ""
+    };
+    let script = format!(
+        "#!/bin/sh\nfound=0\n\
+         if nc -w 2 -U '{}' </dev/null >/dev/null 2>&1; then\n\
+         echo 'CONNECTED socket' >&2; found=1; fi\n\
+         if ! nc -w 2 127.0.0.1 {port} </dev/null >/dev/null 2>&1; then\n\
+         echo 'NO-NETWORK address' >&2; found=1; fi\n\
+         {resolver}[ \"$found\" = 0 ] || exit 9\necho ready\n",
+        socket.display()
+    );
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    assert!(said.contains("CONNECTED socket"), "{said}");
+    assert!(!said.contains("NO-NETWORK"), "{said}");
+}
+
 /// What the provider was started with: its arguments, its request and the
 /// names and values of its variables, told through a failing exit.
 #[test]

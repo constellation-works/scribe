@@ -26,6 +26,10 @@ const DEVICES: &[&str] = &["/dev/null", "/dev/urandom", "/dev/random"];
 /// The one device a program writes.
 const SINK: &str = "/dev/null";
 
+/// The socket of the system's name resolver: the one Unix socket a run may
+/// connect to, since a name is looked up through it.
+const RESOLVER: &str = "/private/var/run/mDNSResponder";
+
 pub(super) fn probe() -> Result<(), Unavailable> {
     let found = probe_once();
     if found.available() {
@@ -71,8 +75,13 @@ pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavail
     profile.raw(&format!("(allow file-read* file-write* {work})\n"));
     let sink = literal(Path::new(SINK)).map_err(refuse)?;
     profile.raw(&format!("(allow file-write-data {sink})\n"));
-    // All or nothing: Seatbelt cannot allow one host.
-    profile.raw("(allow network*)\n");
+    // Outbound to an address, any address: Seatbelt cannot allow one host.
+    // Nothing else of the network: a run binds and accepts nothing, and
+    // reaches no Unix socket by its path, such as an agent's in the home
+    // folder, but the resolver's.
+    profile.raw("(allow network-outbound (remote ip \"*:*\"))\n");
+    let resolver = literal(Path::new(RESOLVER)).map_err(refuse)?;
+    profile.raw(&format!("(allow network-outbound {resolver})\n"));
     profile.confine(cell.program, args).map_err(refuse)
 }
 
