@@ -65,6 +65,9 @@ refuse or skip a clashing name, which is Orbit's to fix; scribe renames no
 routine, because an installed routine's name is the key of its schedule, its
 enablement and its breaker state.
 
+Upgrade this plugin and Scribe together: an older plugin can refuse a newer
+Scribe's answers, which stops every summary. `scribe status` shows it.
+
 An install after a plugin change runs:
 
 ```sh

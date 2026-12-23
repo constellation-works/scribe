@@ -472,6 +472,38 @@ fn refresh_keeps_recovery_audit_when_a_model_is_needed() {
     );
 }
 
+/// Stored times drop trailing zeros, so their text has no fixed length.
+#[test]
+fn turns_within_one_second_are_read_in_time_order() {
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    let turns = [
+        ("2026-09-01T10:00:00Z", "quartz one"),
+        ("2026-09-01T10:00:00.5Z", "quartz two"),
+        ("2026-09-01T10:00:00.51Z", "quartz six"),
+    ];
+    let lines = turns.map(|(at, words)| {
+        let mut turn = line("user", &format!("u-{words}"), words);
+        turn["timestamp"] = json!(at);
+        turn
+    });
+    setup.append(ON, &lines);
+    pass_on(&setup);
+
+    let found = setup.run(&["search", "quartz", "--kind", "message", "--json"], b"");
+    let found: Value = serde_json::from_slice(&found.stdout).unwrap();
+    let hits = found["hits"].as_array().unwrap();
+    let order: Vec<_> = hits.iter().map(|hit| &hit["snippet"]).collect();
+    assert_eq!(order, turns.map(|(_, words)| words), "{found}");
+
+    let prepared = memory_json(&setup, &["prepare"]);
+    let sessions = prepared["inputs"]["sessions"].to_string();
+    assert!(
+        sessions.contains(r"quartz one\n\nquartz two\n\nquartz six"),
+        "{sessions}"
+    );
+}
+
 #[test]
 fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     let setup = memory_setup();
@@ -1212,6 +1244,14 @@ fn a_prepared_refresh_with_a_settled_item_satisfies_both_shipped_output_schemas(
     };
     for schema in &schemas {
         assert_eq!(schema::violations(schema, &emitted), Vec::<String>::new());
+        // The shipped schema accepts a later Scribe's field at the top level.
+        // This Scribe must still declare every field it writes there.
+        let mut undeclared = emitted.clone();
+        undeclared["extra"] = json!(1);
+        assert_eq!(
+            schema::violations(schema, &undeclared),
+            ["$: unexpected property `extra`"]
+        );
         for outcome in [json!("happened"), json!("cancelled"), Value::Null] {
             let payload = with_passed(&|item| item["outcome"] = outcome.clone());
             assert_eq!(

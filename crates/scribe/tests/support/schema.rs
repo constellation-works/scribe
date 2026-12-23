@@ -93,6 +93,18 @@ fn object_rule(
 ) {
     match keyword {
         "properties" => {
+            // A schema open to later fields still declares every field this
+            // Scribe writes.
+            if !keywords.contains_key("additionalProperties") {
+                object_rule(
+                    "additionalProperties",
+                    &Value::Bool(false),
+                    keywords,
+                    object,
+                    path,
+                    found,
+                );
+            }
             for (name, schema) in rule.as_object().expect("properties is an object") {
                 if let Some(member) = object.get(name) {
                     check(schema, member, &format!("{path}.{name}"), found);

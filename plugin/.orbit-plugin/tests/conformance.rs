@@ -483,6 +483,31 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
     assert!(empty.get("properties").is_none());
 }
 
+/// A closed output schema makes Orbit refuse every answer of a newer Scribe
+/// that adds a field, which stopped every summary on 2026-12-20.
+#[test]
+fn every_output_schema_accepts_a_later_top_level_field() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest = manifest();
+    let tools = manifest["spec"]["tools"]
+        .as_sequence()
+        .expect("spec.tools is a list");
+    for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+        for tool in tools {
+            let reference = tool["output_schema"]["$ref"]
+                .as_str()
+                .expect("every tool declares an output schema");
+            let text = std::fs::read_to_string(root.join(package).join(reference)).unwrap();
+            let schema: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert!(schema["properties"].is_object(), "{package}/{reference}");
+            assert!(
+                schema.get("additionalProperties").is_none(),
+                "{package}/{reference} refuses a later field"
+            );
+        }
+    }
+}
+
 #[test]
 fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
     let base = manifest();

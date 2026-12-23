@@ -269,9 +269,9 @@ REPOSITORY_ORDER='sealed catalog id init_target tombstone stamp document message
 TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory
-  proposal search message context session tag transcript plugin'
+  proposal search message context session status tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
-  context session store tag transcript brief plugin'
+  context session status store tag transcript brief plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
   STORE_ORDER="$STORE_ORDER" \

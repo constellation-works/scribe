@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-21
+updated_date: 2026-12-22
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -5604,6 +5604,7 @@ it as an unknown key, so a config that sets it there fails to load. Existing
 
 **Recorded:** 2026-11-24 · [ORB-28142] · **Daniel's direction** (from [ORB-27911]; designed in [2_design.md §19](./2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved))
 **Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml`, `plugin/.orbit-plugin/activities/session_distill.yaml`, `plugin/.orbit-plugin/activities/session_pass_fail.yaml`, `crates/scribe/src/command/plugin.rs`
+**Superseded by:** [Scribe runs its own agent work, confined with cw-sandbox](../worker/4_decisions.md#scribe-runs-its-own-agent-work-confined-with-cw-sandbox), for each provider once Scribe's own worker ships for it; until then this stands
 **Supersedes in part:** [Session passes run from an Orbit routine, not a detached hook child](#session-passes-run-from-an-orbit-routine-not-a-detached-hook-child), [A failed pass stays due, and Daniel runs the pass by hand](#a-failed-pass-stays-due-and-daniel-runs-the-pass-by-hand) and [The routine tools start no unit after a deadline and audit inside the call](#the-routine-tools-start-no-unit-after-a-deadline-and-audit-inside-the-call): their rules stand, but the `scribe.session-pass` tool they describe is gone.
 
 ### Context
@@ -6503,6 +6504,34 @@ Publish one package per platform holding the binary. An install would need only
 the registry, but each release would publish five immutable packages whose
 binaries have to be proved equal to the release assets.
 
+## A released plugin accepts fields it does not know
+
+**Recorded:** 2026-12-22 · [ORB-40380]
+
+### Context
+
+Scribe 0.8.0 added a field to a pass step's output. The installed 0.7.2 plugin
+declared that output closed (`additionalProperties: false`), so Orbit refused
+every step, Scribe recorded no failure and summaries stopped for a day and a
+half.
+
+### Decision
+
+The top level of each plugin output schema stops refusing undeclared fields.
+The schemas are part of the plugin's recorded contract, so the change goes in
+with the next release's version bump. Scribe's tests still refuse a field no
+schema declares. `scribe status` and the brief report any other mismatch by the
+absence of a success.
+
+### Alternatives
+
+- **Compare versions at each step.** Rejected: released plugins send none.
+
+### Consequences
+
+- Cost: plugins up to 0.8.1 still refuse an added field, so Scribe and its
+  plugin are upgraded together.
+
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.
@@ -6576,6 +6605,7 @@ plugin owns lifecycle hooks (ORB-29934).
 
 **Recorded:** 2026-11-28 · ORB-28144 · Daniel's direction on [ORB-27911] and approval on [ORB-28109]
 **Code anchors:** `crates/scribe-core/src/config.rs`, `plugin/.orbit-plugin/plugin.yaml`, `clippy.toml`
+**Superseded by:** [Scribe runs its own agent work, confined with cw-sandbox](../worker/4_decisions.md#scribe-runs-its-own-agent-work-confined-with-cw-sandbox), for each provider once Scribe's own worker ships for it; until then this stands
 
 ### Context
 

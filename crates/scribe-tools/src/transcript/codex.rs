@@ -8,8 +8,6 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io::{BufRead, Read};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::Message;
 use crate::{SessionId, Speaker};
@@ -339,7 +337,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         };
         let at = row["timestamp"]
             .as_str()
-            .and_then(|text| OffsetDateTime::parse(text, &Rfc3339).ok())
+            .and_then(super::timestamp::timestamp)
             .ok_or("Codex message has no valid timestamp")?;
         let role = match item["role"].as_str() {
             Some("user") => Speaker::User,

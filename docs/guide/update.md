@@ -14,6 +14,7 @@ Run `scribe update` to bring the binary to the newest published release and reru
 **On this page**
 
 - [Update scribe](#update-scribe)
+- [Upgrade the Orbit plugin too](#upgrade-the-orbit-plugin-too)
 - [How projects are updated](#how-projects-are-updated)
 - [How scribe replaces the binary](#how-scribe-replaces-the-binary)
 - [Downloads, failures and child processes](#downloads-failures-and-child-processes)
@@ -31,6 +32,20 @@ With no `--version`, `scribe update` looks up the newest release once on the Git
 `scribe update` with no `--version` never moves the binary to an older release. If the newest published release is older than the running scribe, it stops with `update_downgrade_refused` before downloading anything and changes nothing; `--check` reports the binary as `newer` with the command to run. To install that older release anyway, name it for the same project: `scribe update --version <version> --target <dir>`, after installing it by hand when neither `install.sh` nor npm installed the running binary. An explicit `--version` installs the release you name, older or not.
 
 `scribe update` never runs on its own and never checks for a release unless you run it. Rerunning it changes nothing once everything is current, and finishes a run that stopped part way.
+
+## Upgrade the Orbit plugin too
+
+If Orbit writes your summaries, upgrade Scribe's Orbit plugin whenever you upgrade Scribe. An older plugin can refuse a newer Scribe's answers, and then no chat is summarised.
+
+Run this from the Orbit workspace that hosts Scribe's routines, with `<checkout>` a checkout of the same Scribe release outside that workspace:
+
+```sh
+orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs
+```
+
+The [plugin README](../../plugin/.orbit-plugin/README.md) covers copying the plugin out of a checkout Orbit refuses.
+
+`scribe status` then shows whether summaries work: the last one that succeeded, the chats waiting and what to do next. The brief shows one line when chats have waited through two hours of your activity, or one chat failed three times in a row.
 
 ## How projects are updated
 

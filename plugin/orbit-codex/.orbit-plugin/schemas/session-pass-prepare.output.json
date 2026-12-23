@@ -65,6 +65,5 @@
     "session_header_crew",
     "session_distill_alternate_crew",
     "session_required_provider"
-  ],
-  "additionalProperties": false
+  ]
 }

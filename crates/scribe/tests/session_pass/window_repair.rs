@@ -878,6 +878,25 @@ fn failures_back_off_while_due_and_explicit_sessions_ignore_the_delay() {
 }
 
 #[test]
+fn a_turn_whose_time_is_past_the_last_utc_year_is_left_out_of_the_pass() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let mut bad = line("user", "u-bad", "Sent at no storable time.");
+    bad["timestamp"] = json!("9999-12-31T23:59:59-01:00");
+    let mut last = line("user", "u-last", "Sent at the last storable time.");
+    last["timestamp"] = json!("9999-12-31T23:59:59Z");
+    setup.append(ON, &[bad, last, line("user", "u-9", "A later message.")]);
+    let mut body = answer();
+    body["terms"] = json!([]);
+    answer_at_window_first(&setup, &body);
+    setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+    assert_eq!(setup.control()["due"], false);
+    let stored = positions(&setup);
+    assert!(stored.contains_key("u-last") && stored.contains_key("u-9"));
+    assert!(!stored.contains_key("u-bad"), "{stored:?}");
+}
+
+#[test]
 fn a_pass_resumes_after_a_parser_change_moves_positions_and_drops_its_mark() {
     let setup = Setup::new();
     setup.scribe("/scribe on");

@@ -23,6 +23,7 @@ mod plugin;
 mod proposal;
 mod search;
 mod session;
+mod status;
 mod store;
 mod tag;
 mod transcript;
@@ -56,6 +57,7 @@ pub(crate) use session::PassPayload;
 pub(crate) use session::{
     Kin, PassFailure, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow,
 };
+pub(crate) use status::StatusPayload;
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
 pub(crate) use transcript::TranscriptPayload;
@@ -141,6 +143,8 @@ pub(crate) enum Record {
     MemoryRules(Box<MemoryRulesPayload>),
     /// `brief`.
     Brief(Box<BriefPayload>),
+    /// `status`.
+    Status(Box<StatusPayload>),
 }
 
 /// What a command produced, before rendering.
@@ -400,6 +404,7 @@ fn show<O: Write, E: Write>(
         Record::StoreMigrate(report) => store::show(sink, now, report),
         Record::Export(report) => export::show(sink, now, report),
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
+        Record::Status(status) => status::show(sink, now, status),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }

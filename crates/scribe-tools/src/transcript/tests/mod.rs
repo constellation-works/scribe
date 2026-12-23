@@ -10,3 +10,4 @@ mod claude;
 mod codex;
 mod listing;
 mod tail;
+mod timestamp;

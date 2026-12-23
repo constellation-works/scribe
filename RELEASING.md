@@ -125,6 +125,7 @@ Tag only a candidate that completed security reviews cover without a gap from a 
   - *Project enrolment:* `scribe update` runs `init` only for projects the user's own data directory records. A receipt or any other file committed in a repository never enrols it. STD-05 R1.
   - *Release signing and version choice:* the signing key reaches only the signing step, in the protected `release` environment and behind the branch-ancestry gate, and `scribe update` without `--version` refuses an older release. STD-05 R12, R23, R29.
   - *Files and identity Scribe did not create:* reads of workspace and host metadata are bounded and follow no final symlink; a transcript is checked for owner and mode on the open handle, and refused when others can write it; an agent write cannot claim a reserved author name. STD-05 R1, R6–R9.
+  - *Directories a person names for output* (`scribe export <dir>`): an existing directory is accepted only when it is empty, this user's and owner-only. The check runs on the directory that is written to, whatever the spelling: `..`, a trailing slash or a link never leads around it. A new directory is made owner-only in one step that fails if anything is already there. Rules a macOS folder passes on to new files stay a documented [limit](SECURITY.md#known-limits). STD-05 R6–R9.
   - *Provider-bound session windows:* with `session_provider_only` on, Scribe names a crew for the transcript's provider and leaves other providers' transcript text, recorded statements, topics, terms and `now` items out of the window's request. Orbit 0.61.0 and later refuse a crew that runs on another provider. The compatibility requirements and the exception for linked sessions' titles and summaries are in [SECURITY.md](SECURITY.md#known-limits). STD-05 R26.
   - For each fixed finding, name the public-boundary regression test for each entry point, and show that it fails on the pre-fix revision and passes on the fix. STD-05 R30.
 - **Scope:** every commit counts, whether it landed by pull request, by direct commit or from an advisory's private fork, whose merge skips pull-request review and CI. Every changed path counts, including `install.sh`, `npm/`, `plugin/`, `skills/`, `scripts/` and `.github/`, not only `crates/`.
@@ -144,7 +145,7 @@ Then the guard. Run both blocks together as one script with `sh`, not in an inte
 ```sh
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-while read -r from through _; do
+while read -r from through _ || [ -n "$from" ]; do
   [ -n "$from" ] || continue
   if ! git merge-base --is-ancestor "$through" "$candidate"; then
     echo "not counted: review head $through is not on the candidate" >&2

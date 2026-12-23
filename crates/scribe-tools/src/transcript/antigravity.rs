@@ -7,8 +7,6 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
 use crate::{SessionId, Speaker, fs};
@@ -169,8 +167,8 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
         let Some(text) = text.filter(|text| !text.trim().is_empty()) else {
             continue;
         };
-        let at = OffsetDateTime::parse(&row.created_at, &Rfc3339)
-            .map_err(|_| bad("message has no valid timestamp"))?;
+        let at = super::timestamp::timestamp(&row.created_at)
+            .ok_or_else(|| bad("message has no valid timestamp"))?;
         if !seen.insert(row.step_index) {
             return Err(bad("duplicate message step index"));
         }

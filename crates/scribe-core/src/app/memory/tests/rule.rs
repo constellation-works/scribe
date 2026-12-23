@@ -1095,6 +1095,14 @@ fn a_routed_title_joins_next_unless_listed_or_over_budget() {
 }
 
 #[test]
+fn a_local_date_past_the_last_one_stays_as_sent() {
+    let east = time::UtcOffset::from_hms(9, 0, 0).unwrap();
+    let guard = Guard::new(std::iter::empty::<&str>(), east);
+    let last = time::macros::datetime!(9999-12-31 23:59:59 UTC);
+    assert_eq!(guard.local_date(last), date!(9999 - 12 - 31));
+}
+
+#[test]
 fn date_words_are_required_and_use_the_turns_local_date() {
     let guard = Guard::new(
         std::iter::empty::<&str>(),
