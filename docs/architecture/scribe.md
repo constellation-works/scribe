@@ -77,7 +77,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 Both `command/` and `output/` declare a strict one-way import order so sibling modules cannot form cycles (STD-02 R39). Each module may import only modules earlier in its list.
 
-`command/` (17 modules):
+`command/` (18 modules):
 
 ```text
 instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < transcript < plugin
