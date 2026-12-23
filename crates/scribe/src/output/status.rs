@@ -195,6 +195,46 @@ pub(crate) fn show_summaries<O: Write, E: Write>(
     })
 }
 
+/// Render what one worker did.
+pub(crate) fn show_worked<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    report: &scribe_core::app::work::Report,
+) -> Result {
+    emit_detail(sink, now, report, |out, mode| {
+        if mode == Mode::Json {
+            return Ok(());
+        }
+        writeln!(out, "{:<13} {}", "provider:", report.provider)?;
+        match &report.detail {
+            Some(detail) if report.code.is_none() => {
+                writeln!(out, "{:<13} {} · {detail}", "status:", report.status)?;
+            }
+            _ => writeln!(out, "{:<13} {}", "status:", report.status)?,
+        }
+        if report.status != "done" {
+            return Ok(());
+        }
+        writeln!(
+            out,
+            "{:<13} {} written, {} failed",
+            "windows:", report.written, report.failed
+        )?;
+        writeln!(
+            out,
+            "{:<13} {} ({} today)",
+            "calls:", report.calls, report.calls_today
+        )?;
+        writeln!(out, "{:<13} {}", "waiting:", report.waiting)?;
+        match (report.code, &report.detail) {
+            (Some(code), Some(detail)) => writeln!(out, "{:<13} {code} · {detail}", "stopped:")?,
+            (Some(code), None) => writeln!(out, "{:<13} {code}", "stopped:")?,
+            (None, _) => {}
+        }
+        Ok(())
+    })
+}
+
 /// One part of `--check`: `ok`, or its code, what was found and the fix.
 fn write_part(out: &mut impl std::fmt::Write, name: &str, part: &Part) -> std::fmt::Result {
     match (part.code, &part.detail) {

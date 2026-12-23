@@ -30,6 +30,20 @@ const PRIVATE: &str = "private-words-of-the-user";
 /// A part of the check that is in order has no code.
 const OK: Value = Value::Null;
 
+/// What a substitute provider's `echo ready` stands for: the record
+/// `claude --output-format json` prints around an answer in the form asked
+/// for.
+const READY: &str = r#"echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"answer":"ready"}}'
+"#;
+
+/// The form the check asks its answer in.
+const CHECK_SCHEMA: &str = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"#;
+
+/// `script` with each `echo ready` answering in the form asked for.
+fn answering(script: &str) -> String {
+    script.replace("echo ready\n", READY)
+}
+
 /// A store with a sign-in, a home with a transcript, and the paths a run
 /// must not reach.
 struct Setup {
@@ -65,9 +79,10 @@ impl Setup {
     }
 
     /// `scribe status --check` with `script` as `claude`, and variables of
-    /// the caller's a run must not inherit.
+    /// the caller's a run must not inherit. A script's `echo ready` answers
+    /// in the form asked for ([`READY`]).
     fn command(&self, script: &str) -> Command {
-        let path = self.fx.fake_program("claude", script);
+        let path = self.fx.fake_program("claude", &answering(script));
         let mut command = self.fx.cmd(&["status", "--check"]);
         command
             .env("PATH", path)
@@ -95,26 +110,11 @@ impl Setup {
     }
 }
 
-/// Whether this machine can confine a run, tried the way an operator would:
-/// the platform's wrapper around `true`.
-fn confines() -> bool {
-    let tried = if cfg!(target_os = "macos") {
-        Command::new("/usr/bin/sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-            .output()
-    } else {
-        Command::new("/usr/bin/bwrap")
-            .args(["--ro-bind", "/", "/", "/usr/bin/true"])
-            .output()
-    };
-    tried.is_ok_and(|out| out.status.success())
-}
-
 /// `true` when the machine cannot confine, after checking that the check
 /// says so and starts nothing: the tests of a run have nothing to run.
 #[expect(clippy::print_stderr, reason = "a test that could not run says so")]
 fn skipped_without_a_sandbox(setup: &Setup) -> bool {
-    if confines() {
+    if support::confines() {
         return false;
     }
     let found = setup.check("#!/bin/sh\necho ran\n");
@@ -241,11 +241,12 @@ fn a_run_gets_fixed_flags_the_request_on_stdin_and_a_short_environment() {
     assert_eq!(found["answer"]["code"], "call_failed", "{found}");
     let said = found["answer"]["detail"].as_str().unwrap();
     assert!(
-        said.contains(
+        said.contains(&format!(
             "ARGS <--print> <--safe-mode> <--tools> <> <--no-session-persistence> \
              <--model> <claude-haiku-5-5> <--effort> <xhigh> \
-             STDIN <Reply with the single word: ready>"
-        ),
+             <--output-format> <json> <--json-schema> <{CHECK_SCHEMA}> \
+             STDIN <Answer with the single word: ready>"
+        )),
         "{said}"
     );
     let folder = said
@@ -298,6 +299,15 @@ fn a_repeated_sign_in_is_masked() {
             "#!/bin/sh\necho \"bad token $CLAUDE_CODE_OAUTH_TOKEN\"\nexit 1\n",
         ),
         (
+            "in an error record, failing",
+            "#!/bin/sh\necho \"{\\\"is_error\\\":true,\\\"result\\\":\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\"}\"\n",
+        ),
+        (
+            "in the answer, succeeding",
+            "#!/bin/sh\necho \"{\\\"is_error\\\":false,\\\"structured_output\\\":\
+             {\\\"answer\\\":\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\"}}\"\n",
+        ),
+        (
             "on stdout, succeeding",
             "#!/bin/sh\necho \"$CLAUDE_CODE_OAUTH_TOKEN\"\n",
         ),
@@ -314,6 +324,35 @@ fn a_repeated_sign_in_is_masked() {
             );
         }
     }
+}
+
+/// The record Claude Code prints when it has no sign-in it can use is read
+/// as `signin_expired`, and its words are not repeated. Any other error
+/// record is an ordinary failed call.
+#[test]
+fn a_refused_sign_in_is_named_without_the_providers_words() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let record = |error: &str, said: &str| {
+        format!(
+            "#!/bin/sh\necho '{}'\nexit 1\n",
+            json!({"type": "result", "is_error": true, "api_error": error, "result": said})
+        )
+    };
+
+    let refused = setup.check(&record("no_credential", "Not logged in - run the login"));
+
+    assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
+    assert!(!refused.to_string().contains("Not logged in"), "{refused}");
+
+    let other = setup.check(&record("overloaded", "Too busy just now"));
+
+    assert_eq!(other["answer"]["code"], "call_failed", "{other}");
+    // A record that only says it is an error is no refusal of the sign-in.
+    let plain = setup.check("#!/bin/sh\necho '{\"is_error\":true}'\n");
+    assert_eq!(plain["answer"]["code"], "call_failed", "{plain}");
 }
 
 /// Without a usable token Claude Code on macOS can fall back on the sign-in
@@ -528,7 +567,7 @@ fn status_without_check_runs_nothing() {
 #[test]
 fn a_machine_that_cannot_confine_runs_nothing() {
     let setup = Setup::new();
-    if !confines() {
+    if !support::confines() {
         assert!(skipped_without_a_sandbox(&setup));
         return;
     }
@@ -741,7 +780,7 @@ fn a_path_with_quotes_and_brackets_cannot_widen_the_confinement() {
         .join(awkward.replace('/', "_"));
     private_dir_all(&bin);
     private_dir_all(&tmp);
-    setup.fx.fake_program("claude", &prober(&setup));
+    setup.fx.fake_program("claude", &answering(&prober(&setup)));
     std::fs::rename(setup.fx.elsewhere("bin/claude"), bin.join("claude")).unwrap();
     let mut path = bin.clone().into_os_string();
     path.push(":/usr/bin:/bin");
@@ -815,7 +854,7 @@ fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
         beside = setup.fx.elsewhere("apps/beside").display(),
         home = setup.fx.home().join("notes.txt").display(),
     );
-    std::fs::write(&program, script).unwrap();
+    std::fs::write(&program, answering(&script)).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut path = program.parent().unwrap().to_path_buf().into_os_string();
     path.push(":/usr/bin:/bin");

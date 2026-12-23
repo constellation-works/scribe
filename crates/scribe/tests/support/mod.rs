@@ -407,6 +407,22 @@ pub fn text(bytes: &[u8]) -> String {
 
 /// Make `path` owner-only (`0700` for a directory, `0600` for a file), as
 /// the binary itself creates store state (STD-05 R8).
+/// Whether this machine can confine one of Scribe's own provider runs,
+/// tried the way an operator would: the platform's wrapper around `true`.
+#[cfg(unix)]
+pub fn confines() -> bool {
+    let tried = if cfg!(target_os = "macos") {
+        std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .output()
+    } else {
+        std::process::Command::new("/usr/bin/bwrap")
+            .args(["--ro-bind", "/", "/", "/usr/bin/true"])
+            .output()
+    };
+    tried.is_ok_and(|out| out.status.success())
+}
+
 pub fn make_private(path: &Path) {
     #[cfg(unix)]
     {

@@ -1097,8 +1097,9 @@ pub(crate) fn prepare<E: PortError>(
         None => {
             let mut cursor = select(ctx, &input.selection, ProbeMode::Advance)?;
             // The job's run starts here: later sessions and windows start
-            // only before the cutoff. A catalog has no deadline.
-            if input.selection.catalog.is_none() {
+            // only before the cutoff. A catalog has no deadline, and
+            // Scribe's own worker keeps its own limits.
+            if input.selection.catalog.is_none() && input.selection.worker.is_none() {
                 cursor.start_by = Some(
                     ctx.clock
                         .now()

@@ -1,7 +1,8 @@
 //! One provider call (docs/design/worker/2_design.md §3–§5): the fixed
 //! program and flags, confined by `confine.rs`, run under `cw-supervise` in
 //! its own process group with a time limit and a size cap. The request goes
-//! in on stdin and the answer comes back on stdout. No shell is involved.
+//! in on stdin and the answer comes back on stdout, as the JSON object the
+//! call's schema asks for. No shell is involved.
 //!
 //! The sign-in reaches the provider as one environment variable. It is
 //! never an argument, and it is masked in everything this module returns.
@@ -9,6 +10,7 @@
 //! the environment.
 
 use cw_supervise::{Cap, End, Run};
+use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
@@ -29,6 +31,14 @@ const CLAUDE_FLAGS: &[&str] = &[
     "--effort",
     "xhigh",
 ];
+
+/// The flags that ask for the answer as one JSON record, checked against
+/// the schema that follows them.
+const CLAUDE_ANSWER_FLAGS: &[&str] = &["--output-format", "json", "--json-schema"];
+
+/// What Claude Code's record names as the error when it was given no
+/// sign-in it could use.
+const CLAUDE_NO_CREDENTIAL: &str = "no_credential";
 
 /// The variable Claude Code reads the token of `claude setup-token` from.
 const CLAUDE_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
@@ -84,6 +94,8 @@ pub(super) struct Request<'a> {
     pub(super) sign_in: &'a SignIn,
     /// The request, written to the provider's stdin.
     pub(super) stdin: &'a [u8],
+    /// The JSON schema the answer must match.
+    pub(super) schema: &'a str,
     /// The wall-clock limit.
     pub(super) deadline: Duration,
     /// The most bytes of answer.
@@ -91,65 +103,110 @@ pub(super) struct Request<'a> {
 }
 
 /// Why a call gave no answer.
-pub(super) enum Failed {
+pub enum Failed {
+    /// A call cannot be made on this machine yet: the sign-in or the
+    /// provider's program is not in order. Nothing started.
+    NotReady {
+        /// The stable code of what is wrong.
+        code: &'static str,
+        /// What was found, in a sentence.
+        detail: String,
+    },
     /// The machine cannot confine a run, so none started.
     Unconfined(String),
     /// The run could not be set up or started.
     NotStarted(String),
     /// The provider was stopped at the time limit.
-    TimedOut,
-    /// The provider was stopped at the size cap.
-    TooLarge,
-    /// The provider ended without success; what it said, masked.
-    Refused(String),
+    TimedOut(Duration),
+    /// The provider was stopped at the size cap, in bytes.
+    TooLarge(usize),
+    /// The provider refused Scribe's sign-in.
+    SignIn,
+    /// The worker was told to stop, and stopped the provider with it.
+    Stopped,
+    /// The provider ended without an answer.
+    Refused {
+        /// How it ended, in Scribe's own words.
+        how: String,
+        /// What the provider said, masked: shown by the check, which the
+        /// user asked for, and never stored.
+        said: String,
+    },
 }
 
 impl Failed {
     /// The stable code of this failure.
-    pub(super) fn code(&self) -> &'static str {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
         match self {
+            Self::NotReady { code, .. } => code,
             Self::Unconfined(_) => "sandbox_unavailable",
             Self::NotStarted(_) => "call_not_started",
-            Self::TimedOut => "call_timed_out",
-            Self::TooLarge => "answer_too_large",
-            Self::Refused(_) => "call_failed",
+            Self::TimedOut(_) => "call_timed_out",
+            Self::TooLarge(_) => "answer_too_large",
+            Self::SignIn => "signin_expired",
+            Self::Stopped => "call_stopped",
+            Self::Refused { .. } => "call_failed",
         }
     }
 
-    /// What happened, in a sentence, when there is more to say than the code.
-    pub(super) fn detail(&self, request: &Request<'_>) -> String {
+    /// What happened, in a sentence, with what the provider said.
+    pub(super) fn detail(&self) -> String {
         match self {
-            Self::Unconfined(reason) | Self::NotStarted(reason) | Self::Refused(reason) => {
-                reason.clone()
-            }
-            Self::TimedOut => format!(
+            Self::Refused { how, said } => format!("{how}{said}"),
+            Self::NotReady { .. }
+            | Self::Unconfined(_)
+            | Self::NotStarted(_)
+            | Self::TimedOut(_)
+            | Self::TooLarge(_)
+            | Self::SignIn
+            | Self::Stopped => self.plain(),
+        }
+    }
+
+    /// What happened, in a sentence of Scribe's own: nothing the provider
+    /// wrote is in it, so it can be stored.
+    #[must_use]
+    pub fn plain(&self) -> String {
+        match self {
+            Self::NotReady { detail, .. } => detail.clone(),
+            Self::Unconfined(reason) | Self::NotStarted(reason) => reason.clone(),
+            Self::Refused { how, .. } => how.clone(),
+            Self::SignIn => String::from("the provider refused Scribe's sign-in"),
+            Self::Stopped => String::from("the worker was stopped during the call"),
+            Self::TimedOut(limit) => format!(
                 "the provider did not answer within {}s and was stopped",
-                request.deadline.as_secs()
+                limit.as_secs()
             ),
-            Self::TooLarge => format!(
-                "the provider wrote more than {} bytes and was stopped",
-                request.cap
-            ),
+            Self::TooLarge(cap) => {
+                format!("the provider wrote more than {cap} bytes and was stopped")
+            }
         }
     }
 }
 
 /// Make one confined call and return the answer, with the sign-in masked
 /// wherever the provider repeated it.
-pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Vec<u8>, Failed> {
+pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Value, Failed> {
     confine::probe().map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
     crate::store::with_private_workdir(|work| run(ctx, request, work))
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
 
-fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Vec<u8>, Failed> {
+fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Failed> {
     let hidden = ctx.hidden_from_runs();
     let cell = Cell {
         program: request.program,
         work,
         hidden: &hidden,
     };
-    let mut command = confine::command(ctx, &cell, CLAUDE_FLAGS)
+    let flags: Vec<&str> = CLAUDE_FLAGS
+        .iter()
+        .chain(CLAUDE_ANSWER_FLAGS)
+        .copied()
+        .chain([request.schema])
+        .collect();
+    let mut command = confine::command(ctx, &cell, &flags)
         .map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
     // The confinement starts from an empty environment; these are added
     // after it, so nothing else is inherited.
@@ -180,21 +237,46 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Vec<u8>, Fai
     let outcome = outcome.map_err(|error| {
         Failed::NotStarted(mask.mask(&format!("the provider could not run: {error}")))
     })?;
-    match &outcome.end {
-        End::Exited(status) if status.success() => Ok(mask
-            .mask(&String::from_utf8_lossy(&outcome.stdout.bytes))
-            .into_bytes()),
-        End::Exited(status) => Err(Failed::Refused(mask.mask(&format!(
-            "the provider failed ({status}){}",
-            quoted(&outcome.stderr.bytes, &outcome.stdout.bytes)
-        )))),
-        End::Interrupted(signal) => Err(Failed::Refused(format!(
-            "the provider was interrupted by {}",
-            signal.name()
-        ))),
-        End::TimedOut => Err(Failed::TimedOut),
-        End::OutputLimit => Err(Failed::TooLarge),
+    let status = match &outcome.end {
+        End::Exited(status) => status,
+        End::Interrupted(_) => return Err(Failed::Stopped),
+        End::TimedOut => return Err(Failed::TimedOut(request.deadline)),
+        End::OutputLimit => return Err(Failed::TooLarge(request.cap)),
+    };
+    let said = || mask.mask(&quoted(&outcome.stderr.bytes, &outcome.stdout.bytes));
+    // The record is read from the masked text, so no field of the answer
+    // can carry the sign-in on.
+    let printed = mask.mask(&String::from_utf8_lossy(&outcome.stdout.bytes));
+    let record = serde_json::from_str::<Value>(&printed).ok();
+    let error = record
+        .as_ref()
+        .is_some_and(|record| record["is_error"] == true);
+    if error
+        && record
+            .as_ref()
+            .is_some_and(|record| record["api_error"] == CLAUDE_NO_CREDENTIAL)
+    {
+        return Err(Failed::SignIn);
     }
+    if !status.success() {
+        return Err(Failed::Refused {
+            how: format!("the provider failed ({status})"),
+            said: said(),
+        });
+    }
+    if error {
+        return Err(Failed::Refused {
+            how: String::from("the provider reported an error"),
+            said: said(),
+        });
+    }
+    record
+        .and_then(|mut record| record.get_mut("structured_output").map(Value::take))
+        .filter(Value::is_object)
+        .ok_or_else(|| Failed::Refused {
+            how: String::from("the provider's output held no answer in the form asked for"),
+            said: String::new(),
+        })
 }
 
 /// `: <text>` with what the provider said on one line and at most

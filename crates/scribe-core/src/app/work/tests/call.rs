@@ -49,6 +49,7 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
         program: &program,
         sign_in: &sign_in,
         stdin: b"invented\n",
+        schema: r#"{"type":"object"}"#,
         deadline: Duration::from_secs(1),
         cap: 1024,
     };
@@ -60,18 +61,13 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
         // No sandbox on this machine: nothing ran, so there is no limit to see.
         Err(Failed::Unconfined(_)) => {}
         Err(failed) => {
-            assert_eq!(
-                failed.code(),
-                "call_timed_out",
-                "{}",
-                failed.detail(&request)
-            );
+            assert_eq!(failed.code(), "call_timed_out", "{}", failed.detail());
             assert!(
                 started.elapsed() < Duration::from_secs(30),
                 "{:?}",
                 started.elapsed()
             );
         }
-        Ok(answer) => panic!("answered: {}", String::from_utf8_lossy(&answer)),
+        Ok(answer) => panic!("answered: {answer}"),
     }
 }

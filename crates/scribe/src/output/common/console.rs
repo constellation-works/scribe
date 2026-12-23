@@ -259,6 +259,14 @@ pub(crate) fn ask(question: &str) -> io::Result<Option<String>> {
     Ok(Some(answer))
 }
 
+/// One line on stderr, now: why a worker is being stopped. It is Scribe's
+/// own text, and the process may end before any other output is written.
+pub(crate) fn warn(text: &str) {
+    let mut stderr = stderr_lock();
+    let _ = writeln!(stderr, "{text}");
+    let _ = stderr.flush();
+}
+
 /// Several lines of stored text on stderr, one escaped line per line break.
 pub(crate) fn notice<O: Write, E: Write>(sink: &mut Sink<O, E>, text: &str) {
     sink.notice_lines(text.split('\n'));
@@ -368,8 +376,8 @@ fn stderr_lock() -> io::StderrLock<'static> {
 /// Whether a question on stderr reaches a person who can answer on stdin.
 #[expect(
     clippy::disallowed_methods,
-    reason = "console.rs is the CLI boundary that probes the terminal; cw_cli::Probe does not \
-              probe stdin (STD-02 R15)"
+    reason = "console.rs is the CLI boundary that probes the terminal (STD-02 R15); whether \
+              stdin is one is asked of std, as the kit recommends"
 )]
 fn asks_a_person() -> bool {
     use std::io::IsTerminal as _;

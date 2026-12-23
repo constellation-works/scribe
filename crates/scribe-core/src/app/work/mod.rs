@@ -11,13 +11,28 @@
 //! `summaries on` and `summaries off` set a provider's summary switch
 //! (§9): whether Scribe's own runs summarise that provider's chats, or
 //! nobody does.
+//!
+//! `scribe work` is one worker (`run.rs`): it summarises the Claude Code
+//! chats that are due, through the session app's own `prepare` and `apply`,
+//! and ends. A watcher (`watch.rs`) ends it at its deadline, or when the
+//! switch changes during a call.
 
 mod call;
 mod confine;
+mod prompt;
+mod run;
 #[cfg(test)]
 mod tests;
+mod watch;
 
 use serde::Serialize;
+use serde_json::Value;
+use std::cell::OnceCell;
+use std::path::PathBuf;
+use time::OffsetDateTime;
+
+pub use call::Failed;
+pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
 
 use crate::Provider;
 use crate::composition::{Context, execute};
@@ -28,7 +43,81 @@ use crate::store::{Error as StoreError, SignIn, SignInFile};
 
 /// The request the check sends. Invented text: it holds nothing of the
 /// user's.
-const CHECK_REQUEST: &[u8] = b"Reply with the single word: ready\n";
+const CHECK_REQUEST: &[u8] = b"Answer with the single word: ready\n";
+
+/// The form the check's answer takes: the same flags carry it as carry a
+/// summary's, so the check shows that they work.
+const CHECK_SCHEMA: &str = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"#;
+
+/// The provider's program, by the name it has on `PATH`.
+const CLAUDE: &str = "claude";
+
+/// This machine, as a worker's [`Host`]: the real clock, and confined calls
+/// with Scribe's own sign-in.
+struct Machine<'a> {
+    calling: &'a watch::Calling,
+    /// The provider's program and the sign-in, found once, or the code and
+    /// detail of what is not in order.
+    tools: OnceCell<Result<(PathBuf, SignIn), (&'static str, String)>>,
+}
+
+impl Machine<'_> {
+    fn tools(&self, ctx: &Context) -> Result<&(PathBuf, SignIn), Failed> {
+        self.tools
+            .get_or_init(|| {
+                let (part, token) = sign_in(ctx);
+                let Some(token) = token else {
+                    return Err((
+                        part.code.unwrap_or("signin_unreadable"),
+                        part.detail.unwrap_or_default(),
+                    ));
+                };
+                confine::probe().map_err(|unavailable| ("sandbox_unavailable", unavailable.0))?;
+                let program = ctx
+                    .provider_program(CLAUDE)
+                    .ok_or_else(|| ("provider_missing", String::from(NO_PROGRAM)))?;
+                Ok((program, token))
+            })
+            .as_ref()
+            .map_err(|(code, detail)| Failed::NotReady {
+                code,
+                detail: detail.clone(),
+            })
+    }
+}
+
+impl Host for Machine<'_> {
+    fn now(&self) -> OffsetDateTime {
+        OffsetDateTime::now_utc()
+    }
+
+    fn daily_limit(&self) -> u32 {
+        DAILY_LIMIT
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.tools(ctx).map(|_| ())
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+        let (program, token) = self.tools(ctx)?;
+        let request = call::Request {
+            program,
+            sign_in: token,
+            stdin: ask.text,
+            schema: ask.schema,
+            deadline: call::DEADLINE,
+            cap: call::ANSWER_CAP,
+        };
+        self.calling.began(ask.changes);
+        let answer = call::call(ctx, &request);
+        self.calling.ended();
+        answer
+    }
+}
+
+/// What is found when no provider program is on `PATH`.
+const NO_PROGRAM: &str = "no `claude` program is on PATH";
 
 /// A `work` command.
 pub enum Command {
@@ -164,6 +253,37 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     })
 }
 
+/// Run one worker on this machine: summarise the Claude Code chats that are
+/// due, within the worker's limits, and return what it did. `warn` says on
+/// stderr why a worker is stopped from outside its own steps: at its
+/// deadline, or when the summary switch changes during a call. Such a
+/// worker ends by the stop signal and returns nothing.
+///
+/// # Errors
+///
+/// As [`run_with`].
+pub fn run(ctx: &Context, warn: &(dyn Fn(&str) + Sync)) -> Result<Report, CommandError> {
+    let calling = watch::Calling::new();
+    let watch = watch::Watch {
+        root: ctx.store().root().to_path_buf(),
+        provider: Provider::ClaudeCode,
+        began: OffsetDateTime::now_utc(),
+        calling: &calling,
+        warn,
+    };
+    let machine = Machine {
+        calling: &calling,
+        tools: OnceCell::new(),
+    };
+    let (done, ended) = std::sync::mpsc::sync_channel::<()>(1);
+    std::thread::scope(|scope| {
+        scope.spawn(move || watch.run(&ended));
+        let report = run_with(ctx, &machine);
+        drop(done);
+        report
+    })
+}
+
 /// Where `provider`'s summary switch stands, as `summaries on` and `off`
 /// report it: `on`, or `off` for a switch that is off or was never set. An
 /// unreadable store reads as `off`; the command that writes reports it.
@@ -207,12 +327,12 @@ fn check(ctx: &Context) -> Check {
         Ok(()) => Part::default(),
         Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.0, None),
     };
-    let program = ctx.provider_program("claude");
+    let program = ctx.provider_program(CLAUDE);
     let provider = match &program {
         Some(_) => Part::default(),
         None => Part::wrong(
             "provider_missing",
-            "no `claude` program is on PATH",
+            NO_PROGRAM,
             Some(String::from("install Claude Code, then run this again")),
         ),
     };
@@ -222,16 +342,17 @@ fn check(ctx: &Context) -> Check {
                 program: &program,
                 sign_in: &token,
                 stdin: CHECK_REQUEST,
+                schema: CHECK_SCHEMA,
                 deadline: call::DEADLINE,
                 cap: call::ANSWER_CAP,
             };
             match call::call(ctx, &request) {
-                Ok(answer) => Part {
+                Ok(_) => Part {
                     code: None,
-                    detail: Some(format!("the provider answered ({} bytes)", answer.len())),
+                    detail: Some(String::from("the provider answered in the form asked for")),
                     fix: None,
                 },
-                Err(failed) => Part::wrong(failed.code(), failed.detail(&request), None),
+                Err(failed) => Part::wrong(failed.code(), failed.detail(), None),
             }
         }
         _ => Part::wrong(
