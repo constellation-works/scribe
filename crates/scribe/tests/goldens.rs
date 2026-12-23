@@ -82,6 +82,7 @@ fn every_help_page_has_a_golden() {
     let root = fx.check(&["--help"], Text);
     let nouns = commands_in(&root);
     let hidden = [
+        "context",
         "memory-apply",
         "memory-prepare",
         "session-pass-apply",
@@ -397,7 +398,6 @@ fn message_search_hint_matches_goldens() {
 
     let commands: &[(&str, &[&str])] = &[
         ("message-show", &["message", "show", SESSION, "u-1"]),
-        ("context-passage", &["context", "rollout"]),
         ("search-message-hint", &["search", "rollout"]),
         (
             "search-message-hint-filtered",

@@ -10,7 +10,7 @@ last_validated: 2026-12-20
 
 # `scribe-core`
 
-`scribe-core` owns Scribe's 16 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
+`scribe-core` owns Scribe's 15 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
 
 **On this page**
 
@@ -68,7 +68,7 @@ The core's four root modules are its places: `app`, `composition`, `config`, and
 
 Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`).
 
-- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
+- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
 - **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
 
@@ -78,7 +78,7 @@ Mutating operations declare their audit metadata up front so refusals and partia
 
 | App category | How audit metadata is declared |
 |---|---|
-| Standard apps (including `context` for anchor rebuilds) | `mod.rs` implements `Command::audit()` (command path and commit mode, or `None` for reads; STD-01 R31) and `Command::subject(&Context)` (resolves record and author before running). |
+| Standard apps | `mod.rs` implements `Command::audit()` (command path and commit mode, or `None` for reads; STD-01 R31) and `Command::subject(&Context)` (resolves record and author before running). |
 | Apps without command audit methods (`brief`, `mark`, `search`, `message`) | Declare neither method and pass `None` to `composition::execute`. `mark::Command::List` is read-only; `mark::record_marks` is a write helper called by `hook`. |
 | `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |
 | `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { routine: true, .. }`. |
@@ -90,7 +90,7 @@ Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch
 Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` exports. Import store and tools items directly or through crate-root shapes. There is no `common`, `shared`, or `util` app, preventing hidden cycles.
 
 ```text
-tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
+tag < mark < memory < entry < proposal < session < transcript < group < search < message < brief < hook < init < update < store
 ```
 
 | App | Lower apps it calls |
@@ -102,7 +102,6 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `transcript` | `session`, `tag` |
 | `group`, `search` | `entry`, `session`, `tag` |
 | `message` | `session`, `tag` |
-| `context` | `message`, `search`, `session`, `tag` |
 | `brief` | `memory`, `session` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
 
@@ -149,6 +148,6 @@ The `test-support` feature enables `scribe-store`'s and `scribe-tools`'s `test-s
 |---|---|
 | `crates/scribe-core/src/lib.rs` | Crate root re-exports and `after_output`. |
 | `scribe_core::composition::{Env, Context}` | Host resolution and context construction. |
-| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 16 subject apps. |
+| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 15 subject apps. |
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the decisions log](../design/0-scribe/4_decisions.md).

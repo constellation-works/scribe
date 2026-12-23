@@ -5,7 +5,6 @@
 //! Writes use that connection and savepoints. The contexts accept callbacks
 //! for missing databases and post-commit work.
 
-pub(crate) mod catalog;
 pub(crate) mod document;
 pub(crate) mod entry;
 pub(crate) mod group;
@@ -130,8 +129,6 @@ impl Access for ReadWrite {
 }
 
 repositories! {
-    /// Derived anchors and their replacement generations.
-    Catalog;
     /// Entries: notes, findings, handoffs, decisions and open items.
     Entries;
     /// Stored session messages.

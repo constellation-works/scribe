@@ -215,11 +215,10 @@ product. Where it is heading is in [3_vision.md](./3_vision.md).
 
 Feature folders:
 
-- [Context catalog](../context-catalog/1_overview.md) proposes linking subjects
-  across conversations, stored messages and entries so a reader can trace how
-  an idea developed and check the original evidence.
 - [Worker](../worker/1_overview.md) (proposed) lets Scribe save typed messages by
   hook and run its own confined summaries, without Orbit.
+- [Context catalog](../_archived/context-catalog/1_overview.md) (removed in 0.9.0):
+  `scribe context` and its index of references. Search found more.
 - [portrait](../_archived/portrait/1_overview.md) (withdrawn, 2026-12-19): a model's
   cold read of the user's own typed messages. The job, the plugin tools and
   `memory show portrait` are removed. The design history stays in the archive.

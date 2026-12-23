@@ -98,24 +98,10 @@ enum MessageConflict {
     KeepExisting,
 }
 
-enum MatchScope {
-    Legacy(Option<i64>),
-    #[cfg(test)]
-    Stemmed(Option<SessionId>),
-}
-
-/// Merge both FTS5 indexes after a forget removes messages.
+/// Merge the FTS5 index after a forget removes messages.
 pub(crate) fn optimize_fts(conn: &Connection) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO messages_fts (messages_fts) VALUES ('optimize')",
-        [],
-    )?;
-    optimize_stemmed(conn)
-}
-
-fn optimize_stemmed(conn: &Connection) -> SqlResult<()> {
-    conn.execute(
-        "INSERT INTO messages_fts_stemmed (messages_fts_stemmed) VALUES ('optimize')",
         [],
     )
     .map(drop)
@@ -398,7 +384,7 @@ fn write_messages<'a>(
         replaced |= !group_only && previous_text;
     }
     if replaced {
-        optimize_stemmed(conn).map_err(fail)?;
+        optimize_fts(conn).map_err(fail)?;
         if let Some(root) = path.parent() {
             truncate_wal_of(root, Duration::ZERO)?;
         }
@@ -492,7 +478,7 @@ pub(crate) fn search_messages(
     }
     let query = fts_query(tokens);
     let (matches, read_only_copy) = ReadContext::read_database(root, |conn, version, path| {
-        read_matches(conn, version, path, &query, MatchScope::Legacy(group))
+        read_matches(conn, version, path, &query, group)
     })?;
     Ok(MessageSearch {
         matches,
@@ -505,76 +491,45 @@ fn read_matches(
     version: u32,
     path: &Path,
     query: &str,
-    scope: MatchScope,
+    group: Option<i64>,
 ) -> Result<Vec<MessageMatch>> {
-    let (index, source, group_project, membership, argument, rank) = match scope {
-        MatchScope::Legacy(group) => {
-            if version == 0 || (version < 9 && group.is_some()) {
-                return Ok(Vec::new());
-            }
-            let project = if version >= 11 {
-                "(SELECT g.project FROM groups g JOIN group_members gm ON gm.group_id = g.id
-                  WHERE gm.session = m.session AND m.group_only = 1)"
-            } else {
-                "NULL"
-            };
-            let membership = if group.is_some() {
-                "AND EXISTS (SELECT 1 FROM group_members gm
-                    WHERE gm.session = m.session AND gm.group_id = ?2)"
-            } else {
-                ""
-            };
-            (
-                "messages_fts",
-                "messages",
-                project,
-                membership,
-                group.map(crate::driver::sqlite::SqlValue::Integer),
-                "bm25(messages_fts)",
-            )
-        }
-        #[cfg(test)]
-        MatchScope::Stemmed(session) => {
-            let (membership, rank) = if session.is_some() {
-                // Ranking within this scope cannot depend on text in other sessions.
-                ("AND m.session = ?2", "0.0")
-            } else {
-                ("", "bm25(messages_fts_stemmed)")
-            };
-            (
-                "messages_fts_stemmed",
-                "catalog_messages",
-                "NULL",
-                membership,
-                session.map(|id| crate::driver::sqlite::SqlValue::Text(id.as_str().to_owned())),
-                rank,
-            )
-        }
+    if version == 0 || (version < 9 && group.is_some()) {
+        return Ok(Vec::new());
+    }
+    let group_project = if version >= 11 {
+        "(SELECT g.project FROM groups g JOIN group_members gm ON gm.group_id = g.id
+          WHERE gm.session = m.session AND m.group_only = 1)"
+    } else {
+        "NULL"
+    };
+    let membership = if group.is_some() {
+        "AND EXISTS (SELECT 1 FROM group_members gm
+            WHERE gm.session = m.session AND gm.group_id = ?2)"
+    } else {
+        ""
     };
     let mut select = conn
         .prepare(&format!(
-            "SELECT m.session, m.message, m.role, m.at, m.text, {rank} AS score, {group_project}
-             FROM {index} JOIN {source} m ON m.id = {index}.rowid
-             WHERE {index} MATCH ?1 {membership}
+            "SELECT m.session, m.message, m.role, m.at, m.text, bm25(messages_fts) AS score,
+                    {group_project}
+             FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid
+             WHERE messages_fts MATCH ?1 {membership}
              ORDER BY score, rtrim(m.at, 'Z'), m.id"
         ))
         .map_err(|error| db_error("read", path, error))?;
-    let parameters = params![query, argument];
+    let parameters = params![query, group];
     let rows = select
-        .query_map(
-            &parameters[..if argument.is_some() { 2 } else { 1 }],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, f64>(5)?,
-                    row.get::<_, Option<String>>(6)?,
-                ))
-            },
-        )
+        .query_map(&parameters[..if group.is_some() { 2 } else { 1 }], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, f64>(5)?,
+                row.get::<_, Option<String>>(6)?,
+            ))
+        })
         .map_err(|error| db_error("read", path, error))?;
     let mut matches = Vec::new();
     for row in rows {

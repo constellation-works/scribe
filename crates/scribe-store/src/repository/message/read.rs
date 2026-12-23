@@ -7,13 +7,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 #[cfg(test)]
-use super::MatchScope;
-#[cfg(test)]
-use super::read_matches;
-#[cfg(test)]
 use crate::MessageCoverage;
-#[cfg(test)]
-use crate::MessageSearch;
 #[cfg(test)]
 use crate::driver::sqlite::OptionalExtension;
 use crate::driver::sqlite::schema::CATALOG_VERSION;
@@ -232,47 +226,6 @@ impl<A: Access> Messages<'_, A> {
             .map_err(|error| db_error("read", path, error))
         })?;
         Ok(coverage)
-    }
-
-    /// Match word forms in catalog-eligible text. A session-scoped read has
-    /// neutral scores so other sessions cannot influence its ranking.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    #[cfg(test)]
-    pub fn search_stemmed(
-        &self,
-        tokens: &[String],
-        scope: &MessageReadScope,
-    ) -> Result<MessageSearch> {
-        if tokens.is_empty() {
-            return Ok(MessageSearch::default());
-        }
-        let read = A::read_context(&self.context);
-        let query = tokens
-            .iter()
-            .map(|token| format!("\"{}\"", token.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(" OR ");
-        let (matches, read_only_copy) =
-            ReadContext::read_database(read.root, |conn, version, path| {
-                if version < CATALOG_VERSION {
-                    return Err(Error::MessageIndexUnavailable);
-                }
-                read_matches(
-                    conn,
-                    version,
-                    path,
-                    &query,
-                    MatchScope::Stemmed(scoped_session(scope).cloned()),
-                )
-                .map(Some)
-            })?;
-        Ok(MessageSearch {
-            matches: matches.ok_or(Error::MessageIndexUnavailable)?,
-            read_only_copy,
-        })
     }
 }
 
