@@ -262,11 +262,11 @@ done
 # enforced with its mod.rs-only reach-in check in section 2). Each order, like
 # APP_ORDER and BANNED, is a whitespace-separated list that may span lines.
 STORE_ORDER='snapshot tx export seed'
-CONTRACTS_ORDER='catalog provider record session entry handoff tag action group mark memory message
+CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message
   proposal'
-REPOSITORY_ORDER='sealed catalog id init_target tombstone stamp document message memory entry
+REPOSITORY_ORDER='sealed id init_target tombstone stamp document message memory entry
   group mark pickup proposal session tag'
-TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
+TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory
   proposal search message session status tag transcript plugin'

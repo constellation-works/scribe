@@ -10,7 +10,7 @@ last_validated: 2026-12-20
 
 # `scribe-core`
 
-`scribe-core` owns Scribe's 16 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
+`scribe-core` owns Scribe's 15 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
 
 **On this page**
 
@@ -148,6 +148,6 @@ The `test-support` feature enables `scribe-store`'s and `scribe-tools`'s `test-s
 |---|---|
 | `crates/scribe-core/src/lib.rs` | Crate root re-exports and `after_output`. |
 | `scribe_core::composition::{Env, Context}` | Host resolution and context construction. |
-| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 16 subject apps. |
+| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 15 subject apps. |
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the decisions log](../design/0-scribe/4_decisions.md).

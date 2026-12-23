@@ -70,8 +70,8 @@ contract < error < digest, redact < driver < codec < repository < legacy < store
 | Layer | Declared import order (lowest first) |
 |---|---|
 | `store/` | `snapshot < tx < export < seed` |
-| `contract/` | `catalog < provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
-| `repository/` | `sealed < catalog < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
+| `contract/` | `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
+| `repository/` | `sealed < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
 
 ### Persistence invariants
 

@@ -83,7 +83,7 @@ Both `command/` and `output/` declare a strict one-way import order so sibling m
 instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < tag < transcript < plugin
 ```
 
-`output/` (19 modules: `common/` plus one file per top-level command, STD-02 R48):
+`output/` (20 modules: `common/` plus one file per top-level command, STD-02 R48):
 
 ```text
 common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < catch_up < status < store < tag < transcript < brief < plugin
