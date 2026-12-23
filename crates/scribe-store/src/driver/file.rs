@@ -58,6 +58,9 @@ const RECORD_CAP: Cap = Cap::bytes(64 * 1024 * 1024);
 /// every command.
 const ARCHIVE_CAP: Cap = Cap::bytes(1024 * 1024 * 1024);
 
+/// The most bytes a sign-in file may hold: far above a token's length.
+const SIGN_IN_CAP: Cap = Cap::bytes(16 * 1024);
+
 /// Read a store file that `cw_fs::inspect_file` found, within [`RECORD_CAP`].
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     cw_fs::read(path, RECORD_CAP).map_err(Error::from)
@@ -103,6 +106,22 @@ pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
         cw_fs::create_private_dir(dir)?;
     }
     Ok(())
+}
+
+/// Read the private file `name` in the private directory `dir`, or `None`
+/// when either is missing. A link, another user's entry or one open to a
+/// group or others is refused at both, and nothing is read.
+pub(crate) fn read_private(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    if !cw_fs::inspect_dir(dir)? {
+        return Ok(None);
+    }
+    let path = dir.join(name);
+    if !cw_fs::inspect_file(&path)? {
+        return Ok(None);
+    }
+    cw_fs::read(&path, SIGN_IN_CAP)
+        .map(Some)
+        .map_err(Error::from)
 }
 
 /// Names that can be records: not hidden. A writer stages its temporary file
@@ -242,4 +261,21 @@ pub fn with_package_archive<T>(bytes: &[u8], install: impl FnOnce(&Path) -> T) -
     file.write_all(bytes)?;
     let archive = file.into_temp_path();
     Ok(install(archive.as_ref()))
+}
+
+/// Run `work` with a new, empty, owner-only directory outside the store,
+/// and remove the directory and everything in it on return.
+///
+/// # Errors
+///
+/// Returns the error of creating or resolving the directory, before `work`
+/// is called.
+pub fn with_private_workdir<T>(work: impl FnOnce(&Path) -> T) -> io::Result<T> {
+    let dir = tempfile::Builder::new().prefix("scribe-run-").tempdir()?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a confinement names the directory by its physical path"
+    )]
+    let physical = std::fs::canonicalize(dir.path())?;
+    Ok(work(&physical))
 }

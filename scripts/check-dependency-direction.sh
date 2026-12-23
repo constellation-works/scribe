@@ -261,7 +261,7 @@ done
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; app/ is
 # enforced with its mod.rs-only reach-in check in section 2). Each order, like
 # APP_ORDER and BANNED, is a whitespace-separated list that may span lines.
-STORE_ORDER='snapshot tx export seed'
+STORE_ORDER='snapshot tx export seed sign_in'
 CONTRACTS_ORDER='catalog provider record session entry handoff tag action group mark memory message
   proposal'
 REPOSITORY_ORDER='sealed catalog id init_target tombstone stamp document message memory entry

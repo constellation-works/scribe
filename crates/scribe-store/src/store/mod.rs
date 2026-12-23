@@ -3,6 +3,7 @@
 mod export;
 #[cfg(feature = "test-support")]
 mod seed;
+mod sign_in;
 mod snapshot;
 pub(crate) mod tx;
 
@@ -16,6 +17,7 @@ use crate::legacy::refuse;
 use crate::repository::session::{self, SessionLock};
 
 pub use export::{ExportCounts, ExportFormat, HookRun};
+pub use sign_in::{SIGN_IN_DIR, SignIn, SignInFile};
 pub use snapshot::Snapshot;
 pub use tx::Tx;
 
