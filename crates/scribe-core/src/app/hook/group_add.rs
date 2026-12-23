@@ -23,7 +23,7 @@ use super::reply::{HookPortError, HookReply, USER_PROMPT_SUBMIT_EVENT as EVENT};
 use crate::app::group as group_app;
 use crate::app::group::HookError;
 use crate::app::group::{Added, GroupAddition};
-use crate::app::tag::ConfigReads;
+use crate::app::tag::config_and_redactor;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, Discovered};
 use crate::store::NewMessage;
@@ -71,8 +71,7 @@ pub fn run<E: HookPortError>(
             session,
         ));
     }
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
+    let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
     // Joined time is taken before any transcript is read, so a turn appended
     // while the snapshots are read is never dated before the membership.
     let membership_at = ctx.clock.now();

@@ -9,7 +9,7 @@ use std::path::Path;
 use super::HookError;
 use super::verb::GroupVerbs;
 use crate::app::entry;
-use crate::app::tag::ConfigReads;
+use crate::app::tag::config_and_redactor;
 use crate::codex::TypedTurn;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, Unreadable};
@@ -52,8 +52,7 @@ pub fn claude<E: PortError>(
         };
         let batch = ClaudeGroupTurns::parse(&window.bytes, session);
         let redactor = if batch.has_user_messages() {
-            let config = ctx.store.read().tags().config()?;
-            ctx.redaction.redactor(&config).map_err(HookError::Port)?
+            config_and_redactor(ctx, HookError::Port)?.1
         } else {
             Redactor::default()
         };
@@ -247,8 +246,7 @@ fn save<E>(
     if messages.is_empty() {
         return Ok(None);
     }
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
+    let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
     let inserted = ctx
         .store
         .capture_group_turns(session, messages, &redactor)?;

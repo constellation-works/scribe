@@ -92,12 +92,20 @@ fn merge_tags<A: Access>(
         .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))
 }
 
+/// The stored config and the redactor it builds. `port` is the caller's
+/// error variant for a redactor that cannot be built.
+pub(crate) fn config_and_redactor<P, E: From<crate::Error>>(
+    ctx: &crate::runtime::Ctx<'_, P>,
+    port: fn(P) -> E,
+) -> Result<(Config, crate::Redactor), E> {
+    let config = ctx.store.read().tags().config()?;
+    let redactor = ctx.redaction.redactor(&config).map_err(port)?;
+    Ok((config, redactor))
+}
+
 /// The redactor for the stored config, as the record writes build it.
 pub(crate) fn redactor<E>(
     ctx: &crate::runtime::Ctx<'_, E>,
 ) -> Result<crate::Redactor, crate::runtime::error::WriteError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction
-        .redactor(&config)
-        .map_err(crate::runtime::error::WriteError::Port)
+    Ok(config_and_redactor(ctx, crate::runtime::error::WriteError::Port)?.1)
 }

@@ -22,7 +22,7 @@ use crate::{AuthorName, StoreTag, TagName, TagPatch};
 
 pub use add::TagAddInput;
 pub use config::ConfigReads;
-pub(crate) use config::redactor;
+pub(crate) use config::{config_and_redactor, redactor};
 pub use list::{TagList, list_tags};
 pub use rule::check_agent_author;
 pub(crate) use rule::patch;

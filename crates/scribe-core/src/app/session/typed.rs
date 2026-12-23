@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use crate::app::entry::ClaudeGroupTurns;
-use crate::app::tag::ConfigReads;
+use crate::app::tag::config_and_redactor;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError, Unreadable};
@@ -114,7 +114,7 @@ pub(super) fn read_on<E: PortError>(
         };
         let batch = ClaudeGroupTurns::parse(&window.bytes, session);
         let redactor = if batch.has_user_messages() {
-            redactor(ctx)?
+            config_and_redactor(ctx, ReadError::Port)?.1
         } else {
             Redactor::default()
         };
@@ -205,7 +205,7 @@ fn save_missing<E: PortError>(
     if waiting.is_empty() {
         return Ok(0);
     }
-    let redactor = redactor(ctx)?;
+    let (_, redactor) = config_and_redactor(ctx, ReadError::Port)?;
     Ok(ctx.store.write(|tx| {
         if !recorded(ctx.store, provider, session)? {
             return Ok(0);
@@ -236,9 +236,4 @@ fn recorded(store: &Store, provider: Provider, session: &SessionId) -> crate::Re
         .control()?
         .get(session)
         .is_some_and(|control| control.on && control.provider == provider))
-}
-
-fn redactor<E: PortError>(ctx: &Ctx<'_, E>) -> Result<Redactor, ReadError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction.redactor(&config).map_err(ReadError::Port)
 }
