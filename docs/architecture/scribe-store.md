@@ -69,7 +69,7 @@ contract < error < digest, redact < driver < codec < repository < legacy < store
 
 | Layer | Declared import order (lowest first) |
 |---|---|
-| `store/` | `snapshot < tx < export < seed` |
+| `store/` | `snapshot < tx < export < seed < sign_in < worker` |
 | `contract/` | `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
 | `repository/` | `sealed < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
 

@@ -1,0 +1,481 @@
+//! One worker (docs/design/worker/2_design.md §2, §3, §9): while its limits
+//! allow, `prepare` the next window of a Claude Code chat, make one
+//! confined call for it, and `apply` the answer.
+//!
+//! It is the loop of Orbit's `scribe-session-pass` job without Orbit. The
+//! steps are the session app's own, run as that job runs them and audited
+//! as `session pass`: a worker adds no second way to accept an answer. What
+//! it adds is when a call may start: only while the provider's summary
+//! switch is on and has not changed since the worker began, within the
+//! day's count, and before the worker's own limits.
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::time::Duration;
+use time::OffsetDateTime;
+
+use super::call::Failed;
+use super::prompt;
+use crate::Provider;
+use crate::app::session::{self, ActivityAnswer, ApplyInput, FailInput, PrepareInput};
+use crate::composition::Context;
+use crate::runtime::error::CommandError;
+use crate::session::{Summaries, SummarySwitch};
+use crate::store::WorkerTurn;
+
+/// The most windows one worker starts.
+pub const WINDOWS: usize = 10;
+
+/// A worker starts no window once it has run this long.
+pub const START_BY: Duration = Duration::from_secs(12 * 60);
+
+/// A worker makes no call and writes nothing once it has run this long, by
+/// the wall clock: time asleep counts.
+pub const DEADLINE: Duration = Duration::from_secs(30 * 60);
+
+/// The most calls in one UTC day.
+pub const DAILY_LIMIT: u32 = 200;
+
+/// The most steps of any kind in one worker: its windows, and the chats it
+/// passes over without a call.
+const STEPS: usize = 64;
+
+/// The provider whose chats a worker summarises.
+const PROVIDER: Provider = Provider::ClaudeCode;
+
+/// What a worker says where summaries were never set.
+const NEVER_SET: &str = "summaries were never turned on for this provider; Orbit's plugin, where \
+                         it is installed, goes on as before";
+
+/// What a worker reads the time from and makes its calls with.
+pub trait Host {
+    /// The wall clock.
+    fn now(&self) -> OffsetDateTime;
+
+    /// The most calls in one UTC day.
+    fn daily_limit(&self) -> u32;
+
+    /// Whether a call can be made on this machine: the sign-in, the
+    /// sandbox and the provider's program. Asked before a call is counted.
+    ///
+    /// # Errors
+    ///
+    /// What is not in order.
+    fn ready(&self, ctx: &Context) -> Result<(), Failed>;
+
+    /// Make one confined call and return its answer.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no answer.
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed>;
+}
+
+/// One call's request.
+pub struct Ask<'a> {
+    /// The text the provider reads on stdin.
+    pub text: &'a [u8],
+    /// The JSON schema its answer must match.
+    pub schema: &'a str,
+    /// The summary switch's counter the call belongs to.
+    pub changes: u32,
+}
+
+/// What one worker did.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Report {
+    /// The provider whose chats it summarises.
+    pub provider: &'static str,
+    /// `done` when it ran; `off` when the provider's summaries are off and
+    /// `never_set` when nobody has set them; `busy` when another worker
+    /// holds the lock.
+    pub status: &'static str,
+    /// Why it ended before it ran out of work, or `None`.
+    pub code: Option<&'static str>,
+    /// What was found, in a sentence, when there is more to say.
+    pub detail: Option<String>,
+    /// Windows it made a call for.
+    pub windows: usize,
+    /// Windows it stored a summary for.
+    pub written: usize,
+    /// Windows that failed, and back off.
+    pub failed: usize,
+    /// Calls it counted.
+    pub calls: u32,
+    /// Calls counted today, by every worker.
+    pub calls_today: u32,
+    /// Chats still waiting when it ended.
+    pub waiting: u64,
+}
+
+/// What happens after a step.
+enum Flow {
+    /// Go on with this cursor.
+    Next(Value),
+    /// End the worker.
+    Stop(&'static str, Option<String>),
+}
+
+/// What a call came to.
+enum Asked {
+    Answer(Value),
+    /// The window failed; the chat backs off.
+    Failed(&'static str, String),
+    Stop(&'static str, Option<String>),
+}
+
+struct Worker<'a> {
+    ctx: &'a Context,
+    host: &'a dyn Host,
+    began: OffsetDateTime,
+    /// The switch when the worker began. Any change ends the worker.
+    switch: SummarySwitch,
+    report: Report,
+}
+
+impl Worker<'_> {
+    /// The stop a worker past its deadline makes, checked before every
+    /// call and every write.
+    fn overdue(&self) -> Option<(&'static str, Option<String>)> {
+        (self.host.now() - self.began >= DEADLINE).then(|| {
+            (
+                "worker_deadline",
+                Some(format!(
+                    "the worker ran past its {}-minute limit and stopped",
+                    DEADLINE.as_secs() / 60
+                )),
+            )
+        })
+    }
+
+    fn prepare(&self, cursor: Option<&Value>) -> Result<Value, CommandError> {
+        let input = cursor.map_or_else(
+            || json!({}),
+            |cursor| json!({"progress": [{"cursor": cursor}]}),
+        );
+        let mut input: PrepareInput = typed("session-pass-prepare", input)?;
+        input.selection.worker = Some(PROVIDER);
+        let command = session::Command::PassPrepare(input, self.ctx.host());
+        let session::Outcome::PassPrepared(prepared) = session::exec(self.ctx, command)? else {
+            return Err(step_error("prepare"));
+        };
+        output(&prepared)
+    }
+
+    fn apply(&mut self, input: Value) -> Result<Flow, CommandError> {
+        if let Some((code, detail)) = self.overdue() {
+            return Ok(Flow::Stop(code, detail));
+        }
+        let input: ApplyInput = typed("session-pass-apply", input)?;
+        let command = session::Command::PassApply(Box::new(input), self.ctx.host());
+        let session::Outcome::PassApplied(applied) = session::exec(self.ctx, command)? else {
+            return Err(step_error("apply"));
+        };
+        Ok(Flow::Next(output(&applied)?))
+    }
+
+    /// Record that the window failed, so the chat backs off, and move on.
+    fn fail(
+        &mut self,
+        prepared: &Value,
+        code: &'static str,
+        reason: &str,
+    ) -> Result<Flow, CommandError> {
+        if let Some((code, detail)) = self.overdue() {
+            return Ok(Flow::Stop(code, detail));
+        }
+        let input: FailInput = typed(
+            "session-pass-fail",
+            json!({"basis": prepared["basis"], "error_code": code, "reason": reason}),
+        )?;
+        let command = session::Command::PassFail(Box::new(input), self.ctx.host());
+        session::exec(self.ctx, command)?;
+        self.report.failed += 1;
+        // As the job does: an apply without an answer moves the run on.
+        let moved =
+            self.apply(json!({"basis": prepared["basis"], "cursor": prepared["cursor"]}))?;
+        Ok(match moved {
+            Flow::Next(applied) => Flow::Next(applied["cursor"].clone()),
+            stop @ Flow::Stop(..) => stop,
+        })
+    }
+
+    /// Make one call, unless the worker must stop first: past its deadline,
+    /// the switch changed, the machine is not ready, or the day is full.
+    /// The call is counted before it is sent.
+    fn ask<T: DeserializeOwned>(
+        &mut self,
+        instructions: &str,
+        request: &Value,
+        schema: &str,
+    ) -> Result<Asked, CommandError> {
+        if let Some((code, detail)) = self.overdue() {
+            return Ok(Asked::Stop(code, detail));
+        }
+        if summaries(self.ctx)? != self.switch {
+            return Ok(Asked::Stop("summaries_changed", None));
+        }
+        if let Err(failed) = self.host.ready(self.ctx) {
+            return Ok(Asked::Stop(failed.code(), Some(failed.plain())));
+        }
+        let day = self.host.now().date();
+        let limit = self.host.daily_limit();
+        let counted = self
+            .ctx
+            .core()
+            .store
+            .write(|tx| tx.sessions().count_summary_call(day, limit))?;
+        let Some(today) = counted else {
+            self.report.calls_today = limit;
+            return Ok(Asked::Stop(
+                "daily_limit",
+                Some(format!(
+                    "{limit} calls were made today; work goes on after midnight UTC"
+                )),
+            ));
+        };
+        self.report.calls += 1;
+        self.report.calls_today = today;
+        let text = prompt::text(instructions, request);
+        let ask = Ask {
+            text: &text,
+            schema,
+            changes: self.switch.changes,
+        };
+        Ok(match self.host.call(self.ctx, &ask) {
+            Ok(answer) if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() => {
+                Asked::Answer(answer)
+            }
+            Ok(_) => Asked::Failed(
+                "model_malformed",
+                String::from("the answer did not have the fields asked for"),
+            ),
+            Err(failed @ Failed::TimedOut(_)) => Asked::Failed("model_timeout", failed.plain()),
+            Err(failed @ Failed::TooLarge(_)) => Asked::Failed("model_malformed", failed.plain()),
+            Err(failed @ Failed::Refused { .. }) => Asked::Failed("model_failed", failed.plain()),
+            // Not the chat's fault: the worker ends and the chat does not
+            // back off.
+            Err(
+                failed @ (Failed::SignIn
+                | Failed::Stopped
+                | Failed::Unconfined(_)
+                | Failed::NotStarted(_)
+                | Failed::NotReady { .. }),
+            ) => Asked::Stop(failed.code(), Some(failed.plain())),
+        })
+    }
+
+    /// One window: a call, `apply`, and for a refused answer one more call
+    /// and the final `apply`.
+    fn window(&mut self, prepared: &Value) -> Result<Flow, CommandError> {
+        let session_schema = scribe_tools::session_distill::session_schema_with_memory();
+        let first = self.ask::<scribe_tools::session_distill::SessionAnswer>(
+            prompt::SESSION,
+            &prepared["window_request"],
+            &session_schema,
+        )?;
+        let answer = match first {
+            Asked::Answer(answer) => answer,
+            Asked::Failed(code, reason) => return self.fail(prepared, code, &reason),
+            Asked::Stop(code, detail) => return Ok(Flow::Stop(code, detail)),
+        };
+        let mut input = json!({
+            "basis": prepared["basis"], "cursor": prepared["cursor"], "answer": answer,
+        });
+        let applied = match self.apply(input.clone())? {
+            Flow::Next(applied) => applied,
+            stop @ Flow::Stop(..) => return Ok(stop),
+        };
+        let header = applied["status"] == "retry_header";
+        if !header && applied["status"] != "retry_window" {
+            return Ok(self.settled(&applied));
+        }
+        let second = if header {
+            self.ask::<scribe_tools::session_distill::SessionHeader>(
+                prompt::HEADER,
+                &applied["header_request"],
+                scribe_tools::session_distill::SESSION_HEADER_SCHEMA,
+            )?
+        } else {
+            self.ask::<scribe_tools::session_distill::SessionAnswer>(
+                prompt::SESSION,
+                &applied["window_request"],
+                &session_schema,
+            )?
+        };
+        let second = match second {
+            Asked::Answer(answer) => answer,
+            Asked::Failed(code, reason) => {
+                let why = applied["correction"]
+                    .as_str()
+                    .unwrap_or("the answer was refused");
+                return self.fail(prepared, code, &format!("{why}; retry: {reason}"));
+            }
+            Asked::Stop(code, detail) => return Ok(Flow::Stop(code, detail)),
+        };
+        input[if header { "header" } else { "retry_answer" }] = second;
+        input["previous_status"] = applied["status"].clone();
+        input["correction"] = applied["correction"].clone();
+        input["repair"] = json!(true);
+        Ok(match self.apply(input)? {
+            Flow::Next(applied) => self.settled(&applied),
+            stop @ Flow::Stop(..) => stop,
+        })
+    }
+
+    /// Count a window `apply` settled, and go on from its cursor. A window
+    /// refused because the switch changed ends the worker.
+    fn settled(&mut self, applied: &Value) -> Flow {
+        if applied["error_code"] == "summaries_changed" {
+            return Flow::Stop("summaries_changed", None);
+        }
+        match applied["status"].as_str() {
+            Some("written") => self.report.written += 1,
+            Some("failed") => self.report.failed += 1,
+            _ => {}
+        }
+        Flow::Next(applied["cursor"].clone())
+    }
+}
+
+/// Run one worker with `host`'s clock and calls.
+///
+/// # Errors
+///
+/// A usage error for a provider that has no run of Scribe's own, and the
+/// store's and the session steps' errors. What ends a worker early is in
+/// the [`Report`], not an error.
+pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> {
+    if ctx.provider() != PROVIDER {
+        return Err(CommandError::Usage(format!(
+            "summaries are not available for {} yet; nothing was started",
+            ctx.provider()
+        )));
+    }
+    let mut report = Report {
+        provider: PROVIDER.as_str(),
+        status: "done",
+        ..Report::default()
+    };
+    // Held until this function returns, through every `apply`.
+    let _lock = match ctx.store().lock_worker()? {
+        WorkerTurn::Ours(lock) => lock,
+        WorkerTurn::Taken { holder } => {
+            report.status = "busy";
+            report.detail = Some(holder.map_or_else(
+                || String::from("another worker is running"),
+                |holder| format!("another worker is running: {holder}"),
+            ));
+            return Ok(report);
+        }
+    };
+    let began = host.now();
+    let switch = summaries(ctx)?;
+    report.calls_today = ctx.store().read().sessions().summary_calls(began.date())?;
+    if switch.position != Summaries::On {
+        // Never set is not off: nobody turned summaries off, and Orbit's
+        // plugin may still be summarising.
+        report.status = super::shown(switch.position);
+        if switch.position == Summaries::NeverSet {
+            report.detail = Some(String::from(NEVER_SET));
+        }
+        return Ok(report);
+    }
+    let mut worker = Worker {
+        ctx,
+        host,
+        began,
+        switch,
+        report,
+    };
+    let mut cursor: Option<Value> = None;
+    // Windows started since the last selection of chats.
+    let mut started = 0_usize;
+    for _ in 0..STEPS {
+        if let Some((code, detail)) = worker.overdue() {
+            worker.report.code = Some(code);
+            worker.report.detail = detail;
+            break;
+        }
+        let stop = if worker.report.windows >= WINDOWS {
+            Some(("window_limit", None))
+        } else if host.now() - began >= START_BY {
+            Some(("start_limit", None))
+        } else {
+            None
+        };
+        let prepared = worker.prepare(cursor.as_ref())?;
+        worker.report.waiting = waiting(&prepared["cursor"]);
+        if prepared["done"] == true {
+            // One selection takes a few chats. While more wait and the
+            // last selection got a window started, select again.
+            if worker.report.waiting > 0 && started > 0 {
+                cursor = None;
+                started = 0;
+                continue;
+            }
+            break;
+        }
+        if prepared["needs_model"] != true {
+            cursor = Some(prepared["cursor"].clone());
+            continue;
+        }
+        // A limit ends the worker only when there was a window to start.
+        if let Some((code, detail)) = stop {
+            worker.report.code = Some(code);
+            worker.report.detail = detail;
+            break;
+        }
+        worker.report.windows += 1;
+        started += 1;
+        match worker.window(&prepared)? {
+            Flow::Next(next) => {
+                worker.report.waiting = waiting(&next);
+                cursor = Some(next);
+            }
+            Flow::Stop(code, detail) => {
+                worker.report.code = Some(code);
+                worker.report.detail = detail;
+                break;
+            }
+        }
+    }
+    Ok(worker.report)
+}
+
+/// Where the worker's provider's summary switch stands.
+pub(super) fn summaries(ctx: &Context) -> Result<SummarySwitch, CommandError> {
+    Ok(ctx.store().read().sessions().summaries(PROVIDER)?)
+}
+
+/// A session step that answered as another step would.
+fn step_error(step: &str) -> CommandError {
+    CommandError::SessionPassStep {
+        code: "internal_error",
+        message: format!("the session pass's {step} step returned another step's result"),
+    }
+}
+
+/// The chats a cursor still holds.
+fn waiting(cursor: &Value) -> u64 {
+    let listed = cursor["sessions"].as_array().map_or(0, Vec::len);
+    let next = cursor["next"].as_u64().unwrap_or(0);
+    cursor["remaining"].as_u64().unwrap_or(0).saturating_add(
+        u64::try_from(listed)
+            .unwrap_or(u64::MAX)
+            .saturating_sub(next),
+    )
+}
+
+/// A step's input, read as the step reads it from the job.
+fn typed<T: DeserializeOwned>(step: &str, input: Value) -> Result<T, CommandError> {
+    serde_json::from_value(input)
+        .map_err(|error| CommandError::Usage(format!("{step} input: {error}")))
+}
+
+/// A step's output, as the job would hand it on.
+fn output<T: Serialize>(value: &T) -> Result<Value, CommandError> {
+    serde_json::to_value(value)
+        .map_err(|error| CommandError::Usage(format!("a session step's output: {error}")))
+}

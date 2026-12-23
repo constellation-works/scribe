@@ -10,7 +10,7 @@ doc_role: design
 type: design
 summary: How Scribe saves typed messages by hook, runs a confined provider call on a timer, and reports failures.
 tags: [worker]
-paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**"]
+paths: ["crates/scribe-core/src/app/session/**", "crates/scribe-core/src/app/memory/**", "crates/scribe-core/src/app/hook/**", "crates/scribe-core/src/app/work/**"]
 related_features: [0-scribe]
 related_artifacts: [ORB-40393, ORB-40381]
 ---
@@ -89,7 +89,16 @@ transcripts that hooks may have missed happens hourly.
 
 A hung worker would block launchd's next starts, so the worker has its own
 30-minute deadline. A watchdog thread stops the provider's process group first
-and then ends the worker, since nothing else on macOS would stop that child. A
+and then ends the worker, since nothing else on macOS would stop that child. It
+does both with one stop signal to the worker's own process, and to no group: the
+kit's supervision holds the signal while it stops the provider, then lets it end
+the worker. The signal reaches no parent and no shell, and the worker says why
+in one line on stderr before it. A parent that started the worker with the stop
+signal ignored takes this away: an ignored signal stays ignored in the worker
+and in the kit. The call in flight then runs to its own 5-minute limit, `apply`
+still refuses its answer when the switch changed, and the worker ends at its
+next check. Step 4's timers must therefore start the worker with the signal at
+its default. A
 file lock keeps two workers apart (below) and records when the worker began;
 `scribe status` flags one held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
@@ -110,6 +119,9 @@ without it. That is one call with no tools, and its answer has no way to reach
 This limit is accepted. On Linux systemd ends it with the job.
 
 Tests with a fake clock cover an orderly timeout and waking past the deadline.
+One test lets a real watchdog fire by time during a confined call: the worker
+began three seconds short of its deadline, and ends by the signal with its
+provider stopped.
 One test kills a real worker during a call and shows that the next one starts,
 runs the same window, and still counts the lost call.
 
@@ -129,7 +141,10 @@ resolves it again, since the program behind it moves with every update.
    refused answer gets one correction, then the chat backs off.
 
 The program and flags are fixed in code; no shell is involved. Claude runs with
-`--print --safe-mode --tools "" --no-session-persistence` and a JSON schema.
+`--print --safe-mode --tools "" --no-session-persistence`, and with
+`--output-format json --json-schema` and the schema of the answer, so the answer
+comes back as one record. The instructions are fixed text in the program; the
+window follows them as data.
 Codex runs `exec --ephemeral --ignore-user-config --ignore-rules` in its
 read-only mode with an output schema.
 
@@ -141,13 +156,42 @@ read-only mode with an output schema.
 | One worker | 10 windows, starting none after 12 minutes; a window takes at most 15; stopped at 30 |
 
 The one setting is the **daily limit: 200 calls** by default. A window takes one
-to three calls (summary, correction, shorter header). The owner's store averages
+or two calls: the summary, then a correction or a shorter header when `apply`
+asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
 one. At the limit
 the worker waits until midnight UTC, and `scribe status` says so.
 
 Supervision is `cw-supervise`: its own process group, a time limit, a stop
 signal then a kill, and a sweep. Scribe adds no process code of its own.
+
+**`scribe work`** is one worker. It prints what it did: the windows it wrote
+and those that failed, the calls it counted and the day's count, the chats
+still waiting, and a code when it ended before it ran out of work. It exits 0
+whatever it found, as the check does, so a timer does not report a worker that
+stopped for a reason it names.
+
+| Code | The worker ended because |
+|---|---|
+| `window_limit` | it had started 10 windows |
+| `start_limit` | 12 minutes had passed, and work was left |
+| `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
+| `daily_limit` | the day's calls are used up |
+| `summaries_changed` | the switch changed since it began |
+| `signin_expired` | the provider refused the sign-in |
+| a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
+
+A window whose call fails backs off as under Orbit, with the codes the pass
+already records (`model_timeout`, `model_malformed`, `model_failed`), and the
+worker goes on to the next. A cause that every window would meet ends the
+worker instead, and no chat backs off for it: a refused sign-in, a missing
+sandbox, a switch that changed. Nothing the provider wrote is printed or
+stored by a worker; only the check shows it. A problem found before a call,
+such as a missing sign-in, uses up none of the day's count. With summaries not
+on, or another worker running, it says so and does nothing. It tells never
+set from off, as `scribe summaries on` does when the answer is no: where the
+switch was never set, Orbit's plugin may still be summarising, and saying
+"off" there would tell the user that nobody is.
 
 ## 4. Confinement and sign-in
 
@@ -156,6 +200,53 @@ can read the provider's program and system libraries, and use one private empty
 working folder and the network. The rest of the home folder, Scribe's store and
 the transcripts are hidden. The environment is empty except for a short list.
 The network is all or nothing: the sandbox cannot allow only the provider.
+On macOS "the network" is outbound connections to an address. A run binds and
+accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
+or Docker's in the home folder, except the system resolver's
+(`/private/var/run/mDNSResponder`), through which a name is looked up. On Linux
+a socket file outside the run's folder is not in its view at all.
+
+Two things of the machine itself stay reachable, and the worker does not claim
+otherwise. A run can connect to the machine's own loopback addresses on both
+systems, so to any local service that listens there. On Linux it shares the
+network namespace, so it can also connect to an abstract Unix socket, one that
+has a name and no file. Closing either needs a filter of connections by
+destination, which neither sandbox offers.
+
+The confinement starts from nothing and adds an allow-list; it has no deny
+rule to get wrong. On macOS that is a deny-by-default Seatbelt profile; on
+Linux an empty Bubblewrap root. The provider's program is named by its real
+path, behind every link, and is readable with its application bundle and no
+more of the folder it sits in. The working folder is created for the run,
+outside the home folder and the store, and removed after it.
+
+`cw-sandbox` writes each allow as the caller gives it, so the worker checks
+three things itself before it writes one, and starts nothing when a check
+fails. The program and the working folder must be physical paths. Nothing
+that is hidden may lie under a tree the run can read: a store kept under
+`/usr`, or inside the provider's application bundle, is refused. And the
+working folder may not lie inside the home folder, the store or a transcripts
+folder; setting `TMPDIR` elsewhere fixes that. Every path in a Seatbelt rule
+goes through the crate's own escaping, and the rules hold no deny for a later
+allow to undo. On Linux the working folder is the last bind and the only
+writable one.
+
+| A run's variable | Value |
+|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Scribe's own sign-in |
+| `HOME`, `TMPDIR`, `CLAUDE_CODE_TMPDIR` | The working folder. Without the last, Claude Code makes its own folder under `/tmp`, which a run cannot write |
+| `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1`: Claude Code sends the request and nothing else, no telemetry, error report or update check |
+| `SCRIBE_WORKER_RUN` | `1` (§5) |
+| The locale, proxy and certificate variables | The caller's, when set |
+
+Nothing else of the caller's environment reaches a run: not an API key, not
+the user's own sign-in, not an agent socket.
+
+On macOS the keychain is out of reach as well: a run can neither ask the
+keychain service nor read a keychain file. Claude Code falls back on the
+user's keychain sign-in when its token does not work, and a run must never
+use that one.
 
 **Scribe gets its own sign-in; it does not share the user's.** The user's own
 sign-in renews itself, sometimes during a run. Sharing it would mean letting a
@@ -181,6 +272,11 @@ setup says so instead of failing later.
 The token is never an argument, and never appears in output, logs, audit lines,
 exports or the brief. Scribe's redactor knows its value and masks it anywhere.
 
+The Claude Code file is `<root>/sign-in/claude-code`: one line, mode 600, in a
+folder of mode 700, both the user's own. Scribe reads it only then. A link,
+another user's file, one open to a group or others, or a file with a second
+hard link is refused unread, with a code and the step that fixes it. An export never includes the folder.
+
 **When a sign-in stops working,** that provider pauses at the first failure,
 without retries. The brief shows `signin_expired` and the command that fixes it.
 The other provider and typed messages carry on.
@@ -192,7 +288,7 @@ yet; steps 3 and 5 test those.
 
 | Run | Evidence | Still to prove |
 |---|---|---|
-| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]) | The same through `cw-sandbox`, in step 3 |
+| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]) | One answer through `cw-sandbox` with Scribe's own sign-in, in step 3 |
 | Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible, so this does not satisfy step 3 | One answer with the home folder hidden: the worker's first run by hand in step 3, before it ships on Linux |
 | Codex on macOS, confined | A real model answered on 2026-11-12 inside Orbit's sandbox ([ORB-24197]). It read the user's own sign-in, which could not be written | An answer with a sign-in in Scribe's own folder, together with its renewal, in step 5 |
 | Codex on Linux, confined | None | The same as on macOS, on Linux itself, in step 5 |
@@ -219,8 +315,9 @@ Three independent guards, because one missed flag would make Scribe summarise
 itself:
 
 1. The provider flags above turn off hooks, plugins and saved sessions.
-2. The worker sets a marker variable, and every Scribe hook exits at once when
-   it sees it.
+2. Every run carries the marker variable `SCRIBE_WORKER_RUN`, and every Scribe
+   hook exits at once when it sees it: before it reads its input, and without
+   output or an audit line.
 3. The sandbox hides the store and the transcripts, so a hook that ran anyway
    could write nothing.
 
@@ -239,6 +336,16 @@ The names follow the provider. Only a yes turns summaries on. A script passes
 `--summaries` or gets none. A user with only Codex is told that summaries are
 not available yet, until step 5 of the plan. Saving typed messages sends
 nothing anywhere and needs no answer.
+
+**`scribe summaries on`** asks the same question outside `scribe init`. On a
+terminal it prints the notice and waits, and only `y` or `yes` turns summaries
+on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
+the flag by which a caller states that the user has read the notice and agreed.
+An agent passes it only when the user's own turn says to turn summaries on.
+Until the timer of step 4 exists, the notice says that chats are summarised
+when `scribe work` is run, and it leaves out the weekly profile, which that
+build does not send. `scribe summaries off` asks nothing. Both take
+`--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
 A chat goes only to the provider that wrote it. When a linked chat came from
 another provider, its title and summary are left out of the request.
@@ -269,7 +376,14 @@ program? It does not depend on the worker, so it notices one that never starts.
   command that fixes it.
 - **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
   waiting chats, calls used today and the next step. It starts nothing.
-- **`scribe status --check`** also makes one small confined run, when asked.
+- **`scribe status --check`** makes one small confined run instead, when
+  asked. It sends one invented sentence and reports four parts in order: the
+  sign-in, the sandbox, the provider's program and the answer. Each is in
+  order or has a code, what was found and the step that fixes it. No run is
+  made unless the first three are in order (`not_run`). It reads the sign-in
+  file and nothing else of the store: the database is never opened, so the
+  check works on a store of any schema and leaves the root byte for byte as
+  it was. It succeeds whatever it finds: what it found is in the parts.
 
 It warns only where summaries should work: when they are on, or when a pass
 succeeded before. A user who never turned them on, and chats from Antigravity
@@ -278,6 +392,34 @@ or a provider that is not set up, never cause a warning.
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 `timer_missing`, `worker_stuck`, `daily_limit`, `profile_paused` and
 `answer_refused`.
+
+| Part of the check | Codes |
+|---|---|
+| Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
+| Sandbox | `sandbox_unavailable` |
+| Provider | `provider_missing` |
+| Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
+
+`signin_malformed` is a file that is not one line of printable text, and also a
+line that Scribe could not mask everywhere: shorter than 8 characters, or with a
+quote or a backslash, which a JSON text writes differently. What a provider
+writes is masked whole, and only then cut to the part a failure quotes; the user
+and password in a proxy's address are masked with the sign-in. The fix printed
+for `signin_permissions` is a `chmod` with the path as one quoted word, safe to
+paste for any path.
+
+`signin_expired` is read from the provider's own record, in two exact forms and
+no other. An error whose `api_error` is `no_credential` is what Claude Code
+answers when it is given no sign-in. An error whose `api_error_status` is 401
+and whose `api_error_type` is `authentication_error` is what it answers when the
+provider refuses the sign-in it was given, as an expired or withdrawn token is;
+the first real calls showed that form, with an invented token. Any other error,
+a refused permission or a busy provider among them, is a `call_failed`, with the
+provider's words in the check and without them in a worker. `call_stopped` is a call that was stopped with its
+worker. The lasting pause after a refused sign-in, with its line in the brief,
+comes with the timer of step 4, which would otherwise try again every five
+minutes; a worker run by hand ends at once and tries again when it is next
+run.
 
 ## 8. Why the first attempt left, and what differs
 
@@ -323,8 +465,18 @@ When the switch changes:
 - **The profile** is written by the plugin only while no provider's switch has
   been set. After that only Scribe writes it, with the provider chosen for it,
   and it stops when that provider is off. Until one is chosen it is paused.
+  The plugin's profile `prepare` then answers "nothing to do" as above, and
+  its `apply` refuses an answer it still holds, checked inside its write.
+  `scribe memory prepare` and `memory apply` run by hand are unchanged: they
+  send nothing themselves, and Orbit's routine reaches Scribe only through
+  `scribe plugin call`, which this rule covers.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
+
+A late answer is refused with the code `summaries_changed`. Nothing is stored
+for it, not even a failure, so a chat does not back off because its provider
+was switched. The check is made twice: when `apply` starts, and again inside
+its write, under the store lock.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
 Enter there must not change what works. It names `scribe summaries on` instead.
@@ -381,5 +533,7 @@ when it goes.
 - [ORB-40393] writes this design under the epic [ORB-40381].
 - [ORB-28142] and [ORB-28144] moved the runs to Orbit, which this reverses.
 - [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
+- [ORB-40709] builds the confined call of sections 3 to 5 and `scribe status --check`, and counts its starts and real calls.
+- [ORB-40711] builds `scribe work`, the switch of section 9, and `scribe summaries on` and `off` with the `--yes` flag of section 6.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

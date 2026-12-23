@@ -19,6 +19,16 @@ pub(super) enum ProbeMode {
     Advance,
 }
 
+/// Which providers' sessions an automatic selection takes.
+pub(super) struct Providers<'a> {
+    /// The providers whose chats are this caller's to summarise now. The
+    /// others' sessions are left out whole.
+    pub(super) ours: &'a [Provider],
+    /// The providers that have a crew, when windows are bound to their
+    /// transcript's provider. The others' sessions wait.
+    pub(super) bound: Option<&'a [Provider]>,
+}
+
 struct Probe<'a> {
     id: &'a SessionId,
     switch: &'a SessionControl,
@@ -30,9 +40,10 @@ pub(super) fn automatic<E: PortError>(
     ctx: &Ctx<'_, E>,
     max: usize,
     mode: ProbeMode,
-    bound: Option<&[Provider]>,
+    providers: Providers<'_>,
     cursor: &mut Cursor,
 ) -> crate::Result<()> {
+    let Providers { ours, bound } = providers;
     let loaded = ctx.store.read().sessions().loaded()?;
     let records: BTreeMap<_, _> = loaded
         .records
@@ -53,7 +64,7 @@ pub(super) fn automatic<E: PortError>(
     // Sessions of a provider with no crew: counted only when due.
     let mut waiting = Vec::new();
     for (id, switch) in &loaded.control.sessions {
-        if !switch.on || loaded.forgotten.contains_key(id) {
+        if !switch.on || loaded.forgotten.contains_key(id) || !ours.contains(&switch.provider) {
             continue;
         }
         let record = records.get(id).copied();

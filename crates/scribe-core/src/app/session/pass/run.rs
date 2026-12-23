@@ -342,6 +342,10 @@ struct Job<'a, E> {
     /// and open `now` items only its sessions', so no other provider's
     /// words reach this window's model.
     provider_bound: bool,
+    /// Whose turn this window was prepared in, which every write of this
+    /// job requires to stand. `None` for a pass by hand, which calls no
+    /// model.
+    summaries: Option<super::SummaryGate>,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
     /// audit logging.
@@ -596,6 +600,14 @@ impl<E: PortError> Job<'_, E> {
         record
     }
 
+    /// What every write of this job requires to stand as it did at prepare.
+    fn held(&self) -> super::Held<'_> {
+        super::Held {
+            switch: Some(self.switch),
+            summaries: self.summaries,
+        }
+    }
+
     /// An ended catalog's last window: final record and the switch off,
     /// in one store call.
     fn settle_off(
@@ -610,7 +622,7 @@ impl<E: PortError> Job<'_, E> {
             super::PassWrite::CatalogFinal,
             expected,
             self.redactor,
-            Some(self.switch),
+            self.held(),
         )
         .map_err(|err| {
             tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
@@ -634,7 +646,7 @@ impl<E: PortError> Job<'_, E> {
             super::PassWrite::Settle(self.switch.final_pass),
             expected,
             self.redactor,
-            Some(self.switch),
+            self.held(),
         )
         .map_err(|err| {
             tracing::warn!(session = %self.id, %err, "cannot write the session pass");
@@ -964,7 +976,7 @@ impl<E: PortError> Job<'_, E> {
                 coverage: coverage.as_ref(),
             },
             self.redactor,
-            Some(self.switch),
+            self.held(),
         ) {
             Ok(written) => written,
             // The window's closures and entries commit with it, so a

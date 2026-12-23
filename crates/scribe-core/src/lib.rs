@@ -273,7 +273,7 @@ pub(crate) mod session {
     pub use scribe_store::session::{
         ControlState, LinkError, LinkType, PassFailure, Segment, SegmentOrigin, SegmentState,
         SessionControl, SessionFilter, SessionId, SessionLink, SessionOrder, SessionRecord,
-        SessionStatus, ShortIds, Term,
+        SessionStatus, ShortIds, Summaries, SummarySwitch, Term,
     };
 }
 

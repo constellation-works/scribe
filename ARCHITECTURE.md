@@ -30,7 +30,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned | Page |
 |---|---|---|---|---|
 | `scribe` | CLI arguments, grouped root help, command-to-app mapping, `cw-cli` rendering, exit codes, and post-output audit settlement. | `scribe-core` | `rusqlite`, `cw-sqlite`, `scribe-store`, `scribe-tools` | [docs/architecture/scribe.md](docs/architecture/scribe.md) |
-| `scribe-core` | Subject apps (`app/<app>/`), `runtime/` ports, host `composition`, `config`, and `cw-supervise` child runs for `update`. | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` | [docs/architecture/scribe-core.md](docs/architecture/scribe-core.md) |
+| `scribe-core` | Subject apps (`app/<app>/`), `runtime/` ports, host `composition`, `config`, `cw-supervise` child runs for `update`, and `work`'s confined provider runs (`cw-sandbox`, `cw-supervise`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` | [docs/architecture/scribe-core.md](docs/architecture/scribe-core.md) |
 | `scribe-store` | Data root, `scribe.db` (`cw-sqlite`), `cw-fs` file layer, one repository per record, `contract/`, `codec/`, and `legacy/`. | — | `clap`, `tracing-subscriber`, terminal crates, direct `rusqlite` | [docs/architecture/scribe-store.md](docs/architecture/scribe-store.md) |
 | `scribe-tools` | Stateless transcript discovery and parsing, pass windows, `#scribe` markers, hook payloads, project lookup, activity shapes, and text primitives. | `scribe-store` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `tempfile` | [docs/architecture/scribe-tools.md](docs/architecture/scribe-tools.md) |
 
@@ -56,7 +56,7 @@ Automated checks keep these crate boundaries and lints from eroding over time.
 |---|---|
 | Filesystem | `std::fs` I/O types and functions |
 | Environment | `std::env` reads and directory discovery, `cw_app::env::Env::capture` |
-| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run`, `std::process::exit` |
+| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run` (two callers: `app/update/child.rs` and `app/work/call.rs`), `std::process::exit` |
 | Channels and sockets | `std::sync::mpsc::channel`, `std::net::{TcpStream, TcpListener, UdpSocket}` |
 | Database and streams | `rusqlite::Connection::open*`, `std::io::{stdout,stderr}`, `IsTerminal::is_terminal` |
 

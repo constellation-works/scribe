@@ -47,6 +47,7 @@ Each variable scribe reads by name is listed here, generated from its declaratio
 | `COMPUTERNAME` | The host name on Windows, which records carry as their host label. | — | — |
 | `SCRIBE_RELEASE_PUBLIC_KEY_FILE` | Path to a PEM public key file replacing the compiled release-signing key for `scribe update` (requires `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`). | — | — |
 | `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` | Set to `1` to acknowledge trusting the key named by `SCRIBE_RELEASE_PUBLIC_KEY_FILE`. | — | — |
+| `SCRIBE_WORKER_RUN` | Set by Scribe on the provider it starts for its own summaries. Every `scribe hook` exits at once when it is set, so Scribe's own runs are never recorded. | — | — |
 <!-- env-table:end -->
 
 ### Secret redaction

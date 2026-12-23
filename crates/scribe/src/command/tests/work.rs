@@ -1,0 +1,347 @@
+//! A worker's limits (docs/design/worker/2_design.md §2, §3, §9), with a
+//! substitute clock and provider. The limits are 10 windows, 12 and 30
+//! minutes and 200 calls a day, which no test of the built binary can wait
+//! for or reach, so they are tested here, on the worker's own loop with the
+//! real store and the real `prepare` and `apply` (STD-04 R23). What a real
+//! call, a second worker, a kill and a stop signal do is tested through the
+//! binary (`crates/scribe/tests/session_pass/work.rs`).
+
+use scribe_core::app::work::{self, Ask, Failed, Host, Report, run_with};
+use scribe_core::composition::Context;
+use scribe_core::composition::Env as AppEnv;
+use scribe_core::control::{self, Switch};
+use scribe_core::testing::{StoreTestReads as _, ViewTestReads as _};
+use scribe_core::{Provider, SessionId};
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+
+use crate::command::tests::fixture::{private_dir_all, private_tempdir};
+
+/// A store, and a home with recorded Claude Code chats that are due.
+struct Setup {
+    dir: tempfile::TempDir,
+    ctx: Context,
+}
+
+impl Setup {
+    /// `chats` due chats of one window each, with summaries on.
+    fn new(chats: usize) -> Self {
+        let dir = private_tempdir();
+        let home = dir.path().join("home");
+        private_dir_all(&home.join(".claude/projects/-work"));
+        let env = AppEnv {
+            home: Some(home.into_os_string()),
+            ..Default::default()
+        };
+        let ctx = Context::resolve(Some(&dir.path().join("root")), &env).unwrap();
+        let setup = Self { dir, ctx };
+        for chat in 0..chats {
+            setup.record(chat);
+        }
+        setup.summaries(true);
+        setup
+    }
+
+    fn id(chat: usize) -> SessionId {
+        format!("0a1b2c3d-0000-4000-8000-{chat:012}")
+            .parse()
+            .unwrap()
+    }
+
+    /// Write chat `chat`'s transcript, switch it on and mark it due.
+    fn record(&self, chat: usize) {
+        use std::os::unix::fs::PermissionsExt;
+        let id = Self::id(chat);
+        let path = self
+            .dir
+            .path()
+            .join(format!("home/.claude/projects/-work/{id}.jsonl"));
+        let line = json!({
+            "type": "user", "uuid": format!("u-{chat}"), "timestamp": "2026-11-03T06:00:00Z",
+            "cwd": "/nonexistent/work/scribe",
+            "message": {"role": "user", "content": format!("Invented words of chat {chat}.")},
+        });
+        std::fs::write(&path, format!("{line}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        self.ctx
+            .store()
+            .update_control(|state| {
+                control::switch(state, &id, &Switch::On, self.ctx.now());
+                state.sessions.get_mut(&id).unwrap().due = true;
+            })
+            .unwrap();
+    }
+
+    fn summaries(&self, on: bool) {
+        let provider = Provider::ClaudeCode;
+        work::exec(&self.ctx, work::Command::Summaries { provider, on }).unwrap();
+    }
+
+    /// How many chats have a record.
+    fn summarised(&self, chats: usize) -> usize {
+        (0..chats)
+            .filter(|chat| self.ctx.store().session(&Self::id(*chat)).is_ok())
+            .count()
+    }
+
+    /// How many chats back off.
+    fn backing_off(&self) -> usize {
+        let state = self.ctx.store().control().unwrap();
+        state
+            .sessions
+            .values()
+            .filter(|switch| switch.retry_after.is_some())
+            .count()
+    }
+}
+
+/// A clock the test moves, and a provider that answers every window.
+struct Fake<'a> {
+    now: Cell<OffsetDateTime>,
+    /// How long each call takes, by the clock.
+    takes: Cell<Duration>,
+    limit: u32,
+    /// What each call was sent.
+    sent: RefCell<Vec<String>>,
+    /// Run during each call, before it answers.
+    during: Option<&'a dyn Fn()>,
+}
+
+impl Fake<'_> {
+    fn new() -> Self {
+        Self {
+            now: Cell::new(datetime!(2026-12-23 10:00 UTC)),
+            takes: Cell::new(Duration::ZERO),
+            limit: work::DAILY_LIMIT,
+            sent: RefCell::new(Vec::new()),
+            during: None,
+        }
+    }
+
+    fn run(&self, setup: &Setup) -> Report {
+        run_with(&setup.ctx, self).unwrap()
+    }
+}
+
+impl Host for Fake<'_> {
+    fn now(&self) -> OffsetDateTime {
+        self.now.get()
+    }
+
+    fn daily_limit(&self) -> u32 {
+        self.limit
+    }
+
+    fn ready(&self, _ctx: &Context) -> Result<(), Failed> {
+        Ok(())
+    }
+
+    fn call(&self, _ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+        let text = String::from_utf8(ask.text.to_vec()).unwrap();
+        // The request is the text's last line.
+        let sent: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        let first = sent["request"]["messages"][0]["uuid"].clone();
+        self.sent.borrow_mut().push(text);
+        self.now.set(self.now.get() + self.takes.get());
+        if let Some(during) = self.during {
+            during();
+        }
+        Ok(json!({
+            "title": "An invented chat", "summary": "Invented words were said.",
+            "goals": "None.", "open": null, "next": [], "topics": [], "related": [],
+            "terms": [],
+            "new": [{
+                "starts_at": first, "heading": "Words", "text": "Invented words.",
+                "topics": [], "related": [],
+            }],
+        }))
+    }
+}
+
+#[test]
+fn a_worker_starts_at_most_ten_windows() {
+    let setup = Setup::new(12);
+    let fake = Fake::new();
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.windows, report.written, report.calls, report.code),
+        (10, 10, 10, Some("window_limit")),
+        "{report:?}"
+    );
+    assert!(report.waiting > 0, "{report:?}");
+    assert_eq!(setup.summarised(12), 10);
+    // Each call carries the fixed instructions and one window as data.
+    let sent = fake.sent.borrow();
+    assert!(sent[0].starts_with("Apply request.instructions when supplied"));
+    assert!(sent[0].contains("Invented words of chat"), "{}", sent[0]);
+    // The next worker takes what is left.
+    let next = Fake::new().run(&setup);
+    assert_eq!(
+        (next.written, next.code, next.waiting),
+        (2, None, 0),
+        "{next:?}"
+    );
+}
+
+#[test]
+fn a_worker_starts_no_window_after_twelve_minutes() {
+    let setup = Setup::new(4);
+    let fake = Fake::new();
+    fake.takes.set(Duration::minutes(5));
+
+    let report = fake.run(&setup);
+
+    // Windows start at 0, 5 and 10 minutes; at 15 none does.
+    assert_eq!(
+        (report.windows, report.written, report.code),
+        (3, 3, Some("start_limit")),
+        "{report:?}"
+    );
+    assert_eq!(setup.summarised(4), 3);
+}
+
+/// A worker that wakes past its deadline, as on a laptop that slept during
+/// a call, stores nothing more and calls nothing more. The call it made is
+/// counted, and its chat does not back off.
+#[test]
+fn a_worker_past_thirty_minutes_neither_calls_nor_stores() {
+    let setup = Setup::new(2);
+    let fake = Fake::new();
+    fake.takes.set(Duration::minutes(31));
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (
+            report.calls,
+            report.calls_today,
+            report.written,
+            report.failed,
+            report.code
+        ),
+        (1, 1, 0, 0, Some("worker_deadline")),
+        "{report:?}"
+    );
+    assert_eq!((setup.summarised(2), setup.backing_off()), (0, 0));
+
+    // An orderly end: the deadline passes between two windows.
+    let orderly = Fake::new();
+    orderly.takes.set(Duration::minutes(10));
+    let first = orderly.run(&setup);
+    assert_eq!((first.written, first.code), (2, None), "{first:?}");
+    setup.record(2);
+    orderly.takes.set(Duration::ZERO);
+    let late = Fake {
+        now: Cell::new(orderly.now.get()),
+        ..Fake::new()
+    };
+    let none = run_late(&setup, &late);
+    assert_eq!(
+        (none.calls, none.code),
+        (0, Some("worker_deadline")),
+        "{none:?}"
+    );
+}
+
+/// A worker whose clock jumps past the deadline right after it began.
+fn run_late(setup: &Setup, fake: &Fake<'_>) -> Report {
+    struct Late<'a>(&'a Fake<'a>, Cell<bool>);
+    impl Host for Late<'_> {
+        fn now(&self) -> OffsetDateTime {
+            // The first reading is when the worker began.
+            if self.1.replace(true) {
+                self.0.now() + Duration::minutes(30)
+            } else {
+                self.0.now()
+            }
+        }
+
+        fn daily_limit(&self) -> u32 {
+            self.0.daily_limit()
+        }
+
+        fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+            self.0.ready(ctx)
+        }
+
+        fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+            self.0.call(ctx, ask)
+        }
+    }
+    run_with(&setup.ctx, &Late(fake, Cell::new(false))).unwrap()
+}
+
+#[test]
+fn the_daily_limit_holds_until_midnight_utc() {
+    let setup = Setup::new(3);
+    let fake = Fake {
+        limit: 2,
+        ..Fake::new()
+    };
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (
+            report.calls,
+            report.calls_today,
+            report.written,
+            report.code
+        ),
+        (2, 2, 2, Some("daily_limit")),
+        "{report:?}"
+    );
+    assert!(report.waiting > 0, "{report:?}");
+    let same_day = fake.run(&setup);
+    assert_eq!(
+        (same_day.calls, same_day.code),
+        (0, Some("daily_limit")),
+        "{same_day:?}"
+    );
+    assert_eq!(setup.summarised(3), 2);
+
+    fake.now.set(datetime!(2026-12-24 00:00 UTC));
+    let next_day = fake.run(&setup);
+    assert_eq!(
+        (
+            next_day.calls,
+            next_day.calls_today,
+            next_day.written,
+            next_day.code
+        ),
+        (1, 1, 1, None),
+        "{next_day:?}"
+    );
+}
+
+/// An answer of Scribe's own run is refused when the switch changed while
+/// it was out, even when it is on again: nothing is stored for it, and the
+/// chat does not back off.
+#[test]
+fn a_late_answer_of_scribes_own_run_is_refused_after_off_and_on() {
+    let setup = Setup::new(2);
+    let turn = || {
+        setup.summaries(false);
+        setup.summaries(true);
+    };
+    let fake = Fake {
+        during: Some(&turn),
+        ..Fake::new()
+    };
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.written, report.failed, report.code),
+        (1, 0, 0, Some("summaries_changed")),
+        "{report:?}"
+    );
+    assert_eq!((setup.summarised(2), setup.backing_off()), (0, 0));
+    // The switch is on, so the next worker summarises both.
+    let next = Fake::new().run(&setup);
+    assert_eq!((next.written, next.code), (2, None), "{next:?}");
+}

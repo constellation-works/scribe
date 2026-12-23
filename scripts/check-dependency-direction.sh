@@ -168,7 +168,7 @@ TOOLS=crates/scribe-tools/src
 # exports (`crate::app::entry::Item`), never a flow file
 # (`crate::app::entry::flow::…`). A new app fails until it is given a place.
 APP_ORDER='tag mark memory entry proposal session transcript group search message
-  brief hook init update store'
+  brief hook init update work store'
 for shared in common shared util; do
   [[ -e "$CORE/app/$shared" ]] &&
     err "app/$shared: code two apps need goes to the lower one, to runtime or to the tools"
@@ -261,7 +261,7 @@ done
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; app/ is
 # enforced with its mod.rs-only reach-in check in section 2). Each order, like
 # APP_ORDER and BANNED, is a whitespace-separated list that may span lines.
-STORE_ORDER='snapshot tx export seed'
+STORE_ORDER='snapshot tx export seed sign_in worker'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message
   proposal'
 REPOSITORY_ORDER='sealed id init_target tombstone stamp document message memory entry
@@ -269,7 +269,7 @@ REPOSITORY_ORDER='sealed id init_target tombstone stamp document message memory 
 TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory
-  proposal search message session status transcript plugin'
+  proposal search message session status summaries work transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
   session catch_up status store tag transcript brief plugin'
 

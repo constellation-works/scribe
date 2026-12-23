@@ -165,13 +165,16 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `memory_changed`, `invalid_id`, a `profile_*` refusal, or store failures.
+    /// `memory_changed`, `invalid_id`, a `profile_*` refusal, or store failures;
+    /// for the plugin's `routine`, `summaries_changed` once any provider's
+    /// summary switch has been set.
     fn write_refresh_prepared(
         &self,
         request: &ApplyRefreshRequest,
         redactor: &Redactor,
         guard: &memory::Guard,
         now: OffsetDateTime,
+        routine: bool,
     ) -> Result<RefreshWritten>;
 }
 
@@ -505,6 +508,7 @@ impl MemoryVerbs for Store {
         redactor: &Redactor,
         guard: &memory::Guard,
         now: OffsetDateTime,
+        routine: bool,
     ) -> Result<RefreshWritten> {
         let cursor_to = match &request.cursor_to {
             Some(cursor) => {
@@ -519,6 +523,11 @@ impl MemoryVerbs for Store {
             None => None,
         };
         self.write(|tx| {
+            // The turn first: once a provider's summary switch has been set
+            // the plugin's routine writes no profile, whatever else matches.
+            if routine && tx.sessions().summaries_set_now()? {
+                return Err(crate::Error::ProfileSummariesSet);
+            }
             let forgotten = tx.sessions().forgotten_ids()?;
             if request
                 .session_ids

@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-19
+updated_date: 2026-12-23
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -136,6 +136,25 @@ Check that chats are still being summarised, and what to do if not:
 
 ```sh
 scribe status
+```
+
+Add `--check` to try Scribe's own summary run once. It sends one invented sentence to Anthropic with Scribe's own sign-in (`<root>/sign-in/claude-code`), from a sandbox that hides your home folder, the store and your chats, and reports the sign-in, the sandbox, the provider and the answer, in place of the usual status. A part that is not in order has a code and the step that fixes it. It reads no record and changes nothing in the data folder.
+
+```sh
+scribe status --check
+```
+
+Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well.
+
+```sh
+scribe summaries on
+scribe summaries off
+```
+
+Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls. Only one runs at a time. It prints what it did and, when it ended early, a code that says why.
+
+```sh
+scribe work
 ```
 
 Print the brief (the summary injected at session start) and inspect or refresh memory:

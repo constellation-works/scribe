@@ -32,7 +32,7 @@ pub(super) mod payload;
 mod user_prompt_submit;
 
 use clap::{Args, Subcommand};
-use scribe_core::app::hook::{Event, HookEvent, Outcome, exec};
+use scribe_core::app::hook::{Event, HookEvent, HookReply, Outcome, exec};
 use scribe_core::composition::Context;
 
 use crate::error::CliError;
@@ -152,6 +152,11 @@ pub(crate) struct HookArgs {}
 /// Run one `hook` verb on the payload read from stdin: the hook app decodes
 /// it, inside the audit guard `audit` names.
 pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliError> {
+    // Inside one of Scribe's own provider runs nothing is read, recorded or
+    // said, so Scribe never records itself (docs/design/worker/2_design.md §5).
+    if ctx.worker_run() {
+        return Ok(Output::Hook(HookReply::silent()));
+    }
     let hook = match command {
         HookCommand::SessionStart(_) => HookEvent::SessionStart,
         HookCommand::UserPromptSubmit(_) => HookEvent::UserPromptSubmit,

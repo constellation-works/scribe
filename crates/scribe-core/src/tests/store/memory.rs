@@ -361,7 +361,7 @@ fn prepare_at(store: &Store, now: OffsetDateTime) -> PreparedRefresh {
     let clock = FixedClock(now);
     ctx.clock = &clock;
     let MemoryOutcome::Prepared(prepared) =
-        crate::app::memory::run(&ctx, MemoryCommand::Prepare).unwrap()
+        crate::app::memory::run(&ctx, MemoryCommand::Prepare { routine: false }).unwrap()
     else {
         panic!("expected prepared");
     };
@@ -533,6 +533,7 @@ fn a_refresh_resumes_from_its_cursor_keeps_pinned_and_is_idempotent() {
             &redactor,
             &crate::memory::Guard::default(),
             now,
+            false,
         )
         .unwrap();
     assert_eq!(again.revision, None);
@@ -1318,6 +1319,7 @@ fn an_apply_naming_the_user_outside_pinned_is_refused() {
             &Redactor::default(),
             &guard,
             now,
+            false,
         )
     };
     let code = |result: crate::Result<RefreshWritten>| match result {

@@ -19,5 +19,5 @@ Examples:
 pub(crate) struct PrepareArgs {}
 
 pub(super) fn run(PrepareArgs {}: PrepareArgs, ctx: &Context) -> Result<Output, CliError> {
-    Ok(output(exec(ctx, Command::Prepare)?, ctx))
+    Ok(output(exec(ctx, Command::Prepare { routine: false })?, ctx))
 }

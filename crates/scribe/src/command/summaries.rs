@@ -1,0 +1,142 @@
+//! `scribe summaries on` and `scribe summaries off`: who summarises the
+//! chats of one provider (docs/design/worker/2_design.md §6, §9). Turning
+//! them on sends chat text to the provider, so only a yes does it: the
+//! user's answer at a terminal, or `--yes`.
+
+use clap::{Args, Subcommand};
+use scribe_core::app::work::{self, Command, Outcome, exec};
+use scribe_core::composition::Context;
+
+use crate::error::CliError;
+use crate::output::{Output, Record, ask};
+
+pub(super) const EXAMPLES: &str = "\
+Each provider has its own switch; --provider names it (claude-code by default).
+Summaries are available for Claude Code only.
+
+Examples:
+  scribe summaries on
+  scribe summaries off
+  scribe summaries off --provider codex";
+
+/// What `summaries on` tells the user before it asks. It says only what
+/// this build does.
+const NOTICE: &str = "\
+Scribe can summarise the chats you record with /scribe on. It sends their
+text to Anthropic with a sign-in you create for Scribe, using a small model,
+up to 200 times a day. It counts toward your plan. Chats are summarised when
+`scribe work` is run. Turn it off any time with `scribe summaries off`.
+Summarise recorded chats? [y/N] ";
+
+/// What `summaries off` says about a request already on its way.
+const OFF_NOTICE: &str = "\
+summaries are off: nothing more is prepared or sent. A request that Orbit already holds \
+may still go out, and text already sent cannot be recalled";
+
+const ON_NOTICE: &str = "summaries are on: recorded chats are summarised when `scribe work` runs";
+
+/// What a no says on a store where nobody has set the switch.
+const NEVER_SET_NOTICE: &str = "\
+summaries were never set: Scribe summarises nothing itself, and Orbit's plugin, where it is \
+installed, goes on as before";
+
+const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
+
+const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum SummariesCommand {
+    /// Let Scribe summarise the chats you record, after asking
+    ///
+    /// Says what is sent and where, and asks. Only a yes turns summaries on; without a terminal
+    /// to ask on it changes nothing unless --yes is passed.
+    #[command(after_help = EXAMPLES)]
+    On(OnArgs),
+    /// Stop summaries: nothing more is prepared or sent
+    ///
+    /// Also stops Orbit's plugin from summarising this provider's chats. A request Orbit already
+    /// holds may still go out.
+    #[command(after_help = EXAMPLES)]
+    Off,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct OnArgs {
+    /// Answer yes without being asked: the user has read what is sent and agreed
+    #[arg(long)]
+    yes: bool,
+}
+
+pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
+    let provider = ctx.provider();
+    let on = match command {
+        SummariesCommand::Off => false,
+        SummariesCommand::On(args) => {
+            // A provider Scribe cannot summarise is refused below, with
+            // its line in the audit log, and nobody is asked about it.
+            if work::available(provider) && !args.yes && !agreed()? {
+                return unchanged(ctx);
+            }
+            true
+        }
+    };
+    let Outcome::Switched(switched) = exec(ctx, Command::Summaries { provider, on })? else {
+        unreachable!("a switch returns its own outcome")
+    };
+    let said = if on { ON_NOTICE } else { OFF_NOTICE };
+    let mut notices = vec![String::from(said)];
+    if !switched.changed {
+        notices.insert(0, String::from("nothing changed"));
+    }
+    Ok(Output::Written {
+        changed: switched.changed,
+        record: Record::Summaries(Box::new(switched)),
+        notices,
+    })
+}
+
+/// Ask, and return whether the answer was a yes. With no terminal to ask on
+/// nothing is asked and the command is refused, naming the flag that
+/// answers (STD-01 R27).
+fn agreed() -> Result<bool, CliError> {
+    let answer = ask(NOTICE)
+        .map_err(|source| CliError::Read {
+            what: "the answer".into(),
+            source,
+        })?
+        .ok_or_else(|| {
+            CliError::Usage(String::from(
+                "summaries on asks before it sends chat text anywhere, and there is no terminal \
+                 to ask on; nothing changed. Pass --yes once the user has agreed",
+            ))
+        })?;
+    Ok(is_yes(&answer))
+}
+
+/// Whether `answer` is a yes: `y` or `yes`, in any case. Anything else,
+/// an empty line included, is a no.
+pub(super) fn is_yes(answer: &str) -> bool {
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// The reply to a no: where the switch stands, unchanged. A switch that
+/// was never set is reported as that, not as off: Orbit's plugin may still
+/// be summarising.
+pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
+    let provider = ctx.provider();
+    let summaries = work::summaries(ctx, provider)?;
+    let stands = match summaries {
+        "on" => STAYS_ON,
+        "off" => STAYS_OFF,
+        _ => NEVER_SET_NOTICE,
+    };
+    Ok(Output::Written {
+        changed: false,
+        record: Record::Summaries(Box::new(work::Switched {
+            provider: provider.as_str(),
+            summaries,
+            changed: false,
+        })),
+        notices: vec![String::from("nothing changed"), String::from(stands)],
+    })
+}

@@ -50,10 +50,18 @@ pub enum ApplyRefreshOutcome {
 /// redactor fails closed: an unset `[redact] env` name refuses the prepare
 /// before it reads anything.
 ///
+/// For the plugin's `routine` there is nothing to do once any provider's
+/// summary switch has been set (docs/design/worker/2_design.md §9): the
+/// profile is then Scribe's own to write, and nothing is read for Orbit to
+/// send.
+///
 /// # Errors
 ///
 /// [`Error`]: the config, the redactor, or the store.
-pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<E>> {
+pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<PreparedRefresh, Error<E>> {
+    if routine && ctx.store.read().sessions().summaries_set()? {
+        return Ok(PreparedRefresh::nothing_new());
+    }
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
     let inputs = ctx.store.profile_inputs(ctx.clock.now(), &redactor)?;
@@ -165,13 +173,18 @@ pub fn masked_parse_error(ctx: &crate::composition::Context, err: &serde_json::E
 /// Validate and commit a rebuilt profile answer against its prepared [`Basis`]
 /// (2_design.md §19.3.5).
 ///
+/// The plugin's `routine` is refused with `summaries_changed` once any
+/// provider's summary switch has been set, checked inside the write, so an
+/// answer that was out when the switch was set is not stored.
+///
 /// # Errors
 ///
-/// [`Error`]: `memory_changed`, a `profile_*` refusal (when `allow_retry` is
-/// false), the config, the redactor, or the store.
+/// [`Error`]: `memory_changed`, `summaries_changed`, a `profile_*` refusal
+/// (when `allow_retry` is false), the config, the redactor, or the store.
 pub fn apply<E: PortError>(
     ctx: &Ctx<'_, E>,
     request: &ApplyRefreshRequest,
+    routine: bool,
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
@@ -182,7 +195,7 @@ pub fn apply<E: PortError>(
     );
     match ctx
         .store
-        .write_refresh_prepared(request, &redactor, &guard, now)
+        .write_refresh_prepared(request, &redactor, &guard, now, routine)
     {
         Ok(written) => Ok(ApplyRefreshOutcome::Written(written)),
         Err(err) => {

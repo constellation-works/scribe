@@ -751,7 +751,7 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
         Ok(routine) => routine,
         Err(reply) => return reply,
     };
-    match memory::exec(&routine, Command::Prepare) {
+    match memory::exec(&routine, Command::Prepare { routine: true }) {
         Ok(Outcome::Prepared(prepared)) => match serde_json::to_value(prepared) {
             Ok(mut value) => {
                 value["crew"] = serde_json::json!(crew_setting(config, "profile_refresh_crew"));

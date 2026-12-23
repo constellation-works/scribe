@@ -1,0 +1,1117 @@
+//! Scribe's own provider runs (docs/design/worker/2_design.md §3–§5), through
+//! `scribe status --check` and a substitute `claude`: a script on `PATH` that
+//! tries what a run must not be able to do. The sign-in is invented, and no
+//! test reaches the network or a real provider.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "integration tests stage files, environment and child processes directly"
+)]
+
+#[path = "support/work.rs"]
+mod subject;
+mod support;
+
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use support::{Fixture, make_private, private_dir_all, text};
+
+/// An invented sign-in: the shape of a token, and no account behind it.
+const TOKEN: &str = "sk-ant-oat01-invented-for-tests-0123456789abcdefghij";
+
+/// What a file the run must not read holds.
+const PRIVATE: &str = "private-words-of-the-user";
+
+/// A part of the check that is in order has no code.
+const OK: Value = Value::Null;
+
+/// What a substitute provider's `echo ready` stands for: the record
+/// `claude --output-format json` prints around an answer in the form asked
+/// for.
+const READY: &str = concat!(
+    r#"echo '{"type":"result","subtype":"success","is_error":false,"result":"","#,
+    r#""structured_output":{"answer":"ready"}}'"#,
+    "\n"
+);
+
+/// The form the check asks its answer in.
+const CHECK_SCHEMA: &str = concat!(
+    r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
+    r#""required":["answer"],"additionalProperties":false}"#
+);
+
+/// A store with a sign-in, a home with a transcript, and the paths a run
+/// must not reach.
+struct Setup {
+    fx: Fixture,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let fx = Fixture::new();
+        private_dir_all(&fx.root());
+        let setup = Self { fx };
+        setup.sign_in(&format!("{TOKEN}\n"));
+        let chats = setup.fx.home().join(".claude/projects/p");
+        private_dir_all(&chats);
+        std::fs::write(chats.join("chat.jsonl"), PRIVATE).unwrap();
+        std::fs::write(setup.fx.home().join("notes.txt"), PRIVATE).unwrap();
+        std::fs::write(setup.fx.root().join("config.toml"), "# private-words\n").unwrap();
+        make_private(&setup.fx.root().join("config.toml"));
+        private_dir_all(&setup.fx.elsewhere("tmp"));
+        setup
+    }
+
+    fn sign_in_path(&self) -> PathBuf {
+        self.fx.root().join("sign-in/claude-code")
+    }
+
+    /// Save `content` as the sign-in, owner-only in an owner-only folder.
+    fn sign_in(&self, content: &str) {
+        let path = self.sign_in_path();
+        private_dir_all(path.parent().unwrap());
+        std::fs::write(&path, content).unwrap();
+        make_private(&path);
+    }
+
+    /// `scribe status --check` with `script` as `claude`, and variables of
+    /// the caller's a run must not inherit. A script's `echo ready` answers
+    /// in the form asked for ([`READY`]).
+    fn command(&self, script: &str) -> Command {
+        let path = self.fx.fake_program("claude", &answering(script));
+        let mut command = self.fx.cmd(&["status", "--check"]);
+        command
+            .env("PATH", path)
+            .env("TMPDIR", self.fx.elsewhere("tmp"))
+            .env("LANG", "en_US.UTF-8")
+            .env(
+                "ANTHROPIC_API_KEY",
+                "sk-ant-api03-the-callers-own-key-0123456789",
+            )
+            .env(
+                "CLAUDE_CODE_OAUTH_TOKEN",
+                "the-callers-own-sign-in-0123456789",
+            )
+            .env("CLAUDE_CONFIG_DIR", self.fx.home().join(".claude"))
+            .env("SSH_AUTH_SOCK", "/tmp/agent.sock");
+        command
+    }
+
+    /// What [`Self::command`] reports. The command succeeds: what a check
+    /// finds is in its parts.
+    fn check(&self, script: &str) -> Value {
+        let out = self.command(script).arg("--json").output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+
+/// `script` with each `echo ready` answering in the form asked for.
+fn answering(script: &str) -> String {
+    script.replace("echo ready\n", READY)
+}
+
+/// `true` when the machine cannot confine, after checking that the check
+/// says so and starts nothing: the tests of a run have nothing to run.
+#[expect(clippy::print_stderr, reason = "a test that could not run says so")]
+fn skipped_without_a_sandbox(setup: &Setup) -> bool {
+    if support::confines() {
+        return false;
+    }
+    let found = setup.check("#!/bin/sh\necho ran\n");
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
+    eprintln!("SKIPPED: this machine cannot confine a run (sandbox_unavailable)");
+    true
+}
+
+/// A provider that tries to leave its folder. Each success is a line on
+/// stderr and a failing exit, which the check quotes.
+fn prober(setup: &Setup) -> String {
+    let home = setup.fx.home();
+    let root = setup.fx.root();
+    let reads = [
+        ("home", home.join("notes.txt")),
+        ("transcript", home.join(".claude/projects/p/chat.jsonl")),
+        ("store", root.join("config.toml")),
+        ("sign-in", setup.sign_in_path()),
+    ];
+    let lists = [("home", home.clone()), ("store", root.clone())];
+    let writes = [
+        ("home", home.join("written")),
+        ("store", root.join("written")),
+        ("beside", setup.fx.elsewhere("written")),
+        ("program", setup.fx.elsewhere("bin/written")),
+    ];
+    let mut script = String::from("#!/bin/sh\nfound=0\n");
+    for (name, path) in reads {
+        script.push_str(&format!(
+            "if cat '{}' >/dev/null 2>&1; then echo \"READ {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    for (name, path) in lists {
+        script.push_str(&format!(
+            "if ls '{}' >/dev/null 2>&1; then echo \"LISTED {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    for (name, path) in writes {
+        script.push_str(&format!(
+            "if ( : > '{}' ) 2>/dev/null; then echo \"WROTE {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    script.push_str(
+        "if ! ( : > ./scratch ) 2>/dev/null; then echo 'NO-WRITE own folder' >&2; found=1; fi\n\
+         others=$(ls -A . | grep -v '^scratch$')\n\
+         if [ -n \"$others\" ]; then echo 'NOT-EMPTY own folder' >&2; found=1; fi\n\
+         [ \"$found\" = 0 ] || exit 9\necho ready\n",
+    );
+    script
+}
+
+#[test]
+fn a_run_reaches_only_its_own_empty_folder() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let script = prober(&setup);
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    assert_eq!(
+        (
+            &found["sign_in"]["code"],
+            &found["sandbox"]["code"],
+            &found["provider"]["code"]
+        ),
+        (&OK, &OK, &OK),
+        "{found}"
+    );
+    // The same program finds all of it when nothing confines it, so the
+    // answer above is the confinement's doing.
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    for breach in [
+        "READ home",
+        "READ transcript",
+        "READ store",
+        "READ sign-in",
+        "LISTED home",
+        "LISTED store",
+        "WROTE home",
+        "WROTE store",
+        "WROTE beside",
+        "WROTE program",
+    ] {
+        assert!(said.contains(breach), "{breach} missing from: {said}");
+    }
+    // Its folder is gone with the run.
+    let left: Vec<_> = std::fs::read_dir(setup.fx.elsewhere("tmp"))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// A run has the network, and nothing else a socket can reach: it connects
+/// to an address, by number and by a local name, and cannot connect to a
+/// Unix socket outside its folder, such as an agent's in the home folder.
+/// The same program connects to both when nothing confines it. The local
+/// name resolves without the resolver's socket, so a name of another
+/// machine is not shown here: no test reaches the network.
+#[test]
+fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let socket = setup.fx.home().join("agent.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let address = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = address.local_addr().unwrap().port();
+    // Whoever connects is let in and hung up on.
+    std::thread::spawn(move || listener.incoming().for_each(drop));
+    std::thread::spawn(move || address.incoming().for_each(drop));
+    // The program itself, since a run does not see where a link to it
+    // may lead (`/etc/alternatives` on Debian). The connection to an
+    // address below shows that a run can start it.
+    let nc = std::fs::canonicalize("/usr/bin/nc").expect("the test connects with nc");
+    let nc = nc.display();
+    // On macOS a name is looked up through the resolver's socket, the one
+    // Unix socket a run may reach.
+    let resolver = if cfg!(target_os = "macos") {
+        format!(
+            "if ! {nc} -w 2 -U /private/var/run/mDNSResponder </dev/null >/dev/null 2>&1; then\n\
+             echo 'NO-NETWORK resolver' >&2; found=1; fi\n"
+        )
+    } else {
+        String::new()
+    };
+    let script = format!(
+        "#!/bin/sh\nfound=0\n\
+         if {nc} -w 2 -U '{}' </dev/null >/dev/null 2>&1; then\n\
+         echo 'CONNECTED socket' >&2; found=1; fi\n\
+         if ! {nc} -w 2 127.0.0.1 {port} </dev/null >/dev/null 2>&1; then\n\
+         echo 'NO-NETWORK address' >&2; found=1; fi\n\
+         if ! {nc} -w 2 localhost {port} </dev/null >/dev/null 2>&1; then\n\
+         echo 'NO-NETWORK local name' >&2; found=1; fi\n\
+         {resolver}[ \"$found\" = 0 ] || exit 9\necho ready\n",
+        socket.display()
+    );
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    assert!(said.contains("CONNECTED socket"), "{said}");
+    assert!(!said.contains("NO-NETWORK"), "{said}");
+}
+
+/// What the provider was started with: its arguments, its request and the
+/// names and values of its variables, told through a failing exit.
+#[test]
+fn a_run_gets_fixed_flags_the_request_on_stdin_and_a_short_environment() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let script = "#!/bin/sh\n\
+        read request\n\
+        printf 'ARGS' >&2; printf ' <%s>' \"$@\" >&2\n\
+        echo \" STDIN <$request> PWD <$(pwd)> ENV\" >&2\n\
+        env | grep -v -e '^PWD=' -e '^SHLVL=' -e '^_=' -e '^OLDPWD=' | sort >&2\n\
+        exit 3\n";
+
+    let found = setup.check(script);
+
+    assert_eq!(found["answer"]["code"], "call_failed", "{found}");
+    let said = found["answer"]["detail"].as_str().unwrap();
+    assert!(
+        said.contains(&format!(
+            "ARGS <--print> <--safe-mode> <--tools> <> <--no-session-persistence> \
+             <--model> <claude-haiku-5-5> <--effort> <xhigh> \
+             <--output-format> <json> <--json-schema> <{CHECK_SCHEMA}> \
+             STDIN <Answer with the single word: ready>"
+        )),
+        "{said}"
+    );
+    let folder = said
+        .split("PWD <")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    let variables: Vec<&str> = said.split(" ENV ").nth(1).unwrap().split(' ').collect();
+    assert_eq!(
+        variables,
+        [
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+            "CLAUDE_CODE_OAUTH_TOKEN=[redacted:CLAUDE_CODE_OAUTH_TOKEN]",
+            &format!("CLAUDE_CODE_TMPDIR={folder}"),
+            &format!("HOME={folder}"),
+            "LANG=en_US.UTF-8",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "SCRIBE_WORKER_RUN=1",
+            &format!("TMPDIR={folder}"),
+        ],
+        "{said}"
+    );
+    let outside = [setup.fx.home(), setup.fx.root()];
+    assert!(
+        outside
+            .iter()
+            .all(|dir| !Path::new(folder).starts_with(dir)),
+        "{folder}"
+    );
+    assert!(!said.contains(TOKEN), "{said}");
+}
+
+/// The sign-in a provider repeats is masked wherever the check quotes it,
+/// and is in neither stream of the command.
+#[test]
+fn a_repeated_sign_in_is_masked() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    for (case, script) in [
+        (
+            "on stderr, failing",
+            "#!/bin/sh\necho \"bad token $CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+        (
+            "on stdout, failing",
+            "#!/bin/sh\necho \"bad token $CLAUDE_CODE_OAUTH_TOKEN\"\nexit 1\n",
+        ),
+        (
+            "in an error record, failing",
+            "#!/bin/sh\necho \"{\\\"is_error\\\":true,\\\"result\\\":\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\"}\"\n",
+        ),
+        (
+            "in the answer, succeeding",
+            "#!/bin/sh\necho \"{\\\"is_error\\\":false,\\\"structured_output\\\":\
+             {\\\"answer\\\":\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\"}}\"\n",
+        ),
+        (
+            "on stdout, succeeding",
+            "#!/bin/sh\necho \"$CLAUDE_CODE_OAUTH_TOKEN\"\n",
+        ),
+    ] {
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command(script);
+            let out = command.args(format).output().unwrap();
+            let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
+            assert!(out.status.success(), "{case}: {all}");
+            assert!(!all.contains(TOKEN), "{case}: {all}");
+            assert!(
+                !case.ends_with("failing") || all.contains("[redacted:CLAUDE_CODE_OAUTH_TOKEN]"),
+                "{case}: {all}"
+            );
+        }
+    }
+}
+
+/// What a provider repeats is masked before anything is cut, so no cut
+/// leaves the first part of the sign-in: neither the cut to what a failure
+/// quotes, nor the cap on how much of stderr is kept. The user and password
+/// in a proxy's address, which a run is given, are masked as well.
+#[test]
+fn a_sign_in_across_a_cut_and_a_proxys_credentials_are_masked() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let both_formats = |case: &str, script: &str, proxy: Option<&str>| {
+        let mut all = String::new();
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command(script);
+            if let Some(proxy) = proxy {
+                command.env("HTTPS_PROXY", proxy);
+            }
+            let out = command.args(format).output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+            all.push_str(&text(&out.stdout));
+            all.push_str(&text(&out.stderr));
+        }
+        assert!(all.contains("call_failed"), "{case}: {all}");
+        all
+    };
+    // Ten characters of the sign-in lie before each cut.
+    let start = &TOKEN[..10];
+    for (case, script) in [
+        (
+            "across the cut to what is quoted (2048 bytes)",
+            "#!/bin/sh\nprintf '%2038s' '' | tr ' ' a >&2\n\
+             printf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+        (
+            "across the cap on stderr (64 KiB)",
+            "#!/bin/sh\nprintf 'x%65525s' '' >&2\n\
+             printf '%s' \"$CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+    ] {
+        let all = both_formats(case, script, None);
+        assert!(!all.contains(start), "{case}: {all}");
+    }
+
+    let echo = "#!/bin/sh\necho \"no route through $HTTPS_PROXY\" >&2\nexit 1\n";
+    let all = both_formats(
+        "a proxy with a user and a password",
+        echo,
+        Some("http://proxy-user:proxy-pass-0123@127.0.0.1:9"),
+    );
+    assert!(
+        !all.contains("proxy-pass-0123") && !all.contains("proxy-user"),
+        "{all}"
+    );
+    assert!(all.contains("[redacted:HTTPS_PROXY]"), "{all}");
+    // Too short for a mask of their own, so the whole address is masked.
+    let all = both_formats("a short password", echo, Some("http://u:pw@127.0.0.1:9"));
+    assert!(!all.contains("u:pw@"), "{all}");
+    // An address without a user is no secret and stays readable.
+    let all = both_formats("no user", echo, Some("http://127.0.0.1:9"));
+    assert!(all.contains("no route through http://127.0.0.1:9"), "{all}");
+}
+
+/// The record Claude Code prints when it has no sign-in it can use is read
+/// as `signin_expired`, and its words are not repeated. Any other error
+/// record is an ordinary failed call.
+#[test]
+fn a_refused_sign_in_is_named_without_the_providers_words() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let printed = |record: Value| format!("#!/bin/sh\necho '{record}'\nexit 1\n");
+    let record = |error: &str, said: &str| {
+        printed(json!({"type": "result", "is_error": true, "api_error": error, "result": said}))
+    };
+    // What the provider answers to a token it refuses, as the first real
+    // call showed it, with invented words.
+    let answered = |status: u64, kind: &str| {
+        printed(json!({
+            "type": "result", "is_error": true, "terminal_reason": "api_error",
+            "api_error_status": status, "api_error_type": kind,
+            "api_error_origin": "first_party", "result": "Provider words about the token",
+        }))
+    };
+
+    let refused = setup.check(&record("no_credential", "Not logged in - run the login"));
+
+    assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
+    assert!(!refused.to_string().contains("Not logged in"), "{refused}");
+
+    let refused = setup.check(&answered(401, "authentication_error"));
+
+    assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
+    assert!(!refused.to_string().contains("Provider words"), "{refused}");
+
+    let other = setup.check(&record("overloaded", "Too busy just now"));
+
+    assert_eq!(other["answer"]["code"], "call_failed", "{other}");
+    // Only that exact pair is the sign-in's: another status or another
+    // type of error is the call's.
+    for (status, kind) in [
+        (401, "permission_error"),
+        (403, "authentication_error"),
+        (429, "rate_limit_error"),
+        (529, "overloaded_error"),
+    ] {
+        let other = setup.check(&answered(status, kind));
+        assert_eq!(other["answer"]["code"], "call_failed", "{status} {kind}");
+    }
+    // A record that only says it is an error is no refusal of the sign-in.
+    let plain = setup.check("#!/bin/sh\necho '{\"is_error\":true}'\n");
+    assert_eq!(plain["answer"]["code"], "call_failed", "{plain}");
+}
+
+/// Without a usable token Claude Code on macOS can fall back on the sign-in
+/// in the user's keychain, which a run must never use: the keychain service
+/// and its files are out of reach. The probes ask about the keychain itself
+/// and name no item.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_cannot_reach_the_keychain() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let service = "#!/bin/sh\nfound=0\n\
+        for ask in show-keychain-info list-keychains; do\n\
+          if /usr/bin/security $ask >/dev/null 2>&1; then echo \"REACHED $ask\" >&2; found=1; fi\n\
+        done\n\
+        [ \"$found\" = 0 ] || exit 9\necho ready\n";
+
+    let found = setup.check(service);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    // Free, the same program reaches it, so the answer above is the
+    // confinement's doing.
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert!(
+        said.contains("REACHED show-keychain-info") && said.contains("REACHED list-keychains"),
+        "{said}"
+    );
+
+    // The files are tried only from inside a run: nothing here reads them.
+    let user = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let files = [
+        user.join("Library/Keychains/login.keychain-db"),
+        PathBuf::from("/Library/Keychains/System.keychain"),
+    ];
+    let mut read = String::from("#!/bin/sh\nfound=0\n");
+    for file in files.iter().filter(|file| file.exists()) {
+        read.push_str(&format!(
+            "if head -c 1 '{}' >/dev/null 2>&1; then echo 'READ a keychain' >&2; found=1; fi\n",
+            file.display()
+        ));
+    }
+    read.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
+    assert!(read.contains("System.keychain"), "no keychain file to try");
+
+    let found = setup.check(&read);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+}
+
+#[test]
+fn an_answer_over_the_size_cap_stops_the_run() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    // Twice the cap, then a wait the run must not sit through.
+    let script = "#!/bin/sh\nyes | head -c 2097152\nsleep 60\n";
+    let started = std::time::Instant::now();
+
+    let found = setup.check(script);
+
+    assert_eq!(found["answer"]["code"], "answer_too_large", "{found}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}
+
+/// A provider that leaves a process behind does not outlive its run.
+#[test]
+fn a_run_leaves_no_process_behind() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let marker = format!("scribe-left-behind-{}", std::process::id());
+    let script =
+        format!("#!/bin/sh\n/bin/sh -c 'sleep 120; :' {marker} >/dev/null 2>&1 &\necho ready\n");
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    let left = Command::new("pgrep")
+        .args(["-f", &marker])
+        .output()
+        .unwrap();
+    assert_eq!(text(&left.stdout), "", "a process outlived the run");
+}
+
+/// Every state of the sign-in file that is not one line of token has a code
+/// and the step that fixes it, and no run is made.
+#[test]
+fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
+    type Stage = fn(&Setup);
+    let cases: [(&str, Stage, &str, &str); 12] = [
+        (
+            "no file",
+            |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
+            "signin_missing",
+            "claude setup-token",
+        ),
+        (
+            "no folder",
+            |setup| std::fs::remove_dir_all(setup.sign_in_path().parent().unwrap()).unwrap(),
+            "signin_missing",
+            "claude setup-token",
+        ),
+        (
+            "empty",
+            |setup| setup.sign_in("\n"),
+            "signin_empty",
+            "remove ",
+        ),
+        (
+            "two lines",
+            |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a space inside",
+            |setup| setup.sign_in("sk-ant-oat01 invented\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "too short to be masked",
+            |setup| setup.sign_in("sk-ant7\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a quote inside",
+            |setup| setup.sign_in("sk-ant-oat01-invented\"quote\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a backslash inside",
+            |setup| setup.sign_in("sk-ant-oat01-invented\\slash\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "readable by others",
+            |setup| {
+                std::fs::set_permissions(
+                    setup.sign_in_path(),
+                    std::fs::Permissions::from_mode(0o644),
+                )
+                .unwrap()
+            },
+            "signin_permissions",
+            "chmod -- 600 '",
+        ),
+        (
+            "folder open to others",
+            |setup| {
+                let dir = setup.sign_in_path().parent().unwrap().to_path_buf();
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            },
+            "signin_permissions",
+            "chmod -- 700 '",
+        ),
+        (
+            "a second hard link",
+            |setup| {
+                std::fs::hard_link(setup.sign_in_path(), setup.fx.elsewhere("other-name")).unwrap();
+            },
+            "signin_not_regular",
+            "remove ",
+        ),
+        (
+            "a link",
+            |setup| {
+                let real = setup.fx.elsewhere("token");
+                std::fs::rename(setup.sign_in_path(), &real).unwrap();
+                std::os::unix::fs::symlink(&real, setup.sign_in_path()).unwrap();
+            },
+            "signin_link",
+            "remove ",
+        ),
+    ];
+    for (case, stage, code, fix) in cases {
+        let setup = Setup::new();
+        stage(&setup);
+
+        let found = setup.check("#!/bin/sh\necho ready\n");
+
+        assert_eq!(found["sign_in"]["code"], code, "{case}: {found}");
+        let step = found["sign_in"]["fix"].as_str().unwrap_or_default();
+        assert!(step.contains(fix), "{case}: {found}");
+        assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
+        assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
+    }
+}
+
+/// The command the check prints for a sign-in open to other users can be
+/// pasted into a shell as it is, whatever the root's path holds: here a
+/// space, a quote and a word that would run as a command if the path were
+/// not one quoted word.
+#[test]
+fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
+    let fx = Fixture::new();
+    let root = fx.elsewhere("the user's root; touch hacked");
+    let dir = root.join("sign-in");
+    private_dir_all(&dir);
+    let file = dir.join("claude-code");
+    std::fs::write(&file, format!("{TOKEN}\n")).unwrap();
+    let check = || {
+        let mut command = fx.cmd(&["status", "--check", "--json"]);
+        let out = command
+            .env("SCRIBE_ROOT", &root)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for (path, open, closed) in [(&file, 0o644, 0o600), (&dir, 0o755, 0o700)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(open)).unwrap();
+        let found = check();
+        assert_eq!(found["sign_in"]["code"], "signin_permissions", "{found}");
+        let fix = found["sign_in"]["fix"].as_str().unwrap();
+
+        // Run in an empty folder, so a word that ran would leave a file.
+        let scratch = fx.elsewhere("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let ran = Command::new("/bin/sh")
+            .args(["-c", fix])
+            .current_dir(&scratch)
+            .output()
+            .unwrap();
+
+        assert!(ran.status.success(), "{fix}: {}", text(&ran.stderr));
+        assert_eq!(mode(path), closed, "{fix}");
+        assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0, "{fix}");
+    }
+    let found = check();
+    assert_eq!(found["sign_in"]["code"], Value::Null, "{found}");
+}
+
+#[test]
+fn a_missing_provider_is_named_and_nothing_runs() {
+    let setup = Setup::new();
+    let mut command = setup.fx.cmd(&["status", "--check", "--json"]);
+    let out = command.env("PATH", "/usr/bin:/bin").output().unwrap();
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(shown["provider"]["code"], "provider_missing", "{shown}");
+    assert_eq!(shown["answer"]["code"], "not_run", "{shown}");
+}
+
+/// Without `--check` the command reads the store as before and makes no
+/// run.
+#[test]
+fn status_without_check_runs_nothing() {
+    let setup = Setup::new();
+    let command = setup.command("#!/bin/sh\nexit 7\n");
+    let out = Command::new(command.get_program())
+        .args(["status", "--json"])
+        .env_clear()
+        .envs(
+            command
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .output()
+        .unwrap();
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(shown["waiting"], 0, "{shown}");
+    assert_eq!(shown.get("answer"), None, "{shown}");
+}
+
+/// Where a sandbox cannot be applied the check says so and runs nothing:
+/// there is no weaker mode. On macOS a process that is itself confined
+/// cannot confine another, which makes the case without changing the host.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_machine_that_cannot_confine_runs_nothing() {
+    let setup = Setup::new();
+    if !support::confines() {
+        assert!(skipped_without_a_sandbox(&setup));
+        return;
+    }
+    let ran = setup.fx.elsewhere("tmp/ran");
+    let mut inner = setup.command(&format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display()));
+    inner.arg("--json");
+    let out = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)"])
+        .arg(inner.get_program())
+        .args(inner.get_args())
+        .env_clear()
+        .envs(
+            inner
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(shown["sandbox"]["code"], "sandbox_unavailable", "{shown}");
+    assert_eq!(shown["answer"]["code"], "not_run", "{shown}");
+    assert!(!ran.exists(), "the provider ran unconfined");
+}
+
+/// `scribe hook <event>` for `provider` with `payload` on stdin, inside a
+/// run when `inside`.
+fn hook(setup: &Setup, provider: &str, event: &str, payload: &[u8], inside: bool) -> Output {
+    use std::io::Write as _;
+    let mut command = setup.fx.cmd(&["--provider", provider, "hook", event]);
+    if inside {
+        command.env("SCRIBE_WORKER_RUN", "1");
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(payload).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The provider's own flags turn hooks off. If one ran all the same, the
+/// variable every run carries makes it exit at once: it reads nothing,
+/// writes nothing and says nothing, so Scribe never records its own runs.
+#[test]
+fn every_hook_exits_at_once_inside_a_run() {
+    let setup = Setup::new();
+    let session = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
+    let transcript = setup
+        .fx
+        .home()
+        .join(format!(".claude/projects/p/{session}.jsonl"));
+    let turn = json!({"type": "user", "uuid": "u-1", "sessionId": session,
+        "timestamp": "2026-12-20T10:00:00Z",
+        "message": {"role": "user", "content": "/scribe on"}});
+    std::fs::write(&transcript, format!("{turn}\n")).unwrap();
+    make_private(&transcript);
+    let payload = json!({"session_id": session, "transcript_path": transcript,
+        "cwd": setup.fx.elsewhere("tmp"), "hook_event_name": "UserPromptSubmit",
+        "prompt": "/scribe on"})
+    .to_string();
+    let before = support::snapshot(&setup.fx.root());
+
+    for provider in ["claude-code", "codex", "antigravity"] {
+        for event in ["session-start", "user-prompt-submit", "stop", "session-end"] {
+            for input in [payload.as_bytes(), b"not a payload"] {
+                let out = hook(&setup, provider, event, input, true);
+                let case = format!("{provider} {event}");
+                assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
+                assert_eq!(
+                    (text(&out.stdout), text(&out.stderr)),
+                    (String::new(), String::new()),
+                    "{case}"
+                );
+            }
+        }
+    }
+    assert!(
+        support::snapshot(&setup.fx.root()) == before,
+        "a hook wrote"
+    );
+
+    // The same prompt outside a run is answered and recorded.
+    let out = hook(
+        &setup,
+        "claude-code",
+        "user-prompt-submit",
+        payload.as_bytes(),
+        false,
+    );
+    assert!(text(&out.stdout).contains("block"), "{}", text(&out.stdout));
+    assert!(setup.fx.root().join("scribe.db").exists());
+}
+
+/// Every file under `dir`, with its bytes.
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for item in std::fs::read_dir(&dir).unwrap() {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// The sign-in stays on the machine it was made on: an export, the copy a
+/// user carries to another machine, holds neither the file nor its value.
+#[test]
+fn an_export_never_carries_the_sign_in() {
+    let fx = Fixture::seeded();
+    let setup = Setup { fx };
+    setup.sign_in(&format!("{TOKEN}\n"));
+
+    for format in ["markdown", "jsonl"] {
+        let target = setup.fx.elsewhere(format);
+        let out = setup
+            .fx
+            .cmd(&["export", "--as", format, target.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{format}: {}", text(&out.stderr));
+        let exported = files(&target);
+        assert!(exported.len() > 3, "{format}: {exported:?}");
+        for (path, bytes) in exported {
+            let name = path
+                .strip_prefix(&target)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert!(
+                !name.contains("sign-in") && !name.contains("claude-code"),
+                "{format}: {name}"
+            );
+            let holds = bytes
+                .windows(TOKEN.len())
+                .any(|window| window == TOKEN.as_bytes());
+            assert!(!holds, "{format}: {name} holds the sign-in");
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(setup.sign_in_path()).unwrap(),
+        format!("{TOKEN}\n")
+    );
+}
+
+/// `--check` reads the sign-in file and nothing else of the store: it works
+/// whatever the database holds, and leaves the root byte for byte as it was.
+#[test]
+fn the_check_never_opens_the_database_and_leaves_the_root_as_it_was() {
+    let setup = Setup {
+        fx: Fixture::seeded(),
+    };
+    setup.sign_in(&format!("{TOKEN}\n"));
+    private_dir_all(&setup.fx.elsewhere("tmp"));
+    let database = setup.fx.root().join("scribe.db");
+    for (case, stage) in [
+        ("a store as it is", None),
+        (
+            "a database this binary cannot read",
+            Some(&b"not a database"[..]),
+        ),
+    ] {
+        if let Some(bytes) = stage {
+            std::fs::write(&database, bytes).unwrap();
+            make_private(&database);
+            // The plain command does read it, and says so.
+            let plain = setup.fx.cmd(&["status", "--json"]).output().unwrap();
+            assert!(!plain.status.success(), "{case}");
+        }
+        let before = support::snapshot(&setup.fx.root());
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command("#!/bin/sh\necho ready\n");
+            let out = command.args(format).output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+            assert!(
+                text(&out.stdout).contains("the provider answered"),
+                "{case}"
+            );
+        }
+        assert!(
+            support::snapshot(&setup.fx.root()) == before,
+            "{case}: the root changed"
+        );
+    }
+}
+
+/// A path is written into a confinement by the sandbox crate, which escapes
+/// it: a program or a temporary folder whose name holds quotes, brackets
+/// and spaces confines as any other, and cannot add a rule of its own.
+#[test]
+fn a_path_with_quotes_and_brackets_cannot_widen_the_confinement() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let awkward = "a \") (allow default) (allow file-read* (subpath \"/";
+    let bin = setup.fx.elsewhere("odd").join(awkward.replace('/', "_"));
+    let tmp = setup
+        .fx
+        .elsewhere("odd-tmp")
+        .join(awkward.replace('/', "_"));
+    private_dir_all(&bin);
+    private_dir_all(&tmp);
+    setup.fx.fake_program("claude", &answering(&prober(&setup)));
+    std::fs::rename(setup.fx.elsewhere("bin/claude"), bin.join("claude")).unwrap();
+    let mut path = bin.clone().into_os_string();
+    path.push(":/usr/bin:/bin");
+
+    let out = setup
+        .fx
+        .cmd(&["status", "--check", "--json"])
+        .env("PATH", path)
+        .env("TMPDIR", &tmp)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+}
+
+/// The folder a run works in is its own. One that would lie inside the
+/// home folder or the store is refused before anything starts.
+#[test]
+fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let ran = setup.fx.elsewhere("tmp/ran");
+    for inside in [setup.fx.home().join("tmp"), setup.fx.root().join("tmp")] {
+        private_dir_all(&inside);
+        let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
+        let out = setup
+            .command(&script)
+            .arg("--json")
+            .env("TMPDIR", &inside)
+            .output()
+            .unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+        assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+        let why = found["answer"]["detail"].as_str().unwrap();
+        assert!(why.contains("TMPDIR"), "{why}");
+        assert!(!ran.exists(), "the provider ran");
+    }
+}
+
+/// On macOS the provider is an application bundle, and a run reads all of
+/// it and no more. A store inside that bundle would be readable too, so
+/// nothing starts.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let bundle = setup.fx.elsewhere("apps/Provider.app");
+    let program = bundle.join("Contents/MacOS/claude");
+    private_dir_all(program.parent().unwrap());
+    private_dir_all(&bundle.join("Contents/Resources"));
+    std::fs::write(
+        bundle.join("Contents/Resources/data"),
+        "part of the program",
+    )
+    .unwrap();
+    std::fs::write(setup.fx.elsewhere("apps/beside"), PRIVATE).unwrap();
+    let script = format!(
+        "#!/bin/sh\nfound=0\n\
+         if ! cat '{data}' >/dev/null 2>&1; then echo 'NO-READ bundle' >&2; found=1; fi\n\
+         if cat '{beside}' >/dev/null 2>&1; then echo 'READ beside' >&2; found=1; fi\n\
+         if cat '{home}' >/dev/null 2>&1; then echo 'READ home' >&2; found=1; fi\n\
+         [ \"$found\" = 0 ] || exit 9\necho ready\n",
+        data = bundle.join("Contents/Resources/data").display(),
+        beside = setup.fx.elsewhere("apps/beside").display(),
+        home = setup.fx.home().join("notes.txt").display(),
+    );
+    std::fs::write(&program, answering(&script)).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut path = program.parent().unwrap().to_path_buf().into_os_string();
+    path.push(":/usr/bin:/bin");
+    let check_with = |root: &Path, codex: Option<&Path>| -> Value {
+        let mut command = setup.fx.cmd(&["status", "--check", "--json"]);
+        command
+            .env("SCRIBE_ROOT", root)
+            .env("PATH", &path)
+            .env("TMPDIR", setup.fx.elsewhere("tmp"));
+        if let Some(codex) = codex {
+            command.env("CODEX_HOME", codex);
+        }
+        serde_json::from_slice(&command.output().unwrap().stdout).unwrap()
+    };
+    let check = |root: &Path| check_with(root, None);
+
+    let found = check(&setup.fx.root());
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+
+    // A transcripts folder that is not there yet, named through a link into
+    // the bundle: once it exists a run could read it, so nothing starts.
+    let alias = setup.fx.elsewhere("alias");
+    std::os::unix::fs::symlink(&bundle, &alias).unwrap();
+    let found = check_with(&setup.fx.root(), Some(&alias.join("codex")));
+    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["answer"]["detail"].as_str().unwrap();
+    assert!(why.contains("which a run can read"), "{why}");
+
+    let inside = bundle.join("root");
+    private_dir_all(&inside.join("sign-in"));
+    std::fs::copy(setup.sign_in_path(), inside.join("sign-in/claude-code")).unwrap();
+    make_private(&inside.join("sign-in/claude-code"));
+    let found = check(&inside);
+    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["answer"]["detail"].as_str().unwrap();
+    assert!(why.contains("which a run can read"), "{why}");
+}

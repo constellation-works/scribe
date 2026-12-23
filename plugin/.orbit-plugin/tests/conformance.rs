@@ -1541,3 +1541,38 @@ fn both_packages_default_to_provider_bound_session_crews() {
         }
     }
 }
+
+/// Scribe's own worker gives the model the instructions the Orbit activity
+/// gives it, from the first line that is about the request. Only what
+/// names Orbit's response envelope is left out: the worker asks for the
+/// answer through the provider's own schema flag.
+#[test]
+fn the_workers_instructions_are_the_activities_instructions() {
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (activity, worker, envelope) in [
+        (
+            "session_distill",
+            "session",
+            " Return one Orbit response envelope with the session answer as result.",
+        ),
+        (
+            "session_header_compress",
+            "header",
+            "a single Orbit response envelope with result containing ",
+        ),
+    ] {
+        let definition = yaml(&format!("activities/{activity}.yaml"));
+        let instruction = flat(definition["spec"]["instruction"].as_str().unwrap());
+        let about_the_request = instruction
+            .find("Apply request.instructions when supplied")
+            .unwrap();
+        let orbits = &instruction[about_the_request..];
+        assert_eq!(orbits.matches(envelope).count(), 1, "{activity}");
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../scribe-core/src/app/work/prompt")
+            .join(format!("{worker}.txt"));
+        let own = flat(&std::fs::read_to_string(path).unwrap());
+        assert_eq!(own, orbits.replacen(envelope, "", 1), "{activity}");
+        assert!(!own.contains("Orbit") && !own.contains("envelope"), "{own}");
+    }
+}

@@ -1,0 +1,36 @@
+Let Scribe summarise the chats you record, after asking
+
+Says what is sent and where, and asks. Only a yes turns summaries on; without a terminal to ask on it changes nothing unless --yes is passed.
+
+Usage: scribe summaries on [OPTIONS]
+
+Options:
+      --yes
+          Answer yes without being asked: the user has read what is sent and agreed
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Global options:
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
+
+      --root <DIR>
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+
+      --format <FORMAT>
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
+
+      --json
+          Same as --format json
+
+Each provider has its own switch; --provider names it (claude-code by default).
+Summaries are available for Claude Code only.
+
+Examples:
+  scribe summaries on
+  scribe summaries off
+  scribe summaries off --provider codex

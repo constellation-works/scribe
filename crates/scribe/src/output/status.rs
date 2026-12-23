@@ -2,6 +2,7 @@
 
 use cw_cli::Mode;
 use scribe_core::app::session::{Cause, Health};
+use scribe_core::app::work::{Check, Part};
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -156,4 +157,96 @@ pub(crate) fn show<O: Write, E: Write>(
         }
         Ok(())
     })
+}
+
+/// Render `scribe status --check`: the four parts of one confined run.
+pub(crate) fn show_check<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    check: &Check,
+) -> Result {
+    emit_detail(sink, now, check, |out, mode| {
+        if mode == Mode::Json {
+            return Ok(());
+        }
+        for (name, part) in [
+            ("sign-in:", &check.sign_in),
+            ("sandbox:", &check.sandbox),
+            ("provider:", &check.provider),
+            ("answer:", &check.answer),
+        ] {
+            write_part(out, name, part)?;
+        }
+        Ok(())
+    })
+}
+
+/// Render where a provider's summary switch stands.
+pub(crate) fn show_summaries<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    switched: &scribe_core::app::work::Switched,
+) -> Result {
+    emit_detail(sink, now, switched, |out, mode| {
+        if mode != Mode::Json {
+            let stands = switched.summaries.replace('_', " ");
+            writeln!(out, "{}\t{stands}", switched.provider)?;
+        }
+        Ok(())
+    })
+}
+
+/// Render what one worker did.
+pub(crate) fn show_worked<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    report: &scribe_core::app::work::Report,
+) -> Result {
+    emit_detail(sink, now, report, |out, mode| {
+        if mode == Mode::Json {
+            return Ok(());
+        }
+        writeln!(out, "{:<13} {}", "provider:", report.provider)?;
+        let status = report.status.replace('_', " ");
+        match &report.detail {
+            Some(detail) if report.code.is_none() => {
+                writeln!(out, "{:<13} {status} · {detail}", "status:")?;
+            }
+            _ => writeln!(out, "{:<13} {status}", "status:")?,
+        }
+        if report.status != "done" {
+            return Ok(());
+        }
+        writeln!(
+            out,
+            "{:<13} {} written, {} failed",
+            "windows:", report.written, report.failed
+        )?;
+        writeln!(
+            out,
+            "{:<13} {} ({} today)",
+            "calls:", report.calls, report.calls_today
+        )?;
+        writeln!(out, "{:<13} {}", "waiting:", report.waiting)?;
+        match (report.code, &report.detail) {
+            (Some(code), Some(detail)) => writeln!(out, "{:<13} {code} · {detail}", "stopped:")?,
+            (Some(code), None) => writeln!(out, "{:<13} {code}", "stopped:")?,
+            (None, _) => {}
+        }
+        Ok(())
+    })
+}
+
+/// One part of `--check`: `ok`, or its code, what was found and the fix.
+fn write_part(out: &mut impl std::fmt::Write, name: &str, part: &Part) -> std::fmt::Result {
+    match (part.code, &part.detail) {
+        (None, None) => writeln!(out, "{name:<13} ok")?,
+        (None, Some(detail)) => writeln!(out, "{name:<13} ok · {detail}")?,
+        (Some(code), None) => writeln!(out, "{name:<13} {code}")?,
+        (Some(code), Some(detail)) => writeln!(out, "{name:<13} {code} · {detail}")?,
+    }
+    if let Some(fix) = &part.fix {
+        writeln!(out, "{:<13} {fix}", "fix:")?;
+    }
+    Ok(())
 }
