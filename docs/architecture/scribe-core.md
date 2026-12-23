@@ -4,13 +4,13 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-12-20
 ---
 
 # `scribe-core`
 
-`scribe-core` owns Scribe's 15 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
+`scribe-core` owns Scribe's 16 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
 
 **On this page**
 
@@ -95,7 +95,7 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 
 | App | Lower apps it calls |
 |---|---|
-| `tag`, `mark`, `init`, `update`, `work`, `store` | None |
+| `tag`, `mark`, `init`, `update`, `store` | None |
 | `memory`, `entry` | `tag` |
 | `proposal` | `entry`, `tag` |
 | `session` | `entry`, `memory`, `proposal`, `tag` |
@@ -104,6 +104,7 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `message` | `session`, `tag` |
 | `brief` | `memory`, `session` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
+| `work` | `session` |
 
 Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` checks relative `super::` paths and grouped `use` imports against this order. It expands root facades and re-exports to catch imports of another app’s `rule` module or flow files.
 
@@ -149,6 +150,6 @@ The `test-support` feature enables `scribe-store`'s and `scribe-tools`'s `test-s
 |---|---|
 | `crates/scribe-core/src/lib.rs` | Crate root re-exports and `after_output`. |
 | `scribe_core::composition::{Env, Context}` | Host resolution and context construction. |
-| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 15 subject apps. |
+| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 16 subject apps. |
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the decisions log](../design/0-scribe/4_decisions.md).

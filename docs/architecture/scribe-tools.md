@@ -4,13 +4,13 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-20
+updated_date: 2026-12-23
 last_validated: 2026-12-20
 ---
 
 # `scribe-tools`
 
-`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 14 modules and depending only on `scribe-store`.
+`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 13 modules and depending only on `scribe-store`.
 
 ## What it owns
 

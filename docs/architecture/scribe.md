@@ -4,8 +4,8 @@ summary: Component architecture for the scribe binary crate, covering CLI parsin
 reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-21
-last_validated: 2026-12-21
+updated_date: 2026-12-23
+last_validated: 2026-12-23
 ---
 
 # `scribe` (binary)
@@ -31,7 +31,7 @@ main.rs              capture env and terminal snapshot (composition), probe help
 cli.rs               clap declarations
 help.rs              the grouped root help
 command/<noun>.rs    a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
-command/<noun>/      nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/<noun>/      nouns with four or more verbs (entry, group, memory, proposal, session): noun dispatch, per-verb arguments and shared rendering
 command/hook/        maps the four hook event verbs to app events; sibling modules provide helpers
 output/              CLI output layer (STD-02 R48); the sink itself is the kit's `cw-cli`
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
@@ -77,7 +77,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 Both `command/` and `output/` declare a strict one-way import order so sibling modules cannot form cycles (STD-02 R39). Each module may import only modules earlier in its list.
 
-`command/` (18 modules):
+`command/` (20 modules):
 
 ```text
 instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < summaries < work < transcript < plugin
@@ -101,7 +101,7 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 |---|---|---|
 | Lower-crate ban | The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`. | Keeps persistence, host utilities, and internal ports behind `scribe-core`. |
 | Output isolation | `output/` never imports `app`, `cli`, or `command`. | Stops rendering from pulling in CLI parsing or command logic. |
-| Stream boundary | `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal`; only `stdout_lock`, `stderr_lock`, and `stderr_handle` in `output/common/console.rs` carry item-scoped `#[expect(clippy::disallowed_methods)]`. | Guarantees closed pipes are handled cleanly and terminal detection goes through `cw_cli::Probe::detect`. |
+| Stream boundary | `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal`; only `stdout_lock`, `stderr_lock`, `asks_a_person`, and `stderr_handle` in `output/common/console.rs` carry item-scoped `#[expect(clippy::disallowed_methods)]`. | Guarantees closed pipes are handled cleanly and terminal detection goes through `cw_cli::Probe::detect`. |
 | Terminal guard | `scripts/check-terminal-guard.sh` confines public stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` to `output/`. | Prevents a second, disagreeing terminal decision elsewhere. |
 | Macro lints | `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`; `Cargo.toml` denies `clippy::dbg_macro`. | Prevents panicking print macros or stray debug output on stdout/stderr. |
 
