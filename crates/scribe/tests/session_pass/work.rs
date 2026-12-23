@@ -4,7 +4,9 @@
 // the substitute keeps nothing between calls: it answers from its request.
 
 /// An invented sign-in: the shape of a token, and no account behind it.
-const WORK_TOKEN: &str = "sk-ant-oat01-invented-for-tests-0123456789abcdefghij";
+fn work_token() -> &'static str {
+    "sk-ant-oat01-invented-for-tests-0123456789abcdefghij"
+}
 
 /// The summary of the `ON` chat's one window.
 fn work_answer() -> Value {
@@ -42,7 +44,7 @@ fn work_ready(setup: &Setup) -> bool {
     }
     let sign_in = setup.fx.root().join("sign-in/claude-code");
     support::private_dir_all(sign_in.parent().unwrap());
-    std::fs::write(&sign_in, format!("{WORK_TOKEN}\n")).unwrap();
+    std::fs::write(&sign_in, format!("{}\n", work_token())).unwrap();
     make_private(&sign_in);
     support::private_dir_all(&setup.fx.elsewhere("tmp"));
     setup.scribe("/scribe on");
@@ -198,6 +200,18 @@ fn a_worker_makes_no_call_unless_summaries_are_on() {
     );
     assert_eq!(calls_counted(&setup), 0);
     assert!(setup.record(ON).is_none());
+
+    // A provider with no run of Scribe's own gets no worker at all.
+    set_summaries(&setup, &["on"]);
+    let mut other = work_command(&setup);
+    let refused = other.args(["--provider", "codex"]).output().unwrap();
+    assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
+    assert!(
+        text(&refused.stderr).contains("not available for codex"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert_eq!(calls_counted(&setup), 0);
 }
 
 /// While one worker is in a call a second one ends at once, having counted
@@ -448,5 +462,5 @@ fn a_refused_sign_in_ends_the_worker_and_another_failure_backs_off() {
         support::audit_text(&setup.fx.root())
     );
     assert!(!everything.contains("PROVIDER-WORDS"), "{everything}");
-    assert!(!everything.contains(WORK_TOKEN), "{everything}");
+    assert!(!everything.contains(work_token()), "{everything}");
 }

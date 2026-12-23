@@ -190,9 +190,11 @@ fn switch(conn: &Conn, path: &std::path::Path, provider: Provider) -> Result<Sum
 }
 
 fn any_set(conn: &Conn, path: &std::path::Path) -> Result<bool> {
-    conn.query_row("SELECT EXISTS (SELECT 1 FROM summary_switches)", [], |row| {
-        row.get(0)
-    })
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM summary_switches)",
+        [],
+        |row| row.get(0),
+    )
     .map_err(|error| db_error("read the summary switches from", path, error))
 }
 

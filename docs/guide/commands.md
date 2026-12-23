@@ -151,6 +151,12 @@ scribe summaries on
 scribe summaries off
 ```
 
+Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls. Only one runs at a time. It prints what it did and, when it ended early, a code that says why.
+
+```sh
+scribe work
+```
+
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 
 ```sh

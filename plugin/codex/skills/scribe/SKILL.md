@@ -42,9 +42,13 @@ requires an explicit provider. Set `--provider codex` for Codex transcripts or
 `--provider antigravity` for Antigravity transcripts. Antigravity is
 transcript-only.
 
-Scribe itself starts no model. Orbit runs session pass and catalog
-activities on the transcript provider's configured crew by default. That
-provider binding leaves memory refresh running either way.
+Scribe starts a model only in `scribe work` and `scribe status --check`.
+`scribe work` summarises the due chats of a provider whose summaries the
+human turned on, and does nothing otherwise. Until then Orbit runs session
+pass and catalog activities on the transcript provider's configured crew by
+default. That provider binding leaves memory refresh running either way,
+until a provider's summaries are turned on or off: after that Orbit's memory
+refresh has nothing to do.
 
 See [capture controls](references/capture-controls.md#hook-status-and-model-work)
 for the Orbit jobs. List, show and search share the same store without a model

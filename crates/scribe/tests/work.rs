@@ -33,16 +33,17 @@ const OK: Value = Value::Null;
 /// What a substitute provider's `echo ready` stands for: the record
 /// `claude --output-format json` prints around an answer in the form asked
 /// for.
-const READY: &str = r#"echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"answer":"ready"}}'
-"#;
+const READY: &str = concat!(
+    r#"echo '{"type":"result","subtype":"success","is_error":false,"result":"","#,
+    r#""structured_output":{"answer":"ready"}}'"#,
+    "\n"
+);
 
 /// The form the check asks its answer in.
-const CHECK_SCHEMA: &str = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"#;
-
-/// `script` with each `echo ready` answering in the form asked for.
-fn answering(script: &str) -> String {
-    script.replace("echo ready\n", READY)
-}
+const CHECK_SCHEMA: &str = concat!(
+    r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
+    r#""required":["answer"],"additionalProperties":false}"#
+);
 
 /// A store with a sign-in, a home with a transcript, and the paths a run
 /// must not reach.
@@ -108,6 +109,11 @@ impl Setup {
         assert!(out.status.success(), "{}", text(&out.stderr));
         serde_json::from_slice(&out.stdout).unwrap()
     }
+}
+
+/// `script` with each `echo ready` answering in the form asked for.
+fn answering(script: &str) -> String {
+    script.replace("echo ready\n", READY)
 }
 
 /// `true` when the machine cannot confine, after checking that the check

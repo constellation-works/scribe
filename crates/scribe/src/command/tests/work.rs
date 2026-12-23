@@ -45,7 +45,9 @@ impl Setup {
     }
 
     fn id(chat: usize) -> SessionId {
-        format!("0a1b2c3d-0000-4000-8000-{chat:012}").parse().unwrap()
+        format!("0a1b2c3d-0000-4000-8000-{chat:012}")
+            .parse()
+            .unwrap()
     }
 
     /// Write chat `chat`'s transcript, switch it on and mark it due.
@@ -178,7 +180,11 @@ fn a_worker_starts_at_most_ten_windows() {
     assert!(sent[0].contains("Invented words of chat"), "{}", sent[0]);
     // The next worker takes what is left.
     let next = Fake::new().run(&setup);
-    assert_eq!((next.written, next.code, next.waiting), (2, None, 0), "{next:?}");
+    assert_eq!(
+        (next.written, next.code, next.waiting),
+        (2, None, 0),
+        "{next:?}"
+    );
 }
 
 #[test]
@@ -210,7 +216,13 @@ fn a_worker_past_thirty_minutes_neither_calls_nor_stores() {
     let report = fake.run(&setup);
 
     assert_eq!(
-        (report.calls, report.calls_today, report.written, report.failed, report.code),
+        (
+            report.calls,
+            report.calls_today,
+            report.written,
+            report.failed,
+            report.code
+        ),
         (1, 1, 0, 0, Some("worker_deadline")),
         "{report:?}"
     );
@@ -228,7 +240,11 @@ fn a_worker_past_thirty_minutes_neither_calls_nor_stores() {
         ..Fake::new()
     };
     let none = run_late(&setup, &late);
-    assert_eq!((none.calls, none.code), (0, Some("worker_deadline")), "{none:?}");
+    assert_eq!(
+        (none.calls, none.code),
+        (0, Some("worker_deadline")),
+        "{none:?}"
+    );
 }
 
 /// A worker whose clock jumps past the deadline right after it began.
@@ -270,19 +286,33 @@ fn the_daily_limit_holds_until_midnight_utc() {
     let report = fake.run(&setup);
 
     assert_eq!(
-        (report.calls, report.calls_today, report.written, report.code),
+        (
+            report.calls,
+            report.calls_today,
+            report.written,
+            report.code
+        ),
         (2, 2, 2, Some("daily_limit")),
         "{report:?}"
     );
     assert!(report.waiting > 0, "{report:?}");
     let same_day = fake.run(&setup);
-    assert_eq!((same_day.calls, same_day.code), (0, Some("daily_limit")), "{same_day:?}");
+    assert_eq!(
+        (same_day.calls, same_day.code),
+        (0, Some("daily_limit")),
+        "{same_day:?}"
+    );
     assert_eq!(setup.summarised(3), 2);
 
     fake.now.set(datetime!(2026-12-24 00:00 UTC));
     let next_day = fake.run(&setup);
     assert_eq!(
-        (next_day.calls, next_day.calls_today, next_day.written, next_day.code),
+        (
+            next_day.calls,
+            next_day.calls_today,
+            next_day.written,
+            next_day.code
+        ),
         (1, 1, 1, None),
         "{next_day:?}"
     );

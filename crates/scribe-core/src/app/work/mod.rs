@@ -31,9 +31,6 @@ use std::cell::OnceCell;
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
-pub use call::Failed;
-pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
-
 use crate::Provider;
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
@@ -41,24 +38,36 @@ use crate::runtime::error::CommandError;
 use crate::session::Summaries;
 use crate::store::{Error as StoreError, SignIn, SignInFile};
 
+pub use call::Failed;
+pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
+
 /// The request the check sends. Invented text: it holds nothing of the
 /// user's.
 const CHECK_REQUEST: &[u8] = b"Answer with the single word: ready\n";
 
 /// The form the check's answer takes: the same flags carry it as carry a
 /// summary's, so the check shows that they work.
-const CHECK_SCHEMA: &str = r#"{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"#;
+const CHECK_SCHEMA: &str = concat!(
+    r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
+    r#""required":["answer"],"additionalProperties":false}"#
+);
 
 /// The provider's program, by the name it has on `PATH`.
 const CLAUDE: &str = "claude";
+
+/// What is found when no provider program is on `PATH`.
+const NO_PROGRAM: &str = "no `claude` program is on PATH";
+
+/// The provider's program and the sign-in, or the code and detail of what
+/// is not in order.
+type Tools = Result<(PathBuf, SignIn), (&'static str, String)>;
 
 /// This machine, as a worker's [`Host`]: the real clock, and confined calls
 /// with Scribe's own sign-in.
 struct Machine<'a> {
     calling: &'a watch::Calling,
-    /// The provider's program and the sign-in, found once, or the code and
-    /// detail of what is not in order.
-    tools: OnceCell<Result<(PathBuf, SignIn), (&'static str, String)>>,
+    /// Found once.
+    tools: OnceCell<Tools>,
 }
 
 impl Machine<'_> {
@@ -115,9 +124,6 @@ impl Host for Machine<'_> {
         answer
     }
 }
-
-/// What is found when no provider program is on `PATH`.
-const NO_PROGRAM: &str = "no `claude` program is on PATH";
 
 /// A `work` command.
 pub enum Command {

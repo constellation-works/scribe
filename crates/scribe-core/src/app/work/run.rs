@@ -152,10 +152,10 @@ impl Worker<'_> {
         let mut input: PrepareInput = typed("session-pass-prepare", input)?;
         input.selection.worker = Some(PROVIDER);
         let command = session::Command::PassPrepare(input, self.ctx.host());
-        match session::exec(self.ctx, command)? {
-            session::Outcome::PassPrepared(prepared) => output(&prepared),
-            _ => unreachable!("a prepare step returns what it prepared"),
-        }
+        let session::Outcome::PassPrepared(prepared) = session::exec(self.ctx, command)? else {
+            return Err(step_error("prepare"));
+        };
+        output(&prepared)
     }
 
     fn apply(&mut self, input: Value) -> Result<Flow, CommandError> {
@@ -164,11 +164,10 @@ impl Worker<'_> {
         }
         let input: ApplyInput = typed("session-pass-apply", input)?;
         let command = session::Command::PassApply(Box::new(input), self.ctx.host());
-        let applied = match session::exec(self.ctx, command)? {
-            session::Outcome::PassApplied(applied) => output(&applied)?,
-            _ => unreachable!("an apply step returns what it applied"),
+        let session::Outcome::PassApplied(applied) = session::exec(self.ctx, command)? else {
+            return Err(step_error("apply"));
         };
-        Ok(Flow::Next(applied))
+        Ok(Flow::Next(output(&applied)?))
     }
 
     /// Record that the window failed, so the chat backs off, and move on.
@@ -339,9 +338,16 @@ impl Worker<'_> {
 ///
 /// # Errors
 ///
-/// The store's and the session steps' errors. What ends a worker early is
-/// in the [`Report`], not an error.
+/// A usage error for a provider that has no run of Scribe's own, and the
+/// store's and the session steps' errors. What ends a worker early is in
+/// the [`Report`], not an error.
 pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> {
+    if ctx.provider() != PROVIDER {
+        return Err(CommandError::Usage(format!(
+            "summaries are not available for {} yet; nothing was started",
+            ctx.provider()
+        )));
+    }
     let mut report = Report {
         provider: PROVIDER.as_str(),
         status: "done",
@@ -431,6 +437,14 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
 /// Where the worker's provider's summary switch stands.
 pub(super) fn summaries(ctx: &Context) -> Result<SummarySwitch, CommandError> {
     Ok(ctx.store().read().sessions().summaries(PROVIDER)?)
+}
+
+/// A session step that answered as another step would.
+fn step_error(step: &str) -> CommandError {
+    CommandError::SessionPassStep {
+        code: "internal_error",
+        message: format!("the session pass's {step} step returned another step's result"),
+    }
 }
 
 /// The chats a cursor still holds.

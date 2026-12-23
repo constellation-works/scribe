@@ -722,7 +722,7 @@ Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `store_symlink`, `store_foreign_owner`, `store_permissions`, `no_data_dir`,
 `output_error`, `usage_error`, `hook_payload_invalid`,
 `segment_not_found`, `sealed_segment_changed`, `summaries_changed` (a pass
-answer that came back after its provider's summary switch was set; nothing
+or profile answer that came back after a summary switch was set; nothing
 is written), `confirm_required`,
 `transcript_missing`, `session_busy` (exit 1), (S11) `id_ambiguous` (exit 2;
 the message lists up to ten candidates, sorted, and how many more; for a `message show` ID that several sessions hold, one runnable command per session, each on its own line), `user_only`, `reserved_author`, `tag_not_found`, `tag_conflict`, `tag_configured`,
@@ -1309,6 +1309,26 @@ that missed some, `no_transcript` the number with no transcript here, `failed`
 `{"session", "error_code"}`. When a chat failed, the report is printed and the
 run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
 audit line with the target `messages:<id>`.
+
+`summaries on` and `summaries off` print where the provider's switch stands.
+JSON: `{"provider", "summaries", "changed"}`, with `summaries` `"on"` or
+`"off"`.
+
+`work` prints what one worker did and exits 0 whatever it found
+([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
+"status", "code", "detail", "windows", "written", "failed", "calls",
+"calls_today", "waiting"}`. `status` is `"done"`, `"off"` (summaries are not
+on; nothing was read) or `"busy"` (another worker holds the lock; `detail`
+names it). `code` is null when it ran out of work, and otherwise why it ended:
+`window_limit`, `start_limit`, `worker_deadline`, `daily_limit`,
+`summaries_changed`, `signin_expired`, `call_stopped`, or a code of
+`status --check`. `windows` counts those a call was made for, `written` and
+`failed` how they ended, `calls` this worker's calls and `calls_today` every
+worker's in the UTC day, `waiting` the chats left. `detail` is Scribe's own
+sentence, never the provider's words. Each window is audited as `session
+pass`, as under Orbit. A worker stopped during a call, at its deadline or
+because summaries were turned off, prints one line on stderr and ends by the
+stop signal without a report.
 
 ## Brief
 

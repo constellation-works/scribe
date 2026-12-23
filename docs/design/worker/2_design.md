@@ -89,7 +89,11 @@ transcripts that hooks may have missed happens hourly.
 
 A hung worker would block launchd's next starts, so the worker has its own
 30-minute deadline. A watchdog thread stops the provider's process group first
-and then ends the worker, since nothing else on macOS would stop that child. A
+and then ends the worker, since nothing else on macOS would stop that child. It
+does both with one stop signal to the worker's own process, and to no group: the
+kit's supervision holds the signal while it stops the provider, then lets it end
+the worker. The signal reaches no parent and no shell, and the worker says why
+in one line on stderr before it. A
 file lock keeps two workers apart (below) and records when the worker began;
 `scribe status` flags one held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
@@ -129,7 +133,10 @@ resolves it again, since the program behind it moves with every update.
    refused answer gets one correction, then the chat backs off.
 
 The program and flags are fixed in code; no shell is involved. Claude runs with
-`--print --safe-mode --tools "" --no-session-persistence` and a JSON schema.
+`--print --safe-mode --tools "" --no-session-persistence`, and with
+`--output-format json --json-schema` and the schema of the answer, so the answer
+comes back as one record. The instructions are fixed text in the program; the
+window follows them as data.
 Codex runs `exec --ephemeral --ignore-user-config --ignore-rules` in its
 read-only mode with an output schema.
 
@@ -141,13 +148,39 @@ read-only mode with an output schema.
 | One worker | 10 windows, starting none after 12 minutes; a window takes at most 15; stopped at 30 |
 
 The one setting is the **daily limit: 200 calls** by default. A window takes one
-to three calls (summary, correction, shorter header). The owner's store averages
+or two calls: the summary, then a correction or a shorter header when `apply`
+asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
 one. At the limit
 the worker waits until midnight UTC, and `scribe status` says so.
 
 Supervision is `cw-supervise`: its own process group, a time limit, a stop
 signal then a kill, and a sweep. Scribe adds no process code of its own.
+
+**`scribe work`** is one worker. It prints what it did: the windows it wrote
+and those that failed, the calls it counted and the day's count, the chats
+still waiting, and a code when it ended before it ran out of work. It exits 0
+whatever it found, as the check does, so a timer does not report a worker that
+stopped for a reason it names.
+
+| Code | The worker ended because |
+|---|---|
+| `window_limit` | it had started 10 windows |
+| `start_limit` | 12 minutes had passed, and work was left |
+| `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
+| `daily_limit` | the day's calls are used up |
+| `summaries_changed` | the switch changed since it began |
+| `signin_expired` | the provider refused the sign-in |
+| a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
+
+A window whose call fails backs off as under Orbit, with the codes the pass
+already records (`model_timeout`, `model_malformed`, `model_failed`), and the
+worker goes on to the next. A cause that every window would meet ends the
+worker instead, and no chat backs off for it: a refused sign-in, a missing
+sandbox, a switch that changed. Nothing the provider wrote is printed or
+stored by a worker; only the check shows it. A problem found before a call,
+such as a missing sign-in, uses up none of the day's count. With summaries not
+on, or another worker running, it says so and does nothing.
 
 ## 4. Confinement and sign-in
 
@@ -342,11 +375,18 @@ Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 | Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
-| Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `call_failed` |
+| Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
 
-`signin_expired` is read from the provider's own refusal, which only a real
-call shows; until that is recorded, a refused sign-in is a `call_failed` with
-the provider's words.
+`signin_expired` is read from the provider's own record: an error whose
+`api_error` is `no_credential`, which is what Claude Code answers when it is
+given no sign-in. Only that exact record is read so. What it answers to a
+sign-in that has expired needs a real call to see; until that is recorded,
+such a refusal is a `call_failed`, with the provider's words in the check and
+without them in a worker. `call_stopped` is a call that was stopped with its
+worker. The lasting pause after a refused sign-in, with its line in the brief,
+comes with the timer of step 4, which would otherwise try again every five
+minutes; a worker run by hand ends at once and tries again when it is next
+run.
 
 ## 8. Why the first attempt left, and what differs
 
@@ -392,6 +432,8 @@ When the switch changes:
 - **The profile** is written by the plugin only while no provider's switch has
   been set. After that only Scribe writes it, with the provider chosen for it,
   and it stops when that provider is off. Until one is chosen it is paused.
+  The plugin's profile `prepare` then answers "nothing to do" as above, and
+  its `apply` refuses an answer it still holds, checked inside its write.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
 

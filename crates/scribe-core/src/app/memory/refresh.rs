@@ -58,10 +58,7 @@ pub enum ApplyRefreshOutcome {
 /// # Errors
 ///
 /// [`Error`]: the config, the redactor, or the store.
-pub fn prepare<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    routine: bool,
-) -> Result<PreparedRefresh, Error<E>> {
+pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<PreparedRefresh, Error<E>> {
     if routine && ctx.store.read().sessions().summaries_set()? {
         return Ok(PreparedRefresh::nothing_new());
     }

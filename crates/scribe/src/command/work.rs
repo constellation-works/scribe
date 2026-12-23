@@ -15,7 +15,9 @@ sends one window of a recorded chat to Anthropic with Scribe's own sign-in
 (<root>/sign-in/claude-code), from a sandbox that hides the home folder, the
 store and the transcripts. One worker starts at most 10 windows, none after
 12 minutes, and stops at 30; at most 200 calls are made in a day. Only one
-worker runs at a time: a second one ends at once.
+worker runs at a time: a second one ends at once. It prints what it did and
+exits 0; when it ended before the work ran out, `code` says why. Only Claude
+Code chats are summarised yet.
 
 Examples:
   scribe work
