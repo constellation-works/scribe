@@ -44,13 +44,11 @@ pub(crate) struct StatusPayload {
     pub(crate) unfinished: usize,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
-    /// What `--check` found; `null` without it.
-    pub(crate) check: Option<Check>,
 }
 
 impl StatusPayload {
     /// The payload of `health`.
-    pub(crate) fn new(health: &Health, check: Option<Check>) -> Self {
+    pub(crate) fn new(health: &Health) -> Self {
         let problem = health.cause();
         Self {
             problem: problem.map(Cause::code),
@@ -69,7 +67,6 @@ impl StatusPayload {
             last_hook: health.last_hook,
             unfinished: health.unfinished,
             next: next(health, problem),
-            check,
         }
     }
 }
@@ -158,15 +155,27 @@ pub(crate) fn show<O: Write, E: Write>(
         for step in &status.next {
             writeln!(out, "next:         {step}")?;
         }
-        if let Some(check) = &status.check {
-            for (name, part) in [
-                ("sign-in:", &check.sign_in),
-                ("sandbox:", &check.sandbox),
-                ("provider:", &check.provider),
-                ("answer:", &check.answer),
-            ] {
-                write_part(out, name, part)?;
-            }
+        Ok(())
+    })
+}
+
+/// Render `scribe status --check`: the four parts of one confined run.
+pub(crate) fn show_check<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    check: &Check,
+) -> Result {
+    emit_detail(sink, now, check, |out, mode| {
+        if mode == Mode::Json {
+            return Ok(());
+        }
+        for (name, part) in [
+            ("sign-in:", &check.sign_in),
+            ("sandbox:", &check.sandbox),
+            ("provider:", &check.provider),
+            ("answer:", &check.answer),
+        ] {
+            write_part(out, name, part)?;
         }
         Ok(())
     })

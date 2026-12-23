@@ -553,6 +553,34 @@ impl Context {
         find_on_path(program).and_then(|found| physical_path(&found))
     }
 
+    /// `path` with every link resolved, when it exists.
+    #[must_use]
+    pub(crate) fn physical(&self, path: &Path) -> Option<PathBuf> {
+        physical_path(path)
+    }
+
+    /// What one of Scribe's own runs must never see: the home folder, the
+    /// store and every transcripts folder, each by its physical path where
+    /// it exists.
+    #[must_use]
+    pub(crate) fn hidden_from_runs(&self) -> Vec<PathBuf> {
+        let home = read(&HOME)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        [
+            Some(self.store.root().to_path_buf()),
+            home,
+            self.transcripts.clone(),
+            self.codex_transcripts.clone(),
+            self.codex_archived.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.antigravity_roots.iter().cloned())
+        .map(|path| physical_path(&path).unwrap_or(path))
+        .collect()
+    }
+
     /// Whether this process runs inside one of Scribe's own provider runs
     /// ([`WORKER_RUN`]), where every hook exits at once.
     #[must_use]

@@ -164,11 +164,23 @@ path, behind every link, and is readable with its application bundle and no
 more of the folder it sits in. The working folder is created for the run,
 outside the home folder and the store, and removed after it.
 
+`cw-sandbox` writes each allow as the caller gives it, so the worker checks
+three things itself before it writes one, and starts nothing when a check
+fails. The program and the working folder must be physical paths. Nothing
+that is hidden may lie under a tree the run can read: a store kept under
+`/usr`, or inside the provider's application bundle, is refused. And the
+working folder may not lie inside the home folder, the store or a transcripts
+folder; setting `TMPDIR` elsewhere fixes that. Every path in a Seatbelt rule
+goes through the crate's own escaping, and the rules hold no deny for a later
+allow to undo. On Linux the working folder is the last bind and the only
+writable one.
+
 | A run's variable | Value |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Scribe's own sign-in |
 | `HOME`, `TMPDIR`, `CLAUDE_CODE_TMPDIR` | The working folder. Without the last, Claude Code makes its own folder under `/tmp`, which a run cannot write |
 | `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1`: Claude Code sends the request and nothing else, no telemetry, error report or update check |
 | `SCRIBE_WORKER_RUN` | `1` (§5) |
 | The locale, proxy and certificate variables | The caller's, when set |
 
@@ -298,12 +310,14 @@ program? It does not depend on the worker, so it notices one that never starts.
   command that fixes it.
 - **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
   waiting chats, calls used today and the next step. It starts nothing.
-- **`scribe status --check`** also makes one small confined run, when asked.
-  It sends one invented sentence and reports four parts in order: the sign-in,
-  the sandbox, the provider's program and the answer. Each is in order or has
-  a code, what was found and the step that fixes it. No run is made unless
-  the first three are in order (`not_run`). The command writes nothing, and
-  its exit status is that of `scribe status`: what it found is in the parts.
+- **`scribe status --check`** makes one small confined run instead, when
+  asked. It sends one invented sentence and reports four parts in order: the
+  sign-in, the sandbox, the provider's program and the answer. Each is in
+  order or has a code, what was found and the step that fixes it. No run is
+  made unless the first three are in order (`not_run`). It reads the sign-in
+  file and nothing else of the store: the database is never opened, so the
+  check works on a store of any schema and leaves the root byte for byte as
+  it was. It succeeds whatever it finds: what it found is in the parts.
 
 It warns only where summaries should work: when they are on, or when a pass
 succeeded before. A user who never turned them on, and chats from Antigravity

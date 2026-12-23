@@ -138,7 +138,7 @@ Check that chats are still being summarised, and what to do if not:
 scribe status
 ```
 
-Add `--check` to try Scribe's own summary run once. It sends one invented sentence to Anthropic with Scribe's own sign-in (`<root>/sign-in/claude-code`), from a sandbox that hides your home folder, the store and your chats, and reports the sign-in, the sandbox, the provider and the answer. A part that is not in order has a code and the step that fixes it.
+Add `--check` to try Scribe's own summary run once. It sends one invented sentence to Anthropic with Scribe's own sign-in (`<root>/sign-in/claude-code`), from a sandbox that hides your home folder, the store and your chats, and reports the sign-in, the sandbox, the provider and the answer, in place of the usual status. A part that is not in order has a code and the step that fixes it. It reads no record and changes nothing in the data folder.
 
 ```sh
 scribe status --check

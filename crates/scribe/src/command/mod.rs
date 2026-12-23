@@ -140,8 +140,8 @@ pub(crate) enum Command {
     /// Whether chats are still being summarised, and what to do if not
     ///
     /// Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a
-    /// hook last ran and the next step. It reads only and starts nothing, unless --check asks for
-    /// one small confined run with Scribe's own sign-in.
+    /// hook last ran and the next step. It reads only and starts nothing. With --check it makes
+    /// one small confined run with Scribe's own sign-in instead and reports that.
     #[command(after_help = status::EXAMPLES)]
     Status(status::StatusArgs),
     /// Called by Claude Code, Codex and Antigravity as you chat

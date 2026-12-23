@@ -38,6 +38,10 @@ const CLAUDE_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 /// cannot write, and stops before it reads its request.
 const CLAUDE_TMPDIR: &str = "CLAUDE_CODE_TMPDIR";
 
+/// The switch that keeps Claude Code to the request alone: no telemetry, no
+/// error reports and no check for updates leave from a run.
+const CLAUDE_QUIET: &str = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC";
+
 /// The programs a provider may start: the system's own.
 const CHILD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
@@ -139,11 +143,13 @@ pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Vec<u8>, Fail
 }
 
 fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Vec<u8>, Failed> {
+    let hidden = ctx.hidden_from_runs();
     let cell = Cell {
         program: request.program,
         work,
+        hidden: &hidden,
     };
-    let mut command = confine::command(&cell, CLAUDE_FLAGS)
+    let mut command = confine::command(ctx, &cell, CLAUDE_FLAGS)
         .map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
     // The confinement starts from an empty environment; these are added
     // after it, so nothing else is inherited.
@@ -153,6 +159,7 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Vec<u8>, Fai
         .env("HOME", work)
         .env("TMPDIR", work)
         .env(CLAUDE_TMPDIR, work)
+        .env(CLAUDE_QUIET, "1")
         .env(WORKER_RUN.name_for(APP), "1")
         .env(CLAUDE_TOKEN, request.sign_in.expose())
         .current_dir(work);

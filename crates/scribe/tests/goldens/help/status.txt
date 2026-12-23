@@ -1,12 +1,12 @@
 Whether chats are still being summarised, and what to do if not
 
-Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a hook last ran and the next step. It reads only and starts nothing, unless --check asks for one small confined run with Scribe's own sign-in.
+Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a hook last ran and the next step. It reads only and starts nothing. With --check it makes one small confined run with Scribe's own sign-in instead and reports that.
 
 Usage: scribe status [OPTIONS]
 
 Options:
       --check
-          Also make one small confined run with Scribe's own sign-in
+          Make one small confined run with Scribe's own sign-in, and report only that
 
   -h, --help
           Print help (see a summary with '-h')
@@ -29,7 +29,8 @@ Global options:
 
 --check sends one invented sentence to Anthropic with Scribe's own sign-in
 (<root>/sign-in/claude-code), from a sandbox that hides the home folder, the
-store and the transcripts. It counts toward the plan the sign-in belongs to.
+store and the transcripts, and reports only that run. It reads no record and
+counts toward the plan the sign-in belongs to.
 
 Examples:
   scribe status

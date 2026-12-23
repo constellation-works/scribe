@@ -147,6 +147,8 @@ pub(crate) enum Record {
     Brief(Box<BriefPayload>),
     /// `status`.
     Status(Box<StatusPayload>),
+    /// `status --check`.
+    StatusCheck(Box<scribe_core::app::work::Check>),
 }
 
 /// What a command produced, before rendering.
@@ -412,6 +414,7 @@ fn show<O: Write, E: Write>(
         Record::Export(report) => export::show(sink, now, report),
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
         Record::Status(status) => status::show(sink, now, status),
+        Record::StatusCheck(check) => status::show_check(sink, now, check),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }

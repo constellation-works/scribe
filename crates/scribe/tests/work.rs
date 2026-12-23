@@ -86,13 +86,12 @@ impl Setup {
         command
     }
 
-    /// The `check` of [`Self::command`]. The command succeeds: what a check
-    /// finds is in its fields.
+    /// What [`Self::command`] reports. The command succeeds: what a check
+    /// finds is in its parts.
     fn check(&self, script: &str) -> Value {
         let out = self.command(script).arg("--json").output().unwrap();
         assert!(out.status.success(), "{}", text(&out.stderr));
-        let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
-        shown["check"].clone()
+        serde_json::from_slice(&out.stdout).unwrap()
     }
 }
 
@@ -260,6 +259,7 @@ fn a_run_gets_fixed_flags_the_request_on_stdin_and_a_short_environment() {
     assert_eq!(
         variables,
         [
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
             "CLAUDE_CODE_OAUTH_TOKEN=[redacted:CLAUDE_CODE_OAUTH_TOKEN]",
             &format!("CLAUDE_CODE_TMPDIR={folder}"),
             &format!("HOME={folder}"),
@@ -496,15 +496,12 @@ fn a_missing_provider_is_named_and_nothing_runs() {
     let out = command.env("PATH", "/usr/bin:/bin").output().unwrap();
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
 
-    assert_eq!(
-        shown["check"]["provider"]["code"], "provider_missing",
-        "{shown}"
-    );
-    assert_eq!(shown["check"]["answer"]["code"], "not_run", "{shown}");
+    assert_eq!(shown["provider"]["code"], "provider_missing", "{shown}");
+    assert_eq!(shown["answer"]["code"], "not_run", "{shown}");
 }
 
-/// Without `--check` the command reads only, as before: no run, and `check`
-/// is `null`.
+/// Without `--check` the command reads the store as before and makes no
+/// run.
 #[test]
 fn status_without_check_runs_nothing() {
     let setup = Setup::new();
@@ -520,7 +517,8 @@ fn status_without_check_runs_nothing() {
         .output()
         .unwrap();
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(shown["check"], json!(null), "{shown}");
+    assert_eq!(shown["waiting"], 0, "{shown}");
+    assert_eq!(shown.get("answer"), None, "{shown}");
 }
 
 /// Where a sandbox cannot be applied the check says so and runs nothing:
@@ -552,11 +550,8 @@ fn a_machine_that_cannot_confine_runs_nothing() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
 
-    assert_eq!(
-        shown["check"]["sandbox"]["code"], "sandbox_unavailable",
-        "{shown}"
-    );
-    assert_eq!(shown["check"]["answer"]["code"], "not_run", "{shown}");
+    assert_eq!(shown["sandbox"]["code"], "sandbox_unavailable", "{shown}");
+    assert_eq!(shown["answer"]["code"], "not_run", "{shown}");
     assert!(!ran.exists(), "the provider ran unconfined");
 }
 
@@ -686,4 +681,165 @@ fn an_export_never_carries_the_sign_in() {
         std::fs::read_to_string(setup.sign_in_path()).unwrap(),
         format!("{TOKEN}\n")
     );
+}
+
+/// `--check` reads the sign-in file and nothing else of the store: it works
+/// whatever the database holds, and leaves the root byte for byte as it was.
+#[test]
+fn the_check_never_opens_the_database_and_leaves_the_root_as_it_was() {
+    let setup = Setup {
+        fx: Fixture::seeded(),
+    };
+    setup.sign_in(&format!("{TOKEN}\n"));
+    private_dir_all(&setup.fx.elsewhere("tmp"));
+    let database = setup.fx.root().join("scribe.db");
+    for (case, stage) in [
+        ("a store as it is", None),
+        (
+            "a database this binary cannot read",
+            Some(&b"not a database"[..]),
+        ),
+    ] {
+        if let Some(bytes) = stage {
+            std::fs::write(&database, bytes).unwrap();
+            make_private(&database);
+            // The plain command does read it, and says so.
+            let plain = setup.fx.cmd(&["status", "--json"]).output().unwrap();
+            assert!(!plain.status.success(), "{case}");
+        }
+        let before = support::snapshot(&setup.fx.root());
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command("#!/bin/sh\necho ready\n");
+            let out = command.args(format).output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+            assert!(
+                text(&out.stdout).contains("the provider answered"),
+                "{case}"
+            );
+        }
+        assert!(
+            support::snapshot(&setup.fx.root()) == before,
+            "{case}: the root changed"
+        );
+    }
+}
+
+/// A path is written into a confinement by the sandbox crate, which escapes
+/// it: a program or a temporary folder whose name holds quotes, brackets
+/// and spaces confines as any other, and cannot add a rule of its own.
+#[test]
+fn a_path_with_quotes_and_brackets_cannot_widen_the_confinement() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let awkward = "a \") (allow default) (allow file-read* (subpath \"/";
+    let bin = setup.fx.elsewhere("odd").join(awkward.replace('/', "_"));
+    let tmp = setup
+        .fx
+        .elsewhere("odd-tmp")
+        .join(awkward.replace('/', "_"));
+    private_dir_all(&bin);
+    private_dir_all(&tmp);
+    setup.fx.fake_program("claude", &prober(&setup));
+    std::fs::rename(setup.fx.elsewhere("bin/claude"), bin.join("claude")).unwrap();
+    let mut path = bin.clone().into_os_string();
+    path.push(":/usr/bin:/bin");
+
+    let out = setup
+        .fx
+        .cmd(&["status", "--check", "--json"])
+        .env("PATH", path)
+        .env("TMPDIR", &tmp)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+}
+
+/// The folder a run works in is its own. One that would lie inside the
+/// home folder or the store is refused before anything starts.
+#[test]
+fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let ran = setup.fx.elsewhere("tmp/ran");
+    for inside in [setup.fx.home().join("tmp"), setup.fx.root().join("tmp")] {
+        private_dir_all(&inside);
+        let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
+        let out = setup
+            .command(&script)
+            .arg("--json")
+            .env("TMPDIR", &inside)
+            .output()
+            .unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+        assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+        let why = found["answer"]["detail"].as_str().unwrap();
+        assert!(why.contains("TMPDIR"), "{why}");
+        assert!(!ran.exists(), "the provider ran");
+    }
+}
+
+/// On macOS the provider is an application bundle, and a run reads all of
+/// it and no more. A store inside that bundle would be readable too, so
+/// nothing starts.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let bundle = setup.fx.elsewhere("apps/Provider.app");
+    let program = bundle.join("Contents/MacOS/claude");
+    private_dir_all(program.parent().unwrap());
+    private_dir_all(&bundle.join("Contents/Resources"));
+    std::fs::write(
+        bundle.join("Contents/Resources/data"),
+        "part of the program",
+    )
+    .unwrap();
+    std::fs::write(setup.fx.elsewhere("apps/beside"), PRIVATE).unwrap();
+    let script = format!(
+        "#!/bin/sh\nfound=0\n\
+         if ! cat '{data}' >/dev/null 2>&1; then echo 'NO-READ bundle' >&2; found=1; fi\n\
+         if cat '{beside}' >/dev/null 2>&1; then echo 'READ beside' >&2; found=1; fi\n\
+         if cat '{home}' >/dev/null 2>&1; then echo 'READ home' >&2; found=1; fi\n\
+         [ \"$found\" = 0 ] || exit 9\necho ready\n",
+        data = bundle.join("Contents/Resources/data").display(),
+        beside = setup.fx.elsewhere("apps/beside").display(),
+        home = setup.fx.home().join("notes.txt").display(),
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut path = program.parent().unwrap().to_path_buf().into_os_string();
+    path.push(":/usr/bin:/bin");
+    let check = |root: &Path| -> Value {
+        let out = setup
+            .fx
+            .cmd(&["status", "--check", "--json"])
+            .env("SCRIBE_ROOT", root)
+            .env("PATH", &path)
+            .env("TMPDIR", setup.fx.elsewhere("tmp"))
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+
+    let found = check(&setup.fx.root());
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+
+    let inside = bundle.join("root");
+    private_dir_all(&inside.join("sign-in"));
+    std::fs::copy(setup.sign_in_path(), inside.join("sign-in/claude-code")).unwrap();
+    make_private(&inside.join("sign-in/claude-code"));
+    let found = check(&inside);
+    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["answer"]["detail"].as_str().unwrap();
+    assert!(why.contains("which a run can read"), "{why}");
 }

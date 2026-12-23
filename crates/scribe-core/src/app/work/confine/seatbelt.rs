@@ -1,7 +1,7 @@
 //! The Seatbelt profile of one run, on macOS.
 
 use cw_sandbox::seatbelt::{Profile, literal, probe_once, subpath};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{Cell, Unavailable};
@@ -23,6 +23,9 @@ const SYSTEM: &[&str] = &[
 /// The devices a program reads.
 const DEVICES: &[&str] = &["/dev/null", "/dev/urandom", "/dev/random"];
 
+/// The one device a program writes.
+const SINK: &str = "/dev/null";
+
 pub(super) fn probe() -> Result<(), Unavailable> {
     let found = probe_once();
     if found.available() {
@@ -34,6 +37,18 @@ pub(super) fn probe() -> Result<(), Unavailable> {
     }
 }
 
+/// Every tree and file a run can read here, besides its own folder.
+pub(super) fn readable(cell: &Cell<'_>) -> Vec<PathBuf> {
+    SYSTEM
+        .iter()
+        .map(PathBuf::from)
+        .chain([bundle(cell.program).unwrap_or(cell.program).to_path_buf()])
+        .collect()
+}
+
+/// The profile of one run. It has `(deny default)` and allow clauses only,
+/// so no clause can undo a deny, and every path in it is written by the
+/// crate's own `literal` or `subpath`, which resolve and escape it.
 pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavailable> {
     let refuse = |error: cw_sandbox::Error| Unavailable(error.to_string());
     let mut system = String::new();
@@ -54,7 +69,8 @@ pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavail
     profile.raw(&format!("(allow process-exec {program} {system})\n"));
     profile.raw(&format!("(allow file-read* {program} {system}{devices})\n"));
     profile.raw(&format!("(allow file-read* file-write* {work})\n"));
-    profile.raw("(allow file-write-data (literal \"/dev/null\"))\n");
+    let sink = literal(Path::new(SINK)).map_err(refuse)?;
+    profile.raw(&format!("(allow file-write-data {sink})\n"));
     // All or nothing: Seatbelt cannot allow one host.
     profile.raw("(allow network*)\n");
     profile.confine(cell.program, args).map_err(refuse)
@@ -63,11 +79,15 @@ pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavail
 /// The filter for the program: its application bundle when it is inside
 /// one, else the file alone.
 fn program_filter(program: &Path) -> cw_sandbox::Result<String> {
-    let bundle = program
-        .ancestors()
-        .find(|dir| dir.extension().is_some_and(|ext| ext == "app"));
-    match bundle {
+    match bundle(program) {
         Some(bundle) => subpath(bundle),
         None => literal(program),
     }
+}
+
+/// The innermost application bundle `program` is inside, if any.
+fn bundle(program: &Path) -> Option<&Path> {
+    program
+        .ancestors()
+        .find(|dir| dir.extension().is_some_and(|ext| ext == "app"))
 }

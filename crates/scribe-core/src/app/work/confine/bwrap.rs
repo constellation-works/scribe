@@ -34,6 +34,21 @@ pub(super) fn probe() -> Result<(), Unavailable> {
     }
 }
 
+/// Every tree and file a run can read here, besides its own folder.
+pub(super) fn readable(cell: &Cell<'_>) -> Vec<PathBuf> {
+    [DIRECTORIES, FILES, READABLE]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::from)
+        .chain([cell.program.to_path_buf()])
+        .collect()
+}
+
+/// The plan of one run. The root is empty, so a path that is not bound does
+/// not exist. The system's own paths are bound first, then the program,
+/// read-only, then the working folder, the only writable bind and the last
+/// one: `confine/mod.rs` has checked that both are physical paths and that
+/// nothing a run must not see lies under any of them.
 pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavailable> {
     let refuse = |error: cw_sandbox::Error| Unavailable(error.to_string());
     let found = probe_wrapper(None);
