@@ -73,7 +73,8 @@ impl Watch<'_> {
         }
     }
 
-    fn stop(&self) -> Option<String> {
+    /// Why the worker must stop now, or `None`.
+    pub(super) fn stop(&self) -> Option<String> {
         if OffsetDateTime::now_utc() - self.began >= DEADLINE {
             return Some(format!(
                 "scribe work: stopped at its {}-minute limit",
