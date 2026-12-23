@@ -83,14 +83,19 @@ pub enum Command {
     Refresh,
     /// `memory prepare` / `scribe.memory-refresh-prepare`: replays any open
     /// `memory_journal` and returns bounded inputs and optimistic [`Basis`].
-    Prepare,
+    Prepare {
+        /// Whether the plugin's routine tool runs it: it then has nothing to
+        /// do once a provider's summary switch has been set.
+        routine: bool,
+    },
     /// `memory apply` / `scribe.memory-refresh-apply`: verifies and commits a
     /// supplied `ProfileAnswer` against its prepared [`Basis`].
     Apply {
         /// The prepared basis/cursor/stems and unchecked answer.
         request: Box<ApplyRefreshRequest>,
         /// Whether the plugin's routine tool runs it: its audit lines then
-        /// name no subject, as the routine's always have.
+        /// name no subject, as the routine's always have, and it is refused
+        /// once a provider's summary switch has been set.
         routine: bool,
     },
 }
@@ -107,7 +112,7 @@ impl Command {
             Self::Ack { .. } => "memory ack",
             Self::Forget { .. } => "memory forget",
             Self::Restore { .. } => "memory restore",
-            Self::Refresh | Self::Prepare | Self::Apply { .. } => "memory refresh",
+            Self::Refresh | Self::Prepare { .. } | Self::Apply { .. } => "memory refresh",
         };
         // `refresh` is stepwise: its prepare commits the journal replay and
         // format-24 archive in their own write, so the `NeedsOrbit` hand-off
@@ -115,7 +120,7 @@ impl Command {
         Some(AuditMeta {
             command,
             mode: match self {
-                Self::Refresh | Self::Prepare => crate::runtime::audit::Mode::Stepwise,
+                Self::Refresh | Self::Prepare { .. } => crate::runtime::audit::Mode::Stepwise,
                 Self::Forget { .. } => crate::runtime::audit::Mode::Single,
                 Self::Ack { .. }
                 | Self::Restore { .. }
@@ -140,7 +145,7 @@ impl Command {
             author: Some(author.as_str().to_owned()),
         };
         match self {
-            Self::Show { .. } | Self::Prepare | Self::Apply { routine: true, .. } => {
+            Self::Show { .. } | Self::Prepare { .. } | Self::Apply { routine: true, .. } => {
                 AuditSubject::default()
             }
             Self::Ack { id, author, .. } | Self::Forget { id, author, .. } => of(id, author),
@@ -273,12 +278,12 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
             ));
         }
-        if matches!(command, Command::Prepare | Command::Refresh) {
+        if matches!(command, Command::Prepare { .. } | Command::Refresh) {
             let ((ready, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
                 // `memory refresh` only counts what is due and sends nothing,
                 // so only `memory prepare` builds the masked model inputs.
-                let ready = if matches!(command, Command::Prepare) {
-                    Ready::Prepared(refresh::prepare(&ctx.core())?)
+                let ready = if let Command::Prepare { routine } = command {
+                    Ready::Prepared(refresh::prepare(&ctx.core(), routine)?)
                 } else {
                     Ready::Due(refresh::due(&ctx.core())?)
                 };
@@ -333,9 +338,11 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             refresh::refresh_deterministic(ctx)?;
             Outcome::RefreshedNothingNew
         }
-        Command::Prepare => Outcome::Prepared(Box::new(refresh::prepare(ctx)?)),
-        Command::Apply { request, .. } => {
-            Outcome::Applied(Box::new(refresh::apply(ctx, &request)?))
+        Command::Prepare { routine } => {
+            Outcome::Prepared(Box::new(refresh::prepare(ctx, routine)?))
+        }
+        Command::Apply { request, routine } => {
+            Outcome::Applied(Box::new(refresh::apply(ctx, &request, routine)?))
         }
     })
 }

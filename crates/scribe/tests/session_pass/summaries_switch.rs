@@ -202,3 +202,56 @@ fn a_late_answer_from_the_plugin_is_refused_once_the_switch_is_set() {
         );
     }
 }
+
+/// Orbit's weekly profile job, still installed after a switch was set, is
+/// given nothing to send, in a reply its released steps take as nothing to
+/// do. An answer it already holds is refused, and the profile stays as it
+/// was. A switch that was never set leaves the job its work.
+#[test]
+fn the_plugins_profile_job_gets_nothing_once_a_switch_is_set() {
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let config = pass::claude_config(&setup.fx);
+    let job = |tool: &str, input: Value| pass::plugin_tool(&setup.fx, &[], tool, input, &config);
+    let held = job("memory-refresh-prepare", json!({})).unwrap();
+    assert_eq!(held["nothing_new"], false, "never set: {held}");
+    let before = memory_text(&setup);
+
+    // Off is set too: it would not mean off if the job went on sending.
+    set_summaries(&setup, &["on", "off"]);
+
+    let prepared = job("memory-refresh-prepare", json!({})).unwrap();
+    assert_eq!(prepared["nothing_new"], true, "{prepared}");
+    assert_eq!(prepared["inputs"], Value::Null, "{prepared}");
+    for package in ["", "orbit-codex"] {
+        let schema = schema::shipped(package, "schemas/memory-refresh-prepare.output.json");
+        assert_eq!(schema::violations(&schema, &prepared), Vec::<String>::new());
+    }
+    // The answer to what the job read before the switch was set.
+    let answer_to = |held: &Value| {
+        json!({
+            "basis": held["basis"], "cursor_to": held["cursor_to"],
+            "session_ids": held["session_ids"], "backlog": held["backlog"],
+            "passed_stems": held["passed_stems"],
+            "answer": profile_answer("scribe, a memory store."), "allow_retry": true,
+        })
+    };
+    let refused = job("memory-refresh-apply", answer_to(&held)).unwrap_err();
+    let reply: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "summaries_changed", "{reply}");
+    assert_eq!(memory_text(&setup), before);
+    assert!(!before.contains("a memory store"), "{before}");
+
+    // Without the switch the same answer is stored.
+    let twin = memory_setup();
+    twin.scribe("/scribe on");
+    pass_on(&twin);
+    let twin_config = pass::claude_config(&twin.fx);
+    let twin_job =
+        |tool: &str, input: Value| pass::plugin_tool(&twin.fx, &[], tool, input, &twin_config);
+    let twin_held = twin_job("memory-refresh-prepare", json!({})).unwrap();
+    let stored = twin_job("memory-refresh-apply", answer_to(&twin_held)).unwrap();
+    assert_eq!(stored["status"], "written", "{stored}");
+    assert!(memory_text(&twin).contains("a memory store"));
+}

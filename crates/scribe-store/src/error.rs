@@ -97,6 +97,12 @@ pub enum Error {
         /// The provider whose switch changed.
         provider: Provider,
     },
+    /// A summary switch has been set, so Orbit's plugin no longer writes the
+    /// profile.
+    #[error(
+        "a provider's summaries were switched, so Orbit no longer writes the profile; nothing was written"
+    )]
+    ProfileSummariesSet,
     /// A due live session must finish its pass before rebuilding.
     #[error(
         "session {0} is on and due; run 'scribe session pass --session <id>' before rebuilding"
@@ -312,7 +318,7 @@ impl Error {
             Self::SessionNotFound { .. } => "session_not_found",
             Self::SealedSegmentChanged { .. } => "sealed_segment_changed",
             Self::RecordChanged { .. } => "record_changed",
-            Self::SummariesChanged { .. } => "summaries_changed",
+            Self::SummariesChanged { .. } | Self::ProfileSummariesSet => "summaries_changed",
             Self::MessageIdentity => "message_identity",
             Self::MessageCursor => "message_cursor",
             Self::MessageIndexUnavailable => "message_index_unavailable",

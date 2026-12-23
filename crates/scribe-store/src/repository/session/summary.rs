@@ -31,6 +31,25 @@ impl<A: Access> Sessions<'_, A> {
         Ok(switch)
     }
 
+    /// Whether any provider's summary switch has been set, on or off.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summaries_set(&self) -> Result<bool> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(false);
+        }
+        let (set, _) = context.read_with(|conn, version, path| {
+            if version < SUMMARIES_VERSION {
+                return Ok(false);
+            }
+            any_set(conn, path)
+        })?;
+        Ok(set)
+    }
+
     /// How many calls the worker counted on `day`, a UTC date.
     ///
     /// # Errors
@@ -103,6 +122,16 @@ impl Sessions<'_, ReadWrite> {
             .step("write to", |conn, path| switch(conn, path, provider))
     }
 
+    /// Whether any provider's switch has been set, read inside the write
+    /// under way.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summaries_set_now(&self) -> Result<bool> {
+        self.context.step("write to", any_set)
+    }
+
     /// Count one call on `day`, before it is sent, and return the day's new
     /// count; `None`, counting nothing, when the day already holds `limit`.
     ///
@@ -158,6 +187,13 @@ fn switch(conn: &Conn, path: &std::path::Path, provider: Provider) -> Result<Sum
     .optional()
     .map(Option::unwrap_or_default)
     .map_err(|error| db_error("read a summary switch from", path, error))
+}
+
+fn any_set(conn: &Conn, path: &std::path::Path) -> Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM summary_switches)", [], |row| {
+        row.get(0)
+    })
+    .map_err(|error| db_error("read the summary switches from", path, error))
 }
 
 fn calls(conn: &Conn, path: &std::path::Path, day: Date) -> Result<u32> {
