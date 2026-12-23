@@ -21,9 +21,11 @@ use crate::output::{HitPayload, Output, Records};
 pub(super) const SEARCH_EXAMPLES: &str = "\
 Ranks each entry, each session header and each segment of a session's log
 with BM25 and prints the best first; the user's own
-entries weigh 1.5 times. The CITE column is the record's cite:
-pass it to entry show or session show. Superseded and retired entries and
-inactive sessions are left out unless --include-hidden.
+entries weigh 1.5 times. An entry or session hit's cite is what entry show or
+session show takes to open it, and a message hit opens with message show. On
+a terminal the page ends with an Open one: command for each kind shown.
+Superseded and retired entries and inactive sessions are left out unless
+--include-hidden.
 
 --kind message searches the user's stored turns from switched-on sessions
 and group members, plus assistant turns a claim cites. SQLite FTS5 ranks
@@ -31,8 +33,10 @@ the turns and each cites its session.
 
 --kind memory searches the user's memory: the now items still in now/ (open
 or closed), the milestones, and the settled items whose text memory_history
-keeps. Its CITE is the item's id, for scribe memory show. Memory carries no
-tag, project, topic or group, so those filters are refused with it.
+keeps. A now item or milestone is opened by its id with scribe memory show;
+a settled item kept only as history has no reader, so a terminal prints no
+open command for it. Memory carries no tag, project, topic or group, so those
+filters are refused with it.
 
 Examples:
   scribe search \"merge queue\"
