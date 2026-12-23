@@ -194,8 +194,8 @@ impl Sessions<'_, ReadWrite> {
         &self,
         operation: impl FnOnce(&scope::Tx<'_>, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
-        self.context.step("write to", |conn, path| {
-            let tx = scope::Tx::begin(conn, path, "write sessions to")?;
+        self.context.step("write to", |_, path| {
+            let tx = scope::Tx::begin(self.context.conn, path, "write sessions to")?;
             let out = operation(&tx, path)?;
             tx.commit()?;
             Ok(out)
