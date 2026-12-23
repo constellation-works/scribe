@@ -307,7 +307,7 @@ fn codex_group_capture_uses_host_typed_blocks_and_ask_cites_the_stored_turn() {
     let capture_line = after_first.last().unwrap();
     assert_eq!(capture_line["command"], "hook stop");
     assert_eq!(capture_line["status"], "success");
-    assert_eq!(capture_line["target"], format!("session:{SESSION_B}"));
+    assert_eq!(capture_line["target"], format!("messages:{SESSION_B}"));
     assert!(capture_line["error_code"].is_null());
     assert!(!support::audit_text(&fixture.root()).contains("saffronqueue"));
 

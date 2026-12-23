@@ -35,7 +35,7 @@ fn prompt_hooks_audit_newly_persisted_member_turns_once_per_turn_for_each_provid
     let line = after_claude.last().unwrap();
     assert_eq!(line["command"], "hook user-prompt-submit");
     assert_eq!(line["status"], "success");
-    assert_eq!(line["target"], format!("session:{SESSION_B}"));
+    assert_eq!(line["target"], format!("messages:{SESSION_B}"));
     assert!(line["error_code"].is_null());
     assert!(!support::audit_text(&fixture.root()).contains("claudepromptorchid"));
 
@@ -158,7 +158,7 @@ fn prompt_hooks_audit_newly_persisted_member_turns_once_per_turn_for_each_provid
     let line = after_codex_stop.last().unwrap();
     assert_eq!(line["command"], "hook stop");
     assert_eq!(line["status"], "success");
-    assert_eq!(line["target"], format!("session:{SESSION_C}"));
+    assert_eq!(line["target"], format!("messages:{SESSION_C}"));
     assert!(line["error_code"].is_null());
     assert!(!support::audit_text(&fixture.root()).contains("codexdeferredorchid"));
 
@@ -195,7 +195,7 @@ fn prompt_hooks_audit_newly_persisted_member_turns_once_per_turn_for_each_provid
     let line = after_codex_prompt.last().unwrap();
     assert_eq!(line["command"], "hook user-prompt-submit");
     assert_eq!(line["status"], "success");
-    assert_eq!(line["target"], format!("session:{SESSION_C}"));
+    assert_eq!(line["target"], format!("messages:{SESSION_C}"));
     assert!(line["error_code"].is_null());
     assert!(!support::audit_text(&fixture.root()).contains("codexpromptorchid"));
 

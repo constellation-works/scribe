@@ -255,9 +255,11 @@ fn save<E>(
     Ok(captured(session, inserted))
 }
 
+/// The audit outcome of a save. Its target is not `session:<id>`, which the
+/// health check reads as a pass that became due.
 fn captured(session: &SessionId, inserted: usize) -> Option<HookOutcome> {
     (inserted > 0).then(|| HookOutcome {
-        target: Some(format!("session:{session}")),
+        target: Some(format!("messages:{session}")),
         error_code: None,
     })
 }
