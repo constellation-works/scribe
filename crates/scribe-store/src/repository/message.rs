@@ -1,6 +1,7 @@
 //! The message repository: stored session messages and their search.
 
 mod discovery;
+mod place;
 mod read;
 
 use std::path::Path;

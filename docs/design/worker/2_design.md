@@ -2,7 +2,7 @@
 title: Worker — Design
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -17,7 +17,9 @@ related_artifacts: [ORB-40393, ORB-40381]
 
 # Worker — Design
 
-This is a proposal; nothing here is built. It keeps the session pass itself:
+Built so far: section 1, except `scribe session catch-up` and its count in
+`scribe status`, and section 7's warning for users whose passes worked before.
+The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
 between them changes.
@@ -40,16 +42,32 @@ read the whole file, as today.
 **Catch-up** starts again from the beginning when there is no saved place, the
 file was replaced, or the reader's version changed. This also finds a typed
 message that an earlier version skipped inside a part already summarised (one
-was found on 2026-12-22). The re-read keeps a second place of its own, so new
-messages are still saved at once. It works in slices:
+was found on 2026-12-22). It is the same read from an earlier place, so there is
+one place for each chat:
 
-- a hook spends at most 200 ms at a prompt and 2 s when a turn ends, saves
-  its place, and leaves the rest to the next hook;
+- a prompt reads at most 32 MB and the end of a turn at most 256 MB, saves its
+  place, and leaves the rest to the next hook;
 - the worker, or `scribe session catch-up`, finishes in one go.
 
-So a long chat still in use finishes even when summaries are off. A chat that
+A full read of an 80 MB chat takes about 0.3 s, so nearly every chat is caught
+up by its first hook. A longer one saves new messages when the turn ends, not
+at the prompt.
+
+A chat still in use therefore finishes even when summaries are off. A chat that
 has ended gets no more hooks: `scribe status` counts the unfinished ones and
-names the command. Catch-up never rewrites a stored message and never brings back a forgotten one.
+names the command. Catch-up never rewrites a stored message and never brings
+back a forgotten one.
+
+**The same words as a summary keeps.** Both take a message from the transcript
+through one function. The text a summary sends may be cut to fit; the stored
+message is not. A hook is stricter about whose words they are: it leaves out
+messages of a chat a script started, such as `claude -p`, and lines copied from
+another chat. It cannot ask the user, so it keeps only what is plainly theirs. A
+summary still adds those messages; without summaries they stay out.
+
+**A failed save** is written to the audit log and left to the next hook. It never
+stops the prompt. A save's audit target is `messages:<id>`: the health check
+takes `session:<id>` from a hook as a summary that became due.
 
 This needs a database migration, and an older Scribe refuses a newer store. By
 our release rules that is a breaking change, so it ships in one.

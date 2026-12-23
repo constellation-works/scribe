@@ -295,13 +295,15 @@ fn an_error_after_marking_rolls_back_the_marker_and_audits_the_failure() {
         true
     );
     let all_audit = audit(&fx);
-    assert_eq!(all_audit.len(), 3, "{all_audit:?}");
-    assert_eq!(all_audit[1]["command"], "hook stop");
-    assert_eq!(all_audit[1]["status"], "failure");
-    assert_eq!(all_audit[1]["error_code"], "agent_handoff");
-    assert_eq!(all_audit[1]["target"], format!("session:{SESSION}"));
+    assert_eq!(all_audit.len(), 4, "{all_audit:?}");
+    assert_eq!(all_audit[1]["target"], format!("messages:{SESSION}"));
+    assert_eq!(all_audit[1]["status"], "success");
     assert_eq!(all_audit[2]["command"], "hook stop");
-    assert_eq!(all_audit[2]["status"], "success");
+    assert_eq!(all_audit[2]["status"], "failure");
+    assert_eq!(all_audit[2]["error_code"], "agent_handoff");
     assert_eq!(all_audit[2]["target"], format!("session:{SESSION}"));
-    assert!(all_audit[2]["error_code"].is_null());
+    assert_eq!(all_audit[3]["command"], "hook stop");
+    assert_eq!(all_audit[3]["status"], "success");
+    assert_eq!(all_audit[3]["target"], format!("session:{SESSION}"));
+    assert!(all_audit[3]["error_code"].is_null());
 }

@@ -15,7 +15,7 @@ use crate::group::Group;
 use crate::message::MessageSearch;
 use crate::{LastGroup, Project, SessionId};
 
-pub use claude::{ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds};
+pub use claude::{ClaudeGroupCapture, ClaudeSeenIds};
 pub use close::CloseHeader;
 pub(crate) use membership::erase_session_rows;
 pub use membership::{CaptureState, GroupRows, MemberWindow, ReadGroupRows, RowError};
