@@ -183,7 +183,10 @@ worker instead, and no chat backs off for it: a refused sign-in, a missing
 sandbox, a switch that changed. Nothing the provider wrote is printed or
 stored by a worker; only the check shows it. A problem found before a call,
 such as a missing sign-in, uses up none of the day's count. With summaries not
-on, or another worker running, it says so and does nothing.
+on, or another worker running, it says so and does nothing. It tells never
+set from off, as `scribe summaries on` does when the answer is no: where the
+switch was never set, Orbit's plugin may still be summarising, and saying
+"off" there would tell the user that nobody is.
 
 ## 4. Confinement and sign-in
 

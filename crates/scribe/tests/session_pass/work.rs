@@ -186,7 +186,16 @@ fn a_worker_makes_no_call_unless_summaries_are_on() {
         "windows": 0, "written": 0, "failed": 0, "calls": 0, "calls_today": 0, "waiting": 0,
     });
 
-    assert_eq!(work(&setup), idle, "never set");
+    // Never set is not off: Orbit's plugin may still be summarising.
+    let mut never_set = idle.clone();
+    never_set["status"] = json!("never_set");
+    let unset = work(&setup);
+    assert!(
+        unset["detail"].as_str().unwrap().contains("Orbit's plugin"),
+        "{unset}"
+    );
+    never_set["detail"] = unset["detail"].clone();
+    assert_eq!(unset, never_set);
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true, "{prepared}");
 

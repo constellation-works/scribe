@@ -44,6 +44,10 @@ const STEPS: usize = 64;
 /// The provider whose chats a worker summarises.
 const PROVIDER: Provider = Provider::ClaudeCode;
 
+/// What a worker says where summaries were never set.
+const NEVER_SET: &str = "summaries were never turned on for this provider; Orbit's plugin, where \
+                         it is installed, goes on as before";
+
 /// What a worker reads the time from and makes its calls with.
 pub trait Host {
     /// The wall clock.
@@ -83,8 +87,9 @@ pub struct Ask<'a> {
 pub struct Report {
     /// The provider whose chats it summarises.
     pub provider: &'static str,
-    /// `done` when it ran; `off` when the provider's summaries are not on;
-    /// `busy` when another worker holds the lock.
+    /// `done` when it ran; `off` when the provider's summaries are off and
+    /// `never_set` when nobody has set them; `busy` when another worker
+    /// holds the lock.
     pub status: &'static str,
     /// Why it ended before it ran out of work, or `None`.
     pub code: Option<&'static str>,
@@ -369,7 +374,12 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
     let switch = summaries(ctx)?;
     report.calls_today = ctx.store().read().sessions().summary_calls(began.date())?;
     if switch.position != Summaries::On {
-        report.status = "off";
+        // Never set is not off: nobody turned summaries off, and Orbit's
+        // plugin may still be summarising.
+        report.status = super::shown(switch.position);
+        if switch.position == Summaries::NeverSet {
+            report.detail = Some(String::from(NEVER_SET));
+        }
         return Ok(report);
     }
     let mut worker = Worker {

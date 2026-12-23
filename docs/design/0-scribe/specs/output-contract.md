@@ -1311,15 +1311,19 @@ run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
 audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
-JSON: `{"provider", "summaries", "changed"}`, with `summaries` `"on"` or
-`"off"`.
+JSON: `{"provider", "summaries", "changed"}`, with `summaries` `"on"`,
+`"off"` or `"never_set"`. Never set is what a no to `summaries on` reports on
+a store where nobody has set the switch: it is not off, because Orbit's
+plugin, where it is installed, still summarises there, and the notice says
+so. The text shows `never set`. A store that cannot be read gives its error.
 
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
 "status", "code", "detail", "windows", "written", "failed", "calls",
-"calls_today", "waiting"}`. `status` is `"done"`, `"off"` (summaries are not
-on; nothing was read) or `"busy"` (another worker holds the lock; `detail`
-names it). `code` is null when it ran out of work, and otherwise why it ended:
+"calls_today", "waiting"}`. `status` is `"done"`, `"off"` (summaries are off;
+nothing was read), `"never_set"` (nobody has set them, so Orbit's plugin,
+where installed, goes on as before; `detail` says so) or `"busy"` (another
+worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
 `window_limit`, `start_limit`, `worker_deadline`, `daily_limit`,
 `summaries_changed`, `signin_expired`, `call_stopped`, or a code of
 `status --check`. `windows` counts those a call was made for, `written` and

@@ -35,6 +35,15 @@ may still go out, and text already sent cannot be recalled";
 
 const ON_NOTICE: &str = "summaries are on: recorded chats are summarised when `scribe work` runs";
 
+/// What a no says on a store where nobody has set the switch.
+const NEVER_SET_NOTICE: &str = "\
+summaries were never set: Scribe summarises nothing itself, and Orbit's plugin, where it is \
+installed, goes on as before";
+
+const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
+
+const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum SummariesCommand {
     /// Let Scribe summarise the chats you record, after asking
@@ -64,7 +73,7 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
         SummariesCommand::Off => false,
         SummariesCommand::On(args) => {
             if !args.yes && !agreed()? {
-                return Ok(unchanged(ctx));
+                return unchanged(ctx);
             }
             true
         }
@@ -108,16 +117,24 @@ pub(super) fn is_yes(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
-/// The reply to a no: where the switch stands, unchanged.
-fn unchanged(ctx: &Context) -> Output {
+/// The reply to a no: where the switch stands, unchanged. A switch that
+/// was never set is reported as that, not as off: Orbit's plugin may still
+/// be summarising.
+pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
     let provider = ctx.provider();
-    Output::Written {
+    let summaries = work::summaries(ctx, provider)?;
+    let stands = match summaries {
+        "on" => STAYS_ON,
+        "off" => STAYS_OFF,
+        _ => NEVER_SET_NOTICE,
+    };
+    Ok(Output::Written {
         changed: false,
         record: Record::Summaries(Box::new(work::Switched {
             provider: provider.as_str(),
-            summaries: work::summaries(ctx, provider),
+            summaries,
             changed: false,
         })),
-        notices: vec![String::from("nothing changed")],
-    }
+        notices: vec![String::from("nothing changed"), String::from(stands)],
+    })
 }

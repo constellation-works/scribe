@@ -1,8 +1,28 @@
 //! The answer to `summaries on`'s question. The question is asked only on a
 //! terminal, which the built binary under test does not have, so the
-//! reading of the answer is tested here (STD-04 R23).
+//! reading of the answer and the reply to a no are tested here (STD-04
+//! R23).
 
-use crate::command::summaries::is_yes;
+use scribe_core::Provider;
+use scribe_core::app::work;
+use scribe_core::composition::Context;
+
+use crate::command::summaries::{is_yes, unchanged};
+use crate::command::tests::fixture::private_tempdir;
+use crate::output::{Output, Record};
+
+/// What a no replies: where the switch stands, and what it says.
+fn no(ctx: &Context) -> (&'static str, Vec<String>) {
+    let Ok(Output::Written {
+        changed: false,
+        record: Record::Summaries(switched),
+        notices,
+    }) = unchanged(ctx)
+    else {
+        panic!("a no changes nothing and shows the switch");
+    };
+    (switched.summaries, notices)
+}
 
 #[test]
 fn only_a_y_or_a_yes_is_a_yes() {
@@ -12,4 +32,38 @@ fn only_a_y_or_a_yes_is_a_yes() {
     for answer in ["\n", "", "n\n", "no\n", "yep\n", "y es\n", "ok\n", "1\n"] {
         assert!(!is_yes(answer), "{answer:?}");
     }
+}
+
+/// A no on a store where nobody set the switch must not say that summaries
+/// are off: there Orbit's plugin still summarises. A store that cannot be
+/// read gives its error, not an off.
+#[test]
+fn a_no_reports_a_switch_nobody_set_as_never_set() {
+    let dir = private_tempdir();
+    let ctx = Context::at(dir.path().join("root"), None);
+    let set = |on: bool| {
+        let provider = Provider::ClaudeCode;
+        work::exec(&ctx, work::Command::Summaries { provider, on }).unwrap();
+    };
+
+    let (stands, said) = no(&ctx);
+    assert_eq!(stands, "never_set");
+    assert_eq!(said[0], "nothing changed");
+    assert!(
+        said[1].contains("never set") && said[1].contains("Orbit's plugin"),
+        "{said:?}"
+    );
+    assert!(!said.join(" ").contains("off"), "{said:?}");
+
+    set(false);
+    let (stands, said) = no(&ctx);
+    assert_eq!(stands, "off");
+    assert!(said[1].contains("stay off"), "{said:?}");
+    set(true);
+    let (stands, said) = no(&ctx);
+    assert_eq!(stands, "on");
+    assert!(said[1].contains("stay on"), "{said:?}");
+
+    std::fs::write(dir.path().join("root/scribe.db"), "not a database").unwrap();
+    assert!(unchanged(&ctx).is_err());
 }

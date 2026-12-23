@@ -176,7 +176,8 @@ impl Command {
 pub struct Switched {
     /// The provider.
     pub provider: &'static str,
-    /// `on` or `off`.
+    /// `on`, `off`, or `never_set` for a switch nobody has set: there
+    /// Orbit's plugin, where installed, still summarises.
     pub summaries: &'static str,
     /// Whether this command changed it.
     pub changed: bool,
@@ -290,14 +291,25 @@ pub fn run(ctx: &Context, warn: &(dyn Fn(&str) + Sync)) -> Result<Report, Comman
     })
 }
 
-/// Where `provider`'s summary switch stands, as `summaries on` and `off`
-/// report it: `on`, or `off` for a switch that is off or was never set. An
-/// unreadable store reads as `off`; the command that writes reports it.
-#[must_use]
-pub fn summaries(ctx: &Context, provider: Provider) -> &'static str {
-    match ctx.store().read().sessions().summaries(provider) {
-        Ok(switch) if switch.position == Summaries::On => "on",
-        Ok(_) | Err(_) => "off",
+/// Where `provider`'s summary switch stands, as it is shown: `on`, `off`
+/// or `never_set`. Never set is not off: there Orbit's plugin, where it is
+/// installed, still summarises.
+///
+/// # Errors
+///
+/// The store's read errors: a store that cannot be read is not reported as
+/// off.
+pub fn summaries(ctx: &Context, provider: Provider) -> Result<&'static str, CommandError> {
+    let switch = ctx.store().read().sessions().summaries(provider)?;
+    Ok(shown(switch.position))
+}
+
+/// A position of the switch, as it is shown.
+pub(super) const fn shown(position: Summaries) -> &'static str {
+    match position {
+        Summaries::On => "on",
+        Summaries::Off => "off",
+        Summaries::NeverSet => "never_set",
     }
 }
 
@@ -319,10 +331,7 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
     })?;
     Ok(Switched {
         provider: provider.as_str(),
-        summaries: match after.position {
-            Summaries::On => "on",
-            Summaries::Off | Summaries::NeverSet => "off",
-        },
+        summaries: shown(after.position),
         changed: before != after,
     })
 }

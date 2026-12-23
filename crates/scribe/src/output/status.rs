@@ -189,7 +189,8 @@ pub(crate) fn show_summaries<O: Write, E: Write>(
 ) -> Result {
     emit_detail(sink, now, switched, |out, mode| {
         if mode != Mode::Json {
-            writeln!(out, "{}\t{}", switched.provider, switched.summaries)?;
+            let stands = switched.summaries.replace('_', " ");
+            writeln!(out, "{}\t{stands}", switched.provider)?;
         }
         Ok(())
     })
@@ -206,11 +207,12 @@ pub(crate) fn show_worked<O: Write, E: Write>(
             return Ok(());
         }
         writeln!(out, "{:<13} {}", "provider:", report.provider)?;
+        let status = report.status.replace('_', " ");
         match &report.detail {
             Some(detail) if report.code.is_none() => {
-                writeln!(out, "{:<13} {} · {detail}", "status:", report.status)?;
+                writeln!(out, "{:<13} {status} · {detail}", "status:")?;
             }
-            _ => writeln!(out, "{:<13} {}", "status:", report.status)?,
+            _ => writeln!(out, "{:<13} {status}", "status:")?,
         }
         if report.status != "done" {
             return Ok(());
