@@ -40,6 +40,21 @@ pub struct HookReply {
     pub outcomes: Vec<HookOutcome>,
 }
 
+impl HookReply {
+    /// A reply that prints nothing and records nothing: what a hook gives
+    /// inside one of Scribe's own provider runs.
+    #[must_use]
+    pub fn silent() -> Self {
+        Self {
+            event: "",
+            message: None,
+            context: None,
+            block: None,
+            outcomes: Vec::new(),
+        }
+    }
+}
+
 /// The port error of the prompt-side hooks: a reply that reports an error
 /// in its text formats it as the port error it becomes, so the text, the
 /// code and the cause chain are the CLI's own.

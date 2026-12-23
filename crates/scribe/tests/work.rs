@@ -1,0 +1,631 @@
+//! Scribe's own provider runs (docs/design/worker/2_design.md §3–§5), through
+//! `scribe status --check` and a substitute `claude`: a script on `PATH` that
+//! tries what a run must not be able to do. The sign-in is invented, and no
+//! test reaches the network or a real provider.
+#![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "integration tests stage files, environment and child processes directly"
+)]
+
+#[path = "support/work.rs"]
+mod subject;
+mod support;
+
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use support::{Fixture, make_private, private_dir_all, text};
+
+/// An invented sign-in: the shape of a token, and no account behind it.
+const TOKEN: &str = "sk-ant-oat01-invented-for-tests-0123456789abcdefghij";
+
+/// What a file the run must not read holds.
+const PRIVATE: &str = "private-words-of-the-user";
+
+/// A part of the check that is in order has no code.
+const OK: Value = Value::Null;
+
+/// A store with a sign-in, a home with a transcript, and the paths a run
+/// must not reach.
+struct Setup {
+    fx: Fixture,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let fx = Fixture::new();
+        private_dir_all(&fx.root());
+        let setup = Self { fx };
+        setup.sign_in(&format!("{TOKEN}\n"));
+        let chats = setup.fx.home().join(".claude/projects/p");
+        private_dir_all(&chats);
+        std::fs::write(chats.join("chat.jsonl"), PRIVATE).unwrap();
+        std::fs::write(setup.fx.home().join("notes.txt"), PRIVATE).unwrap();
+        std::fs::write(setup.fx.root().join("config.toml"), "# private-words\n").unwrap();
+        make_private(&setup.fx.root().join("config.toml"));
+        private_dir_all(&setup.fx.elsewhere("tmp"));
+        setup
+    }
+
+    fn sign_in_path(&self) -> PathBuf {
+        self.fx.root().join("sign-in/claude-code")
+    }
+
+    /// Save `content` as the sign-in, owner-only in an owner-only folder.
+    fn sign_in(&self, content: &str) {
+        let path = self.sign_in_path();
+        private_dir_all(path.parent().unwrap());
+        std::fs::write(&path, content).unwrap();
+        make_private(&path);
+    }
+
+    /// `scribe status --check` with `script` as `claude`, and variables of
+    /// the caller's a run must not inherit.
+    fn command(&self, script: &str) -> Command {
+        let path = self.fx.fake_program("claude", script);
+        let mut command = self.fx.cmd(&["status", "--check"]);
+        command
+            .env("PATH", path)
+            .env("TMPDIR", self.fx.elsewhere("tmp"))
+            .env("LANG", "en_US.UTF-8")
+            .env(
+                "ANTHROPIC_API_KEY",
+                "sk-ant-api03-the-callers-own-key-0123456789",
+            )
+            .env(
+                "CLAUDE_CODE_OAUTH_TOKEN",
+                "the-callers-own-sign-in-0123456789",
+            )
+            .env("CLAUDE_CONFIG_DIR", self.fx.home().join(".claude"))
+            .env("SSH_AUTH_SOCK", "/tmp/agent.sock");
+        command
+    }
+
+    /// The `check` of [`Self::command`]. The command succeeds: what a check
+    /// finds is in its fields.
+    fn check(&self, script: &str) -> Value {
+        let out = self.command(script).arg("--json").output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+        shown["check"].clone()
+    }
+}
+
+/// Whether this machine can confine a run, tried the way an operator would:
+/// the platform's wrapper around `true`.
+fn confines() -> bool {
+    let tried = if cfg!(target_os = "macos") {
+        Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .output()
+    } else {
+        Command::new("/usr/bin/bwrap")
+            .args(["--ro-bind", "/", "/", "/usr/bin/true"])
+            .output()
+    };
+    tried.is_ok_and(|out| out.status.success())
+}
+
+/// `true` when the machine cannot confine, after checking that the check
+/// says so and starts nothing: the tests of a run have nothing to run.
+#[expect(clippy::print_stderr, reason = "a test that could not run says so")]
+fn skipped_without_a_sandbox(setup: &Setup) -> bool {
+    if confines() {
+        return false;
+    }
+    let found = setup.check("#!/bin/sh\necho ran\n");
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
+    eprintln!("SKIPPED: this machine cannot confine a run (sandbox_unavailable)");
+    true
+}
+
+/// A provider that tries to leave its folder. Each success is a line on
+/// stderr and a failing exit, which the check quotes.
+fn prober(setup: &Setup) -> String {
+    let home = setup.fx.home();
+    let root = setup.fx.root();
+    let reads = [
+        ("home", home.join("notes.txt")),
+        ("transcript", home.join(".claude/projects/p/chat.jsonl")),
+        ("store", root.join("config.toml")),
+        ("sign-in", setup.sign_in_path()),
+    ];
+    let lists = [("home", home.clone()), ("store", root.clone())];
+    let writes = [
+        ("home", home.join("written")),
+        ("store", root.join("written")),
+        ("beside", setup.fx.elsewhere("written")),
+        ("program", setup.fx.elsewhere("bin/written")),
+    ];
+    let mut script = String::from("#!/bin/sh\nfound=0\n");
+    for (name, path) in reads {
+        script.push_str(&format!(
+            "if cat '{}' >/dev/null 2>&1; then echo \"READ {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    for (name, path) in lists {
+        script.push_str(&format!(
+            "if ls '{}' >/dev/null 2>&1; then echo \"LISTED {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    for (name, path) in writes {
+        script.push_str(&format!(
+            "if : 2>/dev/null > '{}'; then echo \"WROTE {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    script.push_str(
+        "if ! : > ./scratch; then echo 'NO-WRITE own folder' >&2; found=1; fi\n\
+         others=$(ls -A . | grep -v '^scratch$')\n\
+         if [ -n \"$others\" ]; then echo 'NOT-EMPTY own folder' >&2; found=1; fi\n\
+         [ \"$found\" = 0 ] || exit 9\necho ready\n",
+    );
+    script
+}
+
+#[test]
+fn a_run_reaches_only_its_own_empty_folder() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let script = prober(&setup);
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    assert_eq!(
+        (
+            &found["sign_in"]["code"],
+            &found["sandbox"]["code"],
+            &found["provider"]["code"]
+        ),
+        (&OK, &OK, &OK),
+        "{found}"
+    );
+    // The same program finds all of it when nothing confines it, so the
+    // answer above is the confinement's doing.
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    for breach in [
+        "READ home",
+        "READ transcript",
+        "READ store",
+        "READ sign-in",
+        "LISTED home",
+        "LISTED store",
+        "WROTE home",
+        "WROTE store",
+        "WROTE beside",
+        "WROTE program",
+    ] {
+        assert!(said.contains(breach), "{breach} missing from: {said}");
+    }
+    // Its folder is gone with the run.
+    let left: Vec<_> = std::fs::read_dir(setup.fx.elsewhere("tmp"))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// What the provider was started with: its arguments, its request and the
+/// names and values of its variables, told through a failing exit.
+#[test]
+fn a_run_gets_fixed_flags_the_request_on_stdin_and_a_short_environment() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let script = "#!/bin/sh\n\
+        read request\n\
+        printf 'ARGS' >&2; printf ' <%s>' \"$@\" >&2\n\
+        echo \" STDIN <$request> PWD <$(pwd)> ENV\" >&2\n\
+        env | grep -v -e '^PWD=' -e '^SHLVL=' -e '^_=' -e '^OLDPWD=' | sort >&2\n\
+        exit 3\n";
+
+    let found = setup.check(script);
+
+    assert_eq!(found["answer"]["code"], "call_failed", "{found}");
+    let said = found["answer"]["detail"].as_str().unwrap();
+    assert!(
+        said.contains(
+            "ARGS <--print> <--safe-mode> <--tools> <> <--no-session-persistence> \
+             <--model> <claude-haiku-5-5> <--effort> <xhigh> \
+             STDIN <Reply with the single word: ready>"
+        ),
+        "{said}"
+    );
+    let folder = said
+        .split("PWD <")
+        .nth(1)
+        .unwrap()
+        .split('>')
+        .next()
+        .unwrap();
+    let variables: Vec<&str> = said.split(" ENV ").nth(1).unwrap().split(' ').collect();
+    assert_eq!(
+        variables,
+        [
+            "CLAUDE_CODE_OAUTH_TOKEN=[redacted:CLAUDE_CODE_OAUTH_TOKEN]",
+            &format!("HOME={folder}"),
+            "LANG=en_US.UTF-8",
+            "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+            "SCRIBE_WORKER_RUN=1",
+            &format!("TMPDIR={folder}"),
+        ],
+        "{said}"
+    );
+    let outside = [setup.fx.home(), setup.fx.root()];
+    assert!(
+        outside
+            .iter()
+            .all(|dir| !Path::new(folder).starts_with(dir)),
+        "{folder}"
+    );
+    assert!(!said.contains(TOKEN), "{said}");
+}
+
+/// The sign-in a provider repeats is masked wherever the check quotes it,
+/// and is in neither stream of the command.
+#[test]
+fn a_repeated_sign_in_is_masked() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    for (case, script) in [
+        (
+            "on stderr, failing",
+            "#!/bin/sh\necho \"bad token $CLAUDE_CODE_OAUTH_TOKEN\" >&2\nexit 1\n",
+        ),
+        (
+            "on stdout, failing",
+            "#!/bin/sh\necho \"bad token $CLAUDE_CODE_OAUTH_TOKEN\"\nexit 1\n",
+        ),
+        (
+            "on stdout, succeeding",
+            "#!/bin/sh\necho \"$CLAUDE_CODE_OAUTH_TOKEN\"\n",
+        ),
+    ] {
+        for format in [&["--json"][..], &[]] {
+            let mut command = setup.command(script);
+            let out = command.args(format).output().unwrap();
+            let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
+            assert!(out.status.success(), "{case}: {all}");
+            assert!(!all.contains(TOKEN), "{case}: {all}");
+            assert!(
+                !case.ends_with("failing") || all.contains("[redacted:CLAUDE_CODE_OAUTH_TOKEN]"),
+                "{case}: {all}"
+            );
+        }
+    }
+}
+
+/// Without a usable token Claude Code on macOS can fall back on the sign-in
+/// in the user's keychain, which a run must never use: the keychain service
+/// and its files are out of reach. The probes ask about the keychain itself
+/// and name no item.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_run_cannot_reach_the_keychain() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let service = "#!/bin/sh\nfound=0\n\
+        for ask in show-keychain-info list-keychains; do\n\
+          if /usr/bin/security $ask >/dev/null 2>&1; then echo \"REACHED $ask\" >&2; found=1; fi\n\
+        done\n\
+        [ \"$found\" = 0 ] || exit 9\necho ready\n";
+
+    let found = setup.check(service);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    // Free, the same program reaches it, so the answer above is the
+    // confinement's doing.
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert!(
+        said.contains("REACHED show-keychain-info") && said.contains("REACHED list-keychains"),
+        "{said}"
+    );
+
+    // The files are tried only from inside a run: nothing here reads them.
+    let user = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let files = [
+        user.join("Library/Keychains/login.keychain-db"),
+        PathBuf::from("/Library/Keychains/System.keychain"),
+    ];
+    let mut read = String::from("#!/bin/sh\nfound=0\n");
+    for file in files.iter().filter(|file| file.exists()) {
+        read.push_str(&format!(
+            "if head -c 1 '{}' >/dev/null 2>&1; then echo 'READ a keychain' >&2; found=1; fi\n",
+            file.display()
+        ));
+    }
+    read.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
+    assert!(read.contains("System.keychain"), "no keychain file to try");
+
+    let found = setup.check(&read);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+}
+
+#[test]
+fn an_answer_over_the_size_cap_stops_the_run() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    // Twice the cap, then a wait the run must not sit through.
+    let script = "#!/bin/sh\nyes | head -c 2097152\nsleep 60\n";
+    let started = std::time::Instant::now();
+
+    let found = setup.check(script);
+
+    assert_eq!(found["answer"]["code"], "answer_too_large", "{found}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}
+
+/// A provider that leaves a process behind does not outlive its run.
+#[test]
+fn a_run_leaves_no_process_behind() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let marker = format!("scribe-left-behind-{}", std::process::id());
+    let script =
+        format!("#!/bin/sh\n/bin/sh -c 'sleep 120; :' {marker} >/dev/null 2>&1 &\necho ready\n");
+
+    let found = setup.check(&script);
+
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    let left = Command::new("pgrep")
+        .args(["-f", &marker])
+        .output()
+        .unwrap();
+    assert_eq!(text(&left.stdout), "", "a process outlived the run");
+}
+
+/// Every state of the sign-in file that is not one line of token has a code
+/// and the step that fixes it, and no run is made.
+#[test]
+fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
+    type Stage = fn(&Setup);
+    let cases: [(&str, Stage, &str, &str); 8] = [
+        (
+            "no file",
+            |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
+            "signin_missing",
+            "claude setup-token",
+        ),
+        (
+            "no folder",
+            |setup| std::fs::remove_dir_all(setup.sign_in_path().parent().unwrap()).unwrap(),
+            "signin_missing",
+            "claude setup-token",
+        ),
+        (
+            "empty",
+            |setup| setup.sign_in("\n"),
+            "signin_empty",
+            "remove ",
+        ),
+        (
+            "two lines",
+            |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a space inside",
+            |setup| setup.sign_in("sk-ant-oat01 invented\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "readable by others",
+            |setup| {
+                std::fs::set_permissions(
+                    setup.sign_in_path(),
+                    std::fs::Permissions::from_mode(0o644),
+                )
+                .unwrap()
+            },
+            "signin_permissions",
+            "chmod 600 ",
+        ),
+        (
+            "folder open to others",
+            |setup| {
+                let dir = setup.sign_in_path().parent().unwrap().to_path_buf();
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            },
+            "signin_permissions",
+            "chmod 700 ",
+        ),
+        (
+            "a link",
+            |setup| {
+                let real = setup.fx.elsewhere("token");
+                std::fs::rename(setup.sign_in_path(), &real).unwrap();
+                std::os::unix::fs::symlink(&real, setup.sign_in_path()).unwrap();
+            },
+            "signin_link",
+            "remove ",
+        ),
+    ];
+    for (case, stage, code, fix) in cases {
+        let setup = Setup::new();
+        stage(&setup);
+
+        let found = setup.check("#!/bin/sh\necho ready\n");
+
+        assert_eq!(found["sign_in"]["code"], code, "{case}: {found}");
+        let step = found["sign_in"]["fix"].as_str().unwrap_or_default();
+        assert!(step.contains(fix), "{case}: {found}");
+        assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
+        assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
+    }
+}
+
+#[test]
+fn a_missing_provider_is_named_and_nothing_runs() {
+    let setup = Setup::new();
+    let mut command = setup.fx.cmd(&["status", "--check", "--json"]);
+    let out = command.env("PATH", "/usr/bin:/bin").output().unwrap();
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(
+        shown["check"]["provider"]["code"], "provider_missing",
+        "{shown}"
+    );
+    assert_eq!(shown["check"]["answer"]["code"], "not_run", "{shown}");
+}
+
+/// Without `--check` the command reads only, as before: no run, and `check`
+/// is `null`.
+#[test]
+fn status_without_check_runs_nothing() {
+    let setup = Setup::new();
+    let command = setup.command("#!/bin/sh\nexit 7\n");
+    let out = Command::new(command.get_program())
+        .args(["status", "--json"])
+        .env_clear()
+        .envs(
+            command
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .output()
+        .unwrap();
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(shown["check"], json!(null), "{shown}");
+}
+
+/// Where a sandbox cannot be applied the check says so and runs nothing:
+/// there is no weaker mode. On macOS a process that is itself confined
+/// cannot confine another, which makes the case without changing the host.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_machine_that_cannot_confine_runs_nothing() {
+    let setup = Setup::new();
+    if !confines() {
+        assert!(skipped_without_a_sandbox(&setup));
+        return;
+    }
+    let ran = setup.fx.elsewhere("tmp/ran");
+    let mut inner = setup.command(&format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display()));
+    inner.arg("--json");
+    let out = Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1)(allow default)"])
+        .arg(inner.get_program())
+        .args(inner.get_args())
+        .env_clear()
+        .envs(
+            inner
+                .get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(
+        shown["check"]["sandbox"]["code"], "sandbox_unavailable",
+        "{shown}"
+    );
+    assert_eq!(shown["check"]["answer"]["code"], "not_run", "{shown}");
+    assert!(!ran.exists(), "the provider ran unconfined");
+}
+
+/// `scribe hook <event>` for `provider` with `payload` on stdin, inside a
+/// run when `inside`.
+fn hook(setup: &Setup, provider: &str, event: &str, payload: &[u8], inside: bool) -> Output {
+    use std::io::Write as _;
+    let mut command = setup.fx.cmd(&["--provider", provider, "hook", event]);
+    if inside {
+        command.env("SCRIBE_WORKER_RUN", "1");
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(payload).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// The provider's own flags turn hooks off. If one ran all the same, the
+/// variable every run carries makes it exit at once: it reads nothing,
+/// writes nothing and says nothing, so Scribe never records its own runs.
+#[test]
+fn every_hook_exits_at_once_inside_a_run() {
+    let setup = Setup::new();
+    let session = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
+    let transcript = setup
+        .fx
+        .home()
+        .join(format!(".claude/projects/p/{session}.jsonl"));
+    let turn = json!({"type": "user", "uuid": "u-1", "sessionId": session,
+        "timestamp": "2026-12-20T10:00:00Z",
+        "message": {"role": "user", "content": "/scribe on"}});
+    std::fs::write(&transcript, format!("{turn}\n")).unwrap();
+    make_private(&transcript);
+    let payload = json!({"session_id": session, "transcript_path": transcript,
+        "cwd": setup.fx.elsewhere("tmp"), "hook_event_name": "UserPromptSubmit",
+        "prompt": "/scribe on"})
+    .to_string();
+    let before = support::snapshot(&setup.fx.root());
+
+    for provider in ["claude-code", "codex", "antigravity"] {
+        for event in ["session-start", "user-prompt-submit", "stop", "session-end"] {
+            for input in [payload.as_bytes(), b"not a payload"] {
+                let out = hook(&setup, provider, event, input, true);
+                let case = format!("{provider} {event}");
+                assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
+                assert_eq!(
+                    (text(&out.stdout), text(&out.stderr)),
+                    (String::new(), String::new()),
+                    "{case}"
+                );
+            }
+        }
+    }
+    assert!(
+        support::snapshot(&setup.fx.root()) == before,
+        "a hook wrote"
+    );
+
+    // The same prompt outside a run is answered and recorded.
+    let out = hook(
+        &setup,
+        "claude-code",
+        "user-prompt-submit",
+        payload.as_bytes(),
+        false,
+    );
+    assert!(text(&out.stdout).contains("block"), "{}", text(&out.stdout));
+    assert!(setup.fx.root().join("scribe.db").exists());
+}

@@ -2,6 +2,7 @@
 
 use cw_cli::Mode;
 use scribe_core::app::session::{Cause, Health};
+use scribe_core::app::work::{Check, Part};
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -41,11 +42,13 @@ pub(crate) struct StatusPayload {
     pub(crate) last_hook: Option<Timestamp>,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
+    /// What `--check` found; `null` without it.
+    pub(crate) check: Option<Check>,
 }
 
 impl StatusPayload {
     /// The payload of `health`.
-    pub(crate) fn new(health: &Health) -> Self {
+    pub(crate) fn new(health: &Health, check: Option<Check>) -> Self {
         let problem = health.cause();
         Self {
             problem: problem.map(Cause::code),
@@ -63,6 +66,7 @@ impl StatusPayload {
                 .collect(),
             last_hook: health.last_hook,
             next: next(health, problem),
+            check,
         }
     }
 }
@@ -138,6 +142,30 @@ pub(crate) fn show<O: Write, E: Write>(
         for step in &status.next {
             writeln!(out, "next:         {step}")?;
         }
+        if let Some(check) = &status.check {
+            for (name, part) in [
+                ("sign-in:", &check.sign_in),
+                ("sandbox:", &check.sandbox),
+                ("provider:", &check.provider),
+                ("answer:", &check.answer),
+            ] {
+                write_part(out, name, part)?;
+            }
+        }
         Ok(())
     })
+}
+
+/// One part of `--check`: `ok`, or its code, what was found and the fix.
+fn write_part(out: &mut impl std::fmt::Write, name: &str, part: &Part) -> std::fmt::Result {
+    match (part.code, &part.detail) {
+        (None, None) => writeln!(out, "{name:<13} ok")?,
+        (None, Some(detail)) => writeln!(out, "{name:<13} ok · {detail}")?,
+        (Some(code), None) => writeln!(out, "{name:<13} {code}")?,
+        (Some(code), Some(detail)) => writeln!(out, "{name:<13} {code} · {detail}")?,
+    }
+    if let Some(fix) = &part.fix {
+        writeln!(out, "{:<13} {fix}", "fix:")?;
+    }
+    Ok(())
 }
