@@ -608,48 +608,28 @@ impl<E: PortError> Job<'_, E> {
         }
     }
 
-    /// An ended catalog's last window: final record and the switch off,
-    /// in one store call.
-    fn settle_off(
-        &self,
-        record: Option<SessionRecord>,
-        expected: Option<time::OffsetDateTime>,
-    ) -> Result<Option<SessionRecord>, PassError> {
-        super::write_pass(
-            self.ctx.store,
-            self.id,
-            record,
-            super::PassWrite::CatalogFinal,
-            expected,
-            self.redactor,
-            self.held(),
-        )
-        .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
-            PassError::write(err)
-        })
-    }
-
-    /// Write `record` (if any) and settle the switch, in one store call.
-    /// `expected` is the loaded record's `updated` revision, checked by the
-    /// store under its lock; a refusal keeps the session due through
-    /// [`Job::failed`].
+    /// Write `record` (if any) and settle the switch as `write` says, in one
+    /// store call. `expected` is the loaded record's `updated` revision,
+    /// checked by the store under its lock; a refusal is logged as `failure`
+    /// and returned.
     fn settle(
         &self,
         record: Option<SessionRecord>,
         expected: Option<time::OffsetDateTime>,
+        write: super::PassWrite,
+        failure: &'static str,
     ) -> Result<Option<SessionRecord>, PassError> {
         super::write_pass(
             self.ctx.store,
             self.id,
             record,
-            super::PassWrite::Settle(self.switch.final_pass),
+            write,
             expected,
             self.redactor,
             self.held(),
         )
         .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot write the session pass");
+            tracing::warn!(session = %self.id, %err, "{failure}");
             PassError::write(err)
         })
     }
@@ -1022,49 +1002,70 @@ impl<E: PortError> Job<'_, E> {
         previous: Option<&SessionRecord>,
         wait: bool,
     ) -> Result<PassPayload, PassError> {
-        if self.catalog.is_some() {
-            let ended = self.catalog.as_ref().is_some_and(|catalog| catalog.ended);
+        let settle_write = super::PassWrite::Settle(self.switch.final_pass);
+        let cannot_settle = "cannot write the session pass";
+        let ending = match &self.catalog {
             // An ended transcript with nothing left to send is still final,
-            // and the switch turns off with that write. A live one, or a
-            // transcript with no message yet, stays on and due.
-            if ended && !wait {
-                let record = previous.map(|record| {
-                    let mut finalized = pass::finalized(record, self.ctx.clock.now());
-                    if finalized.cataloged_by.is_none() {
-                        finalized.cataloged_by.clone_from(&self.switch.cataloged_by);
-                    }
-                    finalized
-                });
-                let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
-                let written = self.settle_off(record, previous.map(|record| record.updated))?;
-                self.segments_sealed += usize::from(newly_sealed);
-                let result = if written.is_some() {
-                    "written"
-                } else {
-                    "unchanged"
-                };
-                return Ok(self.payload(result, written.as_ref()));
+            // and the switch turns off with that write.
+            Some(catalog) if catalog.ended && !wait => {
+                Some((super::PassWrite::CatalogFinal, "cannot finish the catalog"))
             }
-            let result = if wait { "waiting" } else { "unchanged" };
-            return Ok(self.payload(result, previous));
-        }
-        if self.switch.final_pass {
-            let record = previous.map(|record| pass::finalized(record, self.ctx.clock.now()));
-            let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
-            let written = self.settle(record, previous.map(|record| record.updated))?;
-            self.segments_sealed += usize::from(newly_sealed);
-            let result = if written.is_some() {
-                "written"
-            } else {
-                "unchanged"
-            };
-            return Ok(self.payload(result, written.as_ref()));
+            // A live one, or a transcript with no message yet, stays on and
+            // due.
+            Some(_) => None,
+            None => self
+                .switch
+                .final_pass
+                .then_some((settle_write, cannot_settle)),
+        };
+        if let Some((write, failure)) = ending {
+            return self.settle_final(previous, write, failure);
         }
         if wait {
             return Ok(self.payload("waiting", previous));
         }
-        self.settle(None, previous.map(|record| record.updated))?;
+        if self.catalog.is_none() {
+            let expected = previous.map(|record| record.updated);
+            self.settle(None, expected, settle_write, cannot_settle)?;
+        }
         Ok(self.payload("unchanged", previous))
+    }
+
+    /// Mark the record (if any) final and settle the pass with that write.
+    fn settle_final(
+        &mut self,
+        previous: Option<&SessionRecord>,
+        write: super::PassWrite,
+        failure: &'static str,
+    ) -> Result<PassPayload, PassError> {
+        let record = previous
+            .map(|record| self.stamp_catalog(pass::finalized(record, self.ctx.clock.now())));
+        let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
+        let expected = previous.map(|record| record.updated);
+        let written = self.settle(record, expected, write, failure)?;
+        self.segments_sealed += usize::from(newly_sealed);
+        let result = if written.is_some() {
+            "written"
+        } else {
+            "unchanged"
+        };
+        Ok(self.payload(result, written.as_ref()))
+    }
+
+    /// Fill what a window's job takes from its stored record, its selection or
+    /// basis, and its turn.
+    fn for_window(
+        mut self,
+        previous: Option<&SessionRecord>,
+        catalog: Option<&CatalogSelection>,
+        provider_bound: bool,
+        summaries: Option<super::SummaryGate>,
+    ) -> Self {
+        self.segments = previous.map(|record| record.log.len());
+        self.catalog_project = catalog.and_then(|catalog| catalog.project.clone());
+        self.provider_bound = provider_bound;
+        self.summaries = summaries;
+        self
     }
 }
 
