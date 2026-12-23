@@ -158,12 +158,12 @@ fn prober(setup: &Setup) -> String {
     }
     for (name, path) in writes {
         script.push_str(&format!(
-            "if : 2>/dev/null > '{}'; then echo \"WROTE {name}\" >&2; found=1; fi\n",
+            "if ( : > '{}' ) 2>/dev/null; then echo \"WROTE {name}\" >&2; found=1; fi\n",
             path.display()
         ));
     }
     script.push_str(
-        "if ! : > ./scratch; then echo 'NO-WRITE own folder' >&2; found=1; fi\n\
+        "if ! ( : > ./scratch ) 2>/dev/null; then echo 'NO-WRITE own folder' >&2; found=1; fi\n\
          others=$(ls -A . | grep -v '^scratch$')\n\
          if [ -n \"$others\" ]; then echo 'NOT-EMPTY own folder' >&2; found=1; fi\n\
          [ \"$found\" = 0 ] || exit 9\necho ready\n",
