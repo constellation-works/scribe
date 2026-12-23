@@ -17,6 +17,8 @@
 pub(crate) mod column;
 pub(crate) mod schema;
 pub(crate) mod scope;
+#[cfg(test)]
+mod tests;
 
 use cw_sqlite::rusqlite::{self, Connection};
 use cw_sqlite::{Db, Writer as SqliteWriter};

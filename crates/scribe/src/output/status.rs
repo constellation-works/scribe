@@ -40,6 +40,8 @@ pub(crate) struct StatusPayload {
     /// When a provider hook last ran, or `null` when the log has none.
     #[serde(with = "time::serde::rfc3339::option")]
     pub(crate) last_hook: Option<Timestamp>,
+    /// Chats no longer in use whose typed messages are not all saved.
+    pub(crate) unfinished: usize,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
     /// What `--check` found; `null` without it.
@@ -65,6 +67,7 @@ impl StatusPayload {
                 })
                 .collect(),
             last_hook: health.last_hook,
+            unfinished: health.unfinished,
             next: next(health, problem),
             check,
         }
@@ -72,6 +75,16 @@ impl StatusPayload {
 }
 
 fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
+    let mut steps = summary_steps(health, problem);
+    if health.unfinished > 0 {
+        steps.push(String::from(
+            "Save the typed messages no hook saved: scribe session catch-up",
+        ));
+    }
+    steps
+}
+
+fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
     match problem {
         Some(Cause::NoPass) => vec![
             String::from(
@@ -138,6 +151,9 @@ pub(crate) fn show<O: Write, E: Write>(
                 chat.error_code.as_deref().unwrap_or("unknown"),
                 at(chat.at)
             )?;
+        }
+        if status.unfinished > 0 {
+            writeln!(out, "unfinished:   {}", status.unfinished)?;
         }
         for step in &status.next {
             writeln!(out, "next:         {step}")?;
