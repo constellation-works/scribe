@@ -11,6 +11,7 @@ mod init_target;
 mod memory;
 mod message;
 mod meta;
+mod place;
 mod session;
 
 use cw_sqlite::Step;
@@ -25,6 +26,7 @@ use session::{V3, V4, V8, V10, V25};
 
 pub(crate) use init_target::INIT_TARGETS_VERSION;
 pub(crate) use message::CATALOG_VERSION;
+pub(crate) use place::PLACES_VERSION;
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
 /// database from version `n - 1` to `n`. Append only; never edit a shipped
@@ -64,4 +66,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(catalog::migrate_v29),
     Step::function(meta::migrate_v30),
     Step::sql(init_target::V31),
+    Step::sql(place::V32),
 ];

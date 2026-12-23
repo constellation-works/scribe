@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -6615,7 +6615,7 @@ with phase 4):
 
 **Messages.**
 
-- **What is stored.** A session pass stores the user's typed turns of a
+- **What is stored.** The hooks, and a session pass, store the user's typed turns of a
   session switched on with `/scribe on` or named with `session catalog`
   (§5.8); group consent also permits capture, even with cataloging off: from
   the first line of the transcript on an explicit `group open`, `group join` or
@@ -6629,6 +6629,10 @@ with phase 4):
   memory item may hold them outside `now` and `milestones`, and the
   profile job is the reader these messages serve.
 - **When.**
+  - **Since schema 32,** a hook stores a typed turn as the user sends it, or at
+    the turn's end, without a model
+    ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
+    A pass then adds the turn's position and what a hook never saw.
   - **From phase 6,** when the session row and its `scribed_through` are in
     the database, the pass writes a window's turns in the transaction that
     advances `scribed_through`.

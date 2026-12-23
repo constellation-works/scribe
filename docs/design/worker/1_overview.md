@@ -2,11 +2,11 @@
 title: Worker — Overview
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-22
 status: Accepted
-stage: designing
-next: "Build step 2: scribe status and the brief's warning (ORB-40380)"
+stage: building
+next: "Finish step 1: catch up chats that have ended (ORB-40710)"
 feature: worker
 doc_role: overview
 type: design
@@ -103,6 +103,8 @@ Steps 3 to 5 also wait for the first public release of `cw-sandbox`.
 
 - [ORB-40381] is the epic: decouple Scribe from Orbit.
 - [ORB-40393] writes this design.
+- [ORB-40708] saves typed messages from the hooks; [ORB-40710] finishes catch-up.
+- [ORB-40709] makes one confined run; [ORB-40711] adds `scribe work` by hand.
 - [ORB-40379] lets a pass resume after a parser change, which catch-up relies on.
 - [ORB-40380] reports the version mismatch of 2026-12-20.
 

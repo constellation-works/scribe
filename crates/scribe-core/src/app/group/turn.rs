@@ -41,7 +41,7 @@ pub fn claude<E: PortError>(
         };
         let read = checked(
             ctx.transcripts
-                .claude_window(provider, path, session, before.progress()),
+                .claude_window(provider, path, session, before.progress(), None),
             path,
             session,
         )?;
@@ -156,11 +156,13 @@ pub fn messages<E: PortError>(
     save(ctx, session, &group_messages(session, messages.iter()))
 }
 
-fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<NewMessage> {
+/// The messages to keep from a Codex rollout's typed `turns`.
+pub fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<NewMessage> {
     group_messages(session, turns.iter().map(|turn| &turn.message))
 }
 
-fn group_messages<'a>(
+/// The messages to keep from typed `messages`, control lines left out.
+pub fn group_messages<'a>(
     session: &SessionId,
     messages: impl Iterator<Item = &'a transcript::Message>,
 ) -> Vec<NewMessage> {

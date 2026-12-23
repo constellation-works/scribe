@@ -34,7 +34,9 @@ pub fn window(
         .filter(|message| message.role == Speaker::User)
         .filter_map(|message| {
             let (position, source) = line(&message.uuid)?;
-            let mut kept = typed_turn(session, source, &message.text)?;
+            // His own words from the transcript: the window's text may be cut
+            // to fit the model, and a hook has saved the whole message.
+            let mut kept = typed_turn(session, source, &transcript::user_turn(source)?.own)?;
             kept.source_order = i64::try_from(position).ok();
             Some(kept)
         })

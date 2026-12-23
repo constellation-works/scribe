@@ -260,6 +260,8 @@ fn leaving_preserves_a_turn_independently_written_by_a_pass() {
             row(MEMBER, "erased", "user", "erase copperlilac"),
         ],
     );
+    // Not a recorded chat, so the group's consent is its only one.
+    support::set_switch(&fixture.root(), MEMBER, "on", "0");
     stop(&fixture, MEMBER, &member, &[]);
     let search = |extra: &[&str]| {
         let args = [&["search", "copperlilac", "--kind", "message"][..], extra].concat();

@@ -117,6 +117,7 @@ impl Transcripts for Listing {
         _: &Path,
         _: &SessionId,
         _: Option<&crate::ClaudeCapturePosition>,
+        _: Option<u64>,
     ) -> Result<Option<crate::runtime::ClaudeRead>, Unreadable> {
         unreachable!("the reminder reads no transcript")
     }

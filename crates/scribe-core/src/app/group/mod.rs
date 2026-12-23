@@ -36,7 +36,8 @@ pub use join::{GroupJoinInput, GroupJoined};
 pub use open::{GroupOpenInput, GroupOpened};
 pub(crate) use rule::{Added, GroupAddition, SeatStart};
 pub use turn::{
-    claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
+    claude as claude_turns, codex as codex_turns, codex_messages, group_messages,
+    messages as message_turns, past as past_turns,
 };
 pub use verb::CloseEvidence;
 
