@@ -1318,7 +1318,6 @@ for pkg in workspace_packages:
         aliases["session"] = ["contract", "session"]
 
     file_refs = {}
-    file_lines = {}
     file_scanned = {}
     inline_units = collections.defaultdict(set)
     for directory, dirs, files in os.walk(src_dir):
@@ -1328,7 +1327,6 @@ for pkg in workspace_packages:
                 fp = os.path.join(directory, filename)
                 file_refs[fp], scanned = extract_resolved_refs(fp, src_dir, aliases, facades)
                 file_scanned[fp] = scanned
-                file_lines[fp] = read_raw(fp).splitlines()
                 for inline_mod in scanned.inline_mods:
                     if inline_mod.is_test_only:
                         continue
