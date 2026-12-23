@@ -62,10 +62,10 @@ disallowed-methods = [
     # the process environment as a snapshot (cw-app), captured once by composition; the CLI crate receives it
     { path = "cw_app::env::Env::capture", reason = "capture the process environment once in scribe_core::composition::Env::from_process and pass it down" },
 
-    # std::process — Scribe runs no child process (STD-03 R11-R15)
-    { path = "std::process::Command::output", reason = "Scribe runs no child process; agents run through Orbit" },
-    { path = "std::process::Command::status", reason = "Scribe runs no child process; agents run through Orbit" },
-    { path = "std::process::Command::spawn", reason = "Scribe runs no child process; agents run through Orbit" },
+    # std::process — Scribe starts a child only through cw-supervise (STD-03 R11-R15)
+    { path = "std::process::Command::output", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
+    { path = "std::process::Command::status", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
+    { path = "std::process::Command::spawn", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
     # cw-supervise runs a child. Two callers: app/update/child.rs for scribe update
     # (docs/design/0-scribe/4_decisions.md) and app/work/call.rs for Scribe's own
     # provider runs (docs/design/worker/2_design.md §3).
