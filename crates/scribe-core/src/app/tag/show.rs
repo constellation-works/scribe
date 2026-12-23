@@ -1,4 +1,4 @@
-//! `scribe tag show`: one tag's settings and capture rules. Read-only: no
+//! `scribe entry tag show`: one tag's settings and capture rules. Read-only: no
 //! lock, no audit, no write.
 
 use super::ConfigReads;

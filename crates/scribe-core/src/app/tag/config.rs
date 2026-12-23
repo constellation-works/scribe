@@ -64,7 +64,7 @@ impl<A: Access> ConfigReads for Tags<'_, A> {
             .ok_or_else(|| {
                 refusal(
                     WriteRefusal::TagNotFound,
-                    "no tag has that name or alias; see scribe tag list",
+                    "no tag has that name or alias; see scribe entry tag list",
                 )
             })
     }

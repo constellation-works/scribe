@@ -34,7 +34,7 @@ fn no_command_writes_anything_not_even_an_audit_line() {
     // STD-01 R31: every command in this slice reads.
     let fx = Fixture::seeded();
     // The first open creates the persisted, empty `-wal` beside scribe.db.
-    fx.check(&["tag", "list"], Success);
+    fx.check(&["entry", "tag", "list"], Success);
     let before = support::snapshot(&fx.root());
     for args in all_reads() {
         fx.check(&args, Success);
@@ -95,7 +95,10 @@ fn a_corrupt_record_is_skipped_with_a_warning_naming_the_file() {
     assert_eq!(doc["warnings"].as_array().map(Vec::len), Some(2));
     assert_eq!(doc["warnings"][0]["code"], "store_corrupt");
 
-    let tags = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let tags = json(
+        &fx.check(&["entry", "tag", "list", "--json"], Success)
+            .stdout,
+    );
     assert_eq!(
         tags["warnings"].as_array().map(Vec::len),
         Some(2),
@@ -143,6 +146,7 @@ fn a_record_from_a_newer_build_is_refused_whole_and_left_alone() {
     for args in [
         &["entry", "list", "--json"][..],
         &[
+            "entry",
             "tag",
             "add",
             "probe",
@@ -295,7 +299,7 @@ fn session_list_and_show_preserve_readonly_sidecars_and_refuse_ambiguous_wal() {
         let fx = Fixture::seeded();
         let root = fx.root();
         // Ensure live sidecars exist.
-        fx.check(&["tag", "list"], Success);
+        fx.check(&["entry", "tag", "list"], Success);
         assert!(root.join("scribe.db-wal").exists());
         assert!(root.join("scribe.db-shm").exists());
         let db = root.join("scribe.db");
@@ -367,7 +371,7 @@ fn an_invalid_config_is_refused_naming_the_file_and_line() {
         "[catalog]\nevery_turns = 2\nunknown = 1\n",
     )
     .unwrap();
-    let out = fx.check(&["tag", "list", "--json"], Code(1));
+    let out = fx.check(&["entry", "tag", "list", "--json"], Code(1));
     let err = json(&out.stderr);
     assert_eq!(err["code"], "config_invalid");
     let message = err["error"].as_str().unwrap();
@@ -514,7 +518,7 @@ fn a_format_three_session_a_migration_moved_reads_and_a_read_writes_nothing() {
     // phase-7 `store migrate` moved it into scribe.db; it reads as it did.
     let fx = Fixture::seeded();
     // The first open creates the persisted, empty `-wal` beside scribe.db.
-    fx.check(&["tag", "list"], Success);
+    fx.check(&["entry", "tag", "list"], Success);
     let before = support::snapshot(&fx.root());
     let doc = json(
         &fx.check(
@@ -555,6 +559,7 @@ fn audited_commands_preflight_before_any_audit_effect() {
         probe.config("");
         probe.check(
             &[
+                "entry",
                 "tag",
                 "add",
                 "probe",
@@ -579,6 +584,7 @@ fn audited_commands_preflight_before_any_audit_effect() {
             if existing_log {
                 fx.check(
                     &[
+                        "entry",
                         "tag",
                         "add",
                         "prior",
@@ -617,6 +623,7 @@ fn audited_commands_preflight_before_any_audit_effect() {
             for args in [
                 &["store", "migrate", "--json"][..],
                 &[
+                    "entry",
                     "tag",
                     "update",
                     "missing",
@@ -673,7 +680,7 @@ fn preflight_preserves_audited_behavior_for_absent_and_compatible_stores() {
             fx.config("");
         }
         if state == "sidecars" {
-            fx.check(&["tag", "list"], Success);
+            fx.check(&["entry", "tag", "list"], Success);
         } else if state == "no-sidecars" {
             for name in ["scribe.db-wal", "scribe.db-shm"] {
                 let path = fx.root().join(name);
@@ -684,6 +691,7 @@ fn preflight_preserves_audited_behavior_for_absent_and_compatible_stores() {
         }
         fx.check(
             &[
+                "entry",
                 "tag",
                 "add",
                 "preflight-probe",
@@ -704,11 +712,12 @@ fn audit_free_reads_do_not_use_preflight() {
     let journal = fx.root().join("scribe.db-journal");
     std::fs::write(&journal, []).unwrap();
     support::make_private(&journal);
-    fx.check(&["tag", "list", "--json"], Success);
+    fx.check(&["entry", "tag", "list", "--json"], Success);
     let before = support::snapshot(&fx.root());
     for args in [
         &["store", "migrate", "--json"][..],
         &[
+            "entry",
             "tag",
             "update",
             "missing",

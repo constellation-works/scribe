@@ -11,6 +11,7 @@ mod record;
 mod retire;
 mod show;
 mod supersede;
+pub(in crate::command) mod tag;
 mod update;
 
 use clap::Subcommand;
@@ -28,6 +29,7 @@ use list::ListArgs;
 use pickup::PickupArgs;
 use retire::RetireArgs;
 use show::ShowArgs;
+use tag::TagCommand;
 use update::UpdateArgs;
 
 #[cfg(test)]
@@ -79,6 +81,9 @@ pub(crate) enum EntryCommand {
     /// Close an open item once carried out, with its decision or a note
     #[command(after_help = close::CLOSE_EXAMPLES)]
     Close(CloseArgs),
+    /// The labels entries are filed under
+    #[command(subcommand, after_help = tag::TAG_EXAMPLES)]
+    Tag(TagCommand),
 }
 
 /// An RFC 3339 instant.
@@ -110,5 +115,6 @@ pub(super) fn run(command: EntryCommand, ctx: &Context) -> Result<Output, CliErr
         EntryCommand::Pickup(args) => pickup::run(args, ctx),
         EntryCommand::Answer(args) => answer::run(args, ctx),
         EntryCommand::Close(args) => close::run(args, ctx),
+        EntryCommand::Tag(command) => tag::run(command, ctx),
     }
 }

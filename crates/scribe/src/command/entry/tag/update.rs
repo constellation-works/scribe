@@ -7,7 +7,7 @@ use crate::error::CliError;
 use crate::output::Output;
 
 pub(super) const UPDATE_EXAMPLES: &str =
-    "Examples:\n  scribe tag update notes --author opus --add-alias note";
+    "Examples:\n  scribe entry tag update notes --author opus --add-alias note";
 
 /// Arguments to `tag update`.
 #[derive(Debug, Args)]

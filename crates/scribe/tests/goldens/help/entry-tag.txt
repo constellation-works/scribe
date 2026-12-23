@@ -1,0 +1,25 @@
+The labels entries are filed under
+
+Usage: scribe entry tag [OPTIONS] <COMMAND>
+
+Commands:
+  add     Create an agent-owned tag in the store
+  update  Update an agent-owned store tag
+  list    List config and store tags, their aliases, sources and entry counts
+  show    Show one tag's settings and capture rules, with each field's origin
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
+
+Examples:
+  scribe entry tag list
+  scribe entry tag list --json | jq -r '.tags[].name'
+  scribe entry tag show preferences

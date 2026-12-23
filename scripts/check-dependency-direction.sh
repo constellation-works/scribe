@@ -269,7 +269,7 @@ REPOSITORY_ORDER='sealed id init_target tombstone stamp document message memory 
 TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript
   window memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief entry export group hook init update mark memory
-  proposal search message session status tag transcript plugin'
+  proposal search message session status transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
   session catch_up status store tag transcript brief plugin'
 

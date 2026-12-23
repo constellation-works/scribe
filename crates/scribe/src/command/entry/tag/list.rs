@@ -8,8 +8,8 @@ use crate::output::Output;
 
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:
-  scribe tag list
-  scribe tag list --json";
+  scribe entry tag list
+  scribe entry tag list --json";
 
 /// Arguments to `tag list` (none yet).
 #[derive(Debug, Args)]

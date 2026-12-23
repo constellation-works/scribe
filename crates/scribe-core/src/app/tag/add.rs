@@ -1,4 +1,4 @@
-//! `scribe tag add` (ORB-27707 step 3d): an agent tag, without changing
+//! `scribe entry tag add` (ORB-27707 step 3d): an agent tag, without changing
 //! config.toml.
 
 use super::redactor;

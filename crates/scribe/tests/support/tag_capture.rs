@@ -22,7 +22,7 @@ impl Fixture {
         input: impl Into<Input<'a>>,
         expect: E,
     ) -> E::Output {
-        input.into().run(self, &["tag"], expect)
+        input.into().run(self, &["entry", "tag"], expect)
     }
 }
 

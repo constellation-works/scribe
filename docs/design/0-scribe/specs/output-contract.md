@@ -585,7 +585,7 @@ kept (2_design.md, Codex integration).
 
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
 retire`, `entry supersede`, `entry pickup` (format 8; prints the entry it noted),
-`entry answer`, `entry close`, `tag add`, `tag update`, `proposal add`,
+`entry answer`, `entry close`, `entry tag add`, `entry tag update`, `proposal add`,
 `proposal settle`, `session activate` and `session
 deactivate` print the record they wrote in its `show` shape (`--json`: the
 record object). `entry supersede` prints the superseded entry in its `show`
