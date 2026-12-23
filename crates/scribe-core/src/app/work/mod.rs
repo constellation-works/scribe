@@ -10,6 +10,8 @@
 
 mod call;
 mod confine;
+#[cfg(test)]
+mod tests;
 
 use serde::Serialize;
 

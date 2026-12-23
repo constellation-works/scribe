@@ -629,3 +629,60 @@ fn every_hook_exits_at_once_inside_a_run() {
     assert!(text(&out.stdout).contains("block"), "{}", text(&out.stdout));
     assert!(setup.fx.root().join("scribe.db").exists());
 }
+
+/// Every file under `dir`, with its bytes.
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for item in std::fs::read_dir(&dir).unwrap() {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push((path.clone(), std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// The sign-in stays on the machine it was made on: an export, the copy a
+/// user carries to another machine, holds neither the file nor its value.
+#[test]
+fn an_export_never_carries_the_sign_in() {
+    let fx = Fixture::seeded();
+    let setup = Setup { fx };
+    setup.sign_in(&format!("{TOKEN}\n"));
+
+    for format in ["markdown", "jsonl"] {
+        let target = setup.fx.elsewhere(format);
+        let out = setup
+            .fx
+            .cmd(&["export", "--as", format, target.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{format}: {}", text(&out.stderr));
+        let exported = files(&target);
+        assert!(exported.len() > 3, "{format}: {exported:?}");
+        for (path, bytes) in exported {
+            let name = path
+                .strip_prefix(&target)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert!(
+                !name.contains("sign-in") && !name.contains("claude-code"),
+                "{format}: {name}"
+            );
+            let holds = bytes
+                .windows(TOKEN.len())
+                .any(|window| window == TOKEN.as_bytes());
+            assert!(!holds, "{format}: {name} holds the sign-in");
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(setup.sign_in_path()).unwrap(),
+        format!("{TOKEN}\n")
+    );
+}
