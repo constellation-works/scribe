@@ -482,10 +482,12 @@ fn kept(setup: &Setup) -> String {
 }
 
 /// The first refusal pauses the provider: no later worker makes a call
-/// with the refused sign-in, however often it runs. The brief and `scribe
-/// status` say `signin_expired` with the step that fixes it, by reading
-/// only. Replacing the file ends the pause without a call or a command, and
-/// rewriting it in place does as well. Nothing of the token is kept.
+/// with the refused sign-in, however often it runs, each a process of its
+/// own. The brief and `scribe status` say `signin_expired` with the step
+/// that fixes it, by reading only. Anything that makes the file another
+/// one ends the pause without a call or a command: rewriting it in place,
+/// touching it, and replacing it by a rename. A sign-in refused again
+/// brings the pause back. Nothing of the token is kept.
 #[test]
 fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
     let setup = Setup::new();
@@ -555,6 +557,12 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
         next.contains(path) && next.contains("`claude setup-token`"),
         "{shown}"
     );
+    let other = shown["next"][1].as_str().unwrap_or_default();
+    assert!(
+        other.contains("`scribe status --check`") && other.contains("scribe summaries on"),
+        "{shown}"
+    );
+    assert_eq!(shown["next"].as_array().map(Vec::len), Some(2), "{shown}");
     assert!(plain.contains("paused (signin_expired)"), "{plain}");
     outputs.push_str(&format!("{line}{shown}{plain}"));
 
@@ -573,6 +581,19 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
     assert_eq!(work(&setup)["calls"], 0);
     assert_eq!(calls_counted(&setup), 2);
 
+    // So does a touch, which changes nothing in the file.
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now())
+        .unwrap();
+    assert_eq!(status(&setup)["problem"], Value::Null);
+    assert_eq!(work(&setup)["calls"], 1);
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    assert_eq!(work(&setup)["calls"], 0);
+    assert_eq!(calls_counted(&setup), 3);
+
     // Nothing of the token, and nothing the provider wrote, is kept or
     // printed.
     outputs.push_str(&kept(&setup));
@@ -580,10 +601,14 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
     assert!(!outputs.contains(work_token()), "{outputs}");
     assert!(!outputs.contains(&work_token()[..16]), "{outputs}");
 
-    // The fix: a new sign-in in place of the old one. No command is needed,
-    // and the brief and the status stop telling of it at once.
+    // The fix: a new sign-in in place of the old one, here by a rename
+    // over it. No command is needed, and the brief and the status stop
+    // telling of it at once.
     let renewed = "sk-ant-oat01-a-second-invented-one-zyxwvutsrqponmlk";
-    new_sign_in(&setup, renewed);
+    let beside = format!("{path}.new");
+    std::fs::write(&beside, format!("{renewed}\n")).unwrap();
+    make_private(std::path::Path::new(&beside));
+    std::fs::rename(&beside, path).unwrap();
     provider(&setup, &printed(&work_answer()));
     let (line, shown) = (brief(&setup), status(&setup));
     assert!(!line.contains("signin_expired"), "{line}");
@@ -664,11 +689,14 @@ fn either_form_of_a_refusal_pauses_and_another_failure_backs_off() {
     }
 }
 
-/// A pause is told only where summaries are on. Off or never set shows no
-/// warning and starts no call. Turned on again with the refused file still
-/// in place, the provider is paused at once, without a call.
+/// A pause is told only where summaries are on: off or never set shows no
+/// warning and starts no call. Off alone does not end a pause. `scribe
+/// summaries on` does, as the user's own word to try again, whether
+/// summaries were off or on; it asks as before, and without a yes the pause
+/// stays. A sign-in that is still refused then costs one call, and the
+/// pause is back.
 #[test]
-fn a_pause_is_told_only_while_summaries_are_on() {
+fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
     let setup = Setup::new();
     if !work_ready(&setup) {
         return;
@@ -677,37 +705,208 @@ fn a_pause_is_told_only_while_summaries_are_on() {
     provider(&setup, &failing(refused_token()));
     assert_eq!(work(&setup)["code"], "signin_expired");
     assert_eq!(status(&setup)["problem"], "signin_expired");
-    provider(&setup, &printed(&work_answer()));
     let untold = |case: &str| {
         let (line, shown) = (brief(&setup), status(&setup));
         assert!(!line.contains("signin_expired"), "{case}: {line}");
         assert_ne!(shown["problem"], "signin_expired", "{case}: {shown}");
     };
+    let on = |args: &[&str]| -> (Option<i32>, Value) {
+        let out = switched(&setup, args);
+        (
+            out.status.code(),
+            serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+        )
+    };
 
+    // Off: nothing is told, nothing is called, and the pause is kept.
     set_summaries(&setup, &["off"]);
     untold("off");
     let off = work(&setup);
     assert_eq!((&off["status"], &off["calls"]), (&json!("off"), &json!(0)));
+    assert!(refusal_on_record(&setup));
 
-    set_summaries(&setup, &["on"]);
-    assert_eq!(status(&setup)["problem"], "signin_expired");
-    let on = work(&setup);
+    // On again, without a yes and with no terminal to ask on: refused, and
+    // the pause is still there.
+    let (code, _) = on(&["summaries", "on", "--json"]);
+    assert_eq!(code, Some(2));
+    assert!(refusal_on_record(&setup));
+
+    // On again with a yes ends the pause. The sign-in is still refused:
+    // one call, and the pause is back.
+    let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
+    assert_eq!(code, Some(0));
     assert_eq!(
-        (&on["code"], &on["calls"]),
-        (&json!("signin_expired"), &json!(0)),
-        "{on}"
+        said,
+        json!({
+            "provider": "claude-code", "summaries": "on", "changed": true,
+            "pause_ended": true,
+        })
+    );
+    assert!(!refusal_on_record(&setup));
+    assert_eq!(status(&setup)["problem"], Value::Null);
+    let again = work(&setup);
+    assert_eq!(
+        (&again["code"], &again["calls"]),
+        (&json!("signin_expired"), &json!(1)),
+        "{again}"
+    );
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    assert_eq!(work(&setup)["calls"], 0);
+
+    // The same while summaries are on: the switch does not change, the
+    // pause ends, and the command leaves its line in the audit log.
+    let lines = switch_audit(&setup).len();
+    let (code, _) = on(&["summaries", "on", "--json"]);
+    assert_eq!(code, Some(2));
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        said,
+        json!({
+            "provider": "claude-code", "summaries": "on", "changed": false,
+            "pause_ended": true,
+        })
+    );
+    assert_eq!(
+        switch_audit(&setup)[lines..],
+        [(
+            String::from("summaries on"),
+            String::from("claude-code"),
+            String::new()
+        )]
+    );
+    // With no pause to end, on while on changes nothing and logs nothing.
+    let (_, said) = on(&["summaries", "on", "--yes", "--json"]);
+    assert_eq!(
+        (&said["changed"], &said["pause_ended"]),
+        (&json!(false), &json!(false)),
+        "{said}"
+    );
+    assert_eq!(switch_audit(&setup).len(), lines + 1);
+    provider(&setup, &printed(&work_answer()));
+    let report = work(&setup);
+    assert_eq!(
+        (&report["code"], &report["written"]),
+        (&Value::Null, &json!(1)),
+        "{report}"
     );
 
-    // Never set: a store whose switch has no row, as before any choice.
-    support::sql(&setup.fx.root(), "DELETE FROM summary_switches");
-    untold("never set");
-    let never = work(&setup);
+    // Never set: a store whose switch has no row, as before any choice,
+    // with a refusal of the file in place.
+    let fresh = Setup::new();
+    assert!(work_ready(&fresh));
+    set_summaries(&fresh, &["on"]);
+    provider(&fresh, &failing(no_credential()));
+    assert_eq!(work(&fresh)["code"], "signin_expired");
+    support::sql(&fresh.fx.root(), "DELETE FROM summary_switches");
+    let (line, shown) = (brief(&fresh), status(&fresh));
+    assert!(!line.contains("signin_expired"), "never set: {line}");
+    assert_ne!(shown["problem"], "signin_expired", "never set: {shown}");
+    let never = work(&fresh);
     assert_eq!(
         (&never["status"], &never["calls"]),
         (&json!("never_set"), &json!(0)),
         "{never}"
     );
-    assert_eq!(calls_counted(&setup), 1);
+    assert_eq!(calls_counted(&fresh), 1);
+}
+
+/// The sign-in file's place and times, as the store names a refused file:
+/// device and inode, change time, modification time.
+#[cfg(unix)]
+fn on_disk(path: &std::path::Path) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::symlink_metadata(path).unwrap();
+    format!(
+        "{}:{} {}.{:09} {}.{:09}",
+        meta.dev(),
+        meta.ino(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+    )
+}
+
+/// Everything a refusal leaves and says, with the three things that differ
+/// between two stores put aside: the root's path, the time, and the file's
+/// place on disk.
+#[cfg(unix)]
+fn refusal_told(token: &str) -> Option<Vec<String>> {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return None;
+    }
+    let root = setup.fx.root();
+    new_sign_in(&setup, token);
+    set_summaries(&setup, &["on"]);
+    provider(&setup, &failing(refused_token()));
+    let mut told = Vec::new();
+    for _ in 0..2 {
+        let out = work_command(&setup).output().unwrap();
+        told.push(format!("{}{}", text(&out.stdout), text(&out.stderr)));
+    }
+    let (provider_name, refused, file): (String, String, String) =
+        rusqlite::Connection::open(root.join("scribe.db"))
+            .unwrap()
+            .query_row("SELECT * FROM summary_refusals", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+    // The row names the file by its metadata and by nothing else.
+    assert_eq!(file, on_disk(&root.join("sign-in/claude-code")));
+    told.push(provider_name);
+    let shown = status(&setup);
+    told.push(format!("{} {}", shown["problem"], shown["next"]));
+    told.extend(
+        brief(&setup)
+            .lines()
+            .filter(|line| line.contains("Scribe summaries"))
+            .map(str::to_owned),
+    );
+    let ended_by = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    told.push(format!(
+        "{}{}",
+        text(&ended_by.stdout),
+        text(&ended_by.stderr)
+    ));
+    told.extend(support::audit_lines(&root).iter().map(|line| {
+        format!(
+            "{} {} {} {}",
+            line["command"], line["status"], line["error_code"], line["target"]
+        )
+    }));
+    let everything = format!("{}{}", told.join("\n"), kept(&setup));
+    assert!(!everything.contains(token), "{everything}");
+    assert!(!everything.contains(&token[..16]), "{everything}");
+    // To the minute, as it is shown.
+    let minute = format!("{} {}Z", &refused[..10], &refused[11..16]);
+    let root = root.to_str().unwrap().to_owned();
+    Some(
+        told.into_iter()
+            .map(|said| said.replace(&root, "<root>").replace(&minute, "<when>"))
+            .collect(),
+    )
+}
+
+/// What Scribe keeps and says about a refused sign-in is the same for a
+/// short token and a long one of other characters: the row, the worker's
+/// reports, the brief, the status, the answer of `summaries on` and the
+/// audit log.
+#[cfg(unix)]
+#[test]
+fn nothing_kept_or_said_of_a_refusal_depends_on_the_token() {
+    let short = refusal_told("sk-ant-oat01-short-invented-token");
+    let long = refusal_told(&format!(
+        "sk-ant-oat01-{}",
+        "LONG-and-other-0987654321-".repeat(6)
+    ));
+    let (Some(short), Some(long)) = (short, long) else {
+        return;
+    };
+    assert!(short.len() > 8, "{short:?}");
+    assert_eq!(short, long);
 }
 
 /// Record a Codex chat in the same store, due for its summary, and return

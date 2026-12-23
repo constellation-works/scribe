@@ -93,7 +93,10 @@ fn only_a_yes_turns_summaries_on() {
     let shown: Value = serde_json::from_slice(&again.stdout).unwrap();
     assert_eq!(
         shown,
-        json!({"provider": "claude-code", "summaries": "on", "changed": false})
+        json!({
+            "provider": "claude-code", "summaries": "on", "changed": false,
+            "pause_ended": false,
+        })
     );
     assert!(text(&again.stderr).contains("nothing changed"));
 
@@ -378,7 +381,10 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(
         shown,
-        json!({"provider": "claude-code", "summaries": "on", "changed": true})
+        json!({
+            "provider": "claude-code", "summaries": "on", "changed": true,
+            "pause_ended": false,
+        })
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
 }

@@ -40,6 +40,12 @@ const NEVER_SET_NOTICE: &str = "\
 summaries were never set: Scribe summarises nothing itself, and Orbit's plugin, where it is \
 installed, goes on as before";
 
+/// What `summaries on` says when it ended the pause after a refused
+/// sign-in.
+const PAUSE_ENDED: &str = "\
+the pause after a refused sign-in is ended: the next worker calls again, and pauses again if \
+the sign-in is still refused";
+
 const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
 
 const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
@@ -85,11 +91,13 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     };
     let said = if on { ON_NOTICE } else { OFF_NOTICE };
     let mut notices = vec![String::from(said)];
-    if !switched.changed {
+    if switched.pause_ended {
+        notices.push(String::from(PAUSE_ENDED));
+    } else if !switched.changed {
         notices.insert(0, String::from("nothing changed"));
     }
     Ok(Output::Written {
-        changed: switched.changed,
+        changed: switched.changed || switched.pause_ended,
         record: Record::Summaries(Box::new(switched)),
         notices,
     })
@@ -136,6 +144,7 @@ pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
             provider: provider.as_str(),
             summaries,
             changed: false,
+            pause_ended: false,
         })),
         notices: vec![String::from("nothing changed"), String::from(stands)],
     })

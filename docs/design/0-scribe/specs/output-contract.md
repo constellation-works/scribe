@@ -1292,7 +1292,8 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in
 place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
-`next` is then the one step that replaces the sign-in, and the text shows
+`next` is then two steps, replace the sign-in, or run `scribe summaries on`
+if `scribe status --check` finds every part in order, and the text shows
 `paused (signin_expired)`. Only chats of a provider whose passes succeeded before
 count as waiting, and Antigravity's never do. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
@@ -1315,11 +1316,15 @@ run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
 audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
-JSON: `{"provider", "summaries", "changed"}`, with `summaries` `"on"`,
+JSON: `{"provider", "summaries", "changed", "pause_ended"}`, with `summaries` `"on"`,
 `"off"` or `"never_set"`. Never set is what a no to `summaries on` reports on
 a store where nobody has set the switch: it is not off, because Orbit's
 plugin, where it is installed, still summarises there, and the notice says
-so. The text shows `never set`. A store that cannot be read gives its error.
+so. The text shows `never set`. `pause_ended` is true when `summaries on`
+ended the pause after a refused sign-in
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
+is a change even where the switch was on already, so it is audited and a
+notice says it. A store that cannot be read gives its error.
 
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
@@ -1332,7 +1337,7 @@ worker holds the lock; `detail` names it). `code` is null when it ran out of wor
 `summaries_changed`, `signin_expired`, `call_stopped`, or a code of
 `status --check`. `signin_expired` is also how a worker ends, with no window
 and no call, while the provider is paused for a sign-in it refused before;
-`detail` then names the step that replaces the sign-in. `windows` counts those a call was made for, `written` and
+`detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
 `failed` how they ended, `calls` this worker's calls and `calls_today` every
 worker's in the UTC day, `waiting` the chats left. `detail` is Scribe's own
 sentence, never the provider's words. Each window is audited as `session

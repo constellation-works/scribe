@@ -1,7 +1,7 @@
 //! Payload and rendering for `scribe status`.
 
 use cw_cli::Mode;
-use scribe_core::app::session::{Cause, Health, Paused};
+use scribe_core::app::session::{Cause, Health};
 use scribe_core::app::work::{Check, Part};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -12,6 +12,11 @@ use super::common::console::Sink;
 use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
 use super::common::table::Result;
+
+/// The second way out of a pause, for a refusal that was not the sign-in's
+/// fault.
+const END_PAUSE: &str = "If `scribe status --check` finds every part in order, end the pause: \
+                         scribe summaries on";
 
 /// A waiting chat whose latest passes failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -84,7 +89,11 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
 
 fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
     match problem {
-        Some(Cause::SignIn) => health.paused.iter().map(Paused::step).collect(),
+        Some(Cause::SignIn) => health
+            .paused
+            .iter()
+            .flat_map(|paused| [paused.step(), String::from(END_PAUSE)])
+            .collect(),
         Some(Cause::NoPass) => vec![
             String::from(
                 "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",

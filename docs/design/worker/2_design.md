@@ -281,6 +281,9 @@ hard link is refused unread, with a code and the step that fixes it. An export n
 without retries. The brief shows `signin_expired` and the step that fixes it.
 The other provider and typed messages carry on.
 
+The design left open what ends the pause. This rule was settled while
+building [ORB-41070].
+
 The pause belongs to the sign-in file that was refused. At a refusal the
 worker records the provider, the time, and which file it was: its device and
 inode numbers and its change and modification times, as they were when the
@@ -288,29 +291,35 @@ worker began, before anything read the token. The provider is paused while
 that row exists, its summaries are on, and the file at the path is still that
 file. No later worker starts a window for it, and none counts a call.
 
-**Replacing or rewriting the file ends the pause**, and nothing else does: no
-clock, no retry and no command. That is the step every unusable sign-in
-already names, remove the file and save the token of `claude setup-token`
-there again. The brief and `scribe status` find a pause by comparing the row
-with the file's metadata, so they still only read, and they stop showing it as
-soon as the file is another one. The next worker removes the row and calls; a
-new token that is refused too pauses again, on the new file, after that one
-call.
+Two things end the pause, and nothing else does: no clock and no retry.
+
+1. **Replacing or rewriting the file.** That is the step every unusable
+   sign-in already names, remove the file and save the token of
+   `claude setup-token` there again. The brief and `scribe status` find a
+   pause by comparing the row with the file's metadata, so they still only
+   read, and they stop showing it as soon as the file is another one. The next
+   worker removes the row and calls.
+2. **`scribe summaries on`,** run while summaries are on or after an off. A
+   refusal can be the provider's mistake: `scribe status --check` then finds
+   every part in order while the worker stays paused, and without this the
+   user would have to replace a good token. It is the user's own word to try
+   again, so it is no retry of Scribe's. It asks as it always does, or needs
+   `--yes`, and does nothing else that it did not do before.
+
+Either way a sign-in that is still refused costs one call, and the pause is
+back.
 
 - Nothing of the token is kept: no hash, no part of it and not the file's
   size, which is the token's length. Where and when a file was written says
   nothing about what it holds.
 - Anything that changes the file ends the pause, a `touch` or a `chmod` as
   well. That costs one refused call, and the pause is back.
-- A refusal that was the provider's mistake pauses like any other, until the
-  file is rewritten. A way to try again without touching the file would be a
-  second rule, and is left out.
+- `scribe summaries off` stops every run and leaves the row as it is. Only
+  turning summaries on ends a pause by command.
 - The file's identity is taken before the token is read. A file that replaced
   it while a call was out is therefore never the one paused: the row names the
   old file, and the next worker calls with the new one.
-- With summaries off or never set there is no warning and no call, and the row
-  stays. Turned on again with the refused file in place, the provider is
-  paused at once.
+- With summaries off or never set there is no warning and no call.
 - A file that is missing or unusable is not a pause. It has its own code
   (§7), and no call is made with it either.
 - `scribe status --check` opens no database, so it neither sees a pause nor
@@ -456,8 +465,9 @@ provider's words in the check and without them in a worker. `call_stopped` is a 
 worker. A refused sign-in pauses the provider (§4): the worker that met it
 ends at once, and every later one ends with `signin_expired` before it counts
 a call, whether a timer or a hand started it. `scribe status` then shows
-`signin_expired` as its problem, ahead of any other, with the step that ends
-the pause, and the brief shows the same in one line.
+`signin_expired` as its problem, ahead of any other, with two steps: replace
+the sign-in, or, if `scribe status --check` finds every part in order, run
+`scribe summaries on`. The brief names the first in one line.
 
 ## 8. Why the first attempt left, and what differs
 

@@ -187,9 +187,10 @@ Don't act on an item unless the human asks.
   recorded chats to the provider. `scribe summaries off` needs no such
   instruction.
 - When the brief or `scribe status` shows `signin_expired`, tell the human
-  and pass on the step it names. That step is theirs: do not run
-  `claude setup-token`, and do not open, write or replace Scribe's sign-in
-  file.
+  and pass on the steps it names. They are theirs: do not run
+  `claude setup-token`, do not open, write or replace Scribe's sign-in
+  file, and do not run `scribe summaries on` to end the pause unless their
+  own turn says to.
 - Write a preference or memory entry only when the human explicitly asks.
   Leave unprompted capture to the session pass and its proposals. Let the
   human supply their capture commands.

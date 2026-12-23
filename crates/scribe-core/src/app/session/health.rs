@@ -80,7 +80,8 @@ pub struct Stall {
 }
 
 /// A provider that refused Scribe's sign-in. No worker calls it again until
-/// the sign-in file is replaced or rewritten.
+/// the sign-in file is replaced or rewritten, or the user runs `scribe
+/// summaries on`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paused {
     /// The provider.
@@ -92,12 +93,11 @@ pub struct Paused {
 }
 
 impl Paused {
-    /// What happened, and the step that ends the pause, in one sentence.
+    /// The fix, as a step of `scribe status`.
     #[must_use]
     pub fn step(&self) -> String {
         format!(
-            "Scribe's sign-in for {} was refused on {}, and no call is made until it is \
-             replaced: {}",
+            "Replace Scribe's sign-in for {}, refused on {}: {}",
             self.provider,
             short(self.since),
             self.fix
@@ -136,8 +136,11 @@ impl Health {
     pub fn warning(&self) -> Option<String> {
         if let Some(paused) = &self.paused {
             return Some(format!(
-                "Scribe summaries are paused (signin_expired): {}. This step is the user's.",
-                paused.step()
+                "Scribe summaries are paused (signin_expired): the sign-in for {} was refused \
+                 on {}. The user's fix: {}.",
+                paused.provider,
+                short(paused.since),
+                paused.fix
             ));
         }
         let chats = |waiting: usize| {
@@ -351,15 +354,15 @@ pub fn new_sign_in(path: &Path) -> String {
 }
 
 /// What a worker says of the provider it may not call: when the sign-in at
-/// `path` was refused, and the step that ends the pause.
+/// `path` was refused, and what ends the pause.
 #[must_use]
 pub fn sign_in_paused(at: OffsetDateTime, path: &Path) -> String {
-    Paused {
-        provider: WORKER,
-        since: at,
-        fix: new_sign_in(path),
-    }
-    .step()
+    format!(
+        "the sign-in was refused on {}, and no call is made until it is replaced or `scribe \
+         summaries on` is run: {}",
+        short(at),
+        new_sign_in(path)
+    )
 }
 
 /// The user's activity since the first of `chats` began to wait, after
