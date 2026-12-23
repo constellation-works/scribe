@@ -114,8 +114,25 @@ With provider binding, `session_distill_crew`, the optional
 Only when `session_provider_only` is false or absent does legacy routing use
 those settings.
 
+Scribe's own summaries are a second path, and a provider's summary switch
+divides the work between the two. `scribe summaries on` (Claude Code only, for
+now) asks the human for a yes, then lets `scribe work` send the text of the due
+chats switched on with `/scribe on` to the provider, with Scribe's own sign-in.
+
+Turning summaries on sends chat text to Anthropic, so run it only when the human
+asks for it, and let them answer the prompt. `scribe work` does nothing unless
+summaries are on. `scribe summaries off` stops both paths for that provider.
+
+Once a provider's summary switch is set (on or off), the Orbit jobs do nothing
+for that provider's chats: `scribe-session-pass` and `scribe-session-catalog`
+prepare no window for it, and a late answer is refused with `summaries_changed`.
+A switch that was never set leaves them as described above. `scribe status
+--check` makes one small confined run to test Scribe's sign-in, sandbox and
+provider; it writes nothing.
+
 Provider binding does not affect the memory refresh Orbit job, which runs as
-it does with binding off; see [memory](memory.md).
+it does with binding off, and does nothing once any provider's summary switch
+is set; see [memory](memory.md).
 `scribe session show <id> --json` reports a failing session's `last_error` and `retry_after` (both `null` when the session has no failures).
 `[instructions] session` and `session_header` supply local guidance.
 
