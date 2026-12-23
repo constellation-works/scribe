@@ -133,6 +133,35 @@ fn any_split_into_hooks_saves_what_one_read_saves() {
     assert_eq!(stored(&setup), expected, "one hook for each record");
 }
 
+/// A hook is stricter than a summary about whose words they are, and never
+/// keeps what a summary would not.
+#[test]
+fn a_summary_keeps_every_message_a_hook_saved_and_the_same_words() {
+    let hooks = Setup::new();
+    hooks.write(ON, &awkward());
+    hooks.scribe("/scribe on");
+    stop_hook(&hooks);
+    let saved = stored(&hooks);
+
+    let summary = Setup::new();
+    summary.write(ON, &awkward());
+    summary.scribe("/scribe on");
+    let mut body = answer();
+    body["terms"] = json!([]);
+    summary.answer(&body);
+    summary.pass_session(ON);
+    let kept = stored(&summary);
+    for message in &saved {
+        assert!(kept.contains(message), "{message:?} is not in {kept:?}");
+    }
+    let only: Vec<_> = kept
+        .iter()
+        .filter(|message| !saved.contains(message))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(only, ["claim", "copied"], "{kept:?}");
+}
+
 #[test]
 fn a_hook_save_during_a_summary_changes_neither() {
     let setup = Setup::new();

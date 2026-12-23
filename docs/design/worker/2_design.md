@@ -60,7 +60,10 @@ back a forgotten one.
 
 **The same words as a summary keeps.** Both take a message from the transcript
 through one function. The text a summary sends may be cut to fit; the stored
-message is not. A hook also leaves out what a script typed in a recorded chat.
+message is not. A hook is stricter about whose words they are: it leaves out
+messages of a chat a script started, such as `claude -p`, and lines copied from
+another chat. It cannot ask the user, so it keeps only what is plainly theirs. A
+summary still adds those messages; without summaries they stay out.
 
 **A failed save** is written to the audit log and left to the next hook. It never
 stops the prompt. A save's audit target is `messages:<id>`: the health check
