@@ -23,7 +23,6 @@ mod stdin;
 mod stop;
 #[cfg(test)]
 mod tests;
-mod typed;
 mod user_prompt_submit;
 
 use std::path::Path;

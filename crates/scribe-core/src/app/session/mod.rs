@@ -10,6 +10,7 @@
 
 mod activity;
 mod catalog;
+mod catch_up;
 mod continuation;
 mod health;
 mod list;
@@ -18,6 +19,7 @@ pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
+pub(crate) mod typed;
 mod verb;
 mod view;
 
@@ -39,6 +41,7 @@ pub(crate) use catalog::read_resolved;
 pub use catalog::{
     Begun, CatalogBeginInput, CatalogBegun, CatalogError, CatalogInput, resolve_transcript,
 };
+pub use catch_up::{CaughtUp, NotCaughtUp};
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub(crate) use health::read as health;
 pub use health::{Cause, FAILURE_LIMIT, FailingChat, Health, Stall, WAIT_LIMIT};
@@ -66,6 +69,9 @@ pub const DEACTIVATE_COMMAND: &str = "session deactivate";
 
 /// `session activate`'s command path in the audit log.
 pub const ACTIVATE_COMMAND: &str = "session activate";
+
+/// `session catch-up`'s command path in the audit log.
+pub const CATCH_UP_COMMAND: &str = "session catch-up";
 
 /// A `session` command.
 pub enum Command<'i> {
@@ -97,6 +103,8 @@ pub enum Command<'i> {
     Deactivate(DeactivateInput<'i>),
     /// `session activate`.
     Activate(ActivateInput<'i>),
+    /// `session catch-up`.
+    CatchUp,
 }
 
 impl Command<'_> {
@@ -149,6 +157,10 @@ impl Command<'_> {
                 command: ACTIVATE_COMMAND,
                 mode: crate::runtime::audit::Mode::Items,
             }),
+            Self::CatchUp => Some(AuditMeta {
+                command: CATCH_UP_COMMAND,
+                mode: crate::runtime::audit::Mode::Items,
+            }),
             Self::Catalog(_) | Self::CatalogBegin(..) => Some(AuditMeta {
                 command: CATALOG_COMMAND,
                 mode: crate::runtime::audit::Mode::SessionStep,
@@ -187,7 +199,8 @@ impl Command<'_> {
             | Self::Health
             | Self::Show { .. }
             | Self::Pass(..)
-            | Self::PassPrepare(..) => AuditSubject::default(),
+            | Self::PassPrepare(..)
+            | Self::CatchUp => AuditSubject::default(),
             Self::CatalogBegin(input, provider) => AuditSubject {
                 target: resolve_transcript(
                     &ctx.core(),
@@ -230,6 +243,8 @@ pub enum Outcome {
     PassFailed(Box<FailReport>),
     /// The record an `activate` or `deactivate` left.
     Activity(Box<ActivityWritten>),
+    /// What `catch-up` saved.
+    CaughtUp(Box<CaughtUp>),
 }
 
 /// A pass or catalog writes one line per session passed (see
@@ -273,6 +288,14 @@ impl Audited for Outcome {
                 Some(format!("session:{}", written.view.record.id)),
                 written.changed,
             ),
+            Self::CaughtUp(done) => done
+                .saved
+                .iter()
+                .map(|(id, _)| Line::success(Some(format!("messages:{id}"))))
+                .chain(done.failed.iter().map(|chat| {
+                    Line::failure(Some(format!("messages:{}", chat.session)), chat.code)
+                }))
+                .collect(),
             // Reads: never audited (STD-01 R31).
             Self::Listed(_) | Self::Health(_) | Self::Shown(_) => vec![Line::success(None)],
         }
@@ -418,6 +441,7 @@ pub(crate) fn run<E: PortError>(
         Command::Deactivate(input) => {
             Outcome::Activity(Box::new(activity::deactivate(ctx, input)?))
         }
+        Command::CatchUp => Outcome::CaughtUp(Box::new(catch_up::run(ctx)?)),
         Command::Activate(input) => Outcome::Activity(Box::new(activity::activate(ctx, input)?)),
     })
 }

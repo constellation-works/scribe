@@ -284,6 +284,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         | Output::Plugin(_)
         | Output::PassStep(_)
         | Output::Context(_)
+        | Output::CaughtUp(_)
         | Output::GroupEvidence(_) => false,
     };
     if !prints_sessions {

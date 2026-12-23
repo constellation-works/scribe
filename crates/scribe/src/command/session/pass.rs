@@ -125,7 +125,8 @@ impl Step {
             | Outcome::Health(_)
             | Outcome::Shown(_)
             | Outcome::Passed(_)
-            | Outcome::Activity(_) => None,
+            | Outcome::Activity(_)
+            | Outcome::CaughtUp(_) => None,
         };
         let value = match outcome {
             Outcome::PassPrepared(prepared) => serde_json::to_value(prepared),
@@ -136,7 +137,8 @@ impl Step {
             | Outcome::Health(_)
             | Outcome::Shown(_)
             | Outcome::Passed(_)
-            | Outcome::Activity(_) => {
+            | Outcome::Activity(_)
+            | Outcome::CaughtUp(_) => {
                 unreachable!("a job step returns its corresponding outcome")
             }
         };
