@@ -1,8 +1,7 @@
-/// When the chat of [`stopped`] was last summarised.
-const LAST: time::OffsetDateTime = time::macros::datetime!(2026-12-20 17:15 UTC);
-
+/// `minutes` after the chat of [`stopped`] was last summarised.
 fn stamp(minutes: i64) -> String {
-    (LAST + time::Duration::minutes(minutes))
+    let last = time::macros::datetime!(2026-12-20 17:15 UTC);
+    (last + time::Duration::minutes(minutes))
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap()
 }
@@ -14,7 +13,7 @@ fn set_sessions(setup: &Setup, assignments: &str) {
     );
 }
 
-/// A store whose chat was summarised once, at [`LAST`], and waits again.
+/// A store whose chat was summarised once, at `stamp(0)`, and waits again.
 fn stopped() -> Setup {
     let setup = Setup::new();
     setup.scribe("/scribe on");
