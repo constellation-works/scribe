@@ -1,6 +1,6 @@
 # Catchers and incident lookup
 
-Read a catcher's rules with `scribe tag show <tag>`. The
+Read a catcher's rules with `scribe entry tag show <tag>`. The
 `[tags.<tag>.capture]` config gives whose turns the session pass reads
 (`from`), its triggers, and whether a catch is proposed for approval or
 written at once (`route`). `preferences`, `standard` and `rule` ship. Other

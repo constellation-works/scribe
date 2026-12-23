@@ -22,7 +22,7 @@ Examples:
   scribe entry show <id> --json
   scribe session list --project scribe
   scribe proposal list
-  scribe tag list
+  scribe entry tag list
   scribe search \"merge policy\" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 

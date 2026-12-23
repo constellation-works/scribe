@@ -68,7 +68,7 @@ fn agent_write_shapes_match_goldens() {
         ),
         (
             "tag-write",
-            vec!["tag", "update", "notes", "--author", "opus"],
+            vec!["entry", "tag", "update", "notes", "--author", "opus"],
         ),
         (
             "proposal-write",
@@ -85,7 +85,7 @@ fn agent_write_shapes_match_goldens() {
                 "Review this note.",
             ],
         ),
-        ("tag-list-store", vec!["tag", "list"]),
+        ("tag-list-store", vec!["entry", "tag", "list"]),
     ] {
         for (suffix, mode) in MODES {
             let out = fx.check(&[args.as_slice(), *mode].concat(), Success);

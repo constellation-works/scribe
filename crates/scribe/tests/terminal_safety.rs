@@ -45,6 +45,7 @@ fn stored_escapes_print_as_visible_escapes_and_json_keeps_them() {
     let id = added["id"].as_str().unwrap().to_owned();
     fx.check(
         Cli(&[
+            "entry",
             "tag",
             "add",
             "notes",
@@ -59,8 +60,8 @@ fn stored_escapes_print_as_visible_escapes_and_json_keeps_them() {
     for args in [
         vec!["entry", "list"],
         vec!["entry", "show", id.as_str()],
-        vec!["tag", "list"],
-        vec!["tag", "show", "notes"],
+        vec!["entry", "tag", "list"],
+        vec!["entry", "tag", "show", "notes"],
     ] {
         let out = fx.check(Cli(&args), Success);
         no_control(&format!("{args:?}"), &out.stdout);

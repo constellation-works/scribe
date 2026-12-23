@@ -131,7 +131,7 @@ fn a_route_agent_issue_table_is_refused_as_config_invalid() {
     ] {
         let fx = Fixture::new();
         fx.config(toml);
-        let out = fx.check(Cli(&["tag", "list", "--json"]), Capture);
+        let out = fx.check(Cli(&["entry", "tag", "list", "--json"]), Capture);
         assert_eq!(out.status.code(), Some(1), "{toml}");
         let err: Value = serde_json::from_slice(&out.stderr).unwrap();
         assert_eq!(err["code"], "config_invalid", "{toml}: {err}");

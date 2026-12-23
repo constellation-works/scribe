@@ -85,12 +85,12 @@ scribe --provider <provider> entry add --tag preferences --author <name> --proje
 
 ## Tags and capture rules
 
-- When `scribe tag list --json` has no fitting tag for a recurring theme
+- When `scribe entry tag list --json` has no fitting tag for a recurring theme
   in entries or sessions, propose a name, a one-line description and any
   aliases. Once the human agrees, run
-  `scribe tag add <tag> --author <name> --description '<description>' [--alias <alias>]`
+  `scribe entry tag add <tag> --author <name> --description '<description>' [--alias <alias>]`
   under your own author. Repeat `--alias` for each alias.
-- Run `scribe tag show <tag>` to read each capture rule and its source
+- Run `scribe entry tag show <tag>` to read each capture rule and its source
   (`shipped`, or `config` with its file and line). The session pass proposes
   a claim only when a human turn fires a trigger. The candidate's
   `admitted` names the trigger, matched words and criteria.

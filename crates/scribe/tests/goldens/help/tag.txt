@@ -1,4 +1,4 @@
-The labels entries are filed under
+Moved: use `scribe entry tag`
 
 Usage: scribe tag [OPTIONS] <COMMAND>
 
@@ -20,6 +20,6 @@ Global options:
       --json             Same as --format json
 
 Examples:
-  scribe tag list
-  scribe tag list --json | jq -r '.tags[].name'
-  scribe tag show preferences
+  scribe entry tag list
+  scribe entry tag list --json | jq -r '.tags[].name'
+  scribe entry tag show preferences

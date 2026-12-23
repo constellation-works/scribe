@@ -60,11 +60,11 @@ impl Command {
         match self {
             Self::List | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
-                command: "tag add",
+                command: "entry tag add",
                 mode: crate::runtime::audit::Mode::Single,
             }),
             Self::Update { .. } => Some(AuditMeta {
-                command: "tag update",
+                command: "entry tag update",
                 mode: crate::runtime::audit::Mode::Items,
             }),
         }
@@ -114,6 +114,12 @@ impl Audited for Outcome {
 
 /// Why a `tag` command did not run.
 pub type Error<E> = WriteError<E>;
+
+/// Say that `scribe tag` moved. The old spelling still works for one release
+/// (STD-01 R35).
+pub fn warn_moved() {
+    tracing::warn!("'scribe tag' is deprecated since 0.9.0; use 'scribe entry tag'");
+}
 
 /// Dispatch the command through the kit with its declared audit policy.
 ///

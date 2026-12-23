@@ -47,14 +47,14 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 | Command | App |
 |---|---|
-| `entry` | `entry` (`supersede` -> `proposal`) |
+| `entry` | `entry` (`supersede` -> `proposal`, `tag` -> `tag`) |
 | `group` | `group` |
 | `session`, `status` | `session` |
 | `transcript` | `transcript` |
 | `mark` | `mark` |
 | `proposal` | `proposal` |
 | `memory` | `memory` |
-| `tag` | `tag` |
+| `tag` (deprecated) | `tag` |
 | `search` | `search` |
 | `message` | `message` |
 | `context` | `context` |
@@ -78,10 +78,10 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 Both `command/` and `output/` declare a strict one-way import order so sibling modules cannot form cycles (STD-02 R39). Each module may import only modules earlier in its list.
 
-`command/` (19 modules):
+`command/` (18 modules):
 
 ```text
-instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < status < tag < transcript < plugin
+instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < status < transcript < plugin
 ```
 
 `output/` (19 modules: `common/` plus one file per top-level command, STD-02 R48):

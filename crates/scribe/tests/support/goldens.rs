@@ -60,10 +60,11 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("memory-prepare", &["memory", "prepare", "--help"]),
     ("memory-apply", &["memory", "apply", "--help"]),
     ("tag", &["tag", "--help"]),
-    ("tag-add", &["tag", "add", "--help"]),
-    ("tag-update", &["tag", "update", "--help"]),
-    ("tag-list", &["tag", "list", "--help"]),
-    ("tag-show", &["tag", "show", "--help"]),
+    ("entry-tag", &["entry", "tag", "--help"]),
+    ("entry-tag-add", &["entry", "tag", "add", "--help"]),
+    ("entry-tag-update", &["entry", "tag", "update", "--help"]),
+    ("entry-tag-list", &["entry", "tag", "list", "--help"]),
+    ("entry-tag-show", &["entry", "tag", "show", "--help"]),
     ("brief", &["brief", "--help"]),
     ("search", &["search", "--help"]),
     ("message", &["message", "--help"]),
@@ -154,9 +155,9 @@ pub(super) const OUTPUT: &[(&str, &[&str])] = &[
     ("context", &["context", "merge agent PRs"]),
     ("context-inventory", &["context", "inventory"]),
     ("message-list", &["message", "list"]),
-    ("tag-list", &["tag", "list"]),
+    ("tag-list", &["entry", "tag", "list"]),
     // Capture rules, each field with its origin: all shipped here.
-    ("tag-show", &["tag", "show", "preferences"]),
+    ("tag-show", &["entry", "tag", "show", "preferences"]),
 ];
 
 pub(super) const MODES: &[(&str, &[&str])] = &[

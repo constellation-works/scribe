@@ -28,7 +28,6 @@ mod search;
 mod session;
 mod status;
 mod store;
-mod tag;
 mod transcript;
 mod update;
 
@@ -48,7 +47,6 @@ pub(crate) use plugin::PluginCommand;
 pub(crate) use proposal::ProposalCommand;
 pub(crate) use session::SessionCommand;
 pub(crate) use store::StoreCommand;
-pub(crate) use tag::TagCommand;
 
 /// Top-level nouns.
 #[derive(Debug, Subcommand)]
@@ -127,9 +125,9 @@ pub(crate) enum Command {
     /// as JSONL, one line per row; the backup and the way out, writing nothing to the store.
     #[command(after_help = export::EXAMPLES)]
     Export(export::ExportArgs),
-    /// The labels entries are filed under
-    #[command(subcommand, after_help = tag::TAG_EXAMPLES)]
-    Tag(TagCommand),
+    /// Moved: use `scribe entry tag`
+    #[command(subcommand, hide = true, after_help = entry::tag::TAG_EXAMPLES)]
+    Tag(entry::tag::TagCommand),
     /// What a new chat is told: memory, open items and recent sessions
     ///
     /// Shows the session-start page the hook injects: the memory page, the open items across
@@ -342,7 +340,10 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Search(args) => search::run(args, ctx),
         Command::Store(command) => store::run(command, ctx),
         Command::Export(args) => export::run(&args, ctx),
-        Command::Tag(command) => tag::run(command, ctx),
+        Command::Tag(command) => {
+            scribe_core::app::tag::warn_moved();
+            entry::tag::run(command, ctx)
+        }
         Command::Hook(command) => hook::run(command, ctx),
         Command::Status => status::run(ctx),
         Command::Brief(args) => brief::run(&args, ctx),

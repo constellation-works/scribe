@@ -7849,3 +7849,33 @@ therefore write a standing rule that later sessions followed as the user's.
 - Cost: a quote-less agent note under `preferences` that the user did ask
   for is no longer followed; the agent must rewrite it with `--spoken` and
   their quote, or the user must mark it with `#scribe`.
+
+## Tags are managed under `scribe entry tag`
+
+**Recorded:** 2026-12-21 · [ORB-40359]
+**Code anchors:** `crates/scribe/src/command/entry/tag/mod.rs`; `crates/scribe-core/src/app/tag/mod.rs::warn_moved`
+
+### Context
+
+A tag only labels entries, yet `scribe tag` stood beside `scribe entry` at the
+root as if it were a record of its own.
+
+### Decision
+
+- `scribe entry tag add|update|list|show` replaces `scribe tag …` from 0.9.0.
+  Arguments, `--json` documents and exit codes are unchanged.
+- `scribe tag …` keeps working for one release, hidden from help, and warns on
+  stderr with the new spelling (STD-01 R35). Installed skills and other
+  repositories still call it.
+- Audit lines name the command `entry tag add` or `entry tag update` for both
+  spellings.
+
+### Alternatives
+
+- **Refuse the old spelling at once.** Rejected: skill copies already
+  installed on other machines would fail until they are refreshed.
+
+### Consequences
+
+- A caller that reads stderr as one JSON error document must move to the new
+  spelling, because the warning prints above the error.
