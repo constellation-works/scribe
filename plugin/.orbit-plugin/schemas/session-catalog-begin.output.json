@@ -24,6 +24,5 @@
     "sessions",
     "wrote_switch",
     "catalog"
-  ],
-  "additionalProperties": false
+  ]
 }

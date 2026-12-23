@@ -21,6 +21,5 @@
     "retry",
     "crew",
     "error_code"
-  ],
-  "additionalProperties": false
+  ]
 }

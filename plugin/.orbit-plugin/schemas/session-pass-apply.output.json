@@ -106,6 +106,5 @@
     "correction",
     "answered_by",
     "attempts"
-  ],
-  "additionalProperties": false
+  ]
 }

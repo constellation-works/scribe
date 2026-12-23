@@ -271,6 +271,5 @@
     "passed_stems",
     "inputs",
     "crew"
-  ],
-  "additionalProperties": false
+  ]
 }
