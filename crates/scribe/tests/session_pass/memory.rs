@@ -1244,6 +1244,14 @@ fn a_prepared_refresh_with_a_settled_item_satisfies_both_shipped_output_schemas(
     };
     for schema in &schemas {
         assert_eq!(schema::violations(schema, &emitted), Vec::<String>::new());
+        // The shipped schema accepts a later Scribe's field at the top level.
+        // This Scribe must still declare every field it writes there.
+        let mut undeclared = emitted.clone();
+        undeclared["extra"] = json!(1);
+        assert_eq!(
+            schema::violations(schema, &undeclared),
+            ["$: unexpected property `extra`"]
+        );
         for outcome in [json!("happened"), json!("cancelled"), Value::Null] {
             let payload = with_passed(&|item| item["outcome"] = outcome.clone());
             assert_eq!(
