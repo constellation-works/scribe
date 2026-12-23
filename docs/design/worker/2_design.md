@@ -17,8 +17,8 @@ related_artifacts: [ORB-40393, ORB-40381]
 
 # Worker — Design
 
-Built so far: section 1, except `scribe session catch-up` and its count in
-`scribe status`, and section 7's warning for users whose passes worked before.
+Built so far: section 1, and section 7's warning for users whose passes worked
+before.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -54,8 +54,9 @@ up by its first hook. A longer one saves new messages when the turn ends, not
 at the prompt.
 
 A chat still in use therefore finishes even when summaries are off. A chat that
-has ended gets no more hooks: `scribe status` counts the unfinished ones and
-names the command. Catch-up never rewrites a stored message and never brings
+has ended gets no more hooks: `scribe status` counts the unfinished ones, those
+not written to for an hour that hold an unsaved typed message, and names the
+command. One chat that cannot be read does not stop the others. Catch-up never rewrites a stored message and never brings
 back a forgotten one.
 
 **The same words as a summary keeps.** Both take a message from the transcript

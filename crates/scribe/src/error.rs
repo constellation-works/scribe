@@ -49,6 +49,10 @@ pub(crate) enum CliError {
     /// cause.
     #[error("{0}")]
     PassFailed(String),
+    /// `session catch-up` could not read some chats; the report is printed
+    /// first.
+    #[error("{0}")]
+    CatchUpFailed(String),
     /// Writing the result to stdout failed for a reason other than a closed pipe.
     #[error("cannot write output")]
     Output(#[source] io::Error),
@@ -64,6 +68,7 @@ impl CliError {
             Self::Command(error) => error.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
+            Self::CatchUpFailed(_) => "session_catch_up_failed",
             Self::Output(_) => "output_error",
         }
     }

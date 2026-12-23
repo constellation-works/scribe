@@ -115,6 +115,12 @@ scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
 
+Save messages you typed that no hook saved, when `scribe status` shows unfinished chats:
+
+```sh
+scribe session catch-up
+```
+
 Mark a session inactive or bring it back as active:
 
 ```sh

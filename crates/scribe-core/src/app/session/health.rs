@@ -85,6 +85,9 @@ pub struct Health {
     /// When a provider hook last ran, from the audit log. Read for
     /// `scribe status` only.
     pub last_hook: Option<OffsetDateTime>,
+    /// Chats no longer in use whose typed messages are not all saved. Counted
+    /// for `scribe status` only.
+    pub unfinished: usize,
 }
 
 impl Health {
@@ -158,8 +161,8 @@ struct Waiting<'a> {
     switched: Option<OffsetDateTime>,
 }
 
-/// Read the health of session summaries. `with_hooks` reads the audit log for
-/// [`Health::last_hook`] also when nothing waits.
+/// Read the health of session summaries. `for_status` also fills
+/// [`Health::last_hook`] when nothing waits, and [`Health::unfinished`].
 ///
 /// # Errors
 ///
@@ -167,7 +170,7 @@ struct Waiting<'a> {
 pub(crate) fn read<E: PortError>(
     ctx: &Ctx<'_, E>,
     store: &scribe_store::Snapshot<'_>,
-    with_hooks: bool,
+    for_status: bool,
 ) -> crate::Result<Health> {
     let loaded = store.sessions().loaded()?;
     let mut updated = BTreeMap::new();
@@ -233,7 +236,7 @@ pub(crate) fn read<E: PortError>(
         })
         .copied()
         .collect();
-    let hooks = if with_hooks || !suspects.is_empty() {
+    let hooks = if for_status || !suspects.is_empty() {
         ctx.store.hook_runs()?
     } else {
         Vec::new()
@@ -258,6 +261,11 @@ pub(crate) fn read<E: PortError>(
         failing,
         stall,
         last_hook: hooks.iter().map(|run| run.at).max(),
+        unfinished: if for_status {
+            super::catch_up::unfinished(ctx, store)?
+        } else {
+            0
+        },
     })
 }
 

@@ -1,0 +1,29 @@
+Save the typed messages of recorded chats that no hook saved
+
+Reads every recorded Claude Code chat to the end of its transcript and saves the messages you typed that are not stored yet, without a model. Hooks do this while a chat is in use; `scribe status` says when a chat that is no longer in use needs it.
+
+Usage: scribe session catch-up [OPTIONS]
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Global options:
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
+
+      --root <DIR>
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+
+      --format <FORMAT>
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
+
+      --json
+          Same as --format json
+
+Examples:
+  scribe session catch-up
+  scribe session catch-up --json | jq '.saved'
