@@ -2,12 +2,12 @@
 //! on with `cataloged_by`. Its windows run as the `scribe-session-catalog`
 //! Orbit job, which begins with the same switch write.
 
+use scribe_tools::text::shell_word;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use super::pass::{CatalogSelection, PassPayload, PassReport};
 use super::rule::control::{self, CatalogGate};
-use super::rule::shell_word;
 use crate::app::tag::{ConfigReads, check_agent_author};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, Unreadable};

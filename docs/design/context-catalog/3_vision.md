@@ -2,11 +2,11 @@
 title: Context catalog — Vision
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: vision
 type: design
@@ -34,9 +34,10 @@ still there to read.
 ## 2. Open questions
 
 1. How often is a retained human reply unintelligible because the
-   agent's proposal is missing? The design now measures this before any
-   interpretation work. Would separately authorized retention of
-   specific exchanges be worth the privacy cost?
+   agent's proposal is missing? The first count found few turns that
+   stand on their own, and interpretation is withdrawn. Would
+   separately authorized retention of specific exchanges be worth the
+   privacy cost?
 2. Which useful connections escape subject links and local text search?
    Does semantic matching help enough to justify another local index?
 3. Should an exact proper name within one project count as the same
@@ -58,6 +59,7 @@ still there to read.
 
 ## Task References
 
+- [ORB-39982] measures anchors against iterative search on the held-out set.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

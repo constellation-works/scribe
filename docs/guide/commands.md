@@ -126,6 +126,12 @@ scribe session activate <id> --author opus --pin
 
 Use these commands to print the session-start brief, manage long-term memory, search stored records, and inspect raw host transcripts.
 
+Check that chats are still being summarised, and what to do if not:
+
+```sh
+scribe status
+```
+
 Print the brief (the summary injected at session start) and inspect or refresh memory:
 
 ```sh
@@ -141,6 +147,19 @@ Search records by keyword:
 scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
 ```
+
+List stored messages, then show one by its ID:
+
+```sh
+scribe message list --newest
+scribe message list --newest --page 2
+scribe message list --project scribe
+scribe message show <message-id> --around 2
+```
+
+A page holds `--limit` messages (20 by default). New messages can shift a page, so start again from page 1 to see the latest.
+
+If several sessions hold the ID, `message show` prints a command for each; `--session <session-id>` picks one.
 
 `scribe search` finds records by their words with no model call. The Orbit plugin runs the background routines ([install](../../plugin/.orbit-plugin/README.md)).
 

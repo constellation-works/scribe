@@ -1,4 +1,4 @@
-Write every session to a directory as Markdown or JSONL
+Save a copy of every session as Markdown or JSONL
 
 Writes every session to a directory you name, as Markdown in the old record files' shape or as JSONL, one line per row; the backup and the way out, writing nothing to the store.
 
@@ -6,7 +6,7 @@ Usage: scribe export [OPTIONS] <DIR>
 
 Arguments:
   <DIR>
-          Directory to write into: created owner-only, or refused unless empty
+          Directory to write to: created owner-only; an existing one must be empty, yours, owner-only
 
 Options:
       --as <FORMAT>
@@ -23,19 +23,17 @@ Options:
           Print version
 
 Global options:
-      --provider <PROVIDER>
-          Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
 
       --root <DIR>
-          Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
 
       --format <FORMAT>
-          Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
-          
-          [possible values: auto, table, json]
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
 
       --json
-          Shorthand for --format json
+          Same as --format json
 
 Examples:
   scribe export ~/scribe-export

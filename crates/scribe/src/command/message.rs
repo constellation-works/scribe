@@ -1,28 +1,36 @@
 //! Inspect retained turns without a search query.
 
 use clap::{Args, Subcommand};
-use scribe_core::app::message::{self, Command, Filter};
+use scribe_core::app::message::{self, Command, Filter, Start};
 use scribe_core::composition::Context;
-use scribe_core::{Project, SessionId, Speaker, TagName, Topic};
+use scribe_core::{CommandError, Project, SessionId, Speaker, TagName, Topic};
 use std::num::NonZeroUsize;
 
+use super::search::program;
 use crate::error::CliError;
 use crate::output::Output;
+use crate::output::common::replay::{flag_words, show_command};
+use crate::output::message::Listing;
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum MessageCommand {
     /// List visible turns once each in session and source order
-    #[command(after_help = "Examples:\n  scribe message list --tag decision --json")]
+    #[command(after_help = "Examples:\n  scribe message list --newest\n  \
+                            scribe message list --tag decision --json")]
     List(List),
     /// Show one turn and optionally its visible neighbors
     #[command(
-        after_help = "Examples:\n  scribe message show session-id message-id --around 2 --json"
+        override_usage = "scribe message show [OPTIONS] <MESSAGE_ID>",
+        after_help = "Examples:\n  scribe message show message-id\n  \
+                      scribe message show message-id --session session-id --around 2 --json"
     )]
     Show {
-        /// Full session id
-        session_id: SessionId,
-        /// Provider message id
-        message_id: String,
+        /// Provider message id (deprecated: a session id before it; use --session)
+        #[arg(num_args = 1..=2, required = true, value_name = "MESSAGE_ID")]
+        ids: Vec<String>,
+        /// Full session id, for a message id that several sessions hold
+        #[arg(long)]
+        session: Option<SessionId>,
         /// Retained context turns on each side
         #[arg(long, default_value_t = 0)]
         around: u32,
@@ -46,10 +54,13 @@ pub(crate) struct List {
     /// Only this project
     #[arg(long)]
     project: Option<Project>,
-    /// Continuation from the same listing
-    #[arg(long)]
+    /// Which page to show, counted from 1; new messages can shift a page
+    #[arg(long, value_name = "N", default_value = "1")]
+    page: NonZeroUsize,
+    /// Continuation from the same listing. Use `--page`.
+    #[arg(long, hide = true, conflicts_with = "page")]
     cursor: Option<String>,
-    /// Maximum number of turns
+    /// Turns on a page
     #[arg(long, default_value = "20")]
     limit: NonZeroUsize,
     /// Exact normalized kind:value from the last anchor rebuild
@@ -58,34 +69,129 @@ pub(crate) struct List {
     /// Subject filter (layer unavailable)
     #[arg(long)]
     subject: Option<String>,
+    /// Latest first by time, across sessions, instead of session by session
+    #[arg(long)]
+    newest: bool,
 }
 
 pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliError> {
-    let request = match command {
-        MessageCommand::List(args) => Command::List(
-            Filter {
-                session: args.session,
-                topic: args.topic,
-                tag: args.tag,
-                speaker: args.speaker.map(|value| {
-                    if value == "user" {
-                        Speaker::User
-                    } else {
-                        Speaker::Assistant
-                    }
-                }),
-                project: args.project,
-                anchor: args.anchor,
-                subject: args.subject,
-            },
-            args.limit,
-            args.cursor,
-        ),
+    match command {
+        MessageCommand::List(args) => list(args, ctx),
         MessageCommand::Show {
-            session_id,
-            message_id,
+            mut ids,
+            mut session,
             around,
-        } => Command::Show(session_id, message_id, around),
+        } => {
+            let mut notices = Vec::new();
+            let message_id = ids.pop().unwrap_or_default();
+            if let Some(older) = ids.pop() {
+                if session.is_some() {
+                    return Err(CliError::Usage(String::from(
+                        "give one message id with --session",
+                    )));
+                }
+                session = Some(older.parse().map_err(|error| {
+                    CliError::Usage(format!("invalid session id '{older}': {error}"))
+                })?);
+                notices.push(String::from(
+                    "warning: 'message show <session-id> <message-id>' is deprecated; \
+                     use 'message show <message-id> --session <session-id>'",
+                ));
+            }
+            let request = Command::Show(session, message_id, around);
+            let page = message::exec(ctx, request)
+                .map_err(|error| with_commands(error.into(), around, ctx))?;
+            Ok(Output::Messages {
+                page: Box::new(page),
+                listing: None,
+                notices,
+            })
+        }
+    }
+}
+
+fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
+    let program = program(ctx);
+    let limit = args.limit.get();
+    let mut next = vec![format!("{program} message list")];
+    {
+        let mut flag = |name: &str, value: Option<String>| {
+            if let Some(value) = value {
+                next.push(flag_words(name, &value));
+            }
+        };
+        flag("--session", args.session.as_ref().map(ToString::to_string));
+        flag("--topic", args.topic.as_ref().map(ToString::to_string));
+        flag("--tag", args.tag.as_ref().map(ToString::to_string));
+        flag("--speaker", args.speaker.clone());
+        flag("--project", args.project.as_ref().map(ToString::to_string));
+        flag("--anchor", args.anchor.clone());
+        flag("--subject", args.subject.clone());
+        flag("--limit", Some(args.limit.to_string()));
+    }
+    if args.newest {
+        next.push(String::from("--newest"));
+    }
+    let notices = args
+        .cursor
+        .iter()
+        .map(|_| String::from("warning: '--cursor' is deprecated; use '--page <N>'"))
+        .collect();
+    let request = Command::List(
+        Filter {
+            session: args.session,
+            topic: args.topic,
+            tag: args.tag,
+            speaker: args.speaker.map(|value| {
+                if value == "user" {
+                    Speaker::User
+                } else {
+                    Speaker::Assistant
+                }
+            }),
+            project: args.project,
+            anchor: args.anchor,
+            subject: args.subject,
+            newest: args.newest,
+        },
+        args.limit,
+        args.cursor.map_or(Start::Page(args.page), Start::Cursor),
+    );
+    let page = message::exec(ctx, request)?;
+    let ids: Vec<_> = page
+        .messages
+        .iter()
+        .map(|turn| turn.record.message.as_str())
+        .collect();
+    let holders = message::holders(ctx, &ids)?;
+    Ok(Output::Messages {
+        listing: Some(Listing {
+            program,
+            holders,
+            limit,
+            next: (page.remaining_pages > 0)
+                .then(|| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
+        }),
+        page: Box::new(page),
+        notices,
+    })
+}
+
+/// An ambiguous message id as the commands that would each show one.
+fn with_commands(error: CliError, around: u32, ctx: &Context) -> CliError {
+    let Some(CommandError::MessageAmbiguous { message, sessions }) = error.command_error() else {
+        return error;
     };
-    Ok(Output::Messages(Box::new(message::exec(ctx, request)?)))
+    let program = program(ctx);
+    CliError::MessageAmbiguous {
+        message: message.clone(),
+        commands: sessions
+            .iter()
+            .map(|session| {
+                let session = session.as_str();
+                show_command(&program, "message", Some(session), around, message)
+                    .unwrap_or_else(|| flag_words("--session", session))
+            })
+            .collect(),
+    }
 }

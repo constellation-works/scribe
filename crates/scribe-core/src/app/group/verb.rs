@@ -2,7 +2,7 @@
 //! leaving, a cleared session's seat, the deferred ancestry check, turn
 //! capture, and the close (2_design.md §17). Every decision and
 //! its write share one store write: the verbs read and write the rows through
-//! [`Groups::rows`](crate::repository::Groups::rows).
+//! [`Groups::rows`](scribe_store::repository::Groups::rows).
 
 mod capture;
 pub(super) mod close;
@@ -17,10 +17,10 @@ use super::rule::{
 };
 use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
 use crate::app::entry::ClaudeGroupTurns;
-use crate::repository::{GroupRows, RowError};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::store::NewMessage;
 use crate::store::refusal;
+use crate::store::repository::{GroupRows, RowError};
 use crate::store::{NewGroup, SeatHold};
 use crate::{
     ClaudeCapturePosition, ClaudeGroupCapture, Project, Redactor, Result, SessionId, Store,

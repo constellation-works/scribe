@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -14,6 +14,7 @@ Run `scribe update` to bring the binary to the newest published release and reru
 **On this page**
 
 - [Update scribe](#update-scribe)
+- [Upgrade the Orbit plugin too](#upgrade-the-orbit-plugin-too)
 - [How projects are updated](#how-projects-are-updated)
 - [How scribe replaces the binary](#how-scribe-replaces-the-binary)
 - [Downloads, failures and child processes](#downloads-failures-and-child-processes)
@@ -31,6 +32,20 @@ With no `--version`, `scribe update` looks up the newest release once on the Git
 `scribe update` with no `--version` never moves the binary to an older release. If the newest published release is older than the running scribe, it stops with `update_downgrade_refused` before downloading anything and changes nothing; `--check` reports the binary as `newer` with the command to run. To install that older release anyway, name it for the same project: `scribe update --version <version> --target <dir>`, after installing it by hand when neither `install.sh` nor npm installed the running binary. An explicit `--version` installs the release you name, older or not.
 
 `scribe update` never runs on its own and never checks for a release unless you run it. Rerunning it changes nothing once everything is current, and finishes a run that stopped part way.
+
+## Upgrade the Orbit plugin too
+
+If Orbit writes your summaries, upgrade Scribe's Orbit plugin whenever you upgrade Scribe. An older plugin can refuse a newer Scribe's answers, and then no chat is summarised.
+
+Run this from the Orbit workspace that hosts Scribe's routines, with `<checkout>` a checkout of the same Scribe release outside that workspace:
+
+```sh
+orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs
+```
+
+The [plugin README](../../plugin/.orbit-plugin/README.md) covers copying the plugin out of a checkout Orbit refuses.
+
+`scribe status` then shows whether summaries work: the last one that succeeded, the chats waiting and what to do next. The brief shows one line when chats have waited through two hours of your activity, or one chat failed three times in a row.
 
 ## How projects are updated
 
@@ -98,7 +113,9 @@ When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy o
 
 When npm upgrades the package but skips its postinstall script (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), the native binary is missing and `update` reports `npm_binary_missing`.
 
-The diagnostic prints the recovery route for your package and project paths. When both paths are UTF-8, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+The diagnostic prints the recovery route for your package, project and data directory paths. When all three paths are UTF-8 and contain no control characters, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+
+A path containing a control character, such as a newline, is never printed inside a command. If all three paths are UTF-8 and any of them has one, the diagnostic tells you to change to the project directory and run a command with a `<package-dir>` placeholder and `--target .`. Do not run that text as printed: replace `<package-dir>` with the package's directory, quoted for your shell. When the data directory path has one, the command also leaves out `--root`; add the `--root` or `SCRIBE_ROOT` you gave `update`. The later step for an approved postinstall uses a `<scribe-binary>` placeholder in the same way. If any path is not UTF-8, the [native installer route](#non-utf-8-paths-during-npm-recovery) applies instead.
 
 That package's own `scribe.js` shim (Node wrapper) downloads and verifies the binary, which an earlier `scribe` on `PATH` from another install cannot do, then converges the project.
 
@@ -106,11 +123,11 @@ The `env -u` prefix clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for that c
 
 ### Non-UTF-8 paths during npm recovery
 
-If either the package or project path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
+If the package, project or data directory path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
 
 Relay and follow that complete recovery as printed: follow the trusted README bootstrap, verify the checksum list signature with an independently trusted release key, require one matching signed release tag and a single bare `install.sh` entry, match the installer to its signed digest, stop on any failure, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
 
-Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
+Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe --root <root> update --version <version> --target .` (or without `--root`, adding the `--root` or `SCRIBE_ROOT` you gave `update`, when the data directory path cannot be quoted portably).
 
 This changes the project hooks to use the separate installation. The original npm package still needs repair or removal.
 

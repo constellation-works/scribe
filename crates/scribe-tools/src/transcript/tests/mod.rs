@@ -9,5 +9,5 @@ mod antigravity;
 mod claude;
 mod codex;
 mod listing;
-mod reply;
 mod tail;
+mod timestamp;

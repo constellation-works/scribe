@@ -45,19 +45,39 @@ that to the human, and run the step it names (`--version <release> --target <dir
 only if they ask for it.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its
-postinstall), relay and run the recovery it emits, exactly as printed. When
-the package and project paths are UTF-8, it prints a package-qualified Node
-command beginning `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
-<package>/bin/scribe.js update ...`.
+postinstall), relay and run the recovery it emits. When the package, project
+and data directory paths are UTF-8 and hold no control character, it prints a
+package-qualified Node command beginning `env -u SCRIBE_BINARY -u
+SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...`;
+run that command exactly as printed.
 
-Preserve the complete command, quoting, and both `env -u` entries. The
-package's shim downloads the binary; a bare `scribe` may be another install.
-The prefix clears these settings for this command only: a nonempty
-`SCRIBE_BINARY` would otherwise run another binary, and
-`SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download.
+The diagnostic also offers an approved-postinstall route, only when
+`npm config get ignore-scripts` prints `false`: verify the signed archive, run
+`npm install -g --offline --allow-scripts=...` from its directory, then its final
+`update` command. Run one route, never both: that final command is no follow-up
+to the Node command.
 
-If either path is not UTF-8, it prints a separate native installer recovery,
-not a Node command.
+A control character, such as a newline, in a path is never printed in a command.
+The diagnostic prints the Node command with a `<package-dir>` placeholder and
+`--target .`, and the route's final command with `<scribe-binary>`. `<` and `>`
+are shell redirections: do not run that text as printed. Instead:
+
+1. Replace `<package-dir>` and, for the approved route, `<scribe-binary>` with
+   the paths named after "upgraded the package at" and "no native binary at".
+2. Quote the substituted paths and change to the original project directory
+   with the shell's native path handling, then run the Node command, or the
+   final command, from there, so `--target .` names that project.
+3. When the data directory path holds a control character, both commands leave
+   out `--root`: add the `--root` or `SCRIBE_ROOT` the human gave `update` to each.
+
+Preserve the complete command, its quoting and both `env -u` entries, and
+replace only a placeholder. The package's shim downloads the binary; a bare
+`scribe` may be another install. The prefix clears these settings for this
+command only: a nonempty `SCRIBE_BINARY` would otherwise run another binary,
+and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download.
+
+If the package, project or data directory path is not UTF-8, it prints a
+separate native installer recovery, not a Node command.
 
 Relay the full emitted instructions: follow the trusted README bootstrap.
 Verify the checksum list signature with an independently trusted release key
@@ -67,8 +87,10 @@ UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh
 install.sh <release-tag>`.
 
 Use the shell's native path handling to change to the original project
-directory, then run `<absolute-UTF-8-directory>/scribe update --version
-<release> --target .`. Node cannot reliably carry those native path bytes.
+directory, then run `<absolute-UTF-8-directory>/scribe --root <root> update
+--version <release> --target .` (or adding the `--root` or `SCRIBE_ROOT` given
+to `update` when the data directory path cannot be quoted portably). Node
+cannot reliably carry those native path bytes.
 This updates the project hooks to use the separate installation; the original
 npm package still needs repair or removal.
 

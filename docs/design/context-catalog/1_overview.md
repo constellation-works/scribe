@@ -2,11 +2,11 @@
 title: Context catalog — Overview
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: overview
 type: design
@@ -113,13 +113,17 @@ retrieval](./2_design.md#44-a-name-only-request).
 
 ## 4. What to build first
 
+Steps 1, 2 and 4 are built. Step 3, interpretation, is [withdrawn](./4_decisions.md#stop-at-anchors-after-the-held-out-comparison):
+anchors did not beat a searching agent on the held-out set, so the next
+layer was not justified. The steps below are the order as approved.
+
 1. **Make the record inspectable.** List all eligible stored turns in
    order, identify speakers, resolve an entry to its sources and report
    gaps. Search passages directly. A keyword should be optional.
 2. **Link what already carries a reference.** Connect sources that name
    the same task, file, entry or declared thing, by fixed rules and with
    no model.
-3. **Interpret, as an experiment.** Have a model propose subjects,
+3. **Interpret, as an experiment (withdrawn).** Have a model propose subjects,
    observations and dated assertions. Keep every proposal cited and
    tentative.
 4. **Make context retrievable.** From an unfamiliar request, return a
@@ -140,6 +144,8 @@ automatically. Two reviews found that its proof depended on an
 identifier real conversations lack, that a changed responsibility could
 come back as current, and that a busy subject made the automatic walk
 arbitrary. The revision answers each, and these choices follow from it.
+They are recorded as approved. The interpretation part of the build
+order has since been [withdrawn](./4_decisions.md#stop-at-anchors-after-the-held-out-comparison).
 
 | Choice | Approved default | Cost |
 | --- | --- | --- |
@@ -162,6 +168,7 @@ questions](./3_vision.md) · [Decisions](./4_decisions.md)
 
 ## Task References
 
+- [ORB-39982] measures anchors against iterative search on the held-out set.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

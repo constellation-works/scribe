@@ -32,6 +32,7 @@
 
 use scribe_tools::marker::control::is_control;
 use scribe_tools::marker::{self, Mark};
+use scribe_tools::text::shell_word;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -41,7 +42,6 @@ use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::mark;
 use crate::app::mark::{MarkChange, MarkKey, MarkResult};
-use crate::app::session::shell_word;
 use crate::app::tag::ConfigReads;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, TranscriptState};

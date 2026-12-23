@@ -33,7 +33,7 @@ pub(crate) enum ExportAs {
 /// Arguments to `export`.
 #[derive(Debug, Args)]
 pub(crate) struct ExportArgs {
-    /// Directory to write into: created owner-only, or refused unless empty
+    /// Directory to write to: created owner-only; an existing one must be empty, yours, owner-only
     #[arg(value_name = "DIR")]
     pub(crate) dir: PathBuf,
 

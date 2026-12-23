@@ -1,0 +1,143 @@
+//! Payload and rendering for `scribe status`.
+
+use cw_cli::Mode;
+use scribe_core::app::session::{Cause, Health};
+use serde::Serialize;
+use std::fmt::Write as _;
+use std::io::Write;
+use time::OffsetDateTime;
+
+use super::common::console::Sink;
+use super::common::detail::emit_detail;
+use super::common::record::Timestamp;
+use super::common::table::Result;
+
+/// A waiting chat whose latest passes failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct FailingPayload {
+    pub(crate) session: String,
+    /// Failed passes in a row.
+    pub(crate) failures: u32,
+    /// The latest failure's code, or `null` when the store has none.
+    pub(crate) error_code: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) at: Option<Timestamp>,
+}
+
+/// `scribe status`. Field names are a contract.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct StatusPayload {
+    /// `no_pass_ran` or `passes_failing`; `null` when nothing needs attention.
+    pub(crate) problem: Option<&'static str>,
+    /// When a chat was last summarised, or `null` when none ever was.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) last_success: Option<Timestamp>,
+    /// Chats waiting for a summary.
+    pub(crate) waiting: usize,
+    /// Those whose latest passes failed, most failures first.
+    pub(crate) failing: Vec<FailingPayload>,
+    /// When a provider hook last ran, or `null` when the log has none.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) last_hook: Option<Timestamp>,
+    /// What to do next, in order.
+    pub(crate) next: Vec<String>,
+}
+
+impl StatusPayload {
+    /// The payload of `health`.
+    pub(crate) fn new(health: &Health) -> Self {
+        let problem = health.cause();
+        Self {
+            problem: problem.map(Cause::code),
+            last_success: health.last_success,
+            waiting: health.waiting.len(),
+            failing: health
+                .failing
+                .iter()
+                .map(|chat| FailingPayload {
+                    session: chat.session.to_string(),
+                    failures: chat.failures,
+                    error_code: chat.code.clone(),
+                    at: chat.at,
+                })
+                .collect(),
+            last_hook: health.last_hook,
+            next: next(health, problem),
+        }
+    }
+}
+
+fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
+    match problem {
+        Some(Cause::NoPass) => vec![
+            String::from(
+                "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",
+            ),
+            String::from(
+                "Upgrade Scribe's Orbit plugin to this Scribe's version, from a checkout of the same release: orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs",
+            ),
+        ],
+        Some(Cause::Failing) => {
+            let mut steps = vec![String::from(
+                "Read the failed runs in the workspace that runs Scribe's routine: orbit run history",
+            )];
+            if let Some(chat) = health.failing.first() {
+                steps.push(format!(
+                    "See the chat that fails most: scribe session show {}",
+                    chat.session
+                ));
+            }
+            steps
+        }
+        None if health.last_success.is_none() => vec![String::from(
+            "No chat was ever summarised here. Type /scribe on in a chat to record it.",
+        )],
+        None => Vec::new(),
+    }
+}
+
+/// Render `scribe status`.
+pub(crate) fn show<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    status: &StatusPayload,
+) -> Result {
+    emit_detail(sink, now, status, |out, mode| {
+        if mode == Mode::Json {
+            return Ok(());
+        }
+        let at = |at: Option<Timestamp>| {
+            at.map_or_else(
+                || String::from("never"),
+                |at| format!("{} {:02}:{:02}Z", at.date(), at.hour(), at.minute()),
+            )
+        };
+        writeln!(
+            out,
+            "summaries:    {}",
+            match status.problem {
+                Some("no_pass_ran") => "stopped (no_pass_ran)",
+                Some(_) => "failing (passes_failing)",
+                None if status.last_success.is_none() => "never ran",
+                None => "working",
+            }
+        )?;
+        writeln!(out, "last success: {}", at(status.last_success))?;
+        writeln!(out, "waiting:      {}", status.waiting)?;
+        writeln!(out, "last hook:    {}", at(status.last_hook))?;
+        for chat in &status.failing {
+            writeln!(
+                out,
+                "failing:      {} · {} in a row · {} · {}",
+                chat.session,
+                chat.failures,
+                chat.error_code.as_deref().unwrap_or("unknown"),
+                at(chat.at)
+            )?;
+        }
+        for step in &status.next {
+            writeln!(out, "next:         {step}")?;
+        }
+        Ok(())
+    })
+}

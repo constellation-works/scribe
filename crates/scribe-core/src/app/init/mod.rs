@@ -100,7 +100,7 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
             } => {
                 ctx.require_runtime(provider)?;
                 let binary = crate::composition::current_exe()?;
-                let report = install::install(
+                let mut report = install::install(
                     target,
                     provider,
                     &binary,
@@ -117,15 +117,56 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                         Ok(())
                     },
                 )?;
-                // Recorded after the files, so a project is never recorded
-                // without its receipt; a failure here leaves the receipt
+                // The project lock ends when `install` returns. Insert after
+                // that, and report `recorded` from whether this insert added
+                // the row: a second init can pass the earlier check and then
+                // lose the insert. A failure here leaves the receipt
                 // unrecorded, and rerunning init records it.
                 if report.recorded {
-                    ctx.store()
-                        .write(|tx| tx.init_targets().record(provider, &report.target))?;
+                    #[cfg(any(test, feature = "test-support"))]
+                    pause_at_record_boundary();
+                    let changed = report.changed;
+                    let target = report.target.clone();
+                    let inserted = ctx.store().write(|tx| -> Result<bool, CommandError> {
+                        let inserted = tx.init_targets().record(provider, &target)?;
+                        if inserted && !changed {
+                            handle.admit([cw_app::Item::wrote(Some(provider.to_string()))])?;
+                        }
+                        Ok(inserted)
+                    })?;
+                    report.recorded = inserted;
                 }
                 Outcome::Initialized(Box::new(report))
             }
         })
     })
+}
+
+/// Test seam at the init-target insert. `wait` runs after the project lock
+/// is released and before `INSERT OR IGNORE`, so two inits can both observe
+/// a missing row and then race the insert. `None` clears it. Production
+/// builds omit the seam.
+#[cfg(any(test, feature = "test-support"))]
+pub fn set_record_boundary(wait: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) {
+    *record_boundary()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = wait;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn record_boundary() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> {
+    static GATE: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>> =
+        std::sync::Mutex::new(None);
+    &GATE
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn pause_at_record_boundary() {
+    let wait = record_boundary()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(wait) = wait {
+        wait();
+    }
 }

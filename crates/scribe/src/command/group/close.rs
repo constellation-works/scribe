@@ -3,6 +3,7 @@ use scribe_core::app::group::{Command, GroupCloseInput, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
+use crate::command::{StdinError, read_stdin_bounded};
 use crate::error::CliError;
 use crate::output::Output;
 
@@ -53,15 +54,19 @@ pub(super) fn run(args: CloseArgs, ctx: &Context) -> Result<Output, CliError> {
         provider,
         summary: match args.summary {
             Some(other_text) if other_text == "-" => {
-                use std::io::Read;
-                let mut text = String::new();
-                std::io::stdin()
-                    .read_to_string(&mut text)
-                    .map_err(|source| CliError::Read {
+                let raw = read_stdin_bounded(65536).map_err(|error| match error {
+                    StdinError::Overrun => {
+                        CliError::Usage("group close summary exceeds 64 KiB".into())
+                    }
+                    StdinError::Read(source) => CliError::Read {
                         what: "stdin".into(),
                         source,
-                    })?;
-                Some(text)
+                    },
+                })?;
+                Some(
+                    String::from_utf8(raw)
+                        .map_err(|_| CliError::Usage("group close summary must be UTF-8".into()))?,
+                )
             }
             other => other,
         },

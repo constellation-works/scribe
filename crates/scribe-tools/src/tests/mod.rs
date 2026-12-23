@@ -11,6 +11,7 @@ mod claim;
 mod control;
 mod marker;
 mod project;
+mod text;
 mod transcript;
 mod trigger;
 mod verbatim;

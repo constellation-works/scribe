@@ -3,8 +3,8 @@
 use time::OffsetDateTime;
 
 use crate::app::group::rule::GroupCloser;
-use crate::repository::ReadGroupRows;
 use crate::store::refusal;
+use crate::store::repository::ReadGroupRows;
 use crate::{Redactor, Related, Result, Store, WriteRefusal};
 
 /// The bounded evidence supplied when closing a group. Records are stored

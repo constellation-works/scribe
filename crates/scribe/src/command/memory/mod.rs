@@ -84,13 +84,13 @@ pub(crate) enum MemoryCommand {
     ///
     /// Replays any open memory journal and emits the bounded inputs and basis for
     /// scribe_profile_refresh or an interactive agent.
-    #[command(after_help = prepare::PREPARE_EXAMPLES)]
+    #[command(hide = true, after_help = prepare::PREPARE_EXAMPLES)]
     Prepare(PrepareArgs),
     /// Validate and commit a rebuilt profile answer from stdin JSON
     ///
     /// Checks the optimistic basis, profile rules, redaction and milestone bounds, then commits the
     /// refresh atomically.
-    #[command(after_help = apply::APPLY_EXAMPLES)]
+    #[command(hide = true, after_help = apply::APPLY_EXAMPLES)]
     Apply(ApplyArgs),
 }
 

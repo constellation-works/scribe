@@ -24,14 +24,66 @@ use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::borrow::Cow;
 use std::fmt;
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
+use super::timestamp::timestamp;
 use crate::control;
 use crate::entry::Speaker;
 use crate::marker::{PasteTag, next_paste_tag};
 use crate::origin;
 
 pub use crate::marker::slash_command_args;
+
+/// Fallback `Visitor` arms for JSON kinds a loose deserializer ignores.
+///
+/// Each named kind is consumed and replaced with `$fallback`. A sequence or a
+/// map is drained through [`IgnoredAny`] so later fields on the line still
+/// parse. A visitor names only kinds it already ignores, so an accepted
+/// `visit_*` stays the method written on that impl. `$de` is the impl's
+/// lifetime: a lifetime written in this macro would not be that one.
+macro_rules! ignore_json_values {
+    ($de:lifetime, $fallback:expr, $($kind:ident),+ $(,)?) => {
+        $(ignore_json_values!(@arm $de, $kind, $fallback);)+
+    };
+    (@arm $de:lifetime, bool, $fallback:expr) => {
+        fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, i64, $fallback:expr) => {
+        fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, u64, $fallback:expr) => {
+        fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, f64, $fallback:expr) => {
+        fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, borrowed_str, $fallback:expr) => {
+        fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, str, $fallback:expr) => {
+        fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, string, $fallback:expr) => {
+        fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, none, $fallback:expr) => {
+        fn visit_none<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, unit, $fallback:expr) => {
+        fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok($fallback) }
+    };
+    (@arm $de:lifetime, seq, $fallback:expr) => {
+        fn visit_seq<A: SeqAccess<$de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+    (@arm $de:lifetime, map, $fallback:expr) => {
+        fn visit_map<A: MapAccess<$de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok($fallback)
+        }
+    };
+}
 
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
@@ -225,32 +277,7 @@ where
             fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
                 Ok(MaybeStr(Some(Cow::Owned(value))))
             }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(MaybeStr(None))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(MaybeStr(None))
-            }
+            ignore_json_values!('de, MaybeStr(None), bool, i64, u64, f64, none, unit, seq, map);
         }
         deserializer.deserialize_any(MaybeStrVisitor(std::marker::PhantomData))
     }
@@ -274,38 +301,11 @@ impl<'de> Deserialize<'de> for LooseBool {
             fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
                 Ok(LooseBool(value))
             }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(LooseBool(false))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(LooseBool(false))
-            }
+            ignore_json_values!(
+                'de,
+                LooseBool(false),
+                i64, u64, f64, borrowed_str, str, string, none, unit, seq, map,
+            );
         }
         deserializer.deserialize_any(LooseBoolVisitor)
     }
@@ -365,37 +365,11 @@ where
                 }
                 Ok(RawMessage { content })
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawMessage { content: None })
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawMessage { content: None })
-            }
+            ignore_json_values!(
+                'de,
+                RawMessage { content: None },
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawMessageVisitor(std::marker::PhantomData))
     }
@@ -440,28 +414,7 @@ where
                 }
                 Ok(RawContent::Blocks(blocks))
             }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(RawContent::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawContent::Other)
-            }
+            ignore_json_values!('de, RawContent::Other, map, bool, i64, u64, f64, none, unit);
         }
         deserializer.deserialize_any(RawContentVisitor(std::marker::PhantomData))
     }
@@ -508,37 +461,11 @@ where
                     (None, _) => Ok(RawBlock::Other),
                 }
             }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(RawBlock::Other)
-            }
-            fn visit_borrowed_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_string<E>(self, _value: String) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_none<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
-            fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                Ok(RawBlock::Other)
-            }
+            ignore_json_values!(
+                'de,
+                RawBlock::Other,
+                seq, borrowed_str, str, string, bool, i64, u64, f64, none, unit,
+            );
         }
         deserializer.deserialize_any(RawBlockVisitor(std::marker::PhantomData))
     }
@@ -628,6 +555,41 @@ pub fn parse_claude(bytes: &[u8]) -> (Vec<Message>, Vec<String>) {
 pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>>) {
     let analysis = analyze(bytes, true, true);
     (analysis.messages, analysis.line_indices)
+}
+
+/// How many messages the transcript holds up to the first and up to the last
+/// record that carries the provider id `through`: where to resume when an
+/// earlier parser kept such a record as a message and this one does not. The
+/// two differ when copies of the record stand on both sides of a message, and
+/// nothing then tells which one was kept. `None` when no record has the id.
+#[must_use]
+pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<(usize, usize)> {
+    let mut end = 0;
+    let mut ends = bytes
+        .split_inclusive(|&byte| byte == b'\n')
+        .filter_map(|line| {
+            end += line.len();
+            carries(line, through).then_some(end)
+        });
+    let first = ends.next()?;
+    let last = ends.last().unwrap_or(first);
+    let count = |end: usize| parse(&bytes[..end]).len();
+    let before = count(first);
+    let after = if last == first { before } else { count(last) };
+    Some((before, after))
+}
+
+/// Whether a transcript line is the record any provider's parser would give
+/// the id `id`.
+fn carries(line: &[u8], id: &str) -> bool {
+    let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+        return false;
+    };
+    row["uuid"] == id
+        || row["step_index"]
+            .as_u64()
+            .is_some_and(|step| super::antigravity::message_id(step) == id)
+        || (row["type"] == "response_item" && super::codex::message_id(&row) == id)
 }
 
 /// The working directory the transcript's first message was written in
@@ -742,7 +704,7 @@ fn message_from(line: &RawLine<'_>) -> Option<Message> {
         return None;
     }
     let uuid = line.uuid.as_deref()?.to_owned();
-    let at = OffsetDateTime::parse(line.timestamp.as_deref()?, &Rfc3339).ok()?;
+    let at = timestamp(line.timestamp.as_deref()?)?;
     let blocks = match line.message.as_ref()?.content.as_ref()? {
         RawContent::Text(text) => vec![text.clone().into_owned()],
         RawContent::Blocks(items) => items
@@ -787,7 +749,7 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
         return None;
     }
     let uuid = queued.uuid.as_deref()?.to_owned();
-    let at = OffsetDateTime::parse(queued.timestamp.as_deref()?, &Rfc3339).ok()?;
+    let at = timestamp(queued.timestamp.as_deref()?)?;
     let prompt = attachment.prompt.as_deref()?;
     Some(Message {
         uuid,
@@ -930,25 +892,6 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
 #[must_use]
 pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
     messages.iter().filter_map(user_turn).collect()
-}
-
-/// The reply a typed turn answers: the message just before `uuid` in
-/// `messages`, when that message is the assistant's and has text.
-/// `messages` is in the order
-/// [`parse`] returns, which keeps the lines that are neither sidechain nor
-/// meta, so a tool call and a tool result are not in it. A line whose text
-/// is empty or only whitespace (`parse` keeps it, since it has a text block)
-/// is no reply either. `None` when `uuid` is not there, is the first message,
-/// follows another message of the user's, or follows such a blank reply. It
-/// never looks further back than that one message. A user line the origin
-/// guard refuses is not in `messages`, so a turn after one is read as
-/// answering the assistant message before it.
-#[must_use]
-pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
-    let at = messages.iter().position(|message| message.uuid == uuid)?;
-    let before = at.checked_sub(1).and_then(|index| messages.get(index))?;
-    let has_text = !before.text().trim().is_empty();
-    (before.role == Speaker::Assistant && has_text).then_some(before)
 }
 
 /// Survey `bytes`. Times come from kept messages; turn counts use the pass's

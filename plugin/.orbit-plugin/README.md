@@ -65,6 +65,9 @@ refuse or skip a clashing name, which is Orbit's to fix; scribe renames no
 routine, because an installed routine's name is the key of its schedule, its
 enablement and its breaker state.
 
+Upgrade this plugin and Scribe together: an older plugin can refuse a newer
+Scribe's answers, which stops every summary. `scribe status` shows it.
+
 An install after a plugin change runs:
 
 ```sh
@@ -82,7 +85,7 @@ Orbit config and check one call:
 
 ```toml
 [plugins.scribe]
-root = "/home/<user>/.scribe"     # absolute; every tool answers not_configured until set
+root = "/home/<user>/.scribe"     # absolute; every tool but session-pass-failover answers not_configured until set
 transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or antigravity_home is set
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
 antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only

@@ -206,11 +206,8 @@ pub enum Error {
     },
     /// Store state is open to other users: a group or other mode bit is set
     /// (STD-05 R8, R9).
-    #[error(
-        "refusing {}: mode {mode:o} is open to other users; fix with: chmod {fix} {}",
-        path.display(),
-        path.display()
-    )]
+    // The kit's own text: it quotes the path in the command it prints.
+    #[error("{}", cw_fs::Error::Permissions { path: path.clone(), mode: *mode, fix })]
     Permissions {
         /// The directory or file.
         path: PathBuf,
@@ -496,9 +493,10 @@ pub enum WriteRefusal {
     /// `migrate_blocked`: `store migrate` was refused: a session is switched
     /// on, a rebuild checkpoint waits, or no archive is left to import.
     MigrateBlocked,
-    /// `export_target_exists`: `export` was given a directory that is not
-    /// empty. The store refuses it itself, as the precondition of its own
-    /// export write.
+    /// `export_target_exists`: `export` was given an existing target that is
+    /// not an empty, owner-only directory of this user, or a missing one whose
+    /// path goes back up with `..` from a missing directory. The store refuses
+    /// it itself, as the precondition of its own export write.
     ExportTargetExists,
     /// `session_forgotten`: a write to a session `#scribe forget` erased
     /// (its record, or switching it on); a forgotten session takes none.

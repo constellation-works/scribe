@@ -4,13 +4,13 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-21
+last_validated: 2026-12-20
 ---
 
 # `scribe-core`
 
-`scribe-core` owns Scribe's 17 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
+`scribe-core` owns Scribe's 16 subject apps, shared runtime ports, host composition, and configuration, allowing apps to import only lower apps through `mod.rs` and depending only on `scribe-store` and `scribe-tools`.
 
 **On this page**
 
@@ -30,11 +30,13 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 
 ### Crate-root re-exports
 
-The public surface in `lib.rs` includes `app`, `composition`, the root record and store shapes (`Entry`, `SessionId`, `Store`, …), and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `repository`. Each facade keeps a path the binary names and gathers one concern's store contracts and app rules, so the binary does not depend on which app or crate defines an item.
+In a production build, the root and facade re-exports that `lib.rs` makes public are the ones the binary names: `app`, `composition`, `after_output`, the record shapes (`Entry`, `SessionId`, `Proposal`, …), `Error` and `CommandError`, and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `shell_word` (the `scribe-tools` text primitive, re-exported so the binary never names `scribe-tools` directly). Each facade keeps a path the binary names and lists by name what it renders for one concern, so the binary does not depend on which app or crate defines an item. Root shapes that only this crate names are `pub(crate)`.
 
-`#[cfg(any(test, feature = "test-support"))]` gates the public facades `capture`, `control`, `models` and `text`, the `brief` re-exports `DERIVED_DATA_NOTICE` and `build`, the `search` re-exports `Corpus` and `search`, the `testing` module and the `*Verbs` traits. Dev-dependencies enable `test-support` for the binary's tests and `scribe-core`'s integration tests. The [paraphrase evaluation](../../crates/scribe-core/tests/paraphrase_eval.rs) uses `search::Corpus` and `search::search`.
+`repository` is a shim for one path: it makes only `HistoryRow` public, the row the binary renders for an archived memory item. The crate reaches the other repository types at `store::repository`; they, the store's transaction and lock handles (`Snapshot`, `Tx`, `SessionLock`), the audit types and the rule validators are not public. A facade holds only `pub use` statements, so the dependency-direction guard can expand it.
 
-`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction` and `pass`, which compile only in `scribe-core`'s unit-test build. The re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are unconditional `pub(crate) use` declarations.
+`#[cfg(any(test, feature = "test-support"))]` gates what only tests name: the public facades `capture`, `control`, `models` and `text`; `annotation::MarkState` and `group::Seat`; the `brief` re-exports `DERIVED_DATA_NOTICE` and `build`; the `search` re-exports `Corpus` and `search`; the root shapes `AgentEntry`, `ItemAnswer`, `Topics`, `LinkType`, `SegmentOrigin`, `SegmentState`, `SessionLink`, `Redactor`, `Store` and `TagTable` (`pub(crate)` otherwise); the `testing` module and the `*Verbs` traits. The verb methods and proposal recovery rules that no command calls compile under the same gate. Dev-dependencies enable `test-support` for the binary's tests and `scribe-core`'s integration tests. The [paraphrase evaluation](../../crates/scribe-core/tests/paraphrase_eval.rs) uses `search::Corpus` and `search::search`.
+
+`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction` and `pass`, and, inside the other facades, the items only the moved unit tests name; all of these compile only in `scribe-core`'s unit-test build. The re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are unconditional `pub(crate) use` declarations.
 
 Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
 
@@ -68,7 +70,7 @@ Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx
 
 - **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
-- **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
+- **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
 
 ### Audit declarations
 
@@ -110,7 +112,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 `runtime` is `pub(crate)` so the binary never names it. `composition/host/` implements `runtime`'s ports on `Context` (STD-02 R42), so `runtime` never imports `composition` outside its tests.
 
-`composition.rs` is the sole environment reader. `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, and `SCRIBE_LOG` individually, then captures one full `cw_app::Env` snapshot for help width and `Console::detect`.
+`composition.rs` is the sole environment reader. `Env::from_process()` first reads the selected configuration and log values individually — `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE`, and `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` — then captures one separate full `cw_app::Env` snapshot for the terminal decision (help width and `Console::detect`). The individual reads include the release-key override and its acknowledgement, which `Context::resolve` carries into the update context (the override is honored only when the acknowledgement is `1`); the later snapshot is for the binary's terminal decision, is not consulted by the core, and may include values already read individually.
 
 - **Redaction:** `Context::redactor` reads default and configured `[redact] env` names live and fails closed if a configured name is unset.
 - **Root resolution:** `Context::resolve` picks `--root` > `SCRIBE_ROOT` > `$HOME/.scribe` and opens `Store` with no config I/O; `Context::at` wraps a plugin-supplied root and optional transcripts. Config loads on demand through the store.
@@ -139,7 +141,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 ### Test support
 
-The `test-support` feature enables `scribe-store`'s `test-support`, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`app::session::exec_unaudited`, `app::hook::exec_unaudited`, `app::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
+The `test-support` feature enables `scribe-store`'s and `scribe-tools`'s `test-support`, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`app::session::exec_unaudited`, `app::hook::exec_unaudited`, `app::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
 
 ## Entry points
 
@@ -147,6 +149,6 @@ The `test-support` feature enables `scribe-store`'s `test-support`, re-exports `
 |---|---|
 | `crates/scribe-core/src/lib.rs` | Crate root re-exports and `after_output`. |
 | `scribe_core::composition::{Env, Context}` | Host resolution and context construction. |
-| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 17 subject apps. |
+| `scribe_core::app::<app>::exec` | Public command execution entry point for each of the 16 subject apps. |
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the decisions log](../design/0-scribe/4_decisions.md).

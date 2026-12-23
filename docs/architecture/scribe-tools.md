@@ -4,8 +4,8 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-19
-last_validated: 2026-12-18
+updated_date: 2026-12-20
+last_validated: 2026-12-20
 ---
 
 # `scribe-tools`
@@ -21,7 +21,7 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
 - **Anchors (`anchor.rs`):** Deterministic reference spans and stable subject IDs, plus read-only JSON manifests opened only at the caller-named path through `fs.rs`. No repository discovery.
-- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, and triggers.
+- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, and POSIX single-quote shell-word quoting (`shell_word`).
 
 ## Main modules
 
@@ -41,7 +41,7 @@ memory_refresh.rs                pure memory-refresh request, answer, basis and 
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
 voice.rs                         the user noun and configurable instruction text for model requests
-text/                            tokens, normalization, verbatim comparison, claims, triggers
+text/                            tokens, normalization, verbatim comparison, claims, triggers, shell_word quoting
 ```
 
 ### In-layer module order
@@ -70,7 +70,7 @@ activity_output < fs < anchor < host < origin < text < voice < marker < project 
 
 ### Test support
 
-`scribe-tools` declares no feature of its own; its dev-dependency on `scribe-store` enables `scribe-store`'s `test-support` feature.
+The `test-support` feature gates prompt text and schema constants that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `session_schema_with_memory`, `MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
 ## Entry points
 

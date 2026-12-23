@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use super::printable::Printable;
 use super::record::WarningPayload;
 use super::usage::raw_args_request_json;
-use crate::error::CliError;
+use crate::error::{CliError, format_chain};
 
 pub(crate) use cw_cli::Sink;
 
@@ -300,13 +300,7 @@ fn usage_message(err: &clap::Error, rendered: &str) -> String {
 /// Report an error on stderr: one JSON object in JSON mode, else one
 /// `error: <message>` line with the cause chain folded in (STD-01 R19).
 fn report_error(json: bool, err: &CliError) {
-    let mut message = err.to_string();
-    let mut source = std::error::Error::source(err);
-    while let Some(cause) = source {
-        message.push_str(": ");
-        message.push_str(&cause.to_string());
-        source = cause.source();
-    }
+    let mut message = format_chain(err);
     if let Some(hint) = err.hint() {
         message.push_str("; ");
         message.push_str(hint);

@@ -483,6 +483,146 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
 }
 
 #[test]
+#[cfg(unix)]
+fn export_accepts_an_existing_directory_only_when_it_is_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    for format in ["markdown", "jsonl"] {
+        for (bits, accepted) in [
+            (0o700, true),
+            (0o750, false),
+            (0o755, false),
+            (0o777, false),
+        ] {
+            let target = fx.elsewhere(&format!("{format} it's {bits:o}"));
+            std::fs::create_dir(&target).unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(bits)).unwrap();
+            let shown = target.to_str().unwrap();
+            let args = ["export", "--as", format, shown, "--json"];
+            if accepted {
+                let out = json(&fx.check(Cli(&args), Success));
+                assert_eq!(out["sessions"], 3, "{format} {bits:o}: {out}");
+            } else {
+                let out = fx.check(Cli(&args), Code(1));
+                let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+                assert_eq!(error["code"], "export_target_exists", "{bits:o}: {error}");
+                assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "{bits:o}");
+                assert_eq!(mode(&target), bits, "{format}: the mode stays as it was");
+
+                // The printed command makes this directory acceptable.
+                let message = error["error"].as_str().unwrap();
+                let (_, advice) = message.split_once("fix with: ").unwrap();
+                let (command, other) = advice.split_once("; or ").unwrap();
+                assert_eq!(other, "export into a new directory");
+                let mut shell = std::process::Command::new("/bin/sh");
+                assert!(shell.args(["-c", command]).status().unwrap().success());
+                fx.check(Cli(&args), Success);
+            }
+            assert_eq!(mode(&target), 0o700, "{format} {bits:o}");
+        }
+        let created = fx.elsewhere(&format!("{format}-new"));
+        let args = [
+            "export",
+            "--as",
+            format,
+            created.to_str().unwrap(),
+            "--json",
+        ];
+        fx.check(Cli(&args), Success);
+        assert_eq!(mode(&created), 0o700, "{format}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn export_refuses_a_target_that_leads_to_an_existing_directory() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let fx = Fixture::seeded();
+    let base = fx.elsewhere("base");
+    let other = base.join("other");
+    let private = fx.elsewhere("private");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::create_dir(&private).unwrap();
+    for (path, bits) in [(&base, 0o755), (&other, 0o755), (&private, 0o700)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+    }
+    symlink(&private, fx.elsewhere("link")).unwrap();
+    symlink(&base, fx.elsewhere("full-link")).unwrap();
+    let before = [support::snapshot(&base), support::snapshot(&private)];
+
+    for format in ["markdown", "jsonl"] {
+        for (target, reason) in [
+            ("base/other/missing/..", "goes back up with `..`"),
+            ("base/missing/../other", "goes back up with `..`"),
+            ("base/other/missing/../new", "goes back up with `..`"),
+            ("link", "is not a directory"),
+            ("link/", "is not a directory"),
+            ("full-link/", "is not a directory"),
+        ] {
+            let target = format!("{}/{target}", fx.elsewhere("").display());
+            let out = fx.check(Cli(&["export", "--as", format, &target, "--json"]), Capture);
+            assert_eq!(out.status.code(), Some(1), "{format} {target}");
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "export_target_exists", "{target}: {error}");
+            let message = error["error"].as_str().unwrap();
+            assert!(message.contains(reason), "{target}: {message}");
+            let after = [support::snapshot(&base), support::snapshot(&private)];
+            assert_eq!(after, before, "{format} {target}: nothing is created");
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn export_creates_a_new_directory_at_any_ordinary_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    let cwd = fx.elsewhere("work");
+    std::fs::create_dir(&cwd).unwrap();
+    for (target, created) in [
+        ("../beside", "beside"),
+        ("../missing/new", "missing/new"),
+        ("deep/er/new/", "work/deep/er/new"),
+        ("./here", "work/here"),
+        ("-dash", "work/-dash"),
+    ] {
+        let args = ["export", "--json", "--", target];
+        let mut command = fx.cmd(&args);
+        let input = support::command::Input::Prepared(command.current_dir(&cwd));
+        let out = json(&fx.check(input, Success));
+        assert_eq!(out["sessions"], 3, "{target}: {out}");
+        let created = fx.elsewhere(created);
+        let mode = std::fs::metadata(&created).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{target}");
+        assert!(created.join("control.json").is_file(), "{target}");
+    }
+
+    // An existing directory whose name starts with a dash: the printed
+    // command takes the name as a name.
+    let dash = cwd.join("-open");
+    std::fs::create_dir(&dash).unwrap();
+    std::fs::set_permissions(&dash, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let args = ["export", "--json", "--", "-open"];
+    let mut command = fx.cmd(&args);
+    let input = support::command::Input::Prepared(command.current_dir(&cwd));
+    let out = fx.check(input, Code(1));
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    let message = error["error"].as_str().unwrap();
+    let (_, advice) = message.split_once("fix with: ").unwrap();
+    let (fix, _) = advice.split_once("; or ").unwrap();
+    let mut shell = std::process::Command::new("/bin/sh");
+    let status = shell.args(["-c", fix]).current_dir(&cwd).status().unwrap();
+    assert!(status.success(), "{fix}");
+    let mode = std::fs::metadata(&dash).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "{fix}");
+}
+
+#[test]
 fn exports_skip_a_torn_audit_line_after_a_successful_append() {
     use std::io::Write as _;
 

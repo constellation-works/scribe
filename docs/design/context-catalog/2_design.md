@@ -2,11 +2,11 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-14
+updated_date: 2026-12-22
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Evaluate the Gate 0 inventory on authorized history
+next: "Remove `scribe context` and its anchor index at the next breaking release"
 feature: context-catalog
 doc_role: design
 type: design
@@ -71,8 +71,9 @@ classification must be reversible without rewriting the source.
 | Interpretation | A cataloging job | Subjects, observations and assertions, each cited and tentative until verified | At catalog time only |
 
 A lower layer never waits on a higher one. Reads work with whichever
-layers exist and say which they used. The interpretation layer is an
-experiment until it passes the gates in §6.
+layers exist and say which they used. The interpretation layer is
+withdrawn after the [measured result](#measured-result-2026-12-21) in §6.
+It is not built. The text about it below records the approved design.
 
 ## 2. Make each source addressable
 
@@ -161,9 +162,8 @@ can help locate the exchange but cannot supply a quote or establish
 which option the person chose. Such a line can support an observation
 that something was chosen. It cannot support an assertion or end one.
 
-Measure how common this is before building the interpretation layer (§6,
-gate 0). Consider separately authorized retention of more dialogue only
-after that measurement.
+Gate 0 measured how common this is before any interpretation work (§6).
+Retaining more dialogue still needs its own authorization.
 
 **Gate 0 measurement.** Run `scribe context inventory --json` against
 an authorized store. The dry read reports totals, self-contained counts
@@ -190,6 +190,12 @@ latest processed window per session as a half-open range of zero-based
 positions in the parsed provider conversation, tied to the SHA-256 of
 that transcript snapshot. The pass reports incomplete exact text
 coverage because it keeps selected, potentially transformed turns.
+A position is only as stable as the parser: a version that keeps other lines
+moves every later one. Each pass therefore first moves the session's stored
+positions to those of the snapshot it reads. It clears the position of a
+stored message the parser no longer returns, and sets it again if a later
+parser returns it. The provider ID, speaker and
+time stay the message's identity, and a conflict in them is still refused.
 The pass still advances the existing session cursor. Track each derived
 layer independently so an unavailable model never blocks reads of
 stored turns. Entry creation, revision, retirement and citation
@@ -308,6 +314,9 @@ check reports only matches in that window. No state changes follow from
 a mention. Expansion and discovery never write a chosen path.
 
 ### 3.3 Interpret an exchange
+
+Withdrawn and not built. This section keeps the approved design as a
+record; see the [measured result](#measured-result-2026-12-21).
 
 **Read the exchange.** For each changed window, an Orbit activity
 receives only eligible sources, the last unresolved references, a
@@ -440,12 +449,24 @@ scribe message list --subject <id> --speaker user --json
 scribe message list --anchor <kind>:<value> --json
 scribe message list --topic reservations --json
 scribe message list --tag decision --json
-scribe message show <session-id> <message-id> --around 2 --json
+scribe message show <message-id> --around 2 --json
+scribe message show <message-id> --session <id> --json
 ```
 
+A provider message ID is unique only within its session. `message show` finds
+the session when one visible session holds the ID. When several do it refuses
+with `id_ambiguous` and prints a command for each; `--session` then names one.
+On a terminal, `message list` groups turns by session
+([terminal tables](../0-scribe/specs/terminal-tables.md#31-message-list-and-message-show)).
+
 Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
-`--project`, `--tag` and `--topic` with `--limit` (default 20). Pass
-`next_cursor` back as `--cursor` with the same filters. The zero-based
+`--project`, `--tag` and `--topic` with `--limit` (default 20). Use
+`--page <N>`, counted from 1, for later pages; messages stored in between can
+shift a page. The JSON `next_cursor` still works as `--cursor` with the same
+filters. It is refused once the listing changes, prints a deprecation warning,
+and leaves in the next breaking release. Turns are listed
+session by session, oldest first; `--newest` lists them by time across
+sessions, latest first, in every output mode, and its cursors are its own. The zero-based
 `range` excludes its end. Coverage reports due or failed passes and
 unknown or incomplete windows by visible session. Only verified entry
 passages currently carry topics. After an anchor rebuild, use
@@ -764,6 +785,39 @@ additional useful histories over arm 4 without losing baseline successes
 or increasing misleading returns. Report the individual cases and
 tradeoffs for review. Agent instructions come after that decision.
 
+### Measured result, 2026-12-21
+
+The anchor condition was not met. [ORB-39982] ran arms 3 and 4 on 12
+frozen synthetic requests at Scribe `e977cef8`, with labels fixed by two
+independent reviewers before the first run. Five of the twelve had been
+seen before the final run.
+
+| Measure | Arm 3, iterative search | Arm 4, anchors |
+| --- | --- | --- |
+| Useful sources in the first three, all 12 | 14 of 14 | 9 of 14 |
+| Useful sources in the first three, 7 unseen | 7 of 7 | 3 of 7 |
+| Calls | 34 | 12 |
+| Returned words | 1,426 | 603 |
+| Misleading returns | 7 | 7 |
+| Invalid citations | 0 of 49 | 0 of 50 |
+| Returns outside the allowed scope | 2 | 0 |
+
+Both out-of-scope returns were group-only turns of the requested project,
+from `search --kind message --project`, which the
+[store spec](../0-scribe/specs/store.md) documents. Neither arm returned
+another project's record or an inactive one. The set is small: one
+inactive record, one group-only record and one reply with missing
+referents.
+
+Gate 0 does not support interpretation either. An authorized count of
+stored history put 6.39% of user turns as self-contained ([ORB-39979]).
+
+The planned next step, the interpretation layer, is therefore withdrawn.
+Anchors had already shipped as `scribe context` when this ran. The owner
+later decided to [remove that
+command](./4_decisions.md#remove-scribe-context-at-the-next-breaking-release)
+at the next breaking release.
+
 ## 7. Concerns & Honest Limitations
 
 A perfect index of a partial conversation can still mislead. A model may
@@ -798,6 +852,8 @@ agent could have known.
 
 ## Task References
 
+- [ORB-39982] measures anchors against iterative search on the held-out set.
+- [ORB-39979] measures passage and anchor evidence and the Gate 0 share.
 - [ORB-36612] adds record inspection, discovery and Gate 0 inventory.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 

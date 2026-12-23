@@ -494,6 +494,27 @@ fn codex_windows_seal_and_resume() {
 }
 
 #[test]
+fn a_codex_pass_resumes_after_a_mark_the_parser_no_longer_keeps() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "/scribe on");
+    codex.typed("u-1", "t", "We choose compact widgets.");
+    codex.reply("mark", "Noted.");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    codex.typed("u-2", "t", "Fresh work after the change.");
+    let next = codex.rows.pop().unwrap();
+    let sent = support::pass::window_after_a_dropped_mark(
+        &fixture,
+        ID,
+        &codex.path,
+        ("output_text", "retired_text"),
+        &next,
+    );
+    assert_eq!(sent, ["u-2"]);
+}
+
+#[test]
 fn unsupported_transcripts_return_nonblocking_refusal_for_ordinary_prompts() {
     let fixture = Fixture::new();
     let mut codex = Codex::new(&fixture);

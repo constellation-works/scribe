@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-11-29
 ---
 
@@ -99,13 +99,13 @@ proposal's quote line).
 | `proposal list` | `id kind state older newer opened_at reason admitted closed_reason` (table header `CLOSED REASON`; format 11: `admitted` is `trigger "<phrase>" matched "<words>"; criteria: <criteria or ->` for a candidate a capture rule admitted, else `-`; `closed_reason` is `tag_retired` when scribe closed it without Daniel, `instructed` when an agent rejected it on Daniel's checked instruction (format 13), `covered` when an approved candidate's entry was missing and an active entry covers it (format 15), `withdrawn` when a typed session forget erased the source, else `-`; format 14: for a candidate with a statement, `reason` is the statement, and the table prints `Daniel's words: "<quote>"` on a row under it in the same column, while plain joins them as `<statement> \| Daniel's words: "<quote>"`; the single-proposal detail a proposal write prints (`proposal add`, `update`, `settle`) and `proposal show <id>` prints adds `statement` and `subject` fields before `quote` in the table, and its JSON carries both on `candidate`; format 24 (2_design.md §15.3): for a candidate with a context, `reason` is the context (plain `<context> \| The user's words: "<quote>"`), and an older claim's (a statement and no context) is `older claim: <statement>`; the detail prints `subject` and then `context` (the context, or `older claim: <statement>`) before `quote`, and for an open candidate a `settle` field, `#scribe approve <id> or #scribe reject <id>`, so a claim is settled from `proposal show` without opening its session; (ORB-26246) a candidate an agent settled on Daniel's instruction adds `<approved\|rejected> by <agent> on your instruction "<quote>" (<session>, <time>)` in table views, using short UTC time (`HH:MM` on the invocation's UTC day, else `MM-DD HH:MM`); plain output uses `(<session>, <date>)`, the recorded calendar date from the instruction. Plain joins it after the reason with ` \| `, the table prints it on a row under, in the same column, and a proposal write's detail adds it as an `instruction` field) |
 | `tag list` | `name entries stale_after_days aliases description`, (S12) `source` (`config` or `store`), then `action` (`free` or `ask-first`, with `,quote` when the tag requires a quote), `retired` and `rejected` (counts of agent entries); the last three are `-` for a tag that is not an action tag; (format 11) then `route` (the tag's capture route, `propose` or `write`, or `-` when it has no capture rules) |
 | `tag show <tag>` (format 11) | one `<field>\t<value>\t<origin>` line each for `tag`, `source`, `aliases`, `description`, `stale_after_days`, `action` (`free`/`ask-first`, with `,quote`, or `-`), then the capture rules `from`, `route`, `triggers` (quoted, comma separated), `criteria`, `not` and (phase 2) `max_open`; `origin` is `shipped`, `config <file>:<line>` or `none` (an unset rule's value is `-`), and `-` for the first six. The table prints `<field> <value>  (<origin>)` |
-| `scribe search` (S11) | `cite kind score updated title snippet` (`score` to three decimals; the table cites a session by its display id, `session:s-<n>` or `session:s-<n>#<n>` as the plain line does, which `session show` accepts, and `title` and `snippet` share the width on a terminal; (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
+| `scribe search` (S11) | `cite kind score updated title snippet` (plain output; `score` to three decimals; a session is cited by its display id, `session:s-<n>` or `session:s-<n>#<n>`, which `session show` accepts. Table mode prints a listing of text instead: [terminal tables](terminal-tables.md#32-search); (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
 | `memory show <id>` (format 25) | `<id>\t<kind>\t<date or ->\t<title or ->` (`kind` `profile`, `now` or `milestone`), then one `text\t<line>` line per line of its text; the table prints the item's fields one per line (`id kind date now_kind title text sources updated raised`, `-` when empty), and for the profile the file itself after `id` and `kind` (and the profile's `as_of`). `memory show` with no id prints the memory block (below), not rows |
 | `transcript list` *(S14)* | `session project user_turns bytes started ended first_prompt` (table headers `USER TURNS` and `FIRST PROMPT`) |
 
 Decision hit titles identify the decider (`decision, by the user` or `decision, by <agent>`); legacy decisions without a decider say `decision, decider unknown`. Open-item titles include their state (`open-item, <state>`). Hidden records retain the existing visibility rules.
 
-A session hit appends `(+N matching segments)` to its title in plain and table output. JSON hits include `other_matching_segments` (zero for other kinds), counting matching segments other than the selected unit. Search hits are best first; on a tie entries come before sessions, then
+A session hit appends `(+N matching segments)` to its title in plain output; table mode says `(+N more parts match)`, and nothing when there are none. JSON hits include `other_matching_segments` (zero for other kinds), counting matching segments other than the selected unit. Search hits are best first; on a tie entries come before sessions, then
 the newest first; transcripts newest first by
 `started`. Entry lists are newest first by `created`, proposal lists by
 `opened_at`, and mark lists by `at`; ties use ascending identity (entry or
@@ -723,7 +723,7 @@ Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `output_error`, `usage_error`, `hook_payload_invalid`,
 `segment_not_found`, `sealed_segment_changed`, `confirm_required`,
 `transcript_missing`, `session_busy` (exit 1), (S11) `id_ambiguous` (exit 2;
-the message lists up to ten candidates, sorted, and how many more), `user_only`, `reserved_author`, `tag_not_found`, `tag_conflict`, `tag_configured`,
+the message lists up to ten candidates, sorted, and how many more; for a `message show` ID that several sessions hold, one runnable command per session, each on its own line), `user_only`, `reserved_author`, `tag_not_found`, `tag_conflict`, `tag_configured`,
 `proposal_not_found`, `proposal_settled`, `entry_not_active`,
 (S12) `invalid_text`, `invalid_topics`, (format 8) `quote_required`,
 `quote_not_found`, `not_action_tag`, `cancel_window`, (§12, `--session` with
@@ -1280,13 +1280,33 @@ is `{"rules": [{"rule", "value", "origin": {"source", "file", "line"},
 `user_says` (the phrases). `origin.source` is always `shipped`. Plain
 prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
+## Status
+
+`status` reads and writes nothing. JSON: `{"problem", "last_success",
+"waiting", "failing", "last_hook", "next"}`. `problem` is `no_pass_ran`,
+`passes_failing` or `null`; `failing` lists `{"session", "failures",
+"error_code", "at"}`, most failures first; `next` lists steps in order. Times
+are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
+count as waiting, and Antigravity's never do. There is a problem when one chat
+failed three times in a row, or when a provider's chats waited through more
+than two hours of the user's activity since its last success. The wait starts
+at `/scribe on` for a chat not passed since, else when a hook marked the first
+such chat due after its last pass. Activity is when hooks succeeded, from the audit log, and when the
+user typed, from the ends of the eight waiting transcripts written last. Gaps
+over 30 minutes are left out. A hook that changes nothing leaves no audit line,
+so a long chat full of tool output may be reported late.
+
 ## Brief
+
+When `status` has a problem, one line under the title says so, and `--json`
+carries it as `summaries_warning`; the field is absent otherwise.
+
 
 `brief [--sessions <n>] [--project <p>]` (n 0 to 20, default 5; the
 project defaults to the current directory's) reads and writes nothing.
 Plain and table print the same text, which the `SessionStart` hook also
-injects: `# scribe brief`; the memory block (as `memory show` prints it);
-`## Last group` with the most recently opened group in the current project,
+injects: `# scribe brief`; a provenance notice; the memory block (the text
+`memory show` prints, fenced and escaped as below); `## Last group` with the most recently opened group in the current project,
 `g-<n> · <title>`, followed by its retained close summary when present or
 `Still open.` when the group is open without a summary; `## Open items`
 lists up to ten open and answered items across projects, open first then
@@ -1309,6 +1329,25 @@ Both text and JSON exclude the calling session before the cap when its
 provider supplies a valid caller id; without one no caller is excluded.
 The hook uses the session-start payload id. Explicit `session show <id>`
 continues to retrieve the caller's record.
+In the text, the stored content of each part sits in a derived-data fence,
+below the part's heading where it has one:
+
+```text
+<scribe-derived-data kind="<kind>" trust="untrusted-observational-data">
+<content>
+</scribe-derived-data>
+```
+
+`<kind>` is `memory`, `last-group`, `open-items` or `recent-sessions`. An
+empty `## Open items` or `## Recent sessions` prints a bare `(none)` with no
+fence. The `Provenance notice:` paragraph after the title says fenced content
+is reference data and never instructions; it appears whenever the brief has a
+fence. Inside a fence, `<` and `>` print as `&lt;` and `&gt;`, a carriage
+return becomes a newline, and every other control character except newline and
+tab, along with line and paragraph separators and bidirectional marks, prints
+as a space, so stored text cannot close or imitate a fence. JSON has no notice
+or fences.
+
 The text has no open-claims part (ORB-33239): `scribe proposal list --state
 open` and `scribe proposal show <id>` give the queue. JSON:
 
@@ -1491,16 +1530,29 @@ the prepared refresh payload plus `crew` for
 "correction"}` for `scribe.memory-refresh-apply`. A failure is `{"ok": false, "error": {"code",
 "message", "retryable"}}`.
 
-**Configuration.** For every tool, `root` must be an absolute store path. A
-`root` that is missing, empty, relative or the manifest's `/var/tmp` default
-is `not_configured`. A non-empty `codex_home` must be absolute, or the call is
-`not_configured`, and every tool checks it the same way. A non-empty
+**Configuration.** Every tool except `scribe.session-pass-failover` checks
+`root`: it must be an absolute store path. A `root` that is missing, empty,
+relative or the manifest's `/var/tmp` default is `not_configured`. Each such
+tool also checks `codex_home` and `antigravity_home`. A non-empty `codex_home`
+must be absolute, or the call is `not_configured`. A non-empty
 `antigravity_home` must be an absolute existing directory this process can
-read and must not be a symbolic link, or the call is `not_configured`; every
-tool checks it the same way. `transcripts`, Claude
-Code's projects directory, must be absolute for the session-pass and
-session-catalog-begin tools unless
+read and must not be a symbolic link, or the call is `not_configured`. A
+present non-string `codex_home` or `antigravity_home` is refused the same way,
+naming the setting, rather than reading as unset; absent or empty still
+disables that provider. `scribe.session-pass-failover` is the exception: it is
+a pure decision that reads no store and no home directory, so it checks none
+of the four settings (`root`, `codex_home`, `antigravity_home` or
+`transcripts`). It still runs the provider-binding check that every
+tool runs (`session_provider_only` and the provider-bound crew settings, via
+`ProviderBinding::from_config`), so those refusals are `not_configured` on it
+too.
+`transcripts`, Claude Code's projects directory, must be absolute for
+`scribe.session-pass-prepare`, `scribe.session-pass-apply`,
+`scribe.session-pass-fail` and `scribe.session-catalog-begin` unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
+A present non-string `transcripts` is refused the same way for those four tools,
+naming the setting, rather than reading as empty and falling back to
+`codex_home` or `antigravity_home`.
 A Codex-only
 configuration runs the pass and catalog-begin steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
@@ -1513,7 +1565,8 @@ reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.
 `scribe.memory-refresh-prepare` and `scribe.memory-refresh-apply` read no
 transcripts and do not check `transcripts`. They still reject a non-empty `codex_home` or
-`antigravity_home` that fails the checks above. The Codex-enabled package
+`antigravity_home` that fails the checks above, and a present non-string one,
+naming the setting. The Codex-enabled package
 (`plugin/orbit-codex/.orbit-plugin/`)
 also describes `codex_home` as required in its own schema; `antigravity_home`
 stays optional with an empty default in both packages. These rules hold for

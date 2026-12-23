@@ -83,11 +83,13 @@ pub(crate) enum SessionCommand {
     ///
     /// Reads a selection and optional continuation as JSON on stdin. Writes a prepared window,
     /// settlement, or completion as JSON.
+    #[command(hide = true)]
     PassPrepare,
     /// Verify a supplied session answer and apply it or request a retry
     ///
     /// Reads the prepared basis, cursor and answer as JSON on stdin. Writes the apply status,
     /// cursor and any retry instructions as JSON.
+    #[command(hide = true)]
     PassApply,
     /// Hide an outdated session with a reason
     ///
@@ -396,6 +398,7 @@ fn shown(shown: Shown, log: bool, segment: Option<NonZeroU32>) -> Output {
 /// A `session` outcome as its output.
 pub(in crate::command) fn output(outcome: Outcome, view: View<'_>, ctx: &Context) -> Output {
     match outcome {
+        Outcome::Health(_) => unreachable!("`scribe status` renders its own outcome"),
         Outcome::Listed(found) => listed(*found, view.list, ctx),
         Outcome::Shown(read) => shown(*read, view.log, view.segment),
         Outcome::Passed(report) => Output::Pass(*report),

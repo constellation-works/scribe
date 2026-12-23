@@ -3,10 +3,9 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use time::OffsetDateTime;
 
 use crate::driver::file;
-use crate::driver::sqlite::{Conn, OptionalExtension, SqlResult, db_error, stamp};
+use crate::driver::sqlite::{Conn, OptionalExtension, SqlResult, db_error};
 use crate::repository::ReadContext;
 use crate::{Result, SESSIONS_DIR, SessionId};
 
@@ -99,29 +98,4 @@ fn checkpoint(conn: &Conn, version: u32, id: &SessionId) -> SqlResult<Option<Str
     };
     conn.query_row(sql, [id.as_str()], |row| row.get(0))
         .optional()
-}
-
-/// Keep `text` as the rebuild checkpoint of `id`, which has a row.
-pub(crate) fn put_checkpoint(
-    conn: &Conn,
-    id: &SessionId,
-    text: &str,
-    now: OffsetDateTime,
-) -> SqlResult<usize> {
-    conn.execute(
-        "INSERT INTO rebuild_checkpoints (session, record, created)
-         SELECT id, ?2, ?3 FROM sessions WHERE provider_session = ?1
-         ON CONFLICT (session) DO UPDATE SET record = excluded.record, created = excluded.created",
-        (id.as_str(), text, stamp(now)),
-    )
-}
-
-/// Drop the rebuild checkpoint of `id`, if any.
-pub(crate) fn drop_checkpoint(conn: &Conn, id: &SessionId) -> SqlResult<()> {
-    conn.execute(
-        "DELETE FROM rebuild_checkpoints WHERE session =
-             (SELECT id FROM sessions WHERE provider_session = ?1)",
-        [id.as_str()],
-    )?;
-    Ok(())
 }

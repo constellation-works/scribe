@@ -2451,7 +2451,7 @@ fn group_rows_preserve_route_labels_and_legacy_default() {
     let ordinary = store
         .read()
         .groups()
-        .read_rows(|rows| rows.is_open(1))
+        .read_rows(|rows| rows.is_closed(1))
         .unwrap_err();
     assert!(
         matches!(
@@ -2466,7 +2466,7 @@ fn group_rows_preserve_route_labels_and_legacy_default() {
     let labelled = store
         .read()
         .groups()
-        .read_rows_in_tx("read group evidence from", |rows| rows.is_open(1))
+        .read_rows_in_tx("read group evidence from", |rows| rows.is_closed(1))
         .unwrap_err();
     assert!(
         matches!(

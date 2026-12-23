@@ -25,6 +25,59 @@ const SESSION_E: &str = "00000000-0000-4000-8000-000000000005";
 /// A callback the read seam runs with the path about to be read.
 type ReadCallback = Box<dyn FnMut(&std::path::Path)>;
 
+// ORB-27582. 2_design.md §4.4 "Adding past sessions": each applicable
+// combination is an isolated transaction through the actual hook dispatcher.
+// Missing transcripts have no append, and Codex filenames encode UUIDs, so
+// short exact IDs use a stored Claude ID instead of a Codex filename.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Regular,
+    Absent,
+    Refused,
+    Symlink,
+    Replaced,
+    Vanished,
+    Mixed,
+    MixedVanished,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Claude,
+    Codex,
+    Archived,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdForm {
+    Full,
+    Prefix,
+    Ambiguous,
+    ShortExact,
+    StoredOnly,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Timing {
+    Before,
+    During,
+    After,
+}
+
+/// One row of the enrollment matrix.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+struct Case {
+    state: State,
+    source: Source,
+    form: IdForm,
+    timing: Timing,
+}
+
 fn write_private(path: &std::path::Path, body: &str) {
     if let Some(parent) = path.parent() {
         private_dir_all(parent);
@@ -475,50 +528,10 @@ fn submit(ctx: &Context, input: serde_json::Value) -> Output {
     .unwrap()
 }
 
-/// ORB-27582. 2_design.md §4.4 "Adding past sessions": each applicable
-/// combination is an isolated transaction through the actual hook dispatcher.
-/// Missing transcripts have no append, and Codex filenames encode UUIDs, so
-/// short exact IDs use a stored Claude ID instead of a Codex filename.
+/// Every row of the matrix that runs, in the order the matrix has always run.
 #[cfg(unix)]
-#[test]
-fn transcript_enrollment_state_matrix() {
-    use scribe_core::control::{Switch, switch};
-    use scribe_core::{Provider, Redactor};
-    use std::io::Write;
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum State {
-        Regular,
-        Absent,
-        Refused,
-        Symlink,
-        Replaced,
-        Vanished,
-        Mixed,
-        MixedVanished,
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Source {
-        Claude,
-        Codex,
-        Archived,
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum IdForm {
-        Full,
-        Prefix,
-        Ambiguous,
-        ShortExact,
-        StoredOnly,
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Timing {
-        Before,
-        During,
-        After,
-    }
-    const TARGET: &str = "12345678-1234-4123-8123-123456789abc";
-    const SENTINEL: &str = "ffffffff-0000-4000-8000-000000000001";
-    const COLLISION: &str = "12345678-ffff-4fff-8fff-ffffffffffff";
+fn enrollment_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
     for state in [
         State::Regular,
         State::Absent,
@@ -548,352 +561,448 @@ fn transcript_enrollment_state_matrix() {
                     {
                         continue;
                     }
-                    let row = format!("{state:?}/{source:?}/{form:?}/{timing:?}");
-                    let dir = private_tempdir();
-                    let projects = dir.path().join("home/.claude/projects");
-                    let codex_home = dir.path().join("home/.codex");
-                    let target = if form == IdForm::ShortExact {
-                        "abc"
-                    } else {
-                        TARGET
-                    };
-                    let path = match source {
-                        Source::Claude => projects.join("regular").join(format!("{target}.jsonl")),
-                        Source::Codex => codex_home
-                            .join("sessions/2020/01/01")
-                            .join(format!("rollout-2020-01-01T00-00-00-{target}.jsonl")),
-                        Source::Archived => codex_home
-                            .join("archived_sessions")
-                            .join(format!("rollout-2020-01-01T00-00-00-{target}.jsonl")),
-                    };
-                    let refused = match source {
-                        Source::Claude => projects.join("refused").join(format!("{target}.jsonl")),
-                        Source::Codex | Source::Archived => codex_home
-                            .join("archived_sessions")
-                            .join(format!("rollout-2020-01-02T00-00-00-{target}.jsonl")),
-                    };
-                    let base = match source {
-                        Source::Claude => claude_turn_line("b1", "matrixbaseorchid")
-                            .replace("2090-11-20", "2020-01-01"),
-                        Source::Codex | Source::Archived => {
-                            codex_rollout_body(target, "matrixbaseorchid")
-                                .replace("2090-11-20", "2020-01-01")
-                        }
-                    };
-                    let late = match source {
-                        Source::Claude => claude_turn_line("b2", "matrixlateorchid")
-                            .replace("2090-11-20", "2020-01-01"),
-                        Source::Codex | Source::Archived => {
-                            codex_rollout_body(target, "matrixlateorchid")
-                                .lines()
-                                .skip(1)
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                                .replace("\"u1\"", "\"u2\"")
-                                .replace("\"t1\"", "\"t2\"")
-                                .replace("2090-11-20", "2020-01-01")
-                                + "\n"
-                        }
-                    };
-                    if matches!(
+                    cases.push(Case {
                         state,
-                        State::Regular | State::Mixed | State::MixedVanished | State::Replaced
-                    ) {
-                        write_private(&path, &base);
-                        if source == Source::Claude {
-                            let foreign = format!(
-                                "{}\n{}\n",
-                                json!({"type":"user", "uuid":"foreign", "sessionId": SESSION_C,
-                                    "timestamp":"2020-01-01T00:00:00Z",
-                                    "message":{"role":"user", "content":"foreignorchid"}}),
-                                json!({"type":"assistant", "uuid":"assistant",
-                                    "sessionId": target, "timestamp":"2020-01-01T00:00:00Z",
-                                    "message":{"role":"assistant", "content":"assistantorchid"}})
-                            );
-                            write!(
-                                std::fs::OpenOptions::new()
-                                    .append(true)
-                                    .open(&path)
-                                    .unwrap(),
-                                "{foreign}"
-                            )
-                            .unwrap();
-                        }
-                    }
-                    if state == State::Symlink {
-                        private_dir_all(refused.parent().unwrap());
-                        std::os::unix::fs::symlink(&path, &refused).unwrap();
-                    }
-                    if matches!(
-                        state,
-                        State::Refused | State::Vanished | State::Mixed | State::MixedVanished
-                    ) {
-                        private_dir_all(&refused);
-                    }
-                    let root = dir.path().join("root");
-                    std::fs::create_dir(&root).unwrap();
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
-                            .unwrap();
-                    }
-                    let ctx = Context::at(root.clone(), Some(projects.clone()))
-                        .with_codex_home(Some(codex_home));
-                    // Stored IDs also resolve when the file is absent; the second
-                    // stored id makes ambiguity span disk and store (ORB-27295).
-                    let stored: SessionId = target.parse().unwrap();
-                    ctx.store()
-                        .update_control(|control| {
-                            switch(
-                                control,
-                                &stored,
-                                &Switch::On,
-                                time::OffsetDateTime::now_utc(),
-                            )
-                        })
-                        .unwrap();
-                    if matches!(form, IdForm::Ambiguous | IdForm::ShortExact) {
-                        let collision: SessionId = if form == IdForm::ShortExact {
-                            "abcdef"
-                        } else {
-                            COLLISION
-                        }
-                        .parse()
-                        .unwrap();
-                        ctx.store()
-                            .update_control(|control| {
-                                switch(
-                                    control,
-                                    &collision,
-                                    &Switch::On,
-                                    time::OffsetDateTime::now_utc(),
-                                )
-                            })
-                            .unwrap();
-                    }
-                    let input_id = match form {
-                        IdForm::Full | IdForm::ShortExact | IdForm::StoredOnly => target,
-                        IdForm::Prefix => "12345678-1234",
-                        IdForm::Ambiguous => "12345678",
-                    };
-                    let mut ids = input_id.to_owned();
-                    if timing == Timing::During {
-                        write_private(
-                            &projects.join("sentinel").join(format!("{SENTINEL}.jsonl")),
-                            &claude_turn_line("s1", "sentinelorchid"),
-                        );
-                        ids.push_str(&format!(" {SENTINEL}"));
-                    }
-                    if state == State::Regular && timing == Timing::Before {
-                        write!(
-                            std::fs::OpenOptions::new()
-                                .append(true)
-                                .open(&path)
-                                .unwrap(),
-                            "{late}"
-                        )
-                        .unwrap();
-                    }
-                    let watched = refused.clone();
-                    let append_path = path.clone();
-                    let late_for_read = late.clone();
-                    BEFORE_READ.with(|slot| {
-                        *slot.borrow_mut() = Some(Box::new(move |opened| {
-                            if matches!(state, State::Vanished | State::MixedVanished)
-                                && opened == watched
-                            {
-                                std::fs::remove_dir(opened).unwrap();
-                            }
-                            if state == State::Replaced && opened == append_path {
-                                std::fs::remove_file(opened).unwrap();
-                                std::os::unix::fs::symlink("missing", opened).unwrap();
-                            }
-                            if timing == Timing::During
-                                && opened.file_name().unwrap().to_string_lossy()
-                                    == format!("{SENTINEL}.jsonl")
-                            {
-                                write!(
-                                    std::fs::OpenOptions::new()
-                                        .append(true)
-                                        .open(&append_path)
-                                        .unwrap(),
-                                    "{late_for_read}"
-                                )
-                                .unwrap();
-                            }
-                        }))
+                        source,
+                        form,
+                        timing,
                     });
-                    let output = submit(
-                        &ctx,
-                        json!({"session_id": SESSION_A,
-                            "transcript_path":
-                                projects.join("caller").join(format!("{SESSION_A}.jsonl")),
-                            "cwd": "/work",
-                            "prompt": format!("/scribe group add planning {ids}")}),
-                    );
-                    BEFORE_READ.with(|slot| *slot.borrow_mut() = None);
-                    if form != IdForm::Ambiguous {
-                        if matches!(state, State::Vanished | State::MixedVanished) {
-                            assert!(!refused.exists(), "{row}: refused entry was not removed");
-                        }
-                        if state == State::Replaced {
-                            assert!(
-                                std::fs::symlink_metadata(&path)
-                                    .unwrap()
-                                    .file_type()
-                                    .is_symlink(),
-                                "{row}: transcript was not replaced"
-                            );
-                        }
-                    }
-                    let Output::Hook(reply) = output else {
-                        panic!("{row}: no hook reply")
-                    };
-                    let expected_error = if form == IdForm::Ambiguous {
-                        Some("id_ambiguous")
-                    } else if matches!(
-                        state,
-                        State::Refused
-                            | State::Symlink
-                            | State::Replaced
-                            | State::Vanished
-                            | State::Mixed
-                            | State::MixedVanished
-                    ) {
-                        Some("provenance_failed")
-                    } else {
-                        None
-                    };
-                    assert_eq!(reply.outcomes[0].error_code, expected_error, "{row}");
-                    let audits: Vec<_> = cw_app::AuditLog::new(&root)
-                        .read(cw_app::Cap::bytes(1_000_000))
-                        .unwrap()
-                        .into_iter()
-                        .map(|record| {
-                            let other_record = record.unwrap();
-                            let status = serde_json::to_value(other_record.status).unwrap();
-                            (
-                                other_record.command,
-                                status.as_str().unwrap().to_owned(),
-                                other_record.target,
-                                other_record.error_code,
-                            )
-                        })
-                        .collect();
-                    let mut expected = vec![(
-                        "hook user-prompt-submit".to_owned(),
-                        if expected_error.is_some() {
-                            "failure"
-                        } else {
-                            "success"
-                        }
-                        .to_owned(),
-                        Some(format!(
-                            "session:{}",
-                            if expected_error.is_some() {
-                                SESSION_A
-                            } else {
-                                target
-                            }
-                        )),
-                        expected_error.map(str::to_owned),
-                    )];
-                    if timing == Timing::During {
-                        expected.push((
-                            "hook user-prompt-submit".into(),
-                            "success".into(),
-                            Some(format!("session:{SENTINEL}")),
-                            None,
-                        ));
-                    }
-                    assert_eq!(audits, expected, "{row}");
-                    let groups = ctx.store().groups().unwrap();
-                    if expected_error.is_some() {
-                        assert!(groups.is_empty(), "{row}");
-                    } else {
-                        assert_eq!(groups.len(), 1, "{row}");
-                        let mut expected_members =
-                            std::collections::BTreeSet::from([stored.clone()]);
-                        if timing == Timing::During {
-                            expected_members.insert(SENTINEL.parse().unwrap());
-                        }
-                        assert_eq!(groups[0].members(), expected_members, "{row}");
-                        let db = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
-                        let cursor: Option<String> = db
-                            .query_row(
-                                "SELECT turn_cursor FROM group_members WHERE session = ?1",
-                                [target],
-                                |row| row.get(0),
-                            )
-                            .unwrap();
-                        let expected_cursor = if state != State::Regular {
-                            None
-                        } else if timing == Timing::Before {
-                            Some(if source == Source::Claude { "b2" } else { "u2" })
-                        } else {
-                            Some(if source == Source::Claude { "b1" } else { "u1" })
-                        };
-                        assert_eq!(cursor.as_deref(), expected_cursor, "{row}");
-                    }
-                    let count = |word: &str| {
-                        ctx.store()
-                            .search_messages(&[word.to_owned()])
-                            .unwrap()
-                            .matches
-                            .len()
-                    };
-                    assert_eq!(count("foreignorchid"), 0, "{row}");
-                    assert_eq!(count("assistantorchid"), 0, "{row}");
-                    assert_eq!(
-                        count("matrixbaseorchid"),
-                        usize::from(expected_error.is_none() && state == State::Regular),
-                        "{row}"
-                    );
-                    assert_eq!(
-                        count("matrixlateorchid"),
-                        usize::from(
-                            expected_error.is_none()
-                                && state == State::Regular
-                                && timing == Timing::Before
-                        ),
-                        "{row}"
-                    );
-                    if expected_error.is_none() && state == State::Regular {
-                        if timing == Timing::After {
-                            write!(
-                                std::fs::OpenOptions::new()
-                                    .append(true)
-                                    .open(&path)
-                                    .unwrap(),
-                                "{late}"
-                            )
-                            .unwrap();
-                        }
-                        let provider = if source == Source::Claude {
-                            Provider::ClaudeCode
-                        } else {
-                            Provider::Codex
-                        };
-                        let turns = group_turn::past(&ctx.with_provider(provider), &stored, &path)
-                            .unwrap()
-                            .unwrap();
-                        let added = ctx
-                            .store()
-                            .capture_group_turns(&stored, &turns, &Redactor::default())
-                            .unwrap();
-                        assert_eq!(added, usize::from(timing != Timing::Before), "{row}");
-                        assert_eq!(
-                            ctx.store()
-                                .capture_group_turns(&stored, &turns, &Redactor::default())
-                                .unwrap(),
-                            0,
-                            "{row}"
-                        );
-                        assert_eq!(count("matrixlateorchid"), 1, "{row}");
-                    }
                 }
             }
         }
+    }
+    cases
+}
+
+/// Runs the cases of one shard, in matrix order: every case of `state`, or only
+/// those of `source` when the shard splits that state by source.
+#[cfg(unix)]
+fn run_enrollment_shard(state: State, source: Option<Source>) {
+    let cases: Vec<Case> = enrollment_cases()
+        .into_iter()
+        .filter(|case| case.state == state && source.is_none_or(|wanted| case.source == wanted))
+        .collect();
+    assert!(!cases.is_empty(), "{state:?}/{source:?} has no cases");
+    for case in cases {
+        run_enrollment_case(case);
+    }
+}
+
+// The matrix runs as ten shard tests, not one, so nextest runs them in parallel
+// and no single test carries the whole matrix. Regular is the largest state, 24
+// of the 97 rows, because only it runs the During and After timings, so it is
+// split by source. Each other state is one shard. Together they run every row once.
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_regular_claude() {
+    run_enrollment_shard(State::Regular, Some(Source::Claude));
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_regular_codex() {
+    run_enrollment_shard(State::Regular, Some(Source::Codex));
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_regular_archived() {
+    run_enrollment_shard(State::Regular, Some(Source::Archived));
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_absent() {
+    run_enrollment_shard(State::Absent, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_refused() {
+    run_enrollment_shard(State::Refused, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_symlink() {
+    run_enrollment_shard(State::Symlink, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_replaced() {
+    run_enrollment_shard(State::Replaced, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_vanished() {
+    run_enrollment_shard(State::Vanished, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_mixed() {
+    run_enrollment_shard(State::Mixed, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn transcript_enrollment_mixed_vanished() {
+    run_enrollment_shard(State::MixedVanished, None);
+}
+
+/// Runs one matrix row through the hook dispatcher and checks its outcome, its
+/// audit lines, the store and the transcript. Each row has its own temporary root.
+#[cfg(unix)]
+fn run_enrollment_case(case: Case) {
+    use scribe_core::control::{Switch, switch};
+    use scribe_core::{Provider, Redactor};
+    use std::io::Write;
+    const TARGET: &str = "12345678-1234-4123-8123-123456789abc";
+    const SENTINEL: &str = "ffffffff-0000-4000-8000-000000000001";
+    const COLLISION: &str = "12345678-ffff-4fff-8fff-ffffffffffff";
+    let Case {
+        state,
+        source,
+        form,
+        timing,
+    } = case;
+    let row = format!("{state:?}/{source:?}/{form:?}/{timing:?}");
+    let dir = private_tempdir();
+    let projects = dir.path().join("home/.claude/projects");
+    let codex_home = dir.path().join("home/.codex");
+    let target = if form == IdForm::ShortExact {
+        "abc"
+    } else {
+        TARGET
+    };
+    let path = match source {
+        Source::Claude => projects.join("regular").join(format!("{target}.jsonl")),
+        Source::Codex => codex_home
+            .join("sessions/2020/01/01")
+            .join(format!("rollout-2020-01-01T00-00-00-{target}.jsonl")),
+        Source::Archived => codex_home
+            .join("archived_sessions")
+            .join(format!("rollout-2020-01-01T00-00-00-{target}.jsonl")),
+    };
+    let refused = match source {
+        Source::Claude => projects.join("refused").join(format!("{target}.jsonl")),
+        Source::Codex | Source::Archived => codex_home
+            .join("archived_sessions")
+            .join(format!("rollout-2020-01-02T00-00-00-{target}.jsonl")),
+    };
+    let base = match source {
+        Source::Claude => {
+            claude_turn_line("b1", "matrixbaseorchid").replace("2090-11-20", "2020-01-01")
+        }
+        Source::Codex | Source::Archived => {
+            codex_rollout_body(target, "matrixbaseorchid").replace("2090-11-20", "2020-01-01")
+        }
+    };
+    let late = match source {
+        Source::Claude => {
+            claude_turn_line("b2", "matrixlateorchid").replace("2090-11-20", "2020-01-01")
+        }
+        Source::Codex | Source::Archived => {
+            codex_rollout_body(target, "matrixlateorchid")
+                .lines()
+                .skip(1)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .replace("\"u1\"", "\"u2\"")
+                .replace("\"t1\"", "\"t2\"")
+                .replace("2090-11-20", "2020-01-01")
+                + "\n"
+        }
+    };
+    if matches!(
+        state,
+        State::Regular | State::Mixed | State::MixedVanished | State::Replaced
+    ) {
+        write_private(&path, &base);
+        if source == Source::Claude {
+            let foreign = format!(
+                "{}\n{}\n",
+                json!({"type":"user", "uuid":"foreign", "sessionId": SESSION_C,
+                    "timestamp":"2020-01-01T00:00:00Z",
+                    "message":{"role":"user", "content":"foreignorchid"}}),
+                json!({"type":"assistant", "uuid":"assistant",
+                    "sessionId": target, "timestamp":"2020-01-01T00:00:00Z",
+                    "message":{"role":"assistant", "content":"assistantorchid"}})
+            );
+            write!(
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap(),
+                "{foreign}"
+            )
+            .unwrap();
+        }
+    }
+    if state == State::Symlink {
+        private_dir_all(refused.parent().unwrap());
+        std::os::unix::fs::symlink(&path, &refused).unwrap();
+    }
+    if matches!(
+        state,
+        State::Refused | State::Vanished | State::Mixed | State::MixedVanished
+    ) {
+        private_dir_all(&refused);
+    }
+    let root = dir.path().join("root");
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let ctx = Context::at(root.clone(), Some(projects.clone())).with_codex_home(Some(codex_home));
+    // Stored IDs also resolve when the file is absent; the second
+    // stored id makes ambiguity span disk and store (ORB-27295).
+    let stored: SessionId = target.parse().unwrap();
+    ctx.store()
+        .update_control(|control| {
+            switch(
+                control,
+                &stored,
+                &Switch::On,
+                time::OffsetDateTime::now_utc(),
+            )
+        })
+        .unwrap();
+    if matches!(form, IdForm::Ambiguous | IdForm::ShortExact) {
+        let collision: SessionId = if form == IdForm::ShortExact {
+            "abcdef"
+        } else {
+            COLLISION
+        }
+        .parse()
+        .unwrap();
+        ctx.store()
+            .update_control(|control| {
+                switch(
+                    control,
+                    &collision,
+                    &Switch::On,
+                    time::OffsetDateTime::now_utc(),
+                )
+            })
+            .unwrap();
+    }
+    let input_id = match form {
+        IdForm::Full | IdForm::ShortExact | IdForm::StoredOnly => target,
+        IdForm::Prefix => "12345678-1234",
+        IdForm::Ambiguous => "12345678",
+    };
+    let mut ids = input_id.to_owned();
+    if timing == Timing::During {
+        write_private(
+            &projects.join("sentinel").join(format!("{SENTINEL}.jsonl")),
+            &claude_turn_line("s1", "sentinelorchid"),
+        );
+        ids.push_str(&format!(" {SENTINEL}"));
+    }
+    if state == State::Regular && timing == Timing::Before {
+        write!(
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap(),
+            "{late}"
+        )
+        .unwrap();
+    }
+    let watched = refused.clone();
+    let append_path = path.clone();
+    let late_for_read = late.clone();
+    BEFORE_READ.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(move |opened| {
+            if matches!(state, State::Vanished | State::MixedVanished) && opened == watched {
+                std::fs::remove_dir(opened).unwrap();
+            }
+            if state == State::Replaced && opened == append_path {
+                std::fs::remove_file(opened).unwrap();
+                std::os::unix::fs::symlink("missing", opened).unwrap();
+            }
+            if timing == Timing::During
+                && opened.file_name().unwrap().to_string_lossy() == format!("{SENTINEL}.jsonl")
+            {
+                write!(
+                    std::fs::OpenOptions::new()
+                        .append(true)
+                        .open(&append_path)
+                        .unwrap(),
+                    "{late_for_read}"
+                )
+                .unwrap();
+            }
+        }))
+    });
+    let output = submit(
+        &ctx,
+        json!({"session_id": SESSION_A,
+            "transcript_path":
+                projects.join("caller").join(format!("{SESSION_A}.jsonl")),
+            "cwd": "/work",
+            "prompt": format!("/scribe group add planning {ids}")}),
+    );
+    BEFORE_READ.with(|slot| *slot.borrow_mut() = None);
+    if form != IdForm::Ambiguous {
+        if matches!(state, State::Vanished | State::MixedVanished) {
+            assert!(!refused.exists(), "{row}: refused entry was not removed");
+        }
+        if state == State::Replaced {
+            assert!(
+                std::fs::symlink_metadata(&path)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "{row}: transcript was not replaced"
+            );
+        }
+    }
+    let Output::Hook(reply) = output else {
+        panic!("{row}: no hook reply")
+    };
+    let expected_error = if form == IdForm::Ambiguous {
+        Some("id_ambiguous")
+    } else if matches!(
+        state,
+        State::Refused
+            | State::Symlink
+            | State::Replaced
+            | State::Vanished
+            | State::Mixed
+            | State::MixedVanished
+    ) {
+        Some("provenance_failed")
+    } else {
+        None
+    };
+    assert_eq!(reply.outcomes[0].error_code, expected_error, "{row}");
+    let audits: Vec<_> = cw_app::AuditLog::new(&root)
+        .read(cw_app::Cap::bytes(1_000_000))
+        .unwrap()
+        .into_iter()
+        .map(|record| {
+            let other_record = record.unwrap();
+            let status = serde_json::to_value(other_record.status).unwrap();
+            (
+                other_record.command,
+                status.as_str().unwrap().to_owned(),
+                other_record.target,
+                other_record.error_code,
+            )
+        })
+        .collect();
+    let mut expected = vec![(
+        "hook user-prompt-submit".to_owned(),
+        if expected_error.is_some() {
+            "failure"
+        } else {
+            "success"
+        }
+        .to_owned(),
+        Some(format!(
+            "session:{}",
+            if expected_error.is_some() {
+                SESSION_A
+            } else {
+                target
+            }
+        )),
+        expected_error.map(str::to_owned),
+    )];
+    if timing == Timing::During {
+        expected.push((
+            "hook user-prompt-submit".into(),
+            "success".into(),
+            Some(format!("session:{SENTINEL}")),
+            None,
+        ));
+    }
+    assert_eq!(audits, expected, "{row}");
+    let groups = ctx.store().groups().unwrap();
+    if expected_error.is_some() {
+        assert!(groups.is_empty(), "{row}");
+    } else {
+        assert_eq!(groups.len(), 1, "{row}");
+        let mut expected_members = std::collections::BTreeSet::from([stored.clone()]);
+        if timing == Timing::During {
+            expected_members.insert(SENTINEL.parse().unwrap());
+        }
+        assert_eq!(groups[0].members(), expected_members, "{row}");
+        let db = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
+        let cursor: Option<String> = db
+            .query_row(
+                "SELECT turn_cursor FROM group_members WHERE session = ?1",
+                [target],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let expected_cursor = if state != State::Regular {
+            None
+        } else if timing == Timing::Before {
+            Some(if source == Source::Claude { "b2" } else { "u2" })
+        } else {
+            Some(if source == Source::Claude { "b1" } else { "u1" })
+        };
+        assert_eq!(cursor.as_deref(), expected_cursor, "{row}");
+    }
+    let count = |word: &str| {
+        ctx.store()
+            .search_messages(&[word.to_owned()])
+            .unwrap()
+            .matches
+            .len()
+    };
+    assert_eq!(count("foreignorchid"), 0, "{row}");
+    assert_eq!(count("assistantorchid"), 0, "{row}");
+    assert_eq!(
+        count("matrixbaseorchid"),
+        usize::from(expected_error.is_none() && state == State::Regular),
+        "{row}"
+    );
+    assert_eq!(
+        count("matrixlateorchid"),
+        usize::from(
+            expected_error.is_none() && state == State::Regular && timing == Timing::Before
+        ),
+        "{row}"
+    );
+    if expected_error.is_none() && state == State::Regular {
+        if timing == Timing::After {
+            write!(
+                std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap(),
+                "{late}"
+            )
+            .unwrap();
+        }
+        let provider = if source == Source::Claude {
+            Provider::ClaudeCode
+        } else {
+            Provider::Codex
+        };
+        let turns = group_turn::past(&ctx.with_provider(provider), &stored, &path)
+            .unwrap()
+            .unwrap();
+        let added = ctx
+            .store()
+            .capture_group_turns(&stored, &turns, &Redactor::default())
+            .unwrap();
+        assert_eq!(added, usize::from(timing != Timing::Before), "{row}");
+        assert_eq!(
+            ctx.store()
+                .capture_group_turns(&stored, &turns, &Redactor::default())
+                .unwrap(),
+            0,
+            "{row}"
+        );
+        assert_eq!(count("matrixlateorchid"), 1, "{row}");
     }
 }

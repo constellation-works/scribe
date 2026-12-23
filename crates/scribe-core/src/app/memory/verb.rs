@@ -1,7 +1,7 @@
 //! Memory verbs: acknowledging a `now` item, forgetting an item, restoring a
 //! profile revision, and the profile refresh's read and write (§15.4–§15.6).
 //! Each decides inside one store write, over the memory rows and the files
-//! as the open journals leave them ([`Memory::commit`](crate::repository::Memory::commit)).
+//! as the open journals leave them ([`Memory::commit`](scribe_store::repository::Memory::commit)).
 
 use scribe_tools::memory_refresh::ProfileSession;
 use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
@@ -12,8 +12,8 @@ use super::rule::{self as memory, profile};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
-use crate::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::refusal;
+use crate::store::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::{CloseOutcome, Milestone, NowItem, Stem};
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
@@ -92,9 +92,9 @@ pub struct RefreshWritten {
 
 /// Current memory and the refresh scope verified under the store lock.
 struct RefreshCommitState<'a> {
-    files: &'a crate::repository::MemoryFiles,
-    latest: Option<&'a crate::repository::Revision>,
-    closed: Option<&'a crate::repository::Revision>,
+    files: &'a crate::store::repository::MemoryFiles,
+    latest: Option<&'a crate::store::repository::Revision>,
+    closed: Option<&'a crate::store::repository::Revision>,
     pinned: &'a str,
     tags: &'a [String],
     known: &'a BTreeSet<String>,
@@ -710,7 +710,7 @@ fn check_refresh_sessions(
 }
 
 fn plan_refresh_commit(
-    rows: &crate::repository::MemoryRows<'_>,
+    rows: &crate::store::repository::MemoryRows<'_>,
     state: RefreshCommitState<'_>,
     request: &ApplyRefreshRequest,
     mask: &dyn Fn(&str) -> String,

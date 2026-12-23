@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 last_validated: 2026-12-13
 ---
 
@@ -93,7 +93,7 @@ sh docs/standards/check.sh
 
 Open the release-prep PR against `agent-main` and merge it. Confirm `ci (ubuntu-latest)` and `ci (macos-latest)` pass on the exact merged commit on `agent-main`; do not tag before both results are complete and green.
 
-The PR workflow may intentionally skip `ci (macos-latest)` when its `changes` job classifies every changed file as portable. After merge, the macOS job runs for branch pushes outside the prose allowlist, but its `native-ci-<ref>` concurrency group keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, so neither a portable PR nor a later green branch run proves macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+Because this pull request targets `agent-main`, its workflow always runs `ci (macos-latest)`, even when its `changes` job classifies every changed file as portable. Only pull requests targeting other branches may still skip `ci (macos-latest)` on a portable diff. After merge, the macOS job runs for branch pushes outside the prose allowlist, but its `native-ci-<ref>` concurrency group keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, and a prose-only push skips the macOS job, so a later green branch run does not prove macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 
 If no completed macOS result exists for the merged SHA, dispatch CI against a temporary tag pointing to that SHA. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
 
@@ -115,12 +115,18 @@ Tag only a candidate that completed security reviews cover without a gap from a 
 - **Candidate:** the full merged commit SHA from step 5. The check covers that commit and no other.
 - **Verified baseline:** the candidate of the previous release whose check passed, as recorded on its release-preparation task. When there is none, or it is not an ancestor of the candidate, only a full review covers the candidate: one security review of its whole tree.
 - **Ledger:** one line per completed security review, `<from-exclusive> <through-inclusive> <review>`, or `full <commit> <review>` for a full review, which covers that commit and its history. A review counts only when it records its exact base and head, the trust boundaries the changes touch, evidence or an explicit gap for each applicable guarantee, and its decision. Scribe's boundaries are those [SECURITY.md](SECURITY.md) scopes: store authority and privacy, redaction, filesystem containment, installer and update provenance, commands the CLI renders for a user to run, and model-derived context that hooks inject into later sessions. Leave out a skipped, failed, unfinished or superseded review; its commits stay unreviewed.
-- **Review checks by failure class:** a review whose range touches one of these surfaces records evidence or an explicit gap for its check. Each class comes from a published advisory; add a class when a fixed finding is disclosed (STD-05 R30).
+- **Review checks by failure class:** a review whose range touches one of these surfaces records evidence or an explicit gap for its check. Each class comes from a published advisory or from a fix already public on `agent-main`; add a class when a fixed finding is disclosed (STD-05 R30).
   - *Commands rendered for a person or agent to run* (hook and skill suggestions, update and recovery text): every value from outside the program, such as a project name or path, renders as one literal argument in the intended shell, or stays out of the runnable command. Test awkward names through a real POSIX shell. STD-05 R28, R26.
   - *Installer and update code* (the bootstrap script, npm install and first use, npm-owned upgrades): no downloaded code runs, package lifecycle scripts included, before it is authenticated against a trust anchor not taken from the same download, and a failed verification stops. Check every entry point and every printed recovery path. STD-05 R29, R23.
   - *Signed release identity:* the signed list binds the exact tag and each artifact's name and digest, and every verifier refuses a missing, repeated, ambiguous or other-version entry before replacing anything. STD-16 R12, STD-05 R29.
   - *Generated context read by later sessions:* model- or agent-written text injected at session start stays framed as untrusted data with its delimiters neutralized, in every provider's hook output, and carries no instruction or approval authority. STD-05 R27, R26.
   - *Transcript provenance:* only lines the origin guard admits count as the user's own words, in every consumer of the parse. STD-05 R27, R26.
+  - *Redaction before storage and model input:* live secret values and credential shapes within the documented [redaction scope](SECURITY.md#known-limits) are masked before text is shortened, compared, stored or sent to a model; parse and provider errors pass through the same redactor; an unset name in `[redact] env` stops the command. STD-05 R13, R14.
+  - *Project enrolment:* `scribe update` runs `init` only for projects the user's own data directory records. A receipt or any other file committed in a repository never enrols it. STD-05 R1.
+  - *Release signing and version choice:* the signing key reaches only the signing step, in the protected `release` environment and behind the branch-ancestry gate, and `scribe update` without `--version` refuses an older release. STD-05 R12, R23, R29.
+  - *Files and identity Scribe did not create:* reads of workspace and host metadata are bounded and follow no final symlink; a transcript is checked for owner and mode on the open handle, and refused when others can write it; an agent write cannot claim a reserved author name. STD-05 R1, R6–R9.
+  - *Directories a person names for output* (`scribe export <dir>`): an existing directory is accepted only when it is empty, this user's and owner-only. The check runs on the directory that is written to, whatever the spelling: `..`, a trailing slash or a link never leads around it. A new directory is made owner-only in one step that fails if anything is already there. Rules a macOS folder passes on to new files stay a documented [limit](SECURITY.md#known-limits). STD-05 R6–R9.
+  - *Provider-bound session windows:* with `session_provider_only` on, Scribe names a crew for the transcript's provider and leaves other providers' transcript text, recorded statements, topics, terms and `now` items out of the window's request. Orbit 0.61.0 and later refuse a crew that runs on another provider. The compatibility requirements and the exception for linked sessions' titles and summaries are in [SECURITY.md](SECURITY.md#known-limits). STD-05 R26.
   - For each fixed finding, name the public-boundary regression test for each entry point, and show that it fails on the pre-fix revision and passes on the fix. STD-05 R30.
 - **Scope:** every commit counts, whether it landed by pull request, by direct commit or from an advisory's private fork, whose merge skips pull-request review and CI. Every changed path counts, including `install.sh`, `npm/`, `plugin/`, `skills/`, `scripts/` and `.github/`, not only `crates/`.
 - **Privacy:** keep the ledger as an artifact on the release-preparation task, never in the repository, a pull request or a CI log. A review can cite a finding that is not yet disclosed. The guard prints only commit IDs.
@@ -139,7 +145,7 @@ Then the guard. Run both blocks together as one script with `sh`, not in an inte
 ```sh
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
-while read -r from through _; do
+while read -r from through _ || [ -n "$from" ]; do
   [ -n "$from" ] || continue
   if ! git merge-base --is-ancestor "$through" "$candidate"; then
     echo "not counted: review head $through is not on the candidate" >&2

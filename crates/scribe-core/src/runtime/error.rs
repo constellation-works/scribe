@@ -102,6 +102,14 @@ pub enum CommandError {
     /// Arguments that each parse but together make no sense; exits 2.
     #[error("{0}")]
     Usage(String),
+    /// A provider message id that several visible sessions hold; exits 2.
+    #[error("message id {message:?} is in {} sessions; name one with --session", .sessions.len())]
+    MessageAmbiguous {
+        /// The id as given.
+        message: String,
+        /// Every visible session that holds it.
+        sessions: Vec<crate::SessionId>,
+    },
     /// No data directory could be resolved.
     #[error("no data directory: pass --root <dir> or set SCRIBE_ROOT (HOME is not set either)")]
     NoDataDir,
@@ -196,6 +204,7 @@ impl CommandError {
             Self::Kit(source) => source.code(),
             Self::Core(error) => error.code(),
             Self::Usage(_) => "usage_error",
+            Self::MessageAmbiguous { .. } => "id_ambiguous",
             Self::NoDataDir => "no_data_dir",
             Self::RedactEnvUnset(_) => "redact_env_unset",
             Self::HookPayload(_) => "hook_payload_invalid",

@@ -1,7 +1,8 @@
 //! Read-only store export to a new or empty directory.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use super::Store;
 use crate::codec;
@@ -83,17 +84,34 @@ struct DbExport {
     rows: Vec<(&'static str, serde_json::Value)>,
 }
 
+/// One provider hook in the audit log ([`Store::hook_runs`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookRun {
+    /// When it ran.
+    pub at: time::OffsetDateTime,
+    /// The event, such as `stop`.
+    pub event: String,
+    /// Whether it did what it reports. A run Scribe does not follow, such as a
+    /// headless one, fails its provenance check.
+    pub succeeded: bool,
+    /// What it wrote, such as `session:<id>`.
+    pub target: Option<String>,
+}
+
 impl Store {
     /// `scribe export`: write every record to `target`, a directory that is
-    /// missing or empty, created owner-only. Reads the store only: no lock,
+    /// created owner-only, or is empty, this user's and owner-only. Reads the store only: no lock,
     /// no store write (STD-01 R31).
     ///
     /// # Errors
     ///
-    /// `export_target_exists` for a directory with anything in it;
+    /// `export_target_exists` for any other target;
     /// `store_corrupt` for a file store whose records never moved into
     /// `scribe.db`; I/O and store failures.
     pub fn export(&self, target: &Path, as_format: ExportFormat) -> Result<ExportCounts> {
+        // Without trailing separators, which would make a link's target answer
+        // for the link.
+        let target = &target.components().collect::<PathBuf>();
         let mut out = ExportCounts::default();
         let rows = match as_format {
             ExportFormat::Markdown => None,
@@ -207,14 +225,46 @@ impl Store {
                 .flat_map(Path::components)
             {
                 dir.push(part);
+                // One level at a time, so a target that is gone stays gone.
                 if !cw_fs::inspect_dir(&dir)? {
-                    cw_fs::create_private_dir(&dir)?;
+                    file::create_new_dir(&dir)?;
                 }
             }
             cw_fs::write_atomic(&path, &bytes)?;
             out.files.push(rel);
         }
         Ok(out)
+    }
+
+    /// The provider hooks in the audit log, in its order. A hook that changed
+    /// nothing leaves no line. Reads only, and skips a line it cannot read.
+    ///
+    /// # Errors
+    ///
+    /// When the audit log cannot be opened.
+    pub fn hook_runs(&self) -> Result<Vec<HookRun>> {
+        let audit = cw_app::AuditLog::new(self.audit_root()?);
+        let records = audit
+            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
+            .map_err(|error| Error::from_audit(&audit.path(), error))?;
+        Ok(records
+            .into_iter()
+            .filter_map(std::result::Result::ok)
+            .filter_map(|record| {
+                let event = record.command.strip_prefix("hook ")?.to_owned();
+                let at = time::OffsetDateTime::parse(
+                    &record.at,
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .ok()?;
+                Some(HookRun {
+                    at,
+                    event,
+                    succeeded: record.status == cw_app::audit::Status::Success,
+                    target: record.target,
+                })
+            })
+            .collect())
     }
 
     /// `scribe export --as markdown` of the documents: one file per entry,
@@ -276,20 +326,34 @@ fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
         .then_some(LEGACY_NOW_REASON)
 }
 
-/// Create `target` owner-only, or accept it empty.
+/// Create `target` owner-only, or accept it empty, this user's and owner-only.
 ///
-/// A non-empty or non-directory target is refused here
-/// (`export_target_exists`), not in the admin app: it is the precondition
+/// Any other target is refused here (`export_target_exists`) before anything
+/// is written, and before any parent is created unless `target` appears only
+/// after that. The refusal is not in the admin app: it is the precondition
 /// of the store's own filesystem write, and only the store touches the
 /// filesystem. It is one of the store's documented exceptions to holding
 /// no rule (ARCHITECTURE.md).
 fn prepare_target(target: &Path) -> Result<()> {
     match file::symlink_metadata(target)? {
         None => {
+            require_new_names(target)?;
             if let Some(parent) = target.parent().filter(|path| !path.as_os_str().is_empty()) {
                 file::create_dir_all(parent)?;
             }
-            Ok(cw_fs::create_private_dir(target)?)
+            match file::create_new_dir(target) {
+                Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::AlreadyExists => {
+                    Err(refusal(
+                        WriteRefusal::ExportTargetExists,
+                        format!(
+                            "{} was created by something else during the export; \
+                             export into a new directory",
+                            target.display()
+                        ),
+                    ))
+                }
+                created => created,
+            }
         }
         Some(meta) if meta.is_dir() => {
             if file::dir_is_non_empty(target)? {
@@ -301,13 +365,63 @@ fn prepare_target(target: &Path) -> Result<()> {
                     ),
                 ));
             }
-            Ok(())
+            inspect_target(target)
         }
-        Some(_) => Err(refusal(
-            WriteRefusal::ExportTargetExists,
-            format!("{} exists and is not a directory", target.display()),
-        )),
+        Some(_) => Err(not_a_directory(target)),
     }
+}
+
+/// Refuse a missing `target` whose path goes back up with `..` after its
+/// first missing directory: creating that directory would make the path name
+/// one that already exists.
+fn require_new_names(target: &Path) -> Result<()> {
+    let mut path = PathBuf::new();
+    let mut missing = false;
+    for part in target.components() {
+        path.push(part);
+        missing = missing || file::symlink_metadata(&path)?.is_none();
+        if missing && part == Component::ParentDir {
+            return Err(refusal(
+                WriteRefusal::ExportTargetExists,
+                format!(
+                    "{} goes back up with `..` from a directory that does not exist; \
+                     name the export directory without it",
+                    target.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Accept an existing `target` only when it is this user's and owner-only,
+/// and say in the refusal what to do instead.
+fn inspect_target(target: &Path) -> Result<()> {
+    let shown = target.display();
+    let reason = match cw_fs::inspect_dir(target) {
+        Ok(true) => return Ok(()),
+        Ok(false) => {
+            let gone = io::Error::from(io::ErrorKind::NotFound);
+            return Err(Error::io("inspect", target, gone));
+        }
+        Err(cw_fs::Error::Symlink { .. }) => return Err(not_a_directory(target)),
+        Err(cw_fs::Error::ForeignOwner { .. }) => {
+            format!("{shown} belongs to another user; export into a new directory")
+        }
+        // The kit's own text: it quotes the path in the command it prints.
+        Err(error @ cw_fs::Error::Permissions { .. }) => {
+            format!("{error}; or export into a new directory")
+        }
+        Err(error) => return Err(error.into()),
+    };
+    Err(refusal(WriteRefusal::ExportTargetExists, reason))
+}
+
+fn not_a_directory(target: &Path) -> Error {
+    refusal(
+        WriteRefusal::ExportTargetExists,
+        format!("{} exists and is not a directory", target.display()),
+    )
 }
 
 /// Read every moved table's rows for `scribe export --as jsonl`, read-only.

@@ -8,8 +8,6 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io::{BufRead, Read};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::Message;
 use crate::{SessionId, Speaker};
@@ -303,6 +301,21 @@ fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
     Ok((session, cwd))
 }
 
+/// The id of the message a `response_item` row holds: the provider's, or one
+/// derived from the whole row.
+pub(super) fn message_id(row: &Value) -> String {
+    row["payload"]["id"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            format!(
+                "codex-{}",
+                scribe_store::digest::prompt_sha256(&row.to_string())
+            )
+        })
+}
+
 fn is_formation_queue_wake(text: &str) -> bool {
     text.trim() == FORMATION_QUEUE_WAKE
 }
@@ -324,7 +337,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         };
         let at = row["timestamp"]
             .as_str()
-            .and_then(|text| OffsetDateTime::parse(text, &Rfc3339).ok())
+            .and_then(super::timestamp::timestamp)
             .ok_or("Codex message has no valid timestamp")?;
         let role = match item["role"].as_str() {
             Some("user") => Speaker::User,
@@ -373,16 +386,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         if blocks.is_empty() {
             continue;
         }
-        let uuid = item["id"]
-            .as_str()
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                format!(
-                    "codex-{}",
-                    scribe_store::digest::prompt_sha256(&row.to_string())
-                )
-            });
+        let uuid = message_id(row);
         if !ids.insert(uuid.clone()) {
             return Err(String::from("duplicate Codex message identity"));
         }

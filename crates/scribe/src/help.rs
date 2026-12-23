@@ -1,4 +1,5 @@
-//! Grouped root help, in the shape of Orbit's root page.
+//! Grouped help for the root page and for `entry`, in the shape of Orbit's
+//! root page.
 //!
 //! Each group names commands. The name and the summary printed beside it come
 //! from that command's one clap declaration (the doc comment on the noun),
@@ -16,34 +17,50 @@ const INDENT: usize = 2;
 /// Spaces between the longest name and its summary.
 const GAP: usize = 2;
 
-/// Root nouns, in the order `scribe --help` shows them.
-///
-/// `brief` leads Find: it is what a session reads first. `search` sits with Find: it searches
-/// stored records, it is not one of them.
-/// `transcript` sits there too, as discovery. Clap's
-/// built-in `help` subcommand is not a declared noun; it stays runnable and
-/// is left off this page, as Orbit's root help leaves it off. `mark` is
-/// Upkeep: it lists the markers with no entry from scribe.
+/// Root commands under what a reader comes to do, in the order
+/// `scribe --help` shows them. Setup leads, with the commands every
+/// Constellation CLI shares in their one shared order.
 pub(crate) const ROOT_GROUPS: &[Group] = &[
     Group {
         heading: "Setup",
-        commands: &["init", "update", "completions"],
-    },
-    Group {
-        heading: "Records",
-        commands: &["entry", "session", "group", "proposal", "memory", "tag"],
+        commands: &["init", "update", "completions", "help"],
     },
     Group {
         heading: "Find",
         commands: &["brief", "search", "message", "context", "transcript"],
     },
     Group {
+        heading: "Records",
+        commands: &["entry", "session", "memory", "tag"],
+    },
+    Group {
+        heading: "Shared",
+        commands: &["group", "proposal"],
+    },
+    Group {
         heading: "Upkeep",
-        commands: &["mark", "store", "export"],
+        commands: &["status", "mark", "export", "store"],
     },
     Group {
         heading: "Integration",
         commands: &["hook", "plugin"],
+    },
+];
+
+/// `scribe entry --help`, the one noun with more verbs than a reader can
+/// take in as one list.
+pub(crate) const ENTRY_GROUPS: &[Group] = &[
+    Group {
+        heading: "Read",
+        commands: &["list", "show"],
+    },
+    Group {
+        heading: "Write",
+        commands: &["add", "update", "supersede", "retire", "forget"],
+    },
+    Group {
+        heading: "Review",
+        commands: &["answer", "close", "pickup"],
     },
 ];
 
@@ -55,19 +72,36 @@ pub(crate) struct Group {
     pub(crate) commands: &'static [&'static str],
 }
 
-/// Install the grouped root template.
+/// Install the grouped root template, and the grouped one of `entry`.
 ///
 /// `width` is the sink width: `None` (or `0`) keeps every command on one
 /// line. Flag text and the examples footer stay clap's own rendering, read
 /// back from the same command, so they are not written out again here.
 pub(crate) fn install_root_help(cmd: Command, width: Option<usize>) -> Command {
-    let groups = render_groups(&cmd, width);
+    // Global flags and their headings reach a subcommand only once built.
+    let mut built = cmd.clone();
+    built.build();
+    let entry = built.find_subcommand("entry").map(options_block);
     let options = options_block(&cmd);
+    let cmd = match entry {
+        Some(options) => cmd.mut_subcommand("entry", |entry| {
+            install_groups(entry, ENTRY_GROUPS, &options, width)
+        }),
+        None => cmd,
+    };
+    install_groups(cmd, ROOT_GROUPS, &options, width)
+}
+
+fn install_groups(cmd: Command, groups: &[Group], options: &str, width: Option<usize>) -> Command {
+    // Clap declares its own `help` subcommand only while building.
+    let mut built = cmd.clone();
+    built.build();
+    let groups = render_groups(&built, groups, width);
     let mut template =
         String::from("{before-help}{about-with-newline}\n{usage-heading} {usage}\n\n");
     template.push_str(&template_literal(&groups));
     template.push_str("\n\n");
-    template.push_str(&template_literal(&options));
+    template.push_str(&template_literal(options));
     template.push_str("{after-help}");
     cmd.help_template(template)
 }
@@ -95,8 +129,8 @@ fn options_block(cmd: &Command) -> String {
     block
 }
 
-fn render_groups(cmd: &Command, width: Option<usize>) -> String {
-    let rows: Vec<(&str, Vec<(&str, String)>)> = ROOT_GROUPS
+fn render_groups(cmd: &Command, groups: &[Group], width: Option<usize>) -> String {
+    let rows: Vec<(&str, Vec<(&str, String)>)> = groups
         .iter()
         .map(|group| {
             let commands = group

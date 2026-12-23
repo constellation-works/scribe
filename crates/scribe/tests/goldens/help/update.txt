@@ -1,4 +1,4 @@
-Install a scribe release and converge the projects init scaffolded
+Install a Scribe release and bring its files up to date
 
 Installs the newest published release, or the one --version names, over the running scribe, then reruns the new binary's init for every project directory whose scribe init receipt it finds and that scribe init recorded in the data directory. A receipt with no record is reported with the init that records it, and the project is left as it is. Without --version it refuses a newest release older than the running scribe; name that release with --version to install it.
 
@@ -20,19 +20,17 @@ Options:
           Print help (see a summary with '-h')
 
 Global options:
-      --provider <PROVIDER>
-          Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
 
       --root <DIR>
-          Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
 
       --format <FORMAT>
-          Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
-          
-          [possible values: auto, table, json]
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
 
       --json
-          Shorthand for --format json
+          Same as --format json
 
 Examples:
   scribe update --check

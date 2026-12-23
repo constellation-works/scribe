@@ -1365,3 +1365,26 @@ fn session_start_fences_derived_memory_group_and_session_titles_in_system_messag
         );
     }
 }
+
+#[test]
+fn an_antigravity_pass_resumes_after_a_mark_the_parser_no_longer_keeps() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    set_agy_switch(&fixture, &mut agy, true);
+    agy.typed("We choose compact widgets.");
+    agy.reply("Noted.");
+    agy.write();
+    let next = json!({
+        "step_index": 9, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+        "created_at": "2026-11-28T10:00:00Z",
+        "content": "<USER_REQUEST>Fresh work after the change.</USER_REQUEST>",
+    });
+    let sent = support::pass::window_after_a_dropped_mark(
+        &fixture,
+        ID,
+        &agy.path,
+        ("\"content\":\"Noted.\"", "\"content\":null"),
+        &next,
+    );
+    assert_eq!(sent, ["antigravity-9"]);
+}

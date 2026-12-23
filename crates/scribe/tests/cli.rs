@@ -119,9 +119,9 @@ mod unix {
         let root = fx.root();
         assert!(fx.check(&["entry", "list"], Success).status.success());
         for (path, loose, fix) in [
-            (root.clone(), 0o770, "chmod 700"),
-            (root.join("scribe.db"), 0o660, "chmod 600"),
-            (root.join("control.json"), 0o666, "chmod 600"),
+            (root.clone(), 0o770, "chmod -- 700"),
+            (root.join("scribe.db"), 0o660, "chmod -- 600"),
+            (root.join("control.json"), 0o666, "chmod -- 600"),
         ] {
             chmod(&path, loose);
             let args: &[&str] = if path.ends_with("control.json") {
@@ -146,33 +146,37 @@ mod unix {
 
     #[test]
     fn a_store_readable_by_others_is_refused_with_a_chmod_fix() {
-        // STD-05 R8, R9: owner-only, so group and other read bits are refused
-        // too. Each refusal names the chmod that fixes it.
+        // STD-05 R8, R9, R28: owner-only, so group and other read bits are
+        // refused too. Each refusal prints the command that fixes it, and the
+        // command works as printed for a path a shell would split.
         let fx = Fixture::seeded();
-        let root = fx.root();
-        for (path, loose, fix) in [
-            (root.clone(), 0o755, "chmod 700"),
-            (root.join("scribe.db"), 0o644, "chmod 600"),
-            (root.join("config.toml"), 0o640, "chmod 600"),
+        let root = fx.elsewhere("it's a store");
+        std::fs::rename(fx.root(), &root).unwrap();
+        let at = root.to_str().unwrap();
+        for (path, loose, fixed) in [
+            (root.clone(), 0o755, 0o700),
+            (root.join("scribe.db"), 0o644, 0o600),
+            (root.join("config.toml"), 0o640, 0o600),
         ] {
             chmod(&path, loose);
-            let out = if path.ends_with("config.toml") {
-                fx.check(&["tag", "list", "--json"], Capture)
+            let read = if path.ends_with("config.toml") {
+                "tag"
             } else {
-                fx.check(&["entry", "list"], Capture)
+                "entry"
             };
-            chmod(&path, if path.is_dir() { 0o700 } else { 0o600 });
+            let out = fx.check(&["--root", at, read, "list", "--json"], Capture);
             assert_eq!(out.status.code(), Some(1), "{}", path.display());
-            let stderr = text(&out.stderr);
-            assert!(
-                stderr.contains(fix) && stderr.contains(path.to_str().unwrap()),
-                "{stderr}"
-            );
+            let error = super::json(&out.stderr);
+            assert_eq!(error["code"], "store_permissions");
+            let message = error["error"].as_str().unwrap();
+            let (_, command) = message.split_once("fix with: ").unwrap();
+            let mut shell = std::process::Command::new("/bin/sh");
+            let status = shell.args(["-c", command]).status().unwrap();
+            assert!(status.success(), "{command}");
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, fixed, "{command}");
+            fx.check(&["--root", at, read, "list"], Success);
         }
-        chmod(&root, 0o755);
-        let out = fx.check(&["tag", "list", "--json"], Capture);
-        chmod(&root, 0o700);
-        assert_eq!(super::json(&out.stderr)["code"], "store_permissions");
     }
 
     #[test]
@@ -687,10 +691,7 @@ fn search_lexical_contract_and_hidden_bm25_statistics_are_pinned() {
         &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)
             .stdout,
     );
-    let header = table.lines().next().unwrap_or("");
-    for column in ["CITE", "KIND", "SCORE", "UPDATED", "TITLE", "SNIPPET"] {
-        assert!(header.contains(column), "missing {column} in {header:?}");
-    }
+    assert!(table.contains("\nOpen one: scribe entry show "), "{table}");
 
     // Hidden units (`decisions-1` superseded, INACTIVE_SESSION) stay in BM25 statistics regardless
     // of `--include-hidden`, so `--include-hidden` reveals them without changing visible scores.

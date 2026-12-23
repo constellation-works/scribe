@@ -2,7 +2,7 @@
 type: guide
 summary: Find where scribe keeps its data, export it, and read its audit log.
 created_date: 2026-12-09
-updated_date: 2026-12-19
+updated_date: 2026-12-21
 reader: someone who wants to know where scribe keeps its files and how to take them out
 question: where does scribe keep my data, and how do I export it or read its audit log?
 ---
@@ -27,6 +27,10 @@ The full directory layout and every config key are documented in the [store spec
 ## Export your data
 
 Run `scribe export <dir>` to write your records out as Markdown files, or pass `--as jsonl` to write one JSONL file per table. Neither export includes the legacy archive tables.
+
+Scribe creates `<dir>` owner-only. An existing directory must be empty, belong to you and be owner-only (`chmod 700 <dir>`); any other is refused and nothing is written. A path that goes back up with `..` from a directory that does not exist is refused too.
+
+On macOS, a shared folder can have an access control list whose entries new files inherit. Scribe does not detect that, whether it creates `<dir>` inside such a folder or `<dir>` is owner-only and has such a list itself. Export to a new directory inside a folder that is not shared. [SECURITY.md](../../SECURITY.md#known-limits) describes this limit.
 
 ## Migrating older file stores
 

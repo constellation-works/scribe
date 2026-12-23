@@ -7,7 +7,6 @@ use scribe_tools::activity_output;
 use scribe_tools::session_distill::{
     PassMessage, SessionAnswer, SessionHeader, SessionWindowInput,
 };
-use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -1222,14 +1221,13 @@ fn prepare_one<E: PortError>(
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
     }
-    .map(|data| {
+    .and_then(|data| {
         data.map(|data| {
-            let offset = window::start_after(
-                &data.conversation,
-                previous.and_then(|record| record.scribed_through.as_deref()),
-            );
-            (data, offset)
+            let offset =
+                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
+            Ok((data, offset))
         })
+        .transpose()
     });
     let settlement_redactor;
     if transcript_only {

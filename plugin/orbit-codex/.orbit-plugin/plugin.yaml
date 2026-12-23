@@ -7,7 +7,7 @@ schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.8.0
+  version: 0.8.1
   description: >-
     The routine jobs that keep the user's scribe store current: session
     passes and the memory refresh; and the session catalog job.
@@ -39,12 +39,12 @@ spec:
   config:
     schema: schemas/config.json
     defaults:
-      # Must be set to the absolute store path; every call answers
-      # `not_configured` until it is. The default `/var/tmp` means unset, and
-      # scribe never opens a store there: a write grant must name a
-      # directory that exists, outside the install tree (Orbit resolves an
-      # empty or relative path against it), so the default can be neither
-      # empty nor made up (4_decisions.md).
+      # Must be set to the absolute store path; every call except
+      # `scribe.session-pass-failover` answers `not_configured` until it is.
+      # The default `/var/tmp` means unset, and scribe never opens a store
+      # there: a write grant must name a directory that exists, outside the
+      # install tree (Orbit resolves an empty or relative path against it), so
+      # the default can be neither empty nor made up (4_decisions.md).
       # Bind each session window's model calls (distill, header,
       # correction) to the crew set below for the provider that wrote its
       # transcript, as the store records it: no alternate crew. Memory
@@ -68,8 +68,11 @@ spec:
       group_summary_crew: haiku
       profile_refresh_crew: haiku
       root: /var/tmp
-      # Claude Code's projects directory, an absolute path; session-pass
-      # answers `not_configured` until it is set.
+      # Claude Code's projects directory, an absolute path. It is checked by
+      # `scribe.session-pass-prepare`, `-apply` and `-fail` and by
+      # `scribe.session-catalog-begin`, which answer `not_configured` until
+      # it is set unless `codex_home` or `antigravity_home` is set and it is
+      # empty or absent. `scribe.session-pass-failover` never checks it.
       transcripts: ""
       # Codex paths are required workspace settings; see ../README.md.
 

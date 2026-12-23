@@ -207,6 +207,17 @@ pub(crate) fn create_dir_all(path: &Path) -> Result<()> {
     result.map_err(|error| Error::io("create", path, error))
 }
 
+/// Create the one directory `path`, owner-only. Anything already there is an
+/// error, and so is a missing parent: neither is accepted or created.
+pub(crate) fn create_new_dir(path: &Path) -> Result<()> {
+    #[expect(clippy::disallowed_types, reason = "create one new store directory")]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let result = builder.create(path);
+    result.map_err(|error| Error::io("create directory", path, error))
+}
+
 /// Whether `dir` contains at least one entry.
 pub(crate) fn dir_is_non_empty(dir: &Path) -> Result<bool> {
     #[expect(

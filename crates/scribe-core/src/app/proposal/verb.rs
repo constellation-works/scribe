@@ -6,7 +6,9 @@ use std::num::NonZeroU64;
 use time::OffsetDateTime;
 
 use super::rule::proposal::{CandidateEntry, is_approved_candidate};
-use super::rule::{self, CoveredCandidate, Draft, Reapplied, ReapplyReport, Settle};
+use super::rule::{self, Settle};
+#[cfg(any(test, feature = "test-support"))]
+use super::rule::{CoveredCandidate, Draft, Reapplied, ReapplyReport};
 use crate::app::entry::Settled;
 use crate::app::entry::{required_message, required_reason};
 use crate::app::tag::ConfigReads;
@@ -88,6 +90,7 @@ pub trait ProposalVerbs {
     /// numbered `p-<n>` past the highest id, their free text masked by
     /// `redactor`, and `proposals.json` is replaced whole. Returns the
     /// proposals opened, by id; writes nothing when there are none.
+    #[cfg(any(test, feature = "test-support"))]
     fn open_proposals(
         &self,
         drafts: Vec<Draft>,
@@ -104,12 +107,14 @@ pub trait ProposalVerbs {
     /// is closed as `rejected` instead, with no new entry; that close is
     /// [`ReapplyReport::covered`] and the covering id is not stored on the
     /// proposal.
+    #[cfg(any(test, feature = "test-support"))]
     fn reapply_approved(&self, now: time::OffsetDateTime) -> Result<ReapplyReport>;
 
     /// Close every open candidate proposal whose tag is absent from the
     /// effective tag table (`config.toml`, shipped tags, and `tags.json`),
     /// under the store lock (2_design.md §11.3). Returns the closed proposals
     /// in id order; writes nothing when none qualify.
+    #[cfg(any(test, feature = "test-support"))]
     fn close_retired_candidates(&self, now: time::OffsetDateTime) -> Result<Vec<Proposal>>;
 }
 
@@ -423,6 +428,7 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn open_proposals(
         &self,
         drafts: Vec<Draft>,
@@ -461,6 +467,7 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn reapply_approved(&self, now: time::OffsetDateTime) -> Result<ReapplyReport> {
         if !self.read().exists()? {
             return Ok(ReapplyReport::default());
@@ -486,6 +493,7 @@ impl ProposalVerbs for Store {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn close_retired_candidates(&self, now: time::OffsetDateTime) -> Result<Vec<Proposal>> {
         if !self.read().exists()? {
             return Ok(Vec::new());
@@ -696,6 +704,7 @@ fn write_candidate_entry(tx: &Tx<'_>, proposal: &Proposal) -> Result<CandidateWr
 /// [`ReapplyReport::covered`]; the covering id is not stored on the
 /// proposal. An instructed approval is replayed with its agent and
 /// instruction ([`CandidateEntry::candidate_entry`]).
+#[cfg(any(test, feature = "test-support"))]
 fn reapply_candidates(store: &Store) -> Result<ReapplyReport> {
     if !store
         .read()

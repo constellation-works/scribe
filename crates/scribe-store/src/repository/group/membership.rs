@@ -394,61 +394,6 @@ impl ReadGroupRows<'_> {
             .map_err(|error| self.fail(error))
     }
 
-    /// Whether group `n` is open.
-    pub fn is_open(&self, count: i64) -> Rows<bool> {
-        self.conn
-            .query_row(
-                "SELECT closed IS NULL FROM groups WHERE id = ?1",
-                [count],
-                |row| row.get(0),
-            )
-            .map_err(|error| self.fail(error))
-    }
-
-    /// How many members of group `n` hold their seats.
-    pub fn holder_count(&self, count: i64) -> Rows<i64> {
-        self.conn
-            .query_row(
-                &format!(
-                    "SELECT count(*) FROM group_members m WHERE m.group_id = ?1 AND {HOLDS_SEAT}"
-                ),
-                [count],
-                |row| row.get(0),
-            )
-            .map_err(|error| self.fail(error))
-    }
-
-    /// Whether `session` holds a seat in group `n`, and if so the start of
-    /// its restarted consent window: `Some(None)` for a holder whose window
-    /// was never restarted.
-    pub fn holder_restart(
-        &self,
-        count: i64,
-        session: &SessionId,
-    ) -> Rows<Option<Option<OffsetDateTime>>> {
-        let window: Option<(String, bool)> = self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT m.joined, m.restarted FROM group_members m \
-                    WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"
-                ),
-                params![count, session.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|error| self.fail(error))?;
-        let Some((joined, restarted)) = window else {
-            return Ok(None);
-        };
-        if !restarted {
-            return Ok(Some(None));
-        }
-        let at = OffsetDateTime::parse(&joined, &Rfc3339)
-            .map_err(|error| Error::corrupt(self.path, error))?;
-        Ok(Some(Some(at)))
-    }
-
     /// `session`'s capture row in an open group, unless it is forgotten.
     pub fn capture_state(&self, session: &SessionId) -> Rows<Option<CaptureState>> {
         capture_state(self.conn, self.version, self.path, session).map_err(RowError)

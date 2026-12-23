@@ -383,6 +383,8 @@ include!("session_pass/forget.rs");
 
 include!("session_pass/trigger.rs");
 
+include!("session_pass/summary_health.rs");
+
 include!("session_pass/window_repair.rs");
 
 include!("session_pass/switch_and_pass.rs");

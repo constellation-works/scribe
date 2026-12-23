@@ -20,6 +20,7 @@ pub mod codex;
 mod parse;
 #[cfg(all(test, unix))]
 mod tests;
+mod timestamp;
 
 #[cfg(unix)]
 use scribe_store::ClaudeCapturePosition;

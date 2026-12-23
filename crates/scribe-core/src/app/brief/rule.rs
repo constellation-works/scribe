@@ -69,6 +69,8 @@ pub const DERIVED_DATA_NOTICE: &str = concat!(
 /// The brief.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Brief {
+    /// Why session summaries need attention, in Scribe's own words.
+    pub warning: Option<String>,
     /// The memory block at the top, as the caller rendered it; `None` when
     /// there is none.
     pub memory: Option<String>,
@@ -102,6 +104,10 @@ impl Brief {
     #[must_use]
     pub fn text_with_ids(&self, ids: &crate::ShortIds) -> String {
         let mut out = String::from("# scribe brief\n\n");
+        if let Some(warning) = &self.warning {
+            out.push_str(warning);
+            out.push_str("\n\n");
+        }
         let memory = self
             .memory
             .as_deref()
@@ -521,6 +527,7 @@ pub fn build(
         })
         .collect();
     Brief {
+        warning: None,
         memory: None,
         project: project.cloned(),
         last_group: None,
@@ -606,7 +613,8 @@ fn is_unsafe_control(ch: char) -> bool {
     ch.is_control()
         || matches!(
             ch,
-            '\u{2028}'
+            '\u{061C}'
+                | '\u{2028}'
                 | '\u{2029}'
                 | '\u{200E}'
                 | '\u{200F}'

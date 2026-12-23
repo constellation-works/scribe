@@ -7,8 +7,6 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
 use crate::{SessionId, Speaker, fs};
@@ -169,19 +167,24 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
         let Some(text) = text.filter(|text| !text.trim().is_empty()) else {
             continue;
         };
-        let at = OffsetDateTime::parse(&row.created_at, &Rfc3339)
-            .map_err(|_| bad("message has no valid timestamp"))?;
+        let at = super::timestamp::timestamp(&row.created_at)
+            .ok_or_else(|| bad("message has no valid timestamp"))?;
         if !seen.insert(row.step_index) {
             return Err(bad("duplicate message step index"));
         }
         messages.push(Message {
-            uuid: format!("antigravity-{}", row.step_index),
+            uuid: message_id(row.step_index),
             role,
             at,
             blocks: vec![text],
         });
     }
     Ok(messages)
+}
+
+/// The id of the message a step holds.
+pub(super) fn message_id(step_index: u64) -> String {
+    format!("antigravity-{step_index}")
 }
 
 /// Collect text from one top-level request. Track recognized wrappers even

@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-22
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -5604,6 +5604,7 @@ it as an unknown key, so a config that sets it there fails to load. Existing
 
 **Recorded:** 2026-11-24 · [ORB-28142] · **Daniel's direction** (from [ORB-27911]; designed in [2_design.md §19](./2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved))
 **Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml`, `plugin/.orbit-plugin/activities/session_distill.yaml`, `plugin/.orbit-plugin/activities/session_pass_fail.yaml`, `crates/scribe/src/command/plugin.rs`
+**Superseded by:** [Scribe runs its own agent work, confined with cw-sandbox](../worker/4_decisions.md#scribe-runs-its-own-agent-work-confined-with-cw-sandbox), for each provider once Scribe's own worker ships for it; until then this stands
 **Supersedes in part:** [Session passes run from an Orbit routine, not a detached hook child](#session-passes-run-from-an-orbit-routine-not-a-detached-hook-child), [A failed pass stays due, and Daniel runs the pass by hand](#a-failed-pass-stays-due-and-daniel-runs-the-pass-by-hand) and [The routine tools start no unit after a deadline and audit inside the call](#the-routine-tools-start-no-unit-after-a-deadline-and-audit-inside-the-call): their rules stand, but the `scribe.session-pass` tool they describe is gone.
 
 ### Context
@@ -6503,6 +6504,34 @@ Publish one package per platform holding the binary. An install would need only
 the registry, but each release would publish five immutable packages whose
 binaries have to be proved equal to the release assets.
 
+## A released plugin accepts fields it does not know
+
+**Recorded:** 2026-12-22 · [ORB-40380]
+
+### Context
+
+Scribe 0.8.0 added a field to a pass step's output. The installed 0.7.2 plugin
+declared that output closed (`additionalProperties: false`), so Orbit refused
+every step, Scribe recorded no failure and summaries stopped for a day and a
+half.
+
+### Decision
+
+The top level of each plugin output schema stops refusing undeclared fields.
+The schemas are part of the plugin's recorded contract, so the change goes in
+with the next release's version bump. Scribe's tests still refuse a field no
+schema declares. `scribe status` and the brief report any other mismatch by the
+absence of a success.
+
+### Alternatives
+
+- **Compare versions at each step.** Rejected: released plugins send none.
+
+### Consequences
+
+- Cost: plugins up to 0.8.1 still refuse an added field, so Scribe and its
+  plugin are upgraded together.
+
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.
@@ -6576,6 +6605,7 @@ plugin owns lifecycle hooks (ORB-29934).
 
 **Recorded:** 2026-11-28 · ORB-28144 · Daniel's direction on [ORB-27911] and approval on [ORB-28109]
 **Code anchors:** `crates/scribe-core/src/config.rs`, `plugin/.orbit-plugin/plugin.yaml`, `clippy.toml`
+**Superseded by:** [Scribe runs its own agent work, confined with cw-sandbox](../worker/4_decisions.md#scribe-runs-its-own-agent-work-confined-with-cw-sandbox), for each provider once Scribe's own worker ships for it; until then this stands
 
 ### Context
 
@@ -6802,7 +6832,9 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `.scribe-installed.sha256` beside the binary it installs. When that receipt
   matches the running binary, `update` downloads the binary into memory, checks
   it against the verified signed list, stages a `0755` file beside the
-  executable, renames it over, and rewrites the receipt. A binary
+  executable, renames it over, and rewrites the `0644` receipt. Both modes are
+  set explicitly, as `install.sh` sets them, so a restrictive umask cannot
+  narrow an installed binary ([ORB-39144]). A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
   package) is npm's: `update` runs npm and never writes the file, then
   requires the manifest to name the release and the binary's digest to have
@@ -6815,16 +6847,17 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
   through `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
-  <package>/bin/scribe.js update --version <release> --target <dir>`, named by
+  <package>/bin/scribe.js --root <root> update --version <release> --target <dir>`, named by
   path because a bare `scribe` may be another install that cannot download this
   package's binary. The `env -u` prefix clears the wrapper's two documented
   overrides for that command only: `SCRIBE_BINARY` would run another binary,
   and `SCRIBE_SKIP_DOWNLOAD=1` would make the installer write nothing, so a
   recovery run from a shell that sets either would leave the binary missing.
-  If either the package or project path is not UTF-8, the diagnostic instead
+  If the package, project or data directory path is not UTF-8, the diagnostic instead
   directs the user to install the verified release in a chosen UTF-8 directory,
   enter the original project with the shell's native path handling, and run
-  that native binary with `--target .`. Node's string paths and arguments
+  that native binary with `--root <root>` (or referring to the selected root when
+  it cannot be quoted portably) and `--target .`. Node's string paths and arguments
   cannot reliably carry those native bytes. This changes the project hooks to
   the separate installation; the original npm package remains to be repaired
   or removed.
@@ -6835,7 +6868,12 @@ exception; the socket ban and the `std::net` lints stay as they are.
   under it runs no postinstall and reports nothing (npm 12.0.2). After an
   approved reinstall, the retry names the restored package binary by path so
   another installation earlier on `PATH` cannot receive the project update.
-  Paths in printed commands are shell-quoted when they need it. If the executable path exists but cannot be read as a
+  Paths in printed commands are shell-quoted when they need it. A path that
+  contains a control character is never printed inside a command, because
+  portable `sh` quoting cannot show it safely. A project path then becomes
+  `--target .`, run from the project directory; a package or binary path
+  becomes a placeholder; a data directory path is left out and referred to.
+  If the executable path exists but cannot be read as a
   regular file, update reports `npm_binary_unusable` and converges nothing;
   repair or reinstall the package before retrying. Anything
   else, such as `make install`, a copy, or a binary changed since it was

@@ -2,7 +2,9 @@
 
 mod check;
 
+#[cfg(any(test, feature = "test-support"))]
 use scribe_store::entry::Speaker;
+#[cfg(any(test, feature = "test-support"))]
 use std::fmt::Write as _;
 
 use crate::voice::Voice;
@@ -16,6 +18,7 @@ pub use scribe_store::{MemoryContext, PendingContext};
 
 /// The `memory` and `signal` properties the session schema gains when memory is
 /// requested (2_design.md §13.3).
+#[cfg(any(test, feature = "test-support"))]
 const MEMORY_PROPERTY: &str = concat!(
     r#""memory":{"type":"array","maxItems":3,"items":{"type":"object","#,
     r#""properties":{"kind":{"type":"string","enum":["now","milestone","close"]},"#,
@@ -42,6 +45,7 @@ const MEMORY_PROPERTY: &str = concat!(
 );
 
 /// The JSON schema of a session-pass answer.
+#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"title":{"type":"string","#,
     r#""description":"one line naming what the session was about"},"summary":{"type":"string","#,
@@ -91,6 +95,7 @@ pub const SESSION_SCHEMA: &str = concat!(
 );
 
 /// The JSON schema of a compression-only session header answer.
+#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_HEADER_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string","#,
     r#""description":"shortened summary; aim for at most 900 characters, hard limit 1200"},"#,
@@ -101,16 +106,19 @@ pub const SESSION_HEADER_SCHEMA: &str = concat!(
 
 /// The shipped instruction text of a [`SessionWindowInput`]
 /// (`[instructions] session` replaces it).
+#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_INSTRUCTIONS: &str = "You keep the record of one coding session between {user} \
      and an AI assistant. Read the record so far, if any, and the conversation's new messages, \
      and return the whole updated record.";
 
 /// The text a segment may hold before a model should seal it: below the
 /// 900-character hard limit, for a model's imprecise character counting.
+#[cfg(any(test, feature = "test-support"))]
 pub const SEGMENT_TARGET: usize = 700;
 
 /// The shipped instruction text of a [`SessionHeaderRequest`]
 /// (`[instructions] session_header` replaces it).
+#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_HEADER_INSTRUCTIONS: &str = "Compress only the session header below. Preserve \
      its meaning and shorten the prose. Do not add facts.";
 
@@ -260,6 +268,7 @@ pub struct SessionWindowInput {
     pub voice: Voice,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl SessionWindowInput {
     /// The prompt the model reads on stdin.
     #[must_use]
@@ -664,6 +673,7 @@ pub struct Budgets {
     pub next: usize,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl Budgets {
     /// Leave room for a model's imprecise character counting.
     fn summary_target(self) -> usize {
@@ -706,6 +716,7 @@ pub struct SessionHeaderRequest {
     pub voice: Voice,
 }
 
+#[cfg(any(test, feature = "test-support"))]
 impl SessionHeaderRequest {
     /// The prompt the model reads on stdin; no window is resent.
     #[must_use]
@@ -925,6 +936,7 @@ pub struct NewSegmentAnswer {
 /// activity, which always defines optional `memory` and `signal` properties.
 /// A request with `memory: false` asks the model to omit `signal` and return
 /// an empty `memory` array or omit `memory`; it does not change the schema.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn session_schema_with_memory() -> String {
     let marker =

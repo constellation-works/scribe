@@ -9,7 +9,7 @@
 //! module reads none of it (STD-02 R3, R7).
 
 mod brief;
-mod common;
+pub(crate) mod common;
 mod context;
 mod entry;
 mod export;
@@ -18,11 +18,12 @@ mod hook;
 mod init;
 mod mark;
 mod memory;
-mod message;
+pub(crate) mod message;
 mod plugin;
 mod proposal;
 mod search;
 mod session;
+mod status;
 mod store;
 mod tag;
 mod transcript;
@@ -56,6 +57,7 @@ pub(crate) use session::PassPayload;
 pub(crate) use session::{
     Kin, PassFailure, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow,
 };
+pub(crate) use status::StatusPayload;
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
 pub(crate) use transcript::TranscriptPayload;
@@ -79,7 +81,14 @@ pub(crate) enum Records {
     Proposals(Vec<ProposalPayload>),
     Tags(Vec<TagPayload>),
     /// `scribe search`, best first.
-    Hits(Vec<HitPayload>),
+    Hits {
+        /// The hits.
+        items: Vec<HitPayload>,
+        /// `scribe` as the caller must run it to read the same store.
+        program: String,
+        /// Message ids that name one turn only beside their session.
+        holders: scribe_core::app::message::Holders,
+    },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
     /// `mark list`: `#scribe` markers as `marks.json` stores them.
@@ -95,7 +104,7 @@ impl Records {
             Self::SessionTree { rows, .. } => rows.len(),
             Self::Proposals(proposal_payload_list) => proposal_payload_list.len(),
             Self::Tags(tag_payload_list) => tag_payload_list.len(),
-            Self::Hits(hit_payload_list) => hit_payload_list.len(),
+            Self::Hits { items, .. } => items.len(),
             Self::Transcripts(payloads) => payloads.len(),
             Self::Marks(records) => records.len(),
         }
@@ -134,12 +143,21 @@ pub(crate) enum Record {
     MemoryRules(Box<MemoryRulesPayload>),
     /// `brief`.
     Brief(Box<BriefPayload>),
+    /// `status`.
+    Status(Box<StatusPayload>),
 }
 
 /// What a command produced, before rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
-    Messages(Box<scribe_core::app::message::Outcome>),
+    Messages {
+        /// The turns read.
+        page: Box<scribe_core::app::message::Outcome>,
+        /// The commands a listing names; `None` for `message show`.
+        listing: Option<message::Listing>,
+        /// Lines for stderr.
+        notices: Vec<String>,
+    },
     Context(Box<scribe_core::app::context::Outcome>),
     /// Provider integration scaffold result.
     Init(scribe_core::app::init::InitReport),
@@ -218,7 +236,7 @@ impl RenderOutput for Output {
                 SinkStyle::MachineCompactJson
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
@@ -236,7 +254,16 @@ impl RenderOutput for Output {
         now: OffsetDateTime,
     ) -> cw_cli::Result<()> {
         match self {
-            Self::Messages(page) => message::emit(sink, now, page),
+            Self::Messages {
+                page,
+                listing,
+                notices,
+            } => {
+                for text in notices {
+                    notice(sink, text);
+                }
+                message::emit(sink, shorts, now, page, listing.as_ref())
+            }
             Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),
             Self::Update(report) => update::emit(sink, report),
@@ -279,7 +306,7 @@ impl RenderOutput for Output {
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
-            Self::Messages(_)
+            Self::Messages { .. }
             | Self::Context(_)
             | Self::Init(_)
             | Self::Update(_)
@@ -333,8 +360,20 @@ fn list<O: Write, E: Write>(
         ),
         Records::Proposals(items) => proposal::list(sink, shorts, now, items, total, warnings),
         Records::Tags(items) => tag::list(sink, items, total, warnings),
-        Records::Hits(items) => {
-            search::list(sink, shorts, now, items, total, warnings, message_matches)
+        Records::Hits {
+            items,
+            program,
+            holders,
+        } => {
+            let page = search::Page {
+                items,
+                total,
+                warnings,
+                message_matches,
+                program,
+                holders,
+            };
+            search::list(sink, shorts, now, &page)
         }
         Records::Transcripts(items) => transcript::list(sink, shorts, now, items, total, warnings),
         Records::Marks(items) => mark::list(sink, shorts, now, items, total, warnings),
@@ -365,6 +404,7 @@ fn show<O: Write, E: Write>(
         Record::StoreMigrate(report) => store::show(sink, now, report),
         Record::Export(report) => export::show(sink, now, report),
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
+        Record::Status(status) => status::show(sink, now, status),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }
