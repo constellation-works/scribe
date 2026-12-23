@@ -387,6 +387,8 @@ include!("session_pass/summary_health.rs");
 
 include!("session_pass/window_repair.rs");
 
+include!("session_pass/typed_messages.rs");
+
 include!("session_pass/switch_and_pass.rs");
 
 include!("session_pass/links_and_rebuild.rs");

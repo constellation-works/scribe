@@ -31,6 +31,7 @@ use std::path::Path;
 
 use super::annotation::{self, AnnotationInput};
 use super::reply::{HookReply, PROVENANCE_FAILED};
+use super::typed;
 use crate::app::entry;
 use crate::app::group;
 use crate::app::group::HookError;
@@ -121,6 +122,12 @@ pub fn run<E: PortError>(
     let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
         group::claude_turns(ctx, provider, &session, transcript_path)?
             .into_iter()
+            .chain(typed::claude(
+                ctx,
+                &session,
+                transcript_path,
+                typed::STOP_BYTES,
+            ))
             .collect()
     } else {
         Vec::new()

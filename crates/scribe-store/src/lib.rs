@@ -73,7 +73,9 @@ pub(crate) use contract::entry::{
 #[cfg(test)]
 pub(crate) use contract::entry::{Window, WindowTurn};
 pub use contract::group::number as group_number;
-pub use contract::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
+pub use contract::group::{
+    ClaudeCapturePosition, ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold,
+};
 pub use contract::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
 pub use contract::memory::{
     CloseOutcome, MemoryContext, Milestone, MilestoneFront, NowClosed, NowFront, NowItem, NowKind,
@@ -113,7 +115,7 @@ pub use legacy::import::{ImportFacts, Imported};
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entry::EntryList;
-pub use repository::group::{ClaudeCapturePosition, ClaudeGroupCapture};
+pub use repository::group::ClaudeGroupCapture;
 pub use repository::memory::{
     LEGACY_NOW_REASON, MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR,
     PORTRAIT_FILE, PROFILE_FILE, ProfileRevision,

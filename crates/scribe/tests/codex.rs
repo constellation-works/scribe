@@ -90,6 +90,11 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
     );
     let control: Value = support::control(&fixture.root());
     assert_eq!(control["sessions"][ID]["provider"], "codex");
+    // The Stop that switched the chat on saved its typed messages too.
+    let typed: Value = fixture.check(Cli(&["message", "list", "--session", ID, "--json"]), Json);
+    let typed = typed.to_string();
+    assert!(typed.contains("We choose compact widgets."), "{typed}");
+    assert!(!typed.contains("injected skill text"), "{typed}");
     let before = support::snapshot(&fixture.root());
     codex.hook(&fixture, "Stop", "current", "");
     assert_eq!(

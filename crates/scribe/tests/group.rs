@@ -80,7 +80,7 @@ fn member_capture_is_model_free_and_leave_and_forget_erase_its_turns() {
     let capture_line = after_first.last().unwrap();
     assert_eq!(capture_line["command"], "hook stop");
     assert_eq!(capture_line["status"], "success");
-    assert_eq!(capture_line["target"], format!("session:{SESSION_B}"));
+    assert_eq!(capture_line["target"], format!("messages:{SESSION_B}"));
     assert!(capture_line["error_code"].is_null());
     let log_text = support::audit_text(&fixture.root());
     assert!(!log_text.contains("violetorchid"));
@@ -260,6 +260,8 @@ fn leaving_preserves_a_turn_independently_written_by_a_pass() {
             row(MEMBER, "erased", "user", "erase copperlilac"),
         ],
     );
+    // Not a recorded chat, so the group's consent is its only one.
+    support::set_switch(&fixture.root(), MEMBER, "on", "0");
     stop(&fixture, MEMBER, &member, &[]);
     let search = |extra: &[&str]| {
         let args = [&["search", "copperlilac", "--kind", "message"][..], extra].concat();

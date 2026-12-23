@@ -107,6 +107,20 @@ pub struct ClaudeSeen {
     pub message: bool,
 }
 
+/// Byte progress in a checked Claude transcript. Local file identities
+/// and boundary hashes are rebuildable and are excluded from exports.
+#[derive(PartialEq, Eq)]
+pub struct ClaudeCapturePosition {
+    /// Device and inode of the checked file.
+    pub file_id: String,
+    /// Next byte after the last processed JSONL record.
+    pub offset: i64,
+    /// Modification time observed while reading the file.
+    pub modified: String,
+    /// Hash of bounded samples at the start and processed end.
+    pub boundary: String,
+}
+
 /// The number of a group id `g-<n>`, when it is one exactly.
 #[must_use]
 pub fn number(id: &str) -> Option<i64> {

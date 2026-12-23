@@ -30,7 +30,7 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     let history = b"{\"type\":\"ignored\"}\n".repeat(512);
     file.write_all(&history).unwrap();
     let meta = file.metadata().unwrap();
-    let initial = read_window(&mut file, &meta, None).unwrap().unwrap();
+    let initial = read_window(&mut file, &meta, None, None).unwrap().unwrap();
     assert_eq!(initial.bytes, history);
     assert!(!initial.resumed);
 
@@ -40,7 +40,7 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     };
     let meta = file.file.metadata().unwrap();
     assert!(
-        read_window(&mut file, &meta, Some(&initial.position))
+        read_window(&mut file, &meta, Some(&initial.position), None)
             .unwrap()
             .is_none()
     );
@@ -50,7 +50,7 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     file.file.write_all(new).unwrap();
     file.bytes_read = 0;
     let meta = file.file.metadata().unwrap();
-    let append = read_window(&mut file, &meta, Some(&initial.position))
+    let append = read_window(&mut file, &meta, Some(&initial.position), None)
         .unwrap()
         .unwrap();
     assert!(append.resumed);
@@ -68,9 +68,29 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     file.file.seek(SeekFrom::End(0)).unwrap();
     file.file.write_all(new).unwrap();
     let meta = file.file.metadata().unwrap();
-    let replay = read_window(&mut file, &meta, Some(&append.position))
+    let replay = read_window(&mut file, &meta, Some(&append.position), None)
         .unwrap()
         .unwrap();
     assert!(!replay.resumed);
     assert!(replay.bytes.starts_with(b"{}\n"));
+}
+
+#[test]
+fn a_limited_read_takes_whole_records_and_the_next_reads_on() {
+    let mut file = tempfile::tempfile().unwrap();
+    let long = format!("{{\"text\":\"{}\"}}\n", "x".repeat(200));
+    let history = format!("{{\"a\":1}}\n{{\"b\":2}}\n{long}{{\"c\":3}}\n");
+    file.write_all(history.as_bytes()).unwrap();
+    let meta = file.metadata().unwrap();
+    let mut read = Vec::new();
+    let mut place = None;
+    // The limit ends inside the second record, then inside the long one.
+    while let Some(window) = read_window(&mut file, &meta, place.as_ref(), Some(12)).unwrap() {
+        assert_eq!(window.resumed, place.is_some());
+        assert!(window.bytes.ends_with(b"\n"));
+        read.push(String::from_utf8(window.bytes).unwrap());
+        place = Some(window.position);
+    }
+    assert_eq!(read.concat(), history);
+    assert_eq!(read[0], "{\"a\":1}\n");
 }

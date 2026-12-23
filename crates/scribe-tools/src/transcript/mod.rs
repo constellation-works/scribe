@@ -178,8 +178,9 @@ pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
-/// Open `path` checked, read its complete records after `prior`, and ask for
-/// a retry when the file changed during the read.
+/// Open `path` checked, read its complete records after `prior`, at most about
+/// `limit` bytes of them, and ask for a retry when the file changed during the
+/// read.
 ///
 /// # Errors
 ///
@@ -190,11 +191,12 @@ pub fn claude_window(
     path: &Path,
     session: &SessionId,
     prior: Option<&ClaudeCapturePosition>,
+    limit: Option<u64>,
 ) -> Result<Option<ClaudeRead>, Unreadable> {
     let Some((mut file, meta)) = open_checked(scope, path, session)? else {
         return Ok(None);
     };
-    let window = match claude::read_window(&mut file, &meta, prior) {
+    let window = match claude::read_window(&mut file, &meta, prior, limit) {
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
             return Ok(Some(ClaudeRead::Retry));
         }

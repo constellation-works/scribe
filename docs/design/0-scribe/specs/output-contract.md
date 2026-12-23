@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-11-29
 ---
 
@@ -873,7 +873,8 @@ checkpoint; the provider transcript was left untouched` on a repair, or
 `entry_not_active`) or `scribe: could not apply "<line>" — <error>`. A
 change writes one audit line whose `target` is the proposal or entry id (a
 session forget's is `s-<n>`); a
-refusal one line with `target` `session:<id>` and its code; a repeat or an
+refusal one line with `target` `session:<id>` and its code. A hook that saved
+typed messages writes one line with `target` `messages:<id>`; a repeat or an
 already-covered approval none. A covered approval is a change: one audit
 line, target the proposal id, and no error code. Replaying it is a refusal.
 A forgotten session is absent from session listings. `session show`

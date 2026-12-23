@@ -43,6 +43,7 @@ use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED, chain, quote};
 use super::rule::Turn;
 use super::scribe_command::{self, ScribeCommandInput};
 use super::session_start;
+use super::typed;
 use crate::app::group;
 use crate::app::group::HookError;
 use crate::app::group::refusal;
@@ -462,6 +463,12 @@ fn capture_prompt<E: HookPortError>(
     let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
         group::claude_turns(ctx, provider, &session, transcript_path)?
             .into_iter()
+            .chain(typed::claude(
+                ctx,
+                &session,
+                transcript_path,
+                typed::PROMPT_BYTES,
+            ))
             .collect()
     } else {
         Vec::new()

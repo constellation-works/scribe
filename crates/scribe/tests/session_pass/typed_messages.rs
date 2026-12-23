@@ -1,0 +1,280 @@
+/// The chat's stored messages, as (id, text), oldest first.
+fn stored(setup: &Setup) -> Vec<(String, String)> {
+    let conn = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
+    let mut read = conn
+        .prepare(
+            "SELECT message, text FROM messages
+             WHERE session = ?1 AND role = 'user' AND group_only = 0 ORDER BY id",
+        )
+        .unwrap();
+    read.query_map([ON], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn stored_ids(setup: &Setup) -> Vec<String> {
+    stored(setup).into_iter().map(|(id, _)| id).collect()
+}
+
+/// How many rows the chat's saved place and its seen ids have.
+fn place_rows(setup: &Setup) -> (i64, i64) {
+    let conn = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
+    let count = |table: &str| {
+        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    (count("message_places"), count("message_seen"))
+}
+
+fn stop_hook(setup: &Setup) {
+    setup.hook("stop", &setup.payload("Stop"));
+}
+
+fn prompt_hook(setup: &Setup, prompt: &str) {
+    let mut payload = setup.payload("UserPromptSubmit");
+    payload["prompt"] = json!(prompt);
+    setup.hook("user-prompt-submit", &payload);
+}
+
+#[test]
+fn a_typed_message_is_saved_by_the_next_hook_without_a_summary() {
+    let setup = Setup::new();
+    // Not recorded: nothing is read or kept.
+    stop_hook(&setup);
+    assert!(!setup.fx.root().join("scribe.db").exists());
+
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1"]);
+
+    // The transcript already holds the prompt, or only the turn's end does.
+    setup.append(ON, &[line("user", "u-2", "Keep the queue short.")]);
+    prompt_hook(&setup, "Keep the queue short.");
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2"]);
+    prompt_hook(&setup, "And the notes.");
+    setup.append(ON, &[line("user", "u-3", "And the notes.")]);
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3"]);
+    assert!(setup.record(ON).is_none(), "no summary was written");
+
+    // One line for each hook that saved, by a name of its own: the health
+    // check takes `session:<id>` for a summary that became due.
+    let saves: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["target"] == format!("messages:{ON}"))
+        .collect();
+    assert_eq!(saves.len(), 3, "{saves:?}");
+    assert!(saves.iter().all(|line| line["status"] == "success"));
+
+    // Off: nothing is saved and the place stays. On again reads on from it.
+    setup.scribe("/scribe off");
+    let place = place_rows(&setup);
+    setup.append(ON, &[line("user", "u-4", "While it is off.")]);
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup).len(), 3);
+    assert_eq!(place_rows(&setup), place);
+}
+
+/// Records Claude Code and other agents write around a user's own words.
+fn awkward() -> Vec<Value> {
+    let mut claim = line("user", "claim", "said by a script first");
+    claim["entrypoint"] = json!("sdk-cli");
+    let mut agent = line("user", "agent", "an agent's turn");
+    agent["source"] = json!("agent");
+    let mut foreign = line("user", "copied", "from another chat");
+    foreign["sessionId"] = json!(NEVER);
+    vec![
+        line("user", "u-1", "The first request."),
+        claim,
+        agent,
+        line("assistant", "a-1", "Noted."),
+        line("user", "code", "Run this:\n```\nrm notes\n```\nthen stop."),
+        foreign,
+        // Written again on resume, now without the sign of who sent it.
+        line("user", "agent", "an agent's turn"),
+        line("user", "claim", "said by a script first"),
+        replayed("user", "u-1", "The first request."),
+        line("user", "money", "My salary is 100 a month."),
+        line("user", "u-2", "The last request."),
+    ]
+}
+
+#[test]
+fn any_split_into_hooks_saves_what_one_read_saves() {
+    let lines = awkward();
+    let whole = Setup::new();
+    whole.write(ON, &lines);
+    whole.scribe("/scribe on");
+    stop_hook(&whole);
+    let expected = stored(&whole);
+    let ids: Vec<_> = expected.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["u-1", "code", "u-2"], "{expected:?}");
+    assert_eq!(expected[1].1, "Run this:\nthen stop.");
+
+    for split in 1..lines.len() {
+        let setup = Setup::new();
+        setup.write(ON, &lines[..split]);
+        setup.scribe("/scribe on");
+        stop_hook(&setup);
+        setup.append(ON, &lines[split..]);
+        stop_hook(&setup);
+        assert_eq!(stored(&setup), expected, "split after {split}");
+    }
+    let setup = Setup::new();
+    setup.write(ON, &[]);
+    setup.scribe("/scribe on");
+    for line in &lines {
+        setup.append(ON, std::slice::from_ref(line));
+        stop_hook(&setup);
+    }
+    assert_eq!(stored(&setup), expected, "one hook for each record");
+}
+
+/// A hook is stricter than a summary about whose words they are, and never
+/// keeps what a summary would not.
+#[test]
+fn a_summary_keeps_every_message_a_hook_saved_and_the_same_words() {
+    let hooks = Setup::new();
+    hooks.write(ON, &awkward());
+    hooks.scribe("/scribe on");
+    stop_hook(&hooks);
+    let saved = stored(&hooks);
+
+    let summary = Setup::new();
+    summary.write(ON, &awkward());
+    summary.scribe("/scribe on");
+    let mut body = answer();
+    body["terms"] = json!([]);
+    summary.answer(&body);
+    summary.pass_session(ON);
+    let kept = stored(&summary);
+    for message in &saved {
+        assert!(kept.contains(message), "{message:?} is not in {kept:?}");
+    }
+    let only: Vec<_> = kept
+        .iter()
+        .filter(|message| !saved.contains(message))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert_eq!(only, ["claim", "copied"], "{kept:?}");
+}
+
+#[test]
+fn a_hook_save_during_a_summary_changes_neither() {
+    let setup = Setup::new();
+    // Longer than one summary request may be: the request is cut, the
+    // stored message is not.
+    let long = "Keep every word of this. ".repeat(1_000).trim().to_owned();
+    setup.write(ON, &[line("user", "u-1", &long)]);
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    assert_eq!(stored(&setup), [(String::from("u-1"), long.clone())]);
+
+    let path = setup.transcript(ON);
+    let mut late = std::fs::read_to_string(&path).unwrap();
+    late.push_str(&format!("{}\n", line("user", "u-2", "Typed meanwhile.")));
+    let mut hook = setup.fx.cmd(&["hook", "stop"]);
+    let payload = setup.payload("Stop").to_string();
+    let mut body = answer();
+    body["terms"] = json!([]);
+    setup.answer(&body);
+    setup.before_answer.replace(Some(Box::new(move || {
+        use std::io::Write;
+        std::fs::write(&path, late).unwrap();
+        make_private(&path);
+        let mut child = hook
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(payload.as_bytes()).unwrap();
+        drop(input);
+        assert!(child.wait().unwrap().success());
+    })));
+    setup.pass_session(ON);
+    // The first window was accepted, not refused and asked again, and the
+    // same run went on to the new message.
+    assert_eq!(setup.prompts().len(), 2);
+    let record = setup.record(ON).unwrap();
+    assert_eq!(record["scribed_through"], "u-2");
+    assert_eq!(record["passes"], 2);
+    let both = [
+        (String::from("u-1"), long),
+        (String::from("u-2"), String::from("Typed meanwhile.")),
+    ];
+    assert_eq!(stored(&setup), both);
+}
+
+#[test]
+fn a_new_reader_starts_again_and_brings_back_nothing_forgotten() {
+    let setup = Setup::new();
+    setup.write(
+        ON,
+        &[
+            line("user", "u-1", "Kept."),
+            line("user", "u-2", "Missed by an earlier version."),
+            line("user", "u-3", "Forgotten."),
+        ],
+    );
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    let root = setup.fx.root();
+    support::sql(
+        &root,
+        &format!(
+            "DELETE FROM messages WHERE message IN ('u-2', 'u-3');
+             INSERT INTO forgotten_messages (session, message) VALUES ('{ON}', 'u-3');"
+        ),
+    );
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1"], "the same reader has read them");
+    support::sql(&root, "UPDATE message_places SET reader = 99");
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2"]);
+
+    // A replaced file is read from its start too.
+    setup.write(
+        ON,
+        &[
+            line(
+                "user",
+                "u-0",
+                "A new beginning, longer than the one before it.",
+            ),
+            line("user", "u-4", "The end."),
+        ],
+    );
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-0", "u-4"]);
+
+    let (places, seen) = place_rows(&setup);
+    assert!(places == 1 && seen > 0);
+    setup.pass_session(ON);
+    type_settlement(&setup, "#scribe forget s-1");
+    assert_eq!(place_rows(&setup), (0, 0));
+    stop_hook(&setup);
+    assert_eq!(place_rows(&setup), (0, 0));
+    assert!(stored_ids(&setup).is_empty());
+}
+
+#[test]
+fn a_store_from_before_saved_places_is_upgraded_by_the_first_save() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    support::sql(
+        &setup.fx.root(),
+        "DROP TABLE message_places; DROP TABLE message_seen; PRAGMA user_version = 31;",
+    );
+    let before = stored(&setup);
+    setup.append(ON, &[line("user", "u-2", "After the upgrade.")]);
+    stop_hook(&setup);
+    let after = stored(&setup);
+    assert_eq!(after[..1], before);
+    assert_eq!(after[1].1, "After the upgrade.");
+    assert_eq!(place_rows(&setup).0, 1);
+}

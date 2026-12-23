@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::session_end;
 use super::stop::{self, StopInput};
+use super::typed;
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
 use crate::app::group::HookError;
@@ -265,6 +266,12 @@ where
     }
     let group_outcomes: Vec<HookOutcome> = group::codex_turns(ctx, &id, &rollout.typed)?
         .into_iter()
+        .chain(typed::whole(
+            ctx,
+            Provider::Codex,
+            &id,
+            group::codex_messages(&id, &rollout.typed),
+        ))
         .collect();
     // Ends without a replay: Stop runs (or the reply is silent), after the
     // group turns' outcomes.
@@ -375,6 +382,13 @@ where
             error_code: None,
         });
     }
+    // The replayed turns may have switched the chat on.
+    outcomes.extend(typed::whole(
+        ctx,
+        Provider::Codex,
+        &id,
+        group::codex_messages(&id, &rollout.typed),
+    ));
     // Stop's own echoes (the markers it cataloged) follow the replayed
     // turns' replies, so a catch-up Stop still reports what it recorded.
     let mut agent_only = None;
