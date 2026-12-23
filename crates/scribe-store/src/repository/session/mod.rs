@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub(crate) use super::tombstone::{forgotten, moved};
-pub use crate::session::{SessionForget, Summaries, SummarySwitch};
+pub use crate::session::{SessionForget, SignInRefusal, Summaries, SummarySwitch};
 pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_row::export_rows;

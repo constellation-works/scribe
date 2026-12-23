@@ -1,14 +1,15 @@
-//! The summary switch of each provider and the worker's calls of each day
-//! (docs/design/worker/2_design.md §3, §9). A provider without a row was
-//! never set, and a switch that was set never returns to that.
+//! The summary switch of each provider, the worker's calls of each day, and
+//! a provider's refusal of Scribe's sign-in
+//! (docs/design/worker/2_design.md §3, §4, §9). A provider without a switch
+//! row was never set, and a switch that was set never returns to that.
 
 use time::{Date, OffsetDateTime};
 
 use super::Sessions;
-use crate::driver::sqlite::schema::SUMMARIES_VERSION;
+use crate::driver::sqlite::schema::{REFUSALS_VERSION, SUMMARIES_VERSION};
 use crate::driver::sqlite::{Conn, OptionalExtension, db_error};
 use crate::repository::{Access, ReadWrite};
-use crate::session::{Summaries, SummarySwitch};
+use crate::session::{SignInRefusal, Summaries, SummarySwitch};
 use crate::{Provider, Result};
 
 impl<A: Access> Sessions<'_, A> {
@@ -67,6 +68,27 @@ impl<A: Access> Sessions<'_, A> {
             calls(conn, path, day)
         })?;
         Ok(calls)
+    }
+
+    /// The refusal of `provider`'s sign-in on record, or `None`. Whether it
+    /// still pauses the provider is the caller's to decide, from the file
+    /// in place.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn sign_in_refusal(&self, provider: Provider) -> Result<Option<SignInRefusal>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(None);
+        }
+        let (refusal, _) = context.read_with(|conn, version, path| {
+            if version < REFUSALS_VERSION {
+                return Ok(None);
+            }
+            refusal(conn, path, provider)
+        })?;
+        Ok(refusal)
     }
 }
 
@@ -154,6 +176,42 @@ impl Sessions<'_, ReadWrite> {
             Ok(Some(after))
         })
     }
+
+    /// Record that `provider` refused the sign-in in `file` at `at`, in
+    /// place of any earlier refusal.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn refuse_sign_in(&self, provider: Provider, at: OffsetDateTime, file: &str) -> Result<()> {
+        self.context.step("write to", |conn, path| {
+            conn.execute(
+                "INSERT INTO summary_refusals (provider, refused, file) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (provider) DO UPDATE
+                 SET refused = excluded.refused, file = excluded.file",
+                (provider.as_str(), stamp(at), file),
+            )
+            .map_err(|error| db_error("write a refused sign-in to", path, error))?;
+            Ok(())
+        })
+    }
+
+    /// Remove `provider`'s refusal, and say whether there was one: its
+    /// sign-in file was replaced.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn forget_sign_in_refusal(&self, provider: Provider) -> Result<bool> {
+        self.context.step("write to", |conn, path| {
+            conn.execute(
+                "DELETE FROM summary_refusals WHERE provider = ?1",
+                [provider.as_str()],
+            )
+            .map(|rows| rows > 0)
+            .map_err(|error| db_error("remove a refused sign-in from", path, error))
+        })
+    }
 }
 
 fn state(position: Summaries) -> &'static str {
@@ -207,4 +265,25 @@ fn calls(conn: &Conn, path: &std::path::Path, day: Date) -> Result<u32> {
     .optional()
     .map(|found| found.unwrap_or(0))
     .map_err(|error| db_error("read a day's summary calls from", path, error))
+}
+
+fn refusal(
+    conn: &Conn,
+    path: &std::path::Path,
+    provider: Provider,
+) -> Result<Option<SignInRefusal>> {
+    let row: Option<(String, String)> = conn
+        .query_row(
+            "SELECT refused, file FROM summary_refusals WHERE provider = ?1",
+            [provider.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| db_error("read a refused sign-in from", path, error))?;
+    row.map(|(refused, file)| {
+        let at = OffsetDateTime::parse(&refused, &time::format_description::well_known::Rfc3339)
+            .map_err(|error| crate::Error::corrupt(path, format!("summary_refusals: {error}")))?;
+        Ok(SignInRefusal { at, file })
+    })
+    .transpose()
 }

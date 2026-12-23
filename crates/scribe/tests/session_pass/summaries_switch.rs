@@ -322,8 +322,8 @@ fn version_and_summary_tables(setup: &Setup) -> (i64, Vec<String>) {
 
 /// A store written before the switch existed, version 33, with a recorded
 /// chat and its summary in it. It reads as never set and no read upgrades
-/// it. The first change of the switch upgrades it to 34, adds the two
-/// tables and changes no row that was there.
+/// it. The first change of the switch upgrades it to the current version,
+/// adds the summary family's tables and changes no row that was there.
 #[test]
 fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     let setup = Setup::new();
@@ -338,7 +338,8 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(passed["passes"][0]["result"], "written", "{passed}");
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE summary_switches; DROP TABLE summary_calls; PRAGMA user_version = 33;",
+        "DROP TABLE summary_switches; DROP TABLE summary_calls; DROP TABLE summary_refusals;
+         PRAGMA user_version = 33;",
     );
     let before = rows_outside_the_summary_family(&setup);
     assert!(
@@ -364,9 +365,10 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(
         version_and_summary_tables(&setup),
         (
-            34,
+            35,
             vec![
                 String::from("summary_calls"),
+                String::from("summary_refusals"),
                 String::from("summary_switches")
             ]
         )
@@ -379,4 +381,61 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         json!({"provider": "claude-code", "summaries": "on", "changed": true})
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
+}
+
+/// A store written before a refused sign-in was kept, version 34, with a
+/// switch that is on and a counted call. It reads as not paused and no read
+/// upgrades it. The next write upgrades it to 35, adds the one table and
+/// keeps the switch, its counter and the day's count.
+#[test]
+fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    set_summaries(&setup, &["on", "off", "on"]);
+    support::sql(
+        &setup.fx.root(),
+        "INSERT INTO summary_calls (day, calls) VALUES ('2026-12-01', 7);
+         DROP TABLE summary_refusals; PRAGMA user_version = 34;",
+    );
+    let family = |setup: &Setup| -> Vec<String> {
+        let conn = rusqlite::Connection::open_with_flags(
+            setup.fx.root().join("scribe.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let rows = |query: &str| -> Vec<String> {
+            conn.prepare(query)
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let mut all =
+            rows("SELECT provider || '|' || state || '|' || changes FROM summary_switches");
+        all.extend(rows("SELECT day || '|' || calls FROM summary_calls"));
+        all
+    };
+    let before = (rows_outside_the_summary_family(&setup), family(&setup));
+    assert_eq!(before.1, ["claude-code|on|3", "2026-12-01|7"]);
+    let two = vec![
+        String::from("summary_calls"),
+        String::from("summary_switches"),
+    ];
+
+    // Reads: not paused, and the store stays as it was.
+    assert_eq!(status(&setup)["problem"], Value::Null);
+    assert!(!brief(&setup).contains("signin_expired"));
+    assert_eq!(version_and_summary_tables(&setup), (34, two));
+
+    set_summaries(&setup, &["off"]);
+
+    let (version, tables) = version_and_summary_tables(&setup);
+    assert_eq!(version, 35);
+    assert!(
+        tables.contains(&String::from("summary_refusals")),
+        "{tables:?}"
+    );
+    assert_eq!(rows_outside_the_summary_family(&setup), before.0);
+    assert_eq!(family(&setup), ["claude-code|off|4", "2026-12-01|7"]);
 }

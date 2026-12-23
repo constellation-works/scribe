@@ -1286,10 +1286,14 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 ## Status
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
-"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `no_pass_ran`,
-`passes_failing` or `null`; `failing` lists `{"session", "failures",
+"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `signin_expired`,
+`no_pass_ran`, `passes_failing` or `null`; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
-are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
+are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
+Scribe's own sign-in, its summaries are on, and the refused file is still in
+place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
+`next` is then the one step that replaces the sign-in, and the text shows
+`paused (signin_expired)`. Only chats of a provider whose passes succeeded before
 count as waiting, and Antigravity's never do. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
 than two hours of the user's activity since its last success. The wait starts
@@ -1326,7 +1330,9 @@ where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
 `window_limit`, `start_limit`, `worker_deadline`, `daily_limit`,
 `summaries_changed`, `signin_expired`, `call_stopped`, or a code of
-`status --check`. `windows` counts those a call was made for, `written` and
+`status --check`. `signin_expired` is also how a worker ends, with no window
+and no call, while the provider is paused for a sign-in it refused before;
+`detail` then names the step that replaces the sign-in. `windows` counts those a call was made for, `written` and
 `failed` how they ended, `calls` this worker's calls and `calls_today` every
 worker's in the UTC day, `waiting` the chats left. `detail` is Scribe's own
 sentence, never the provider's words. Each window is audited as `session

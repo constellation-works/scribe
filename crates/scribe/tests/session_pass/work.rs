@@ -422,81 +422,401 @@ fn a_refused_answer_gets_one_correction_then_the_chat_backs_off() {
     assert_eq!(setup.record(ON).unwrap()["title"], "Defining crew levels");
 }
 
-/// A sign-in the provider refuses ends the worker at once: the call is
-/// counted, the chat does not back off, and nothing the provider wrote is
-/// printed or stored. Any other failure is the window's: the chat backs
-/// off, again without the provider's words.
+/// Save `token` as Scribe's sign-in in place of the one there, as the fix
+/// says: remove the file and save a token there again.
+fn new_sign_in(setup: &Setup, token: &str) {
+    let sign_in = setup.fx.root().join("sign-in/claude-code");
+    std::fs::remove_file(&sign_in).unwrap();
+    std::fs::write(&sign_in, format!("{token}\n")).unwrap();
+    make_private(&sign_in);
+}
+
+/// The shell lines of a provider that fails with `record`, and with words
+/// of its own that no worker may print or store.
+fn failing(mut record: Value) -> String {
+    record["is_error"] = json!(true);
+    record["result"] = json!("PROVIDER-WORDS in the record");
+    format!("echo '{record}'\necho 'PROVIDER-WORDS on stderr' >&2\nexit 1")
+}
+
+/// The provider's answer when it is given no sign-in.
+fn no_credential() -> Value {
+    json!({"api_error": "no_credential"})
+}
+
+/// The provider's answer when it refuses the sign-in it was given.
+fn refused_token() -> Value {
+    json!({"api_error_status": 401, "api_error_type": "authentication_error"})
+}
+
+/// Whether the store holds a refused sign-in.
+fn refusal_on_record(setup: &Setup) -> bool {
+    let db = setup.fx.root().join("scribe.db");
+    rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .unwrap()
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM summary_refusals)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Everything Scribe keeps under its root, the sign-in file itself left
+/// out, with the audit log: where a token or a provider's words must
+/// never be.
+fn kept(setup: &Setup) -> String {
+    let root = setup.fx.root();
+    let mut all = String::new();
+    for (path, bytes, _) in support::snapshot(&root) {
+        if path != root.join("sign-in/claude-code") {
+            all.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    // The shared-memory index is not in a snapshot.
+    let shm = root.join("scribe.db-shm");
+    if shm.exists() {
+        all.push_str(&String::from_utf8_lossy(&std::fs::read(shm).unwrap()));
+    }
+    all
+}
+
+/// The first refusal pauses the provider: no later worker makes a call
+/// with the refused sign-in, however often it runs. The brief and `scribe
+/// status` say `signin_expired` with the step that fixes it, by reading
+/// only. Replacing the file ends the pause without a call or a command, and
+/// rewriting it in place does as well. Nothing of the token is kept.
 #[test]
-fn a_refused_sign_in_ends_the_worker_and_another_failure_backs_off() {
+fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
     let setup = Setup::new();
     if !work_ready(&setup) {
         return;
     }
     set_summaries(&setup, &["on"]);
-    let record = |error: &str| {
-        format!(
-            "echo '{}'\necho 'PROVIDER-WORDS on stderr' >&2\nexit 1",
-            json!({"is_error": true, "api_error": error, "result": "PROVIDER-WORDS in the record"})
-        )
-    };
-    provider(&setup, &record("no_credential"));
+    let path = setup.fx.root().join("sign-in/claude-code");
+    let path = path.to_str().unwrap();
+    provider(&setup, &failing(refused_token()));
 
-    let out = work_command(&setup).output().unwrap();
-
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(
-        (&report["code"], &report["calls"], &report["failed"]),
-        (&json!("signin_expired"), &json!(1), &json!(0)),
-        "{report}"
-    );
-    assert_eq!(setup.control()["retry_after"], Value::Null);
-
-    // The same for a token the provider itself refuses: HTTP 401, an
-    // authentication error.
-    provider(
-        &setup,
-        &format!(
-            "echo '{}'\necho 'PROVIDER-WORDS on stderr' >&2\nexit 1",
-            json!({
-                "is_error": true, "api_error_status": 401,
-                "api_error_type": "authentication_error",
-                "result": "PROVIDER-WORDS in the record",
-            })
-        ),
-    );
     let refused = work_command(&setup).output().unwrap();
+
+    assert!(refused.status.success(), "{}", text(&refused.stderr));
     let report: Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(
         (&report["code"], &report["calls"], &report["failed"]),
         (&json!("signin_expired"), &json!(1), &json!(0)),
         "{report}"
     );
+    // The chat does not back off: the cause is not the chat's.
     assert_eq!(setup.control()["retry_after"], Value::Null);
-    assert!(
-        !format!("{}{}", text(&refused.stdout), text(&refused.stderr)).contains("PROVIDER-WORDS"),
-        "{}",
-        text(&refused.stderr)
-    );
 
-    provider(&setup, &record("overloaded"));
-    let failed = work_command(&setup).output().unwrap();
-    let report: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    // A provider that would answer now is not asked.
+    provider(&setup, &printed(&work_answer()));
+    let mut outputs = format!("{}{}", text(&refused.stdout), text(&refused.stderr));
+    for _ in 0..2 {
+        let paused = work_command(&setup).output().unwrap();
+        assert!(paused.status.success(), "{}", text(&paused.stderr));
+        let report: Value = serde_json::from_slice(&paused.stdout).unwrap();
+        let detail = report["detail"].as_str().unwrap_or_default().to_owned();
+        assert!(
+            detail.contains(path) && detail.contains("`claude setup-token`"),
+            "{report}"
+        );
+        assert_eq!(
+            report,
+            json!({
+                "provider": "claude-code", "status": "done", "code": "signin_expired",
+                "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
+                "calls_today": 1, "waiting": 1,
+            })
+        );
+        outputs.push_str(&text(&paused.stdout));
+        outputs.push_str(&text(&paused.stderr));
+    }
+    assert_eq!(calls_counted(&setup), 1);
+    assert!(setup.record(ON).is_none());
+
+    // The brief and the status tell it, and write nothing to do so.
+    let before = support::snapshot(&setup.fx.root());
+    let (line, shown) = (brief(&setup), status(&setup));
+    let plain = text(&setup.run(&["status"], b"").stdout);
+    assert!(
+        support::snapshot(&setup.fx.root()) == before,
+        "a read wrote to the store"
+    );
+    assert!(
+        line.contains("Scribe summaries are paused (signin_expired)")
+            && line.contains(path)
+            && line.contains("`claude setup-token`"),
+        "{line}"
+    );
+    assert_eq!(shown["problem"], "signin_expired", "{shown}");
+    let next = shown["next"][0].as_str().unwrap_or_default();
+    assert!(
+        next.contains(path) && next.contains("`claude setup-token`"),
+        "{shown}"
+    );
+    assert!(plain.contains("paused (signin_expired)"), "{plain}");
+    outputs.push_str(&format!("{line}{shown}{plain}"));
+
+    // Rewriting the same file in place ends the pause as well: the next
+    // worker calls once, is refused, and the pause is back.
+    provider(&setup, &failing(no_credential()));
+    std::fs::write(path, format!("{}\n", work_token())).unwrap();
+    assert_eq!(status(&setup)["problem"], Value::Null);
+    let again = work(&setup);
     assert_eq!(
-        (&report["code"], &report["calls"], &report["failed"]),
+        (&again["code"], &again["calls"]),
+        (&json!("signin_expired"), &json!(1)),
+        "{again}"
+    );
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    assert_eq!(work(&setup)["calls"], 0);
+    assert_eq!(calls_counted(&setup), 2);
+
+    // Nothing of the token, and nothing the provider wrote, is kept or
+    // printed.
+    outputs.push_str(&kept(&setup));
+    assert!(!outputs.contains("PROVIDER-WORDS"), "{outputs}");
+    assert!(!outputs.contains(work_token()), "{outputs}");
+    assert!(!outputs.contains(&work_token()[..16]), "{outputs}");
+
+    // The fix: a new sign-in in place of the old one. No command is needed,
+    // and the brief and the status stop telling of it at once.
+    let renewed = "sk-ant-oat01-a-second-invented-one-zyxwvutsrqponmlk";
+    new_sign_in(&setup, renewed);
+    provider(&setup, &printed(&work_answer()));
+    let (line, shown) = (brief(&setup), status(&setup));
+    assert!(!line.contains("signin_expired"), "{line}");
+    assert_eq!(shown["problem"], Value::Null, "{shown}");
+    let report = work(&setup);
+    assert_eq!(
+        (&report["code"], &report["calls"], &report["written"]),
         (&Value::Null, &json!(1), &json!(1)),
         "{report}"
     );
-    assert_ne!(setup.control()["retry_after"], Value::Null);
-    let everything = format!(
-        "{}{}{}{}{}{}",
-        text(&out.stdout),
-        text(&out.stderr),
-        text(&failed.stdout),
-        text(&failed.stderr),
-        setup.control(),
-        support::audit_text(&setup.fx.root())
+    assert!(!refusal_on_record(&setup));
+    assert!(!kept(&setup).contains(renewed));
+}
+
+/// Each exact form of a refused sign-in pauses the provider. Any other
+/// failure is the window's: the chat backs off as before, and the provider
+/// is not paused.
+#[test]
+fn either_form_of_a_refusal_pauses_and_another_failure_backs_off() {
+    for form in [no_credential(), refused_token()] {
+        let setup = Setup::new();
+        if !work_ready(&setup) {
+            return;
+        }
+        set_summaries(&setup, &["on"]);
+        provider(&setup, &failing(form.clone()));
+        let report = work(&setup);
+        assert_eq!(
+            (&report["code"], &report["calls"], &report["failed"]),
+            (&json!("signin_expired"), &json!(1), &json!(0)),
+            "{form}: {report}"
+        );
+        assert_eq!(setup.control()["retry_after"], Value::Null, "{form}");
+        assert_eq!(status(&setup)["problem"], "signin_expired", "{form}");
+        provider(&setup, &printed(&work_answer()));
+        let report = work(&setup);
+        assert_eq!(
+            (&report["code"], &report["calls"]),
+            (&json!("signin_expired"), &json!(0)),
+            "{form}: {report}"
+        );
+    }
+
+    // A refused permission, a busy provider and a failure of another kind
+    // are not a refused sign-in.
+    for other in [
+        json!({"api_error": "overloaded"}),
+        json!({"api_error_status": 401, "api_error_type": "permission_error"}),
+        json!({"api_error_status": 403, "api_error_type": "authentication_error"}),
+        json!({"api_error_status": 529, "api_error_type": "overloaded_error"}),
+    ] {
+        let setup = Setup::new();
+        if !work_ready(&setup) {
+            return;
+        }
+        set_summaries(&setup, &["on"]);
+        provider(&setup, &failing(other.clone()));
+        let failed = work_command(&setup).output().unwrap();
+        let report: Value = serde_json::from_slice(&failed.stdout).unwrap();
+        assert_eq!(
+            (&report["code"], &report["calls"], &report["failed"]),
+            (&Value::Null, &json!(1), &json!(1)),
+            "{other}: {report}"
+        );
+        assert_ne!(setup.control()["retry_after"], Value::Null, "{other}");
+        assert!(!refusal_on_record(&setup), "{other}");
+        assert_ne!(status(&setup)["problem"], "signin_expired", "{other}");
+        assert!(!brief(&setup).contains("signin_expired"), "{other}");
+        let everything = format!(
+            "{}{}{}{}",
+            text(&failed.stdout),
+            text(&failed.stderr),
+            setup.control(),
+            kept(&setup)
+        );
+        assert!(!everything.contains("PROVIDER-WORDS"), "{everything}");
+        assert!(!everything.contains(work_token()), "{everything}");
+    }
+}
+
+/// A pause is told only where summaries are on. Off or never set shows no
+/// warning and starts no call. Turned on again with the refused file still
+/// in place, the provider is paused at once, without a call.
+#[test]
+fn a_pause_is_told_only_while_summaries_are_on() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    provider(&setup, &failing(refused_token()));
+    assert_eq!(work(&setup)["code"], "signin_expired");
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    provider(&setup, &printed(&work_answer()));
+    let untold = |case: &str| {
+        let (line, shown) = (brief(&setup), status(&setup));
+        assert!(!line.contains("signin_expired"), "{case}: {line}");
+        assert_ne!(shown["problem"], "signin_expired", "{case}: {shown}");
+    };
+
+    set_summaries(&setup, &["off"]);
+    untold("off");
+    let off = work(&setup);
+    assert_eq!((&off["status"], &off["calls"]), (&json!("off"), &json!(0)));
+
+    set_summaries(&setup, &["on"]);
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    let on = work(&setup);
+    assert_eq!(
+        (&on["code"], &on["calls"]),
+        (&json!("signin_expired"), &json!(0)),
+        "{on}"
     );
-    assert!(!everything.contains("PROVIDER-WORDS"), "{everything}");
-    assert!(!everything.contains(work_token()), "{everything}");
+
+    // Never set: a store whose switch has no row, as before any choice.
+    support::sql(&setup.fx.root(), "DELETE FROM summary_switches");
+    untold("never set");
+    let never = work(&setup);
+    assert_eq!(
+        (&never["status"], &never["calls"]),
+        (&json!("never_set"), &json!(0)),
+        "{never}"
+    );
+    assert_eq!(calls_counted(&setup), 1);
+}
+
+/// Record a Codex chat in the same store, due for its summary, and return
+/// its id.
+fn codex_chat(setup: &Setup) -> &'static str {
+    const CODEX_CHAT: &str = "11111111-2222-4333-8444-555555555555";
+    let dir = setup.fx.home().join(".codex/sessions/2026/11/12");
+    setup.fx.create_private_dir_all(&dir);
+    let path = dir.join(format!("rollout-2026-11-12T00-00-00-{CODEX_CHAT}.jsonl"));
+    let typed = |id: &str, body: &str| {
+        json!({
+            "type": "response_item", "timestamp": "2026-11-12T00:00:00Z",
+            "payload": {
+                "type": "message", "id": id, "role": "user",
+                "content": [{"type": "input_text", "text": body}],
+                "internal_chat_message_metadata_passthrough": {
+                    "turn_id": "t-1", "content_item_kinds": ["user.text"],
+                    "content_item_metadata": [{"provenance": {"type": "user"}}],
+                },
+            },
+        })
+    };
+    let rows = [
+        json!({
+            "type": "session_meta",
+            "payload": {
+                "id": CODEX_CHAT, "source": "vscode", "thread_source": "user",
+                "cwd": setup.fx.home(),
+            },
+        }),
+        typed("c-1", "Which widgets do we ship?"),
+        json!({
+            "type": "response_item", "timestamp": "2026-11-12T00:00:01Z",
+            "payload": {
+                "type": "message", "id": "c-2", "role": "assistant",
+                "content": [{"type": "output_text", "text": "The compact ones."}],
+            },
+        }),
+        typed("c-3", "/scribe on"),
+    ];
+    let lines: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    std::fs::write(&path, lines).unwrap();
+    make_private(&path);
+    let payload = json!({
+        "hook_event_name": "Stop", "session_id": CODEX_CHAT, "transcript_path": path,
+        "turn_id": "t-1", "cwd": "/synthetic/project", "prompt": "",
+    });
+    setup.run(
+        &["--provider", "codex", "hook", "stop"],
+        payload.to_string().as_bytes(),
+    );
+    assert_eq!(
+        support::control(&setup.fx.root())["sessions"][CODEX_CHAT]["on"],
+        true
+    );
+    CODEX_CHAT
+}
+
+/// The pause is one provider's. The hooks still save what the user types
+/// in a paused provider's chat, and a chat of the other provider is still
+/// summarised by whoever summarises it: here Orbit's plugin, whose switch
+/// nobody set.
+#[test]
+fn a_pause_leaves_typed_messages_and_the_other_provider_alone() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    provider(&setup, &failing(refused_token()));
+    assert_eq!(work(&setup)["code"], "signin_expired");
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+
+    stop_hook(&setup);
+    let before = stored_ids(&setup);
+    setup.append(ON, &[line("user", "u-paused", "Keep the queue short.")]);
+    stop_hook(&setup);
+    let mut after = before.clone();
+    after.push(String::from("u-paused"));
+    assert_eq!(stored_ids(&setup), after);
+
+    let codex = codex_chat(&setup);
+    let config = json!({
+        "root": setup.fx.root(), "codex_home": setup.fx.home().join(".codex"),
+        "transcripts": "",
+    });
+    let passed = pass::run(
+        |step, input| pass::plugin_step(&setup.fx, &[], step, input, &config),
+        json!({}),
+        |_, _| {
+            Ok(json!({
+                "title": "Compact widgets", "summary": "Chose compact widgets.",
+                "goals": "Choose widgets", "next": [], "topics": ["widgets"],
+                "related": [], "terms": [],
+                "open": {
+                    "heading": "Widget choice", "text": "Chose compact widgets.",
+                    "topics": ["widgets"], "related": [],
+                },
+                "new": [],
+            }))
+        },
+    )
+    .unwrap();
+    assert_eq!(passed["passes"][0]["result"], "written", "{passed}");
+    assert_eq!(
+        setup.record(codex).expect("the Codex record")["title"],
+        "Compact widgets"
+    );
+    // The paused provider is still paused, and still not called.
+    assert_eq!(status(&setup)["problem"], "signin_expired");
+    assert_eq!(calls_counted(&setup), 1);
 }

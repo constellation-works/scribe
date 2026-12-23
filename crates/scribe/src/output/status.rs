@@ -1,7 +1,7 @@
 //! Payload and rendering for `scribe status`.
 
 use cw_cli::Mode;
-use scribe_core::app::session::{Cause, Health};
+use scribe_core::app::session::{Cause, Health, Paused};
 use scribe_core::app::work::{Check, Part};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -28,7 +28,8 @@ pub(crate) struct FailingPayload {
 /// `scribe status`. Field names are a contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct StatusPayload {
-    /// `no_pass_ran` or `passes_failing`; `null` when nothing needs attention.
+    /// `signin_expired`, `no_pass_ran` or `passes_failing`; `null` when
+    /// nothing needs attention.
     pub(crate) problem: Option<&'static str>,
     /// When a chat was last summarised, or `null` when none ever was.
     #[serde(with = "time::serde::rfc3339::option")]
@@ -83,6 +84,7 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
 
 fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
     match problem {
+        Some(Cause::SignIn) => health.paused.iter().map(Paused::step).collect(),
         Some(Cause::NoPass) => vec![
             String::from(
                 "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",
@@ -130,6 +132,7 @@ pub(crate) fn show<O: Write, E: Write>(
             out,
             "summaries:    {}",
             match status.problem {
+                Some("signin_expired") => "paused (signin_expired)",
                 Some("no_pass_ran") => "stopped (no_pass_ran)",
                 Some(_) => "failing (passes_failing)",
                 None if status.last_success.is_none() => "never ran",

@@ -393,10 +393,7 @@ fn check(ctx: &Context) -> Check {
 /// The state of the Claude Code sign-in, and the sign-in when it is usable.
 fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
     let path = ctx.store().claude_sign_in_path();
-    let again = format!(
-        "remove {} and save the token of `claude setup-token` there again",
-        path.display()
-    );
+    let again = crate::app::session::new_sign_in(&path);
     match ctx.store().claude_sign_in() {
         Ok(SignInFile::Ready(token)) => (Part::default(), Some(token)),
         Ok(SignInFile::Missing) => (
