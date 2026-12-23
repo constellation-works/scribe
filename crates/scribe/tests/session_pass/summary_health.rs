@@ -115,6 +115,29 @@ fn summaries_that_stop_without_a_recorded_failure_are_reported() {
     );
 }
 
+/// Closing a chat reports it as marked due again. That must not restart a
+/// wait that began at `/scribe on`, or before another chat's success.
+#[test]
+fn closing_a_waiting_chat_does_not_restart_its_wait() {
+    let joined = stopped();
+    set_sessions(&joined, &format!("sw_since = '{}'", stamp(1)));
+    joined.append(ON, &typed(2, 180));
+    audited(&joined, "hook session-end", "success", 183, 0);
+    assert_eq!(status(&joined)["problem"], "no_pass_ran");
+
+    let marked = stopped();
+    let passed = "0b0b0b0b-0000-4000-8000-000000000001";
+    copied(
+        &marked,
+        passed,
+        &format!("sw_due = 0, updated = '{}'", stamp(60)),
+    );
+    audited(&marked, "hook stop", "success", 30, 0);
+    marked.append(ON, &typed(61, 180));
+    audited(&marked, "hook session-end", "success", 242, 0);
+    assert_eq!(status(&marked)["problem"], "no_pass_ran");
+}
+
 /// A long chat shows little typing at its transcript's end, so hook times
 /// count too: only those that did something, and only of hooks.
 #[test]

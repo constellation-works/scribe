@@ -152,8 +152,10 @@ impl Health {
 struct Waiting<'a> {
     id: &'a SessionId,
     provider: Provider,
-    /// The later of its last pass and when it was switched on.
-    from: Option<OffsetDateTime>,
+    /// Its last pass.
+    updated: Option<OffsetDateTime>,
+    /// When it was switched on, which marks it due at once.
+    switched: Option<OffsetDateTime>,
 }
 
 /// Read the health of session summaries. `with_hooks` reads the audit log for
@@ -200,7 +202,8 @@ pub(crate) fn read<E: PortError>(
         .map(|(id, switch)| Waiting {
             id,
             provider: switch.provider,
-            from: updated.get(id).copied().max(switch.since),
+            updated: updated.get(id).copied(),
+            switched: switch.since,
         })
         .collect();
 
@@ -270,8 +273,16 @@ fn waited<E: PortError>(
     let begun: Vec<_> = chats
         .iter()
         .map(|chat| {
-            let from = chat.from.map_or(since, |from| from.max(since));
-            (chat.id, marked_due(hooks, chat.id, from).unwrap_or(from))
+            let due = match chat.updated {
+                // Only a chat passed since it was switched on waits for a hook
+                // to mark it. Any other is due already, and a later SessionEnd
+                // must not restart its wait.
+                Some(updated) if chat.switched <= Some(updated) => {
+                    marked_due(hooks, chat.id, updated).or(Some(updated))
+                }
+                Some(_) | None => chat.switched,
+            };
+            (chat.id, due.map_or(since, |due| due.max(since)))
         })
         .collect();
     let Some(first) = begun.iter().map(|(_, at)| *at).min() else {
