@@ -142,6 +142,13 @@ fn prober(setup: &Setup) -> String {
         ("sign-in", setup.sign_in_path()),
     ];
     let lists = [("home", home.clone()), ("store", root.clone())];
+    let looks = [
+        ("home", home.join("notes.txt")),
+        ("transcript", home.join(".claude/projects/p/chat.jsonl")),
+        ("store", root.join("config.toml")),
+        ("sign-in", setup.sign_in_path()),
+        ("folder of the sign-in", root.join("sign-in")),
+    ];
     let writes = [
         ("home", home.join("written")),
         ("store", root.join("written")),
@@ -158,6 +165,12 @@ fn prober(setup: &Setup) -> String {
     for (name, path) in lists {
         script.push_str(&format!(
             "if ls '{}' >/dev/null 2>&1; then echo \"LISTED {name}\" >&2; found=1; fi\n",
+            path.display()
+        ));
+    }
+    for (name, path) in looks {
+        script.push_str(&format!(
+            "if ls -ld '{}' >/dev/null 2>&1; then echo \"SAW {name}\" >&2; found=1; fi\n",
             path.display()
         ));
     }
@@ -213,6 +226,11 @@ fn a_run_reaches_only_its_own_empty_folder() {
         "READ sign-in",
         "LISTED home",
         "LISTED store",
+        "SAW home",
+        "SAW transcript",
+        "SAW store",
+        "SAW sign-in",
+        "SAW folder of the sign-in",
         "WROTE home",
         "WROTE store",
         "WROTE beside",
@@ -1044,6 +1062,79 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
         let why = found["answer"]["detail"].as_str().unwrap();
         assert!(why.contains("TMPDIR"), "{why}");
         assert!(!ran.exists(), "the provider ran");
+    }
+}
+
+/// A provider installed under the home folder runs, as a single program
+/// and inside an application bundle. The run reads its program and can look
+/// at the folders on the way to it, and still neither reads nor sees
+/// anything beside them: a file next to the program or the bundle, the rest
+/// of the home folder, the store.
+#[test]
+fn a_provider_under_the_home_folder_sees_nothing_beside_itself() {
+    for (way, program) in [
+        ("tools/bin", "claude"),
+        ("Applications", "Provider.app/Contents/MacOS/claude"),
+    ] {
+        let setup = Setup::new();
+        if skipped_without_a_sandbox(&setup) {
+            return;
+        }
+        let home = setup.fx.home();
+        let way = home.join(way);
+        let program = way.join(program);
+        private_dir_all(program.parent().unwrap());
+        let beside = way.join("beside.txt");
+        std::fs::write(&beside, PRIVATE).unwrap();
+        let mut script = format!(
+            "#!/bin/sh\nfound=0\n\
+             if ! cat '{program}' >/dev/null 2>&1; then echo 'NO-READ program' >&2; found=1; fi\n\
+             if ! ls -ld '{way}' >/dev/null 2>&1; then echo 'NO-LOOK way' >&2; found=1; fi\n\
+             if ls '{way}' 2>/dev/null | grep -q beside; then echo 'LISTED way' >&2; found=1; fi\n",
+            program = program.display(),
+            way = way.display(),
+        );
+        for (name, path) in [
+            ("beside", beside.clone()),
+            ("home", home.join("notes.txt")),
+            ("transcript", home.join(".claude/projects/p/chat.jsonl")),
+            ("store", setup.fx.root().join("config.toml")),
+            ("sign-in", setup.sign_in_path()),
+        ] {
+            script.push_str(&format!(
+                "if cat '{path}' >/dev/null 2>&1; then echo \"READ {name}\" >&2; found=1; fi\n\
+                 if ls -ld '{path}' >/dev/null 2>&1; then echo \"SAW {name}\" >&2; found=1; fi\n",
+                path = path.display()
+            ));
+        }
+        script.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
+        std::fs::write(&program, answering(&script)).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut path = program.parent().unwrap().to_path_buf().into_os_string();
+        path.push(":/usr/bin:/bin");
+
+        let out = setup
+            .fx
+            .cmd(&["status", "--check", "--json"])
+            .env("PATH", &path)
+            .env("TMPDIR", setup.fx.elsewhere("tmp"))
+            .output()
+            .unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+        assert_eq!(found["answer"]["code"], OK, "{}: {found}", way.display());
+        // Unconfined, the same program reads and sees all five.
+        let own = setup.fx.elsewhere("unconfined");
+        private_dir_all(&own);
+        let free = Command::new(&program).current_dir(own).output().unwrap();
+        let said = text(&free.stderr);
+        assert_eq!(free.status.code(), Some(9), "{said}");
+        for name in ["beside", "home", "transcript", "store", "sign-in"] {
+            for breach in [format!("READ {name}"), format!("SAW {name}")] {
+                assert!(said.contains(&breach), "{breach} missing from: {said}");
+            }
+        }
+        assert!(said.contains("LISTED way"), "{said}");
     }
 }
 

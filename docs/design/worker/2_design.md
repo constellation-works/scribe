@@ -195,10 +195,12 @@ switch was never set, Orbit's plugin may still be summarising, and saying
 
 ## 4. Confinement and sign-in
 
-Each run goes through `cw-sandbox`: Seatbelt on macOS, Bubblewrap on Linux. It
-can read the provider's program and system libraries, and use one private empty
-working folder and the network. The rest of the home folder, Scribe's store and
-the transcripts are hidden. The environment is empty except for a short list.
+Each run goes through `cw-sandbox` 0.2.0: Seatbelt on macOS, Bubblewrap on
+Linux. It can read the provider's program and system libraries, and use one
+private empty working folder and the network. The rest of the home folder,
+Scribe's store and the transcripts are hidden: a run can neither read, list
+nor look at a path there, so it learns neither that the path exists nor its
+size, owner and times. The environment is empty except for a short list.
 The network is all or nothing: the sandbox cannot allow only the provider.
 On macOS "the network" is outbound connections to an address. A run binds and
 accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
@@ -206,18 +208,29 @@ or Docker's in the home folder, except the system resolver's
 (`/private/var/run/mDNSResponder`), through which a name is looked up. On Linux
 a socket file outside the run's folder is not in its view at all.
 
-Two things of the machine itself stay reachable, and the worker does not claim
-otherwise. A run can connect to the machine's own loopback addresses on both
-systems, so to any local service that listens there. On Linux it shares the
-network namespace, so it can also connect to an abstract Unix socket, one that
-has a name and no file. Closing either needs a filter of connections by
-destination, which neither sandbox offers.
+Three things of the machine itself stay reachable, and the worker does not
+claim otherwise. A run can connect to the machine's own loopback addresses on
+both systems, so to any local service that listens there. On Linux it shares
+the network namespace, so it can also connect to an abstract Unix socket, one
+that has a name and no file. Closing either needs a filter of connections by
+destination, which neither sandbox offers. And on macOS a run can look at a
+path outside the hidden trees, though it can neither read nor list it: the
+profile's start allows that for every path, and the worker closes it for what
+it hides. Where the provider is installed under the home folder, the run can
+also look at the folders on the way to it, the home folder among them, and
+still not list them.
 
-The confinement starts from nothing and adds an allow-list; it has no deny
-rule to get wrong. On macOS that is a deny-by-default Seatbelt profile; on
-Linux an empty Bubblewrap root. The provider's program is named by its real
-path, behind every link, and is readable with its application bundle and no
-more of the folder it sits in. The working folder is created for the run,
+The confinement starts from nothing and adds an allow-list. On Linux that is
+an empty Bubblewrap root, with no deny rule to get wrong. On macOS it is a
+deny-by-default Seatbelt profile, the allows, and after them one group of
+denies: the crate's read boundary around the hidden trees. It closes each to
+every read, a look included, and opens again only what the run may read where
+that lies inside one. It is the last thing in the profile, and each of its
+clauses names the operations it decides, so the answer is the same on
+macOS 27, where a clause that names an operation wins over a general one, and
+before, where the last clause wins. The provider's program is named by its
+real path, behind every link, and is readable with its application bundle and
+no more of the folder it sits in. The working folder is created for the run,
 outside the home folder and the store, and removed after it.
 
 `cw-sandbox` writes each allow as the caller gives it, so the worker checks
@@ -227,9 +240,9 @@ that is hidden may lie under a tree the run can read: a store kept under
 `/usr`, or inside the provider's application bundle, is refused. And the
 working folder may not lie inside the home folder, the store or a transcripts
 folder; setting `TMPDIR` elsewhere fixes that. Every path in a Seatbelt rule
-goes through the crate's own escaping, and the rules hold no deny for a later
-allow to undo. On Linux the working folder is the last bind and the only
-writable one.
+goes through the crate's own escaping. The only denies are the boundary's, and
+no allow follows them but the boundary's own. On Linux the working folder is
+the last bind and the only writable one.
 
 | A run's variable | Value |
 |---|---|
