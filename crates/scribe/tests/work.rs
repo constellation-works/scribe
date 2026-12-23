@@ -244,19 +244,26 @@ fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
     // Whoever connects is let in and hung up on.
     std::thread::spawn(move || listener.incoming().for_each(drop));
     std::thread::spawn(move || address.incoming().for_each(drop));
+    // The program itself, since a run does not see where a link to it
+    // may lead (`/etc/alternatives` on Debian). The connection to an
+    // address below shows that a run can start it.
+    let nc = std::fs::canonicalize("/usr/bin/nc").expect("the test connects with nc");
+    let nc = nc.display();
     // On macOS a name is looked up through the resolver's socket, the one
     // Unix socket a run may reach.
     let resolver = if cfg!(target_os = "macos") {
-        "if ! nc -w 2 -U /private/var/run/mDNSResponder </dev/null >/dev/null 2>&1; then\n\
-         echo 'NO-NETWORK resolver' >&2; found=1; fi\n"
+        format!(
+            "if ! {nc} -w 2 -U /private/var/run/mDNSResponder </dev/null >/dev/null 2>&1; then\n\
+             echo 'NO-NETWORK resolver' >&2; found=1; fi\n"
+        )
     } else {
-        ""
+        String::new()
     };
     let script = format!(
         "#!/bin/sh\nfound=0\n\
-         if nc -w 2 -U '{}' </dev/null >/dev/null 2>&1; then\n\
+         if {nc} -w 2 -U '{}' </dev/null >/dev/null 2>&1; then\n\
          echo 'CONNECTED socket' >&2; found=1; fi\n\
-         if ! nc -w 2 127.0.0.1 {port} </dev/null >/dev/null 2>&1; then\n\
+         if ! {nc} -w 2 127.0.0.1 {port} </dev/null >/dev/null 2>&1; then\n\
          echo 'NO-NETWORK address' >&2; found=1; fi\n\
          {resolver}[ \"$found\" = 0 ] || exit 9\necho ready\n",
         socket.display()
