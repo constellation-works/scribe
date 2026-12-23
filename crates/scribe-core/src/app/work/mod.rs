@@ -36,7 +36,7 @@ use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::session::Summaries;
-use crate::store::{Error as StoreError, SignIn, SignInFile};
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
 
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
@@ -316,8 +316,14 @@ pub(super) const fn shown(position: Summaries) -> &'static str {
 /// Set `provider`'s summary switch. Only Claude Code can be turned on: no
 /// other provider has a run of Scribe's own yet. Any provider can be turned
 /// off, which also ends Orbit's turn for it.
+/// Whether Scribe can summarise `provider`'s chats with a run of its own.
+#[must_use]
+pub const fn available(provider: Provider) -> bool {
+    matches!(provider, Provider::ClaudeCode)
+}
+
 fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, CommandError> {
-    if on && provider != Provider::ClaudeCode {
+    if on && !available(provider) {
         return Err(CommandError::Usage(format!(
             "summaries are not available for {provider} yet; nothing changed"
         )));
@@ -416,6 +422,18 @@ fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
             Part::wrong(
                 "signin_malformed",
                 format!("{} is not one line of text", path.display()),
+                Some(again),
+            ),
+            None,
+        ),
+        Ok(SignInFile::NotAToken) => (
+            Part::wrong(
+                "signin_malformed",
+                format!(
+                    "{} does not hold a token: a token has at least {MIN_SECRET_CHARS} \
+                     characters and no quote or backslash",
+                    path.display()
+                ),
                 Some(again),
             ),
             None,

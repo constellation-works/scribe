@@ -560,8 +560,10 @@ impl Context {
     }
 
     /// What one of Scribe's own runs must never see: the home folder, the
-    /// store and every transcripts folder, each by its physical path where
-    /// it exists.
+    /// store and every transcripts folder, each by its physical path as far
+    /// as it exists. A folder that is not there yet is named through its
+    /// longest existing ancestor, so a link above it cannot hide where it
+    /// will be.
     #[must_use]
     pub(crate) fn hidden_from_runs(&self) -> Vec<PathBuf> {
         let home = read(&HOME)
@@ -577,7 +579,7 @@ impl Context {
         .into_iter()
         .flatten()
         .chain(self.antigravity_roots.iter().cloned())
-        .map(|path| physical_path(&path).unwrap_or(path))
+        .map(|path| physical_as_far_as_it_exists(&path))
         .collect()
     }
 
@@ -881,6 +883,26 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
 )]
 fn physical_path(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok()
+}
+
+/// `path` with every link resolved in the longest part of it that exists,
+/// and the rest as written.
+fn physical_as_far_as_it_exists(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut at = path;
+    loop {
+        if let Some(found) = physical_path(at) {
+            return missing
+                .iter()
+                .rev()
+                .fold(found, |whole, name| whole.join(name));
+        }
+        let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+            return path.to_path_buf();
+        };
+        missing.push(name);
+        at = parent;
+    }
 }
 
 /// Metadata for `path`, for checking that an executable is on `PATH`.

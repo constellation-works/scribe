@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use super::Store;
 use crate::driver::file;
 use crate::error::Result;
+use crate::redact::MIN_SECRET_CHARS;
 
 /// The folder under the root that holds Scribe's own sign-ins.
 pub const SIGN_IN_DIR: &str = "sign-in";
@@ -40,6 +41,10 @@ pub enum SignInFile {
     Empty,
     /// A private file that is not one line of printable text.
     NotOneLine,
+    /// One line that cannot be a token: shorter than the shortest value the
+    /// redactor masks, or with a quote or a backslash, which a JSON text
+    /// writes differently, so a mask would not find it there.
+    NotAToken,
     /// A sign-in.
     Ready(SignIn),
 }
@@ -79,6 +84,9 @@ impl Store {
         }
         if !line.chars().all(|ch| ch.is_ascii_graphic()) {
             return Ok(SignInFile::NotOneLine);
+        }
+        if line.len() < MIN_SECRET_CHARS || line.contains(['"', '\\']) {
+            return Ok(SignInFile::NotAToken);
         }
         Ok(SignInFile::Ready(SignIn(line.to_owned())))
     }

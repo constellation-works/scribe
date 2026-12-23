@@ -576,7 +576,7 @@ fn a_run_leaves_no_process_behind() {
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 8] = [
+    let cases: [(&str, Stage, &str, &str); 11] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -604,6 +604,24 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         (
             "a space inside",
             |setup| setup.sign_in("sk-ant-oat01 invented\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "too short to be masked",
+            |setup| setup.sign_in("sk-ant7\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a quote inside",
+            |setup| setup.sign_in("sk-ant-oat01-invented\"quote\n"),
+            "signin_malformed",
+            "remove ",
+        ),
+        (
+            "a backslash inside",
+            |setup| setup.sign_in("sk-ant-oat01-invented\\slash\n"),
             "signin_malformed",
             "remove ",
         ),
@@ -1028,20 +1046,30 @@ fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut path = program.parent().unwrap().to_path_buf().into_os_string();
     path.push(":/usr/bin:/bin");
-    let check = |root: &Path| -> Value {
-        let out = setup
-            .fx
-            .cmd(&["status", "--check", "--json"])
+    let check_with = |root: &Path, codex: Option<&Path>| -> Value {
+        let mut command = setup.fx.cmd(&["status", "--check", "--json"]);
+        command
             .env("SCRIBE_ROOT", root)
             .env("PATH", &path)
-            .env("TMPDIR", setup.fx.elsewhere("tmp"))
-            .output()
-            .unwrap();
-        serde_json::from_slice(&out.stdout).unwrap()
+            .env("TMPDIR", setup.fx.elsewhere("tmp"));
+        if let Some(codex) = codex {
+            command.env("CODEX_HOME", codex);
+        }
+        serde_json::from_slice(&command.output().unwrap().stdout).unwrap()
     };
+    let check = |root: &Path| check_with(root, None);
 
     let found = check(&setup.fx.root());
     assert_eq!(found["answer"]["code"], OK, "{found}");
+
+    // A transcripts folder that is not there yet, named through a link into
+    // the bundle: once it exists a run could read it, so nothing starts.
+    let alias = setup.fx.elsewhere("alias");
+    std::os::unix::fs::symlink(&bundle, &alias).unwrap();
+    let found = check_with(&setup.fx.root(), Some(&alias.join("codex")));
+    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["answer"]["detail"].as_str().unwrap();
+    assert!(why.contains("which a run can read"), "{why}");
 
     let inside = bundle.join("root");
     private_dir_all(&inside.join("sign-in"));

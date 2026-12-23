@@ -51,24 +51,29 @@ fn only_a_yes_turns_summaries_on() {
         text(&refused.stderr)
     );
     assert!(text(&refused.stdout).is_empty());
-    // No other provider can be turned on yet, with a yes or without.
+    // No other provider can be turned on yet, with a yes or without, and
+    // that is said before anything is asked: the answer names the provider
+    // and not the missing terminal.
     for provider in ["codex", "antigravity"] {
-        let refused = switched(
-            &setup,
-            &["--provider", provider, "summaries", "on", "--yes"],
-        );
-        assert_eq!(refused.status.code(), Some(2), "{provider}");
-        let said = text(&refused.stderr);
-        assert!(
-            said.contains("not available") && said.contains(provider),
-            "{said}"
-        );
+        for yes in [&["--yes"][..], &[]] {
+            let args = [&["--provider", provider, "summaries", "on"], yes].concat();
+            let refused = switched(&setup, &args);
+            assert_eq!(refused.status.code(), Some(2), "{provider}");
+            let said = text(&refused.stderr);
+            assert!(
+                said.contains("not available") && said.contains(provider),
+                "{said}"
+            );
+            assert!(!said.contains("terminal"), "{said}");
+        }
     }
     let ended = |command: &str, target: &str, code: &str| {
         (command.to_owned(), target.to_owned(), code.to_owned())
     };
     let refusals = [
         ended("summaries on", "codex", "usage_error"),
+        ended("summaries on", "codex", "usage_error"),
+        ended("summaries on", "antigravity", "usage_error"),
         ended("summaries on", "antigravity", "usage_error"),
     ];
     assert_eq!(switch_audit(&setup), refusals);

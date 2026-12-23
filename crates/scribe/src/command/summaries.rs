@@ -72,7 +72,9 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     let on = match command {
         SummariesCommand::Off => false,
         SummariesCommand::On(args) => {
-            if !args.yes && !agreed()? {
+            // A provider Scribe cannot summarise is refused below, with
+            // its line in the audit log, and nobody is asked about it.
+            if work::available(provider) && !args.yes && !agreed()? {
                 return unchanged(ctx);
             }
             true
