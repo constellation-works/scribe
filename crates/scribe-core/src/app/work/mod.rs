@@ -544,8 +544,28 @@ fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
                 "store_not_regular" => ("signin_not_regular", Some(again)),
                 _ => ("signin_unreadable", None),
             };
-            (Part::wrong(code, error.to_string(), fix), None)
+            (Part::wrong(code, found_text(&error), fix), None)
         }
+    }
+}
+
+/// What `error` found, as a sentence and never the step that fixes it: the
+/// step is the `fix` (output-contract.md, `status --check`). The text of a
+/// permissions or a link error carries its step after what was found, so
+/// those are built from the error's fields, and the step is left out.
+fn found_text(error: &StoreError) -> String {
+    if let StoreError::Permissions { path, mode, .. } = error {
+        format!(
+            "refusing {}: mode {mode:o} is open to other users",
+            path.display()
+        )
+    } else if let StoreError::Symlink { path } = error {
+        format!(
+            "refusing {}: it is a symbolic link, and the store uses only regular files",
+            path.display()
+        )
+    } else {
+        error.to_string()
     }
 }
 
@@ -554,16 +574,12 @@ fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
 /// path as one quoted word, or, for a path no command can name, what to
 /// do by hand.
 fn loosened(error: &StoreError) -> Option<String> {
-    let StoreError::Permissions { path, mode, .. } = error else {
+    let StoreError::Permissions { .. } = error else {
         return None;
     };
     // The error's text is the kit's: what was found, then the remedy.
-    let found = format!(
-        "refusing {}: mode {mode:o} is open to other users; ",
-        path.display()
-    );
     let text = error.to_string();
-    let remedy = text.strip_prefix(&found)?;
+    let remedy = text.strip_prefix(&format!("{}; ", found_text(error)))?;
     Some(
         remedy
             .strip_prefix("fix with: ")
