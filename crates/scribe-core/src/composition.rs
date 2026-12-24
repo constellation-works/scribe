@@ -564,14 +564,17 @@ impl Context {
     /// as it exists. A folder that is not there yet is named through its
     /// longest existing ancestor, so a link above it cannot hide where it
     /// will be.
+    ///
+    /// `None` when `HOME` is unset or empty: the home folder is then not
+    /// known, and it is not guessed.
     #[must_use]
-    pub(crate) fn hidden_from_runs(&self) -> Vec<PathBuf> {
+    pub(crate) fn hidden_from_runs(&self) -> Option<Vec<PathBuf>> {
         let home = read(&HOME)
             .filter(|value| !value.is_empty())
-            .map(PathBuf::from);
-        [
+            .map(PathBuf::from)?;
+        let hidden = [
             Some(self.store.root().to_path_buf()),
-            home,
+            Some(home),
             self.transcripts.clone(),
             self.codex_transcripts.clone(),
             self.codex_archived.clone(),
@@ -580,7 +583,8 @@ impl Context {
         .flatten()
         .chain(self.antigravity_roots.iter().cloned())
         .map(|path| physical_as_far_as_it_exists(&path))
-        .collect()
+        .collect();
+        Some(hidden)
     }
 
     /// Whether this process runs inside one of Scribe's own provider runs

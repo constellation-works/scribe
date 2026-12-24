@@ -21,6 +21,10 @@ use bwrap as platform;
 #[cfg(target_os = "macos")]
 use seatbelt as platform;
 
+/// What is said where the home folder is not known.
+const NO_HOME: &str = "HOME is not set, so the home folder cannot be hidden from a run; set HOME \
+                       to the user's home folder";
+
 /// The program and the folder of one confined run.
 pub(super) struct Cell<'a> {
     /// The provider's program, with every link resolved.
@@ -35,6 +39,20 @@ pub(super) struct Cell<'a> {
 
 /// Why this machine cannot confine a run, in a sentence.
 pub(super) struct Unavailable(pub(super) String);
+
+/// What a run must not see. Without `HOME` the home folder is not known and
+/// is not guessed, so there is nothing to confine a run with.
+pub(super) fn hidden(ctx: &Context) -> Result<Vec<PathBuf>, Unavailable> {
+    ctx.hidden_from_runs()
+        .ok_or_else(|| Unavailable(String::from(NO_HOME)))
+}
+
+/// Whether a run can be confined here: [`probe`], and the home folder is
+/// known.
+pub(super) fn ready(ctx: &Context) -> Result<(), Unavailable> {
+    probe()?;
+    hidden(ctx).map(|_| ())
+}
 
 /// Whether a run can be confined here. A trial, cached for the process.
 pub(super) fn probe() -> Result<(), Unavailable> {
