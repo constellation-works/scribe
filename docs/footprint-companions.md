@@ -2,7 +2,7 @@
 type: reference
 summary: Coupled file sets across scribe with their canonical side, derived companions, and regeneration commands checked by structure gates.
 created_date: 2026-11-27
-updated_date: 2026-12-20
+updated_date: 2026-12-24
 reader: a contributor or agent about to edit a file in scribe
 question: which other files must I declare and update when I edit a coupled file?
 ---
@@ -22,6 +22,8 @@ A **coupled set** pairs a canonical source with derived or mirrored files that m
 | Shared test support | The integration test that needs a new fixture helper | [tests/support/mod.rs](../crates/scribe/tests/support/mod.rs), imported by integration tests with `mod support;` | Co-change rule in [AGENTS.md](../AGENTS.md) Tests: extend the helper and its calling test in the same commit | A test needs a fixture helper (`sql`, `snapshot`, `set_switch`, `exported`, or a new one) |
 | Skills mirror set | [skills/scribe/](../skills/scribe/) (`SKILL.md`, `references/`, `evals/`) | Byte-identical copies in [Claude Code](../plugin/claude-code/skills/scribe/), [Codex](../plugin/codex/skills/scribe/), and [Antigravity](../plugin/antigravity/skills/scribe/) | `python3 scripts/sync-skill.py` mirrors all three; `--check` runs in `make structure` and fails on stale, missing, or extra files | Any edit under `skills/scribe/`; regenerate and commit all three mirrors with the canonical edit |
 | Python gate scripts and fixtures | [direction_lex.py](../scripts/direction_lex.py), [check-script-style.py](../scripts/check-script-style.py), and direct callers [check-source-style.sh](../scripts/check-source-style.sh) and [check-terminal-reexport.py](../scripts/check-terminal-reexport.py) (also imported by [check-dependency-direction.sh](../scripts/check-dependency-direction.sh)) | [gate cases](../scripts/tests/check-gate.sh), [test_direction_lex.py](../scripts/tests/test_direction_lex.py), and [test_check_script_style.py](../scripts/tests/test_check_script_style.py) | Contributor sync rule: update the relevant fixture cases (`check-gate.sh`, `test_direction_lex.py`, `test_check_script_style.py`) alongside any intended behavior change in the same commit. `make structure` ([Makefile](../Makefile)) executes the existing cases and gate scripts; it does not inspect the commit diff or require fixture files to change. `scripts/check-footprint-companion.sh` separately verifies only that the paths and targets listed under Checked entries exist | Editing `direction_lex.py` or `check-script-style.py`, or a caller that imports them; declare `scripts/tests/check-gate.sh` up front |
+| Plugin tool-contract (version) set | Tool declarations, schemas, and job/activity tool calls under [plugin/.orbit-plugin/](../plugin/.orbit-plugin/) (its `plugin.yaml`, [schemas/](../plugin/.orbit-plugin/schemas/), [jobs/](../plugin/.orbit-plugin/jobs/), and [activities/](../plugin/.orbit-plugin/activities/)), plus [Cargo.toml](../Cargo.toml) `[workspace.package].version` | Every file in the [RELEASING.md](../RELEASING.md) step 3 table: [Cargo.toml](../Cargo.toml), [Cargo.lock](../Cargo.lock), [npm/package.json](../npm/package.json), [plugin/antigravity/plugin.json](../plugin/antigravity/plugin.json), [plugin/claude-code/.claude-plugin/plugin.json](../plugin/claude-code/.claude-plugin/plugin.json), [plugin/codex/plugin.json](../plugin/codex/plugin.json), [plugin/.claude-plugin/marketplace.json](../plugin/.claude-plugin/marketplace.json), [plugin/.orbit-plugin/plugin.yaml](../plugin/.orbit-plugin/plugin.yaml), and [plugin/orbit-codex/.orbit-plugin/plugin.yaml](../plugin/orbit-codex/.orbit-plugin/plugin.yaml); plus [plugin/orbit-tool-sets.yaml](../plugin/orbit-tool-sets.yaml), [conformance.rs](../plugin/.orbit-plugin/tests/conformance.rs), and [plugin/.orbit-plugin/README.md](../plugin/.orbit-plugin/README.md) | Bump the version in every step 3 file in the same commit ([RELEASING.md](../RELEASING.md) step 3; [check-release-version.py](../scripts/check-release-version.py) compares them with `[workspace.package].version`); add the new version's entry to `plugin/orbit-tool-sets.yaml` and never edit a released version's entry; regenerate the Codex package with `python3 scripts/sync-orbit-package.py` (see the Generated Codex Orbit package set) | Any change to the tool contract — a tool declaration (every field but `name` and `description`), a schema document a declaration references, or a tool name a job or activity calls — including adding or removing a tool; declare the whole set before implementing. The version must move in the same commit whenever the contract changes under the current version, because the current version is already released: an installed plugin of that version would otherwise look current while its routines call tools the updated binary no longer serves, or serves with another schema |
+| Generated Codex Orbit package set | [plugin/.orbit-plugin/](../plugin/.orbit-plugin/) | [plugin/orbit-codex/.orbit-plugin/](../plugin/orbit-codex/.orbit-plugin/), generated from the canonical package (its manifest and config schema carry the Codex variant transforms in the generator) | `python3 scripts/sync-orbit-package.py` regenerates the derived package from the canonical one; `python3 scripts/sync-orbit-package.py --check` runs in `make structure` ([Makefile](../Makefile)) and fails on stale, missing, or extra generated files | Any edit under `plugin/.orbit-plugin/`; regenerate and commit the derived package with the canonical edit, and declare both package directories up front before implementing. `README.md` and `tests/conformance.rs` are not mirrored: the Codex package keeps its own [README.md](../plugin/orbit-codex/README.md), and the canonical conformance test compiles once |
 
 ## Set details
 
@@ -40,6 +42,14 @@ Repository fixtures live in `crates/scribe/tests/support/mod.rs`. Touching only 
 `scripts/direction_lex.py` is the shared Rust lexer imported by `scripts/check-dependency-direction.sh`, `scripts/check-source-style.sh`, and `scripts/check-terminal-reexport.py` (run by `scripts/check-terminal-guard.sh`). `scripts/check-script-style.py` is wired into the `Makefile` as `SCRIPT_SOURCES` (`--list`) and as a `structure` step. Contributor sync rule: when editing either script or a caller, declare `scripts/tests/check-gate.sh` up front and update the relevant fixture cases — in `scripts/tests/check-gate.sh`, `scripts/tests/test_direction_lex.py`, and `scripts/tests/test_check_script_style.py` as affected — alongside any intended behavior change in the same commit.
 
 `make structure` executes the existing cases: the [Makefile](../Makefile) `structure` target runs `scripts/tests/test_direction_lex.py`, `scripts/tests/test_check_script_style.py`, and `scripts/tests/check-gate.sh` alongside the gates themselves. It does not inspect a commit diff or require fixture files to change when a gate script is edited. Separately, `scripts/check-footprint-companion.sh` (also in `make structure`) verifies only that every path and target listed under [Checked entries](#checked-entries) exists, including the `structure` target; it does not prove a given edit updated its fixtures. Declaring the set up front is what keeps the fixture runner in the footprint.
+
+### Plugin tool-contract (version) set
+
+Declare the whole set before implementing a tool-contract change; declaring only the canonical declaration and widening at commit is how the version files get missed. The canonical side is the tool declarations, schemas, and job/activity tool calls under `plugin/.orbit-plugin/`, plus `Cargo.toml` `[workspace.package].version` as the version source. The derived side is every file in the [RELEASING.md](../RELEASING.md) step 3 table — `Cargo.toml`, `Cargo.lock`, `npm/package.json`, `plugin/antigravity/plugin.json`, `plugin/claude-code/.claude-plugin/plugin.json`, `plugin/codex/plugin.json`, `plugin/.claude-plugin/marketplace.json`, `plugin/.orbit-plugin/plugin.yaml`, and `plugin/orbit-codex/.orbit-plugin/plugin.yaml` — plus `plugin/orbit-tool-sets.yaml`, `plugin/.orbit-plugin/tests/conformance.rs`, and `plugin/.orbit-plugin/README.md`. No step 3 file is omitted: bump the version in each of them in the same commit (`cargo update --workspace` moves the `Cargo.lock` entries; [check-release-version.py](../scripts/check-release-version.py) compares every shipped field with `[workspace.package].version`), add the new version's entry to `plugin/orbit-tool-sets.yaml`, and never edit the entry of a released version. The version must move whenever the contract changes under the current version, because the current version is already released; without the bump an installed plugin of that version looks current while its routines call tools the updated binary no longer serves, or serves with another schema. Adding or removing a tool also edits `plugin/.orbit-plugin/tests/conformance.rs`, which holds hand lists of tool names.
+
+### Generated Codex Orbit package set
+
+Declare both `plugin/.orbit-plugin/` and `plugin/orbit-codex/.orbit-plugin/` before implementing an edit under the canonical package. `python3 scripts/sync-orbit-package.py` generates the derived package from the canonical one, with Codex variant transforms for the manifest and the config schema; `make structure` runs the generator with `--check`, so a stale generated file fails the gate instead of shipping silently. `README.md` and `tests/conformance.rs` are not mirrored: the Codex package keeps its own [README.md](../plugin/orbit-codex/README.md), and the canonical conformance test compiles once against the canonical package.
 
 ## Checked entries
 
@@ -65,6 +75,28 @@ The structure gate reads exactly these lines: one `- path:` line per checked pat
 - path: `plugin/codex/skills/scribe/`
 - path: `plugin/antigravity/skills/scribe/`
 - path: `scripts/sync-skill.py`
+- path: `RELEASING.md`
+- path: `Makefile`
+- path: `Cargo.toml`
+- path: `Cargo.lock`
+- path: `npm/package.json`
+- path: `plugin/antigravity/plugin.json`
+- path: `plugin/claude-code/.claude-plugin/plugin.json`
+- path: `plugin/codex/plugin.json`
+- path: `plugin/.claude-plugin/marketplace.json`
+- path: `plugin/.orbit-plugin/plugin.yaml`
+- path: `plugin/orbit-codex/.orbit-plugin/plugin.yaml`
+- path: `plugin/orbit-tool-sets.yaml`
+- path: `plugin/.orbit-plugin/tests/conformance.rs`
+- path: `plugin/.orbit-plugin/README.md`
+- path: `plugin/.orbit-plugin/`
+- path: `plugin/.orbit-plugin/schemas/`
+- path: `plugin/.orbit-plugin/jobs/`
+- path: `plugin/.orbit-plugin/activities/`
+- path: `plugin/orbit-codex/.orbit-plugin/`
+- path: `plugin/orbit-codex/README.md`
+- path: `scripts/sync-orbit-package.py`
+- path: `scripts/check-release-version.py`
 - make-target: `goldens`
 - make-target: `structure`
 

@@ -8,7 +8,7 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 |---|---|---|
 | `scribe-session-pass` | `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover` | Every five minutes, disabled |
 | `scribe-session-catalog` | `scribe.session-catalog-begin`, then the session-pass tools in catalog mode | None |
-| `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
+| `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, catches up one missed run, disabled |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
 [Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
@@ -184,6 +184,16 @@ checks, writes only the switch, and prints this command.
 job command when new windows need distillation. `scribe session pass-prepare`
 and `scribe session pass-apply` accept the same JSON as the plugin tools on
 stdin and emit their results on stdout.
+
+`scribe-memory-refresh` is seeded disabled with `cron: "0 5 * * 0"` and
+`missed_run: catch_up_once`. If the computer is asleep on Sunday at 05:00,
+Orbit runs one catch-up pass on the next clock tick instead of skipping the
+week, and does not stack multiple missed Sundays. A routine copy already
+present under a workspace's `.orbit/routines/` belongs to the user; plugin
+upgrades do not change or replace it. To get the same behavior on an older
+copy, change `missed_run: skip` to `missed_run: catch_up_once` in that
+workspace's routine YAML under `.orbit/routines/` (inspect it with
+`orbit routine show scribe-memory-refresh`).
 
 The backend needs the `fs` grant to read transcripts and read and write the
 store. The `root` default, `/var/tmp`, means unset. Orbit grants writes only
