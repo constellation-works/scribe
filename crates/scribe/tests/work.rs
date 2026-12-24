@@ -1039,7 +1039,8 @@ fn a_path_with_quotes_and_brackets_cannot_widen_the_confinement() {
 }
 
 /// The folder a run works in is its own. One that would lie inside the
-/// home folder or the store is refused before anything starts.
+/// home folder or the store is refused before anything starts, and so is a
+/// run where the home folder is not known.
 #[test]
 fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
     let setup = Setup::new();
@@ -1063,13 +1064,32 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
         assert!(why.contains("TMPDIR"), "{why}");
         assert!(!ran.exists(), "the provider ran");
     }
+    // Without `HOME`, unset or empty, the home folder is not known, so it
+    // cannot be hidden: nothing starts, and the reason says what to set.
+    let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
+    for home in [None, Some("")] {
+        let mut command = setup.command(&script);
+        command.arg("--json");
+        match home {
+            None => command.env_remove("HOME"),
+            Some(value) => command.env("HOME", value),
+        };
+        let out = command.output().unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+        assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+        let why = found["sandbox"]["detail"].as_str().unwrap();
+        assert!(why.contains("set HOME to the user's home folder"), "{why}");
+        assert_eq!(found["answer"]["code"], "not_run", "{found}");
+        assert!(!ran.exists(), "the provider ran");
+    }
 }
 
 /// A provider installed under the home folder runs, as a single program
 /// and inside an application bundle. The run reads its program and can look
-/// at the folders on the way to it, and still neither reads nor sees
+/// at the folders on the way to it, and can still neither read nor look at
 /// anything beside them: a file next to the program or the bundle, the rest
-/// of the home folder, the store.
+/// of the home folder, the store. A look is `ls -l`: size, owner and times.
 #[test]
 fn a_provider_under_the_home_folder_sees_nothing_beside_itself() {
     for (way, program) in [
@@ -1123,7 +1143,7 @@ fn a_provider_under_the_home_folder_sees_nothing_beside_itself() {
         let found: Value = serde_json::from_slice(&out.stdout).unwrap();
 
         assert_eq!(found["answer"]["code"], OK, "{}: {found}", way.display());
-        // Unconfined, the same program reads and sees all five.
+        // Unconfined, the same program reads and looks at all five.
         let own = setup.fx.elsewhere("unconfined");
         private_dir_all(&own);
         let free = Command::new(&program).current_dir(own).output().unwrap();

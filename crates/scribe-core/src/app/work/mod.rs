@@ -81,7 +81,8 @@ impl Machine<'_> {
                         part.detail.unwrap_or_default(),
                     ));
                 };
-                confine::probe().map_err(|unavailable| ("sandbox_unavailable", unavailable.0))?;
+                confine::ready(ctx)
+                    .map_err(|unavailable| ("sandbox_unavailable", unavailable.0))?;
                 let program = ctx
                     .provider_program(CLAUDE)
                     .ok_or_else(|| ("provider_missing", String::from(NO_PROGRAM)))?;
@@ -344,7 +345,7 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
 
 fn check(ctx: &Context) -> Check {
     let (sign_in, token) = sign_in(ctx);
-    let sandbox = match confine::probe() {
+    let sandbox = match confine::ready(ctx) {
         Ok(()) => Part::default(),
         Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.0, None),
     };

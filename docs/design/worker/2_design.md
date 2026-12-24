@@ -198,9 +198,10 @@ switch was never set, Orbit's plugin may still be summarising, and saying
 Each run goes through `cw-sandbox` 0.2.0: Seatbelt on macOS, Bubblewrap on
 Linux. It can read the provider's program and system libraries, and use one
 private empty working folder and the network. The rest of the home folder,
-Scribe's store and the transcripts are hidden: a run can neither read, list
-nor look at a path there, so it learns neither that the path exists nor its
-size, owner and times. The environment is empty except for a short list.
+Scribe's store and the transcripts are hidden: a run can neither read nor
+list a path there, nor learn its size, owner and times. On macOS a run that
+already knows a path's exact name can still tell whether it exists; on Linux
+the path is not in its view. The environment is empty except for a short list.
 The network is all or nothing: the sandbox cannot allow only the provider.
 On macOS "the network" is outbound connections to an address. A run binds and
 accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
@@ -214,9 +215,9 @@ both systems, so to any local service that listens there. On Linux it shares
 the network namespace, so it can also connect to an abstract Unix socket, one
 that has a name and no file. Closing either needs a filter of connections by
 destination, which neither sandbox offers. And on macOS a run can look at a
-path outside the hidden trees, though it can neither read nor list it: the
-profile's start allows that for every path, and the worker closes it for what
-it hides. Where the provider is installed under the home folder, the run can
+path outside the hidden trees, which is to learn its size, owner and times,
+though it can neither read nor list it: the profile's start allows that for
+every path, and the worker closes it for what it hides. Where the provider is installed under the home folder, the run can
 also look at the folders on the way to it, the home folder among them, and
 still not list them.
 
@@ -234,8 +235,10 @@ no more of the folder it sits in. The working folder is created for the run,
 outside the home folder and the store, and removed after it.
 
 `cw-sandbox` writes each allow as the caller gives it, so the worker checks
-three things itself before it writes one, and starts nothing when a check
-fails. The program and the working folder must be physical paths. Nothing
+four things itself before it writes one, and starts nothing when a check
+fails. The home folder must be known: with `HOME` unset or empty the worker
+does not guess what to hide, and says to set it. The program and the working
+folder must be physical paths. Nothing
 that is hidden may lie under a tree the run can read: a store kept under
 `/usr`, or inside the provider's application bundle, is refused. And the
 working folder may not lie inside the home folder, the store or a transcripts
