@@ -3,6 +3,28 @@
 // and no test reaches the network or a real provider. A run is confined, so
 // the substitute keeps nothing between calls: it answers from its request.
 
+/// The seven places of a window's request that the store fills from other
+/// chats, each as the made-up word a chat puts there: its record's title,
+/// summary, topic and term, an idea a pass wrote as an entry, a preference
+/// waiting as a candidate, and an open `now` item.
+fn places() -> [&'static str; 7] {
+    ["title", "summary", "topic", "term", "idea", "pref", "now"]
+}
+
+/// An opt-in tag whose ideas a pass writes itself, as entries.
+fn work_idea_tag() -> &'static str {
+    r#"[tags.idea]
+action = true
+description = "a future consideration worth revisiting"
+[tags.idea.capture]
+from = "user"
+route = "write"
+triggers = ["what if we"]
+criteria = "The user proposes something that could be built, changed or tried."
+not = "A direction to act now; a preference; a question of fact."
+"#
+}
+
 /// An invented sign-in: the shape of a token, and no account behind it.
 fn work_token() -> &'static str {
     "sk-ant-oat01-invented-for-tests-0123456789abcdefghij"
@@ -1082,24 +1104,6 @@ fn a_pause_leaves_typed_messages_and_the_other_provider_alone() {
     }
 }
 
-/// An opt-in tag whose ideas a pass writes itself, as entries.
-const WORK_IDEA_TAG: &str = r#"[tags.idea]
-action = true
-description = "a future consideration worth revisiting"
-[tags.idea.capture]
-from = "user"
-route = "write"
-triggers = ["what if we"]
-criteria = "The user proposes something that could be built, changed or tried."
-not = "A direction to act now; a preference; a question of fact."
-"#;
-
-/// The seven places of a window's request that the store fills from other
-/// chats, each as the made-up word a chat puts there: its record's title,
-/// summary, topic and term, an idea a pass wrote as an entry, a preference
-/// waiting as a candidate, and an open `now` item.
-const PLACES: [&str; 7] = ["title", "summary", "topic", "term", "idea", "pref", "now"];
-
 /// What a chat whose made-up words start with `own` typed: a term, an idea
 /// the pass writes, a preference and a dated plan. Each shares words with
 /// the `ON` chat's last turn, so the exclusions rank it.
@@ -1174,7 +1178,7 @@ fn a_request_holds_no_words_of_another_providers_chat() {
     const TURNS: [&str; 4] = ["m-1", "m-2", "m-3", "m-4"];
     for other in ["codex", "antigravity"] {
         let setup = Setup::new();
-        setup.config(WORK_IDEA_TAG);
+        setup.config(work_idea_tag());
         // The chat to summarise ends on an idea, so a write tag fires in
         // its window and the entries already written are listed to be
         // left out.
@@ -1276,7 +1280,7 @@ fn a_request_holds_no_words_of_another_providers_chat() {
         set_summaries(&setup, &["on"]);
         let words: Vec<String> = ["owl", "zebra"]
             .iter()
-            .flat_map(|own| PLACES.map(|place| format!("{own}{place}")))
+            .flat_map(|own| places().map(|place| format!("{own}{place}")))
             .collect();
         telling_provider(&setup, &words);
         let report = work(&setup);
