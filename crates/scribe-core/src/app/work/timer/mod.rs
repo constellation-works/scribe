@@ -10,7 +10,11 @@
 //! fixed place. The variable names no program for it: where it is set, an
 //! installed scribe manages no job at all, so the variable can only stop
 //! one, and a copy of a built scribe in a test stays away from the real
-//! program too.
+//! program too. Nor does an installed scribe manage a job while `HOME` is
+//! not the home folder the system has for its account: the job's files
+//! would lie where the service manager does not look, and a test with a
+//! temporary `HOME` that forgot the variable would reach the real
+//! program.
 
 mod install;
 pub(super) mod launchd;
@@ -66,8 +70,9 @@ pub(super) enum Found {
     /// A program to run.
     Manager(Manager),
     /// This scribe manages no job here, and why: the machine has no
-    /// service manager Scribe can use, or the stand-in's variable is set
-    /// for an installed scribe. The worker still runs by hand or from any
+    /// service manager Scribe can use, or this is an installed scribe
+    /// with the stand-in's variable set or a `HOME` that is not its
+    /// account's. The worker still runs by hand or from any
     /// scheduler.
     Unavailable(String),
     /// This scribe sits in the folder that built it and no stand-in is
@@ -255,16 +260,28 @@ impl From<Timer> for TimerState {
 pub(super) fn find(ctx: &Context) -> Result<Found, CommandError> {
     let program = composition::current_exe()?;
     let program = ctx.physical(&program).unwrap_or(program);
+    let physical = |path: &Path| ctx.physical(path);
+    let own_home = match (ctx.home().and_then(physical), account_home()) {
+        (Some(home), Some(account)) => Some(home) == physical(&account),
+        _ => false,
+    };
     Ok(choose(
         cfg!(debug_assertions) || built_in_place(&program),
         ctx.service_manager_stand_in(),
+        own_home,
         PLACES,
     ))
 }
 
-/// The rule itself. `in_place` is a scribe in the folder that built it;
+/// The rule itself. `in_place` is a scribe in the folder that built it,
+/// `own_home` whether `HOME` is the home folder of this account, and
 /// `places` are where the platform's own program may be.
-pub(super) fn choose(in_place: bool, stand_in: Option<&Path>, places: &[&str]) -> Found {
+pub(super) fn choose(
+    in_place: bool,
+    stand_in: Option<&Path>,
+    own_home: bool,
+    places: &[&str],
+) -> Found {
     if in_place {
         return match stand_in {
             Some(path) if path.is_absolute() && is_file(path) => Found::Manager(Manager {
@@ -285,6 +302,12 @@ pub(super) fn choose(in_place: bool, stand_in: Option<&Path>, places: &[&str]) -
     if stand_in.is_some() {
         return Found::Unavailable(String::from(
             "SCRIBE_SERVICE_MANAGER is set, and an installed scribe manages no job while it is",
+        ));
+    }
+    if !own_home {
+        return Found::Unavailable(String::from(
+            "HOME is not the home folder of this account, so the service manager would not \
+             find a job written there",
         ));
     }
     places
@@ -320,6 +343,15 @@ pub(super) fn built_in_place(program: &Path) -> bool {
     profile(folder)
         || (folder.file_name().is_some_and(|name| name == "deps")
             && folder.parent().is_some_and(profile))
+}
+
+/// The home folder the system has for the account this process runs as:
+/// `None` for an account without an entry.
+fn account_home() -> Option<PathBuf> {
+    nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .map(|account| account.dir)
 }
 
 fn is_file(path: &Path) -> bool {

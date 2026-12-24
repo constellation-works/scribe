@@ -56,11 +56,6 @@ not = "A direction to act now; a preference; a question of fact; "#,
 "#,
 );
 
-/// The timer's job in a command's JSON once the service manager loaded it.
-pub fn timer_loaded() -> serde_json::Value {
-    serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
-}
-
 /// The variable that names a stand-in for the service manager.
 pub const SERVICE_MANAGER: &str = "SCRIBE_SERVICE_MANAGER";
 
@@ -257,6 +252,11 @@ impl Drop for ChildGuard {
             let _ = child.wait();
         }
     }
+}
+
+/// The timer's job in a command's JSON once the service manager loaded it.
+pub fn timer_loaded() -> serde_json::Value {
+    serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
 }
 
 /// The context paragraph a test claim stating `said`

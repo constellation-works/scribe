@@ -3,12 +3,15 @@
 // takes away. Every command here names the fixture's stand-in; none can
 // reach `launchctl` or `systemctl`.
 
-const TIMER_LABEL: &str = "works.constellation.scribe.work";
+/// The label of the user's one job.
+fn timer_label() -> &'static str {
+    "works.constellation.scribe.work"
+}
 
 /// The job's files under `home`, first the one that names the store.
 fn job_files(home: &std::path::Path) -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {
-        vec![home.join(format!("Library/LaunchAgents/{TIMER_LABEL}.plist"))]
+        vec![home.join(format!("Library/LaunchAgents/{}.plist", timer_label()))]
     } else {
         let units = home.join(".config/systemd/user");
         vec![
@@ -32,9 +35,9 @@ fn load_requests(home: &std::path::Path, loaded: bool) -> Vec<String> {
         .to_vec();
     }
     let uid = std::fs::metadata(home).unwrap().uid();
-    let mut requests = vec![format!("print gui/{uid}/{TIMER_LABEL}")];
+    let mut requests = vec![format!("print gui/{uid}/{}", timer_label())];
     if loaded {
-        requests.push(format!("bootout gui/{uid}/{TIMER_LABEL}"));
+        requests.push(format!("bootout gui/{uid}/{}", timer_label()));
     }
     let file = job_files(home).remove(0);
     requests.push(format!("bootstrap gui/{uid} {}", file.display()));
@@ -52,8 +55,8 @@ fn unload_requests(home: &std::path::Path) -> Vec<String> {
     }
     let uid = std::fs::metadata(home).unwrap().uid();
     vec![
-        format!("print gui/{uid}/{TIMER_LABEL}"),
-        format!("bootout gui/{uid}/{TIMER_LABEL}"),
+        format!("print gui/{uid}/{}", timer_label()),
+        format!("bootout gui/{uid}/{}", timer_label()),
     ]
 }
 

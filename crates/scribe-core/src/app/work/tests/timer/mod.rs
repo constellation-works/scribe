@@ -39,29 +39,33 @@ fn a_scribe_in_its_build_folder_never_gets_the_real_program() {
     let stand_in = dir.path().join("stand-in");
     std::fs::write(&stand_in, "").unwrap();
 
+    // A build is judged the same in its account's home and in a test's
+    // temporary one, where its job files are written.
+    for own in [true, false] {
+        in_its_build_folder(&places, &stand_in, dir.path(), own);
+    }
+}
+
+fn in_its_build_folder(places: &[&str], stand_in: &Path, dir: &Path, own: bool) {
     // The real program is there, and still nothing is run without a
     // stand-in.
-    let Found::Refused(why) = choose(true, None, &places) else {
+    let Found::Refused(why) = choose(true, None, own, places) else {
         panic!("a build without a stand-in must be refused");
     };
     assert!(why.contains("SCRIBE_SERVICE_MANAGER"), "{why}");
     // A stand-in must be the full path of a file: a relative name or a
     // missing file is refused too, never replaced by the real program.
-    for unusable in [
-        Path::new("stand-in"),
-        &dir.path().join("missing"),
-        dir.path(),
-    ] {
+    for unusable in [Path::new("stand-in"), &dir.join("missing"), dir] {
         assert!(
-            matches!(choose(true, Some(unusable), &places), Found::Refused(_)),
+            matches!(choose(true, Some(unusable), own, places), Found::Refused(_)),
             "{}",
             unusable.display()
         );
     }
     assert_eq!(
-        choose(true, Some(&stand_in), &places),
+        choose(true, Some(stand_in), own, places),
         Found::Manager(Manager {
-            program: stand_in,
+            program: stand_in.to_path_buf(),
             stand_in: true,
         })
     );
@@ -77,28 +81,38 @@ fn an_installed_scribe_runs_the_platforms_program_and_none_the_variable_names() 
     let missing = missing.to_str().unwrap();
 
     assert_eq!(
-        choose(false, None, &[missing, real.as_str()]),
+        choose(false, None, true, &[missing, real.as_str()]),
         Found::Manager(Manager {
             program: real.clone().into(),
             stand_in: false,
         })
     );
     // A machine without one is told so, and is not an error.
-    let Found::Unavailable(why) = choose(false, None, &[missing]) else {
+    let Found::Unavailable(why) = choose(false, None, true, &[missing]) else {
         panic!("no program, so none is found");
     };
     assert!(why.contains(missing), "{why}");
-    assert!(matches!(choose(false, None, &[]), Found::Unavailable(_)));
+    assert!(matches!(
+        choose(false, None, true, &[]),
+        Found::Unavailable(_)
+    ));
 
     // The variable only stops an installed scribe: with it set, neither
     // the file it names nor the platform's program is run. A copy of a
     // built scribe in a test is "installed", and stays away this way.
     for named in [stand_in.as_path(), Path::new("")] {
-        let Found::Unavailable(why) = choose(false, Some(named), &[real.as_str()]) else {
+        let Found::Unavailable(why) = choose(false, Some(named), true, &[real.as_str()]) else {
             panic!("an installed scribe ran something with the variable set");
         };
         assert!(why.contains("SCRIBE_SERVICE_MANAGER"), "{why}");
     }
+
+    // Nor does it run anything while HOME is not its account's home: a
+    // test with a temporary HOME that forgot the variable ends here.
+    let Found::Unavailable(why) = choose(false, None, false, &[real.as_str()]) else {
+        panic!("an installed scribe ran something from a HOME that is not its account's");
+    };
+    assert!(why.contains("HOME"), "{why}");
 }
 
 #[test]
