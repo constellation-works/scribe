@@ -69,7 +69,16 @@ fn work_ready(setup: &Setup) -> bool {
     std::fs::write(&sign_in, format!("{}\n", work_token())).unwrap();
     make_private(&sign_in);
     support::private_dir_all(&setup.fx.elsewhere("tmp"));
+    // A `/scribe` line saves what was typed before it, so switching on over
+    // the seeded transcript would save its message here and leave a
+    // worker's catch-up with nothing. Switch on over an empty transcript
+    // and put the seeded one back: the chat is on, its message unsaved,
+    // as these tests had it.
+    let seeded = std::fs::read(setup.transcript(ON)).unwrap_or_default();
+    setup.write(ON, &[]);
     setup.scribe("/scribe on");
+    std::fs::write(setup.transcript(ON), &seeded).unwrap();
+    make_private(&setup.transcript(ON));
     true
 }
 
