@@ -343,7 +343,9 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
             }
             steps
         }
-        None if health.last_success.is_none() => vec![String::from(
+        // Only where no chat waits: chats that wait with nothing wrong are
+        // recorded already, and the worker has them next.
+        None if health.last_success.is_none() && health.waiting.is_empty() => vec![String::from(
             "No chat was ever summarised here. Type /scribe on in a chat to record it.",
         )],
         None => Vec::new(),

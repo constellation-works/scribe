@@ -505,6 +505,13 @@ fn chats_wait_from_the_time_summaries_were_turned_on_where_none_was_ever_summari
         (&fresh["problem"], &fresh["waiting"]),
         (&Value::Null, &json!(1))
     );
+    // A chat waits and nothing is wrong: no step, and none that tells the
+    // user to record a chat. That one is for a store where none waits.
+    assert_eq!(fresh["next"], json!([]), "{fresh}");
+    set_sessions(&setup, "sw_due = 0");
+    let none_waits = status(&setup)["next"].to_string();
+    assert!(none_waits.contains("Type /scribe on"), "{none_waits}");
+    set_sessions(&setup, "sw_due = 1");
     quiet(&setup, "turned on just now");
 
     // Turned on before the three hours of activity.
