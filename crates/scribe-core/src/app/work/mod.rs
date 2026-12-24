@@ -357,7 +357,15 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
         let sessions = tx.sessions();
         let before = sessions.summaries_now(provider)?;
         let after = sessions.set_summaries(provider, on, now)?;
-        let pause_ended = on && sessions.forget_sign_in_refusal(provider)?;
+        // A refusal is removed either way, but it ends a pause only while
+        // the file it refused is still in place: a file replaced or removed
+        // since ended the pause already (§4).
+        let pause_ended = on && {
+            let refused = sessions.forget_sign_in_refusal(provider)?;
+            refused.is_some_and(|file| {
+                core.store.claude_sign_in_file().as_deref() == Some(file.as_str())
+            })
+        };
         Ok((before, after, pause_ended))
     })?;
     Ok(Switched {

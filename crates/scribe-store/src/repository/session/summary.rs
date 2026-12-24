@@ -196,19 +196,22 @@ impl Sessions<'_, ReadWrite> {
         })
     }
 
-    /// Remove `provider`'s refusal, and say whether there was one: its
-    /// sign-in file was replaced.
+    /// Remove `provider`'s refusal and return the sign-in file it refused,
+    /// or `None` when there was no refusal. Whether that file is still in
+    /// place is the caller's to decide: a row for a file since replaced is
+    /// removed all the same.
     ///
     /// # Errors
     ///
     /// The store's write errors.
-    pub fn forget_sign_in_refusal(&self, provider: Provider) -> Result<bool> {
+    pub fn forget_sign_in_refusal(&self, provider: Provider) -> Result<Option<String>> {
         self.context.step("write to", |conn, path| {
-            conn.execute(
-                "DELETE FROM summary_refusals WHERE provider = ?1",
+            conn.query_row(
+                "DELETE FROM summary_refusals WHERE provider = ?1 RETURNING file",
                 [provider.as_str()],
+                |row| row.get(0),
             )
-            .map(|rows| rows > 0)
+            .optional()
             .map_err(|error| db_error("remove a refused sign-in from", path, error))
         })
     }
