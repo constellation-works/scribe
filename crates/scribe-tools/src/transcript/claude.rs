@@ -5,6 +5,7 @@ use scribe_store::digest::bytes_sha256;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 
+use super::Touched;
 use crate::fs::Metadata;
 
 /// Revalidate the file start and the prior complete record boundary with
@@ -22,6 +23,7 @@ pub(super) fn read_window(
     meta: &Metadata,
     prior: Option<&ClaudeCapturePosition>,
     limit: Option<u64>,
+    touched: Touched,
 ) -> io::Result<Option<Window>> {
     let file_id = format!("{}:{}", meta.dev(), meta.ino());
     let modified = format!("{}:{}", meta.mtime(), meta.mtime_nsec());
@@ -30,7 +32,8 @@ pub(super) fn read_window(
     if let Some(prior) = prior
         && let Ok(offset) = u64::try_from(prior.offset)
         && prior.file_id == file_id
-        && (offset < len || (offset == len && prior.modified == modified))
+        && (offset < len
+            || (offset == len && (touched == Touched::TakeAsRead || prior.modified == modified)))
         && matches_boundary(file, offset, len, &prior.boundary)?
     {
         start = offset;

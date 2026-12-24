@@ -56,11 +56,19 @@ at the prompt.
 A chat still in use therefore finishes even when summaries are off. A chat that
 has ended gets no more hooks: `scribe status` counts the unfinished ones, those
 not written to for an hour that were never read or hold an unsaved typed message
-after their saved place, and names the command. When the file no longer fits that
-place, even by its modification time alone, `status` checks the whole file for
-such a message, because an edit of the same size may sit where the place's
-samples do not look. One chat that cannot be read does not stop the others.
-Catch-up never rewrites a stored message and never brings back a forgotten one.
+after their saved place, and names the command.
+
+`status` checks a saved place by the file's device and inode, its size and
+samples of its start and of the text before the place. When one does not fit, as
+after the file was replaced or shortened, it checks the whole file for such a
+message. When only the modification time differs it takes the chat as read and
+does not read it again: Claude Code only appends to a transcript, and the Claude
+app appears to change the times of old ones, which would make every `status` read
+them in full. `status` so leaves an edit in place to the same size, away from the
+samples, to catch-up, which reads such a file again from the start and saves the
+new place. The hooks do the same. One chat that cannot be read does not stop the
+others. Catch-up never rewrites a stored message and never brings back a
+forgotten one.
 
 **The same words as a summary keeps.** Both take a message from the transcript
 through one function. The text a summary sends may be cut to fit; the stored

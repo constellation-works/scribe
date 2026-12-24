@@ -141,9 +141,9 @@ pub(super) fn unfinished<E: PortError>(
 
 /// Whether `session` was never read, or has a typed message that is not saved:
 /// after its saved place, or anywhere when the transcript no longer fits that
-/// place. A changed file time is enough for that, because an edit of the same
-/// size may sit where the place's samples do not look. Every read is at most
-/// [`STATUS_BYTES`].
+/// place. A changed file time alone is taken as read: the Claude app changes
+/// the times of old chats, and `session catch-up` still reads such a chat
+/// again. Every read is at most [`STATUS_BYTES`].
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -152,7 +152,7 @@ fn is_unfinished<E: PortError>(
     path: &Path,
 ) -> crate::Result<bool> {
     use crate::app::entry::ClaudeGroupTurns;
-    use crate::runtime::ClaudeRead;
+    use crate::runtime::{ClaudeRead, Touched};
     use crate::store::ClaudeSeen;
 
     let mut place = store.messages().place(session, typed::READER)?;
@@ -169,6 +169,7 @@ fn is_unfinished<E: PortError>(
             session,
             place.as_ref(),
             Some(STATUS_BYTES),
+            Touched::TakeAsRead,
         ) else {
             return Ok(false);
         };

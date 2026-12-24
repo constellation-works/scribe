@@ -1590,39 +1590,64 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
 /// every writable descriptor open in the test process until that child calls
 /// `execve`. This regression test proves both halves deterministically with no
 /// synthetic load:
-/// 1. A child holding an inherited writable descriptor makes `execve` fail
-///    with `ExecutableFileBusy`, and releasing it lets `execve` succeed.
+/// 1. A child holding a writable descriptor it opened itself makes `execve`
+///    fail with `ExecutableFileBusy`, and releasing it lets `execve` succeed.
+///    The holder opens the program itself, so the test process never holds a
+///    writable descriptor on it either.
 /// 2. `support::copy_executable` (used by `install_copy`, `write_executable`,
 ///    and `Fixture::fake_program`) never opens the target executable for
 ///    writing in the parent test process's `/proc/self/fd` table.
 #[cfg(target_os = "linux")]
 #[test]
 fn test_programs_are_never_open_for_writing_in_the_test_process() {
-    use std::io::{ErrorKind, Write};
+    use std::io::{BufRead, ErrorKind, Write};
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
     let fx = Fixture::new();
 
-    // 1. Kernel rule: an inherited writable descriptor in another child causes
+    // 1. Kernel rule: a writable descriptor held by another process causes
     //    `execve` on the same inode to fail with ETXTBSY (OS error 26).
     let probe = fx.elsewhere("bin/probe");
     support::write_executable(&probe, b"#!/bin/sh\nexit 0\n", 0o700);
     let baseline = Command::new(&probe).output().expect("exec idle probe");
     assert!(baseline.status.success());
 
-    let writer = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&probe)
-        .expect("open probe for write");
-    let holder = Command::new("/bin/sh")
-        .args(["-c", "read ignored"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::from(writer))
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn child holding writable descriptor");
-    let mut holder = support::ChildGuard::new(holder);
+    // The holder opens the probe itself (`exec 3>>"$1"`), so the test
+    // process never holds a writable descriptor on it: a sibling thread's
+    // forked child cannot inherit one and fail this test's later exec with
+    // ETXTBSY. Wait (boundedly) for its `ready` line before probing, so the
+    // descriptor is held before the busy check, not raced against it.
+    let probe_arg = probe.to_str().expect("probe path is UTF-8");
+    let mut holder = support::ChildGuard::new(
+        Command::new("/bin/sh")
+            .args([
+                "-c",
+                "exec 3>>\"$1\"; echo ready; read ignored",
+                "scribe-holder",
+                probe_arg,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn child that opens probe for writing itself"),
+    );
+    let holder_stdout = holder.child().stdout.take().expect("holder stdout");
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = std::io::BufReader::new(holder_stdout)
+            .read_line(&mut line)
+            .map(|_| line);
+        let _ = ready_tx.send(result);
+    });
+    match ready_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(line)) if line.trim() == "ready" => {}
+        Ok(Ok(line)) => panic!("holder reported {line:?} instead of ready"),
+        Ok(Err(err)) => panic!("failed to read holder ready line: {err}"),
+        Err(err) => panic!("timed out waiting for holder to open probe: {err}"),
+    }
 
     let busy = Command::new(&probe)
         .output()
@@ -1649,12 +1674,38 @@ fn test_programs_are_never_open_for_writing_in_the_test_process() {
 
     let target = fx.elsewhere("copied/program");
     let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    // A blocking open for write would wait forever if `cp` cannot start or
+    // fails before it opens the FIFO, so the feeder polls a nonblocking open
+    // (ENXIO while no reader is attached) and gives up at its deadline or
+    // when the main thread aborts it after noticing the copier has ended.
+    let abort_feeder = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let fifo_for_feeder = fifo.clone();
+    let abort_for_feeder = abort_feeder.clone();
     let feeder = std::thread::spawn(move || {
-        let mut pipe = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&fifo_for_feeder)
-            .expect("open fifo for write");
+        use std::os::unix::fs::OpenOptionsExt;
+        // Linux asm-generic values (`#[cfg(target_os = "linux")]` above).
+        const O_NONBLOCK: i32 = 0o4000;
+        const ENXIO: i32 = 6;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut pipe = loop {
+            if abort_for_feeder.load(std::sync::atomic::Ordering::SeqCst) {
+                panic!("feeder aborted before the copier opened the FIFO");
+            }
+            if Instant::now() >= deadline {
+                panic!("timed out waiting for the copier to open the FIFO");
+            }
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(O_NONBLOCK)
+                .open(&fifo_for_feeder)
+            {
+                Ok(pipe) => break pipe,
+                Err(err) if err.raw_os_error() == Some(ENXIO) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("open fifo for write: {err}"),
+            }
+        };
         pipe.write_all(b"#!/bin/sh\n").expect("write shebang");
         pipe.flush().expect("flush shebang");
         let _ = release_rx.recv_timeout(Duration::from_secs(5));
@@ -1672,7 +1723,10 @@ fn test_programs_are_never_open_for_writing_in_the_test_process() {
         if std::fs::metadata(&target).is_ok_and(|meta| meta.len() >= 10) {
             break true;
         }
-        if Instant::now() >= deadline {
+        // A copier that ended without writing (e.g. `cp` failed before it
+        // opened the FIFO) will never write; stop polling so the abort
+        // below can release the feeder instead of waiting out the deadline.
+        if copier.is_finished() || Instant::now() >= deadline {
             break false;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1690,12 +1744,21 @@ fn test_programs_are_never_open_for_writing_in_the_test_process() {
     };
 
     let _ = release_tx.send(());
-    feeder.join().expect("join feeder thread");
-    copier.join().expect("join copier thread");
+    abort_feeder.store(true, std::sync::atomic::Ordering::SeqCst);
+    let feeder_result = feeder.join();
+    let copier_result = copier.join();
 
     assert!(
         wrote_bytes,
-        "copier did not write initial bytes before deadline"
+        "copier did not write initial bytes before deadline (feeder: {feeder_result:?}, copier: {copier_result:?})"
+    );
+    assert!(
+        feeder_result.is_ok(),
+        "feeder thread failed: {feeder_result:?}"
+    );
+    assert!(
+        copier_result.is_ok(),
+        "copier thread failed: {copier_result:?}"
     );
     assert!(
         !held_in_parent,

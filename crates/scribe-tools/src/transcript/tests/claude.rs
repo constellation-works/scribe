@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
+use crate::transcript::Touched;
 use crate::transcript::claude::read_window;
 
 struct Counted {
@@ -30,7 +31,9 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     let history = b"{\"type\":\"ignored\"}\n".repeat(512);
     file.write_all(&history).unwrap();
     let meta = file.metadata().unwrap();
-    let initial = read_window(&mut file, &meta, None, None).unwrap().unwrap();
+    let initial = read_window(&mut file, &meta, None, None, Touched::ReadAgain)
+        .unwrap()
+        .unwrap();
     assert_eq!(initial.bytes, history);
     assert!(!initial.resumed);
 
@@ -40,19 +43,60 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     };
     let meta = file.file.metadata().unwrap();
     assert!(
-        read_window(&mut file, &meta, Some(&initial.position), None)
-            .unwrap()
-            .is_none()
+        read_window(
+            &mut file,
+            &meta,
+            Some(&initial.position),
+            None,
+            Touched::ReadAgain
+        )
+        .unwrap()
+        .is_none()
     );
     assert!(file.bytes_read <= 512, "read {} bytes", file.bytes_read);
+    let fitting = file.bytes_read;
+
+    // A changed file time alone reads the file again, unless the caller takes
+    // it as read: then it costs what a fitting place costs.
+    let earlier = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+    file.file.set_modified(earlier).unwrap();
+    let meta = file.file.metadata().unwrap();
+    file.bytes_read = 0;
+    let taken = read_window(
+        &mut file,
+        &meta,
+        Some(&initial.position),
+        None,
+        Touched::TakeAsRead,
+    )
+    .unwrap();
+    assert!(taken.is_none());
+    assert_eq!(file.bytes_read, fitting);
+    let again = read_window(
+        &mut file,
+        &meta,
+        Some(&initial.position),
+        None,
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!again.resumed);
+    assert_eq!(again.bytes, history);
 
     let new = b"{\"type\":\"user\"}\n";
     file.file.write_all(new).unwrap();
     file.bytes_read = 0;
     let meta = file.file.metadata().unwrap();
-    let append = read_window(&mut file, &meta, Some(&initial.position), None)
-        .unwrap()
-        .unwrap();
+    let append = read_window(
+        &mut file,
+        &meta,
+        Some(&initial.position),
+        None,
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    .unwrap();
     assert!(append.resumed);
     assert_eq!(append.bytes, new);
     assert!(
@@ -68,9 +112,15 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
     file.file.seek(SeekFrom::End(0)).unwrap();
     file.file.write_all(new).unwrap();
     let meta = file.file.metadata().unwrap();
-    let replay = read_window(&mut file, &meta, Some(&append.position), None)
-        .unwrap()
-        .unwrap();
+    let replay = read_window(
+        &mut file,
+        &meta,
+        Some(&append.position),
+        None,
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    .unwrap();
     assert!(!replay.resumed);
     assert!(replay.bytes.starts_with(b"{}\n"));
 }
@@ -85,7 +135,15 @@ fn a_limited_read_takes_whole_records_and_the_next_reads_on() {
     let mut read = Vec::new();
     let mut place = None;
     // The limit ends inside the second record, then inside the long one.
-    while let Some(window) = read_window(&mut file, &meta, place.as_ref(), Some(12)).unwrap() {
+    while let Some(window) = read_window(
+        &mut file,
+        &meta,
+        place.as_ref(),
+        Some(12),
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    {
         assert_eq!(window.resumed, place.is_some());
         assert!(window.bytes.ends_with(b"\n"));
         read.push(String::from_utf8(window.bytes).unwrap());

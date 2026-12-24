@@ -31,7 +31,7 @@ pub fn claude<E: PortError>(
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     use crate::Redactor;
     use crate::app::entry::ClaudeGroupTurns;
-    use crate::runtime::ClaudeRead;
+    use crate::runtime::{ClaudeRead, Touched};
 
     // A concurrent prompt or Stop may commit between the read and write.
     // Retry from its newer snapshot without holding a lock over file I/O.
@@ -40,8 +40,14 @@ pub fn claude<E: PortError>(
             return Ok(None);
         };
         let read = checked(
-            ctx.transcripts
-                .claude_window(provider, path, session, before.progress(), None),
+            ctx.transcripts.claude_window(
+                provider,
+                path,
+                session,
+                before.progress(),
+                None,
+                Touched::ReadAgain,
+            ),
             path,
             session,
         )?;
