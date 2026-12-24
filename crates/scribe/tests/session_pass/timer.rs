@@ -211,13 +211,20 @@ fn a_built_scribe_without_a_stand_in_loads_nothing_and_still_turns_summaries_off
     assert!(told.contains("SCRIBE_SERVICE_MANAGER"), "{told}");
     assert_eq!(stands(), "never_set");
     assert!(job_files(&home).iter().all(|file| !file.exists()));
-    // So is one that names no file by a full path.
-    let mut unusable = setup.fx.cmd(&["summaries", "on", "--yes"]);
-    unusable.env(support::SERVICE_MANAGER, "manager");
-    let refused = setup.fx.check(&mut unusable, Capture);
-    assert_eq!(refused.status.code(), Some(2));
-    assert_eq!(stands(), "never_set");
-    assert!(setup.fx.asked().is_empty());
+    // So is one that names no file by a full path, including the empty string.
+    for value in ["manager", ""] {
+        let mut unusable = setup.fx.cmd(&["summaries", "on", "--yes"]);
+        unusable.env(support::SERVICE_MANAGER, value);
+        let refused = setup.fx.check(&mut unusable, Capture);
+        assert_eq!(refused.status.code(), Some(2), "{value:?}");
+        let told = text(&refused.stderr);
+        assert!(
+            told.contains("SCRIBE_SERVICE_MANAGER") && told.contains("not the full path"),
+            "{value:?}: {told}"
+        );
+        assert_eq!(stands(), "never_set", "{value:?}");
+        assert!(setup.fx.asked().is_empty(), "{value:?}");
+    }
 
     // Off is never refused. With a job in place and no stand-in, the
     // switch is set, the files go, and the command says what it could not
