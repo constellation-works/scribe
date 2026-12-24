@@ -131,8 +131,9 @@ pub enum Failed {
         /// What was found, in a sentence.
         detail: String,
     },
-    /// The machine cannot confine a run, so none started.
-    Unconfined(String),
+    /// The machine cannot confine a run, so none started: what was found,
+    /// and the step that fixes it where the worker knows one.
+    Unconfined(String, Option<String>),
     /// The run could not be set up or started.
     NotStarted(String),
     /// The provider was stopped at the time limit.
@@ -159,7 +160,7 @@ impl Failed {
     pub fn code(&self) -> &'static str {
         match self {
             Self::NotReady { code, .. } => code,
-            Self::Unconfined(_) => "sandbox_unavailable",
+            Self::Unconfined(..) => "sandbox_unavailable",
             Self::NotStarted(_) => "call_not_started",
             Self::TimedOut(_) => "call_timed_out",
             Self::TooLarge(_) => "answer_too_large",
@@ -174,12 +175,46 @@ impl Failed {
         match self {
             Self::Refused { how, said } => format!("{how}{said}"),
             Self::NotReady { .. }
-            | Self::Unconfined(_)
+            | Self::Unconfined(..)
             | Self::NotStarted(_)
             | Self::TimedOut(_)
             | Self::TooLarge(_)
             | Self::SignIn
             | Self::Stopped => self.plain(),
+        }
+    }
+
+    /// What was found, for the check, which shows the step on its own
+    /// line ([`Failed::fix`]).
+    pub(super) fn found(&self) -> String {
+        match self {
+            Self::Unconfined(found, _) => found.clone(),
+            Self::NotReady { .. }
+            | Self::NotStarted(_)
+            | Self::TimedOut(_)
+            | Self::TooLarge(_)
+            | Self::SignIn
+            | Self::Stopped
+            | Self::Refused { .. } => self.detail(),
+        }
+    }
+
+    /// The step that fixes this failure, where Scribe knows one: for a
+    /// machine that cannot confine a run, the step found with it, and for
+    /// a refused sign-in, replacing it. Every other failure is the
+    /// provider's or the system's, and what was found is all there is.
+    pub(super) fn fix(&self, ctx: &Context) -> Option<String> {
+        match self {
+            Self::Unconfined(_, fix) => fix.clone(),
+            Self::SignIn => Some(crate::app::session::new_sign_in(
+                &ctx.store().claude_sign_in_path(),
+            )),
+            Self::NotReady { .. }
+            | Self::NotStarted(_)
+            | Self::TimedOut(_)
+            | Self::TooLarge(_)
+            | Self::Stopped
+            | Self::Refused { .. } => None,
         }
     }
 
@@ -189,7 +224,8 @@ impl Failed {
     pub fn plain(&self) -> String {
         match self {
             Self::NotReady { detail, .. } => detail.clone(),
-            Self::Unconfined(reason) | Self::NotStarted(reason) => reason.clone(),
+            Self::Unconfined(found, Some(fix)) => format!("{found}; {fix}"),
+            Self::Unconfined(reason, None) | Self::NotStarted(reason) => reason.clone(),
             Self::Refused { how, .. } => how.clone(),
             Self::SignIn => String::from("the provider refused Scribe's sign-in"),
             Self::Stopped => String::from("the worker was stopped during the call"),
@@ -204,10 +240,16 @@ impl Failed {
     }
 }
 
+impl From<confine::Unavailable> for Failed {
+    fn from(unavailable: confine::Unavailable) -> Self {
+        Self::Unconfined(unavailable.found, unavailable.fix)
+    }
+}
+
 /// Make one confined call and return the answer, with the sign-in masked
 /// wherever the provider repeated it.
 pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Value, Failed> {
-    confine::probe().map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
+    confine::probe().map_err(Failed::from)?;
     crate::store::with_private_workdir(|work| run(ctx, request, work))
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
@@ -220,7 +262,7 @@ fn confined(
     work: &Path,
     schema: &str,
 ) -> Result<std::process::Command, Failed> {
-    let hidden = confine::hidden(ctx).map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
+    let hidden = confine::hidden(ctx).map_err(Failed::from)?;
     let cell = Cell {
         program,
         work,
@@ -232,7 +274,7 @@ fn confined(
         .copied()
         .chain([schema])
         .collect();
-    confine::command(ctx, &cell, &flags).map_err(|unavailable| Failed::Unconfined(unavailable.0))
+    confine::command(ctx, &cell, &flags).map_err(Failed::from)
 }
 
 /// Set a run up as [`call`] does and start nothing: the working folder is
@@ -241,7 +283,7 @@ fn confined(
 /// machine, such as a `TMPDIR` inside the home folder, uses up none of the
 /// day's calls.
 pub(super) fn rehearse(ctx: &Context, program: &Path) -> Result<(), Failed> {
-    confine::probe().map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
+    confine::probe().map_err(Failed::from)?;
     crate::store::with_private_workdir(|work| confined(ctx, program, work, "{}").map(|_| ()))
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }

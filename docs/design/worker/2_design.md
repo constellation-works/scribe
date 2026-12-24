@@ -471,7 +471,8 @@ program? It does not depend on the worker, so it notices one that never starts.
 - **`scribe status --check`** makes one small confined run instead, when
   asked. It sends one invented sentence and reports four parts in order: the
   sign-in, the sandbox, the provider's program and the answer. Each is in
-  order or has a code, what was found and the step that fixes it. No run is
+  order or has a code, what was found and, where Scribe knows one, the step
+  that fixes it. No run is
   made unless the first three are in order (`not_run`). It reads the sign-in
   file and nothing else of the store: the database is never opened, so the
   check works on a store of any schema and leaves the root byte for byte as
@@ -491,6 +492,17 @@ Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
+
+A part has a step where the step is the user's and Scribe knows it: every
+sign-in code but `signin_unreadable`; `provider_missing`; `sandbox_unavailable`
+where `HOME` is unset, empty or relative, or where the folder for temporary
+files lies inside what a run must not see; and `signin_expired`, whose step is
+the one a pause names (§4). The others have none, and what was found is all
+there is: `signin_unreadable` and a sandbox the system refuses carry the
+system's own error, a hidden folder under a tree every run reads has no
+setting that moves it, `not_run` points at the part above it, and
+`call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
+`call_failed` are the provider's or the machine's at that moment.
 
 `signin_malformed` is a file that is not one line of printable text, and also a
 line that Scribe could not mask everywhere: shorter than 8 characters, or with a

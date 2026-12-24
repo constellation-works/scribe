@@ -89,7 +89,7 @@ impl Machine<'_> {
                     ));
                 };
                 confine::ready(ctx)
-                    .map_err(|unavailable| ("sandbox_unavailable", unavailable.0))?;
+                    .map_err(|unavailable| ("sandbox_unavailable", unavailable.whole()))?;
                 let program = ctx
                     .provider_program(CLAUDE)
                     .ok_or_else(|| ("provider_missing", String::from(NO_PROGRAM)))?;
@@ -372,7 +372,7 @@ fn check(ctx: &Context) -> Check {
     let (sign_in, token) = sign_in(ctx);
     let sandbox = match confine::ready(ctx) {
         Ok(()) => Part::default(),
-        Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.0, None),
+        Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.found, unavailable.fix),
     };
     let program = ctx.provider_program(CLAUDE);
     let provider = match &program {
@@ -399,7 +399,7 @@ fn check(ctx: &Context) -> Check {
                     detail: Some(String::from("the provider answered in the form asked for")),
                     fix: None,
                 },
-                Err(failed) => Part::wrong(failed.code(), failed.detail(), None),
+                Err(failed) => Part::wrong(failed.code(), failed.found(), failed.fix(ctx)),
             }
         }
         _ => Part::wrong(

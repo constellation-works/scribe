@@ -126,7 +126,7 @@ fn a_worker_whose_deadline_passes_during_a_call() {
         call(&ctx, &request)
     });
     let came_to = match outcome {
-        Err(Failed::Unconfined(_)) => UNCONFINED,
+        Err(Failed::Unconfined(..)) => UNCONFINED,
         Ok(_) | Err(_) => NOT_STOPPED,
     };
     let _ = writeln!(std::io::stderr(), "{came_to}");
