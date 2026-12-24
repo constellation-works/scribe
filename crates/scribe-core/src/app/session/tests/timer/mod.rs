@@ -13,7 +13,10 @@ mod systemd;
 
 use std::path::{Path, PathBuf};
 
-use crate::app::session::timer::{Found, Job, Manager, built_in_place, choose, lingers};
+use crate::app::session::timer::{
+    Found, Job, Manager, Timer, TimerState, built_in_place, choose, lingers,
+};
+use crate::composition::{Context, Env};
 
 /// A job whose four paths each hold `hostile`: this scribe, the store and
 /// two recorded paths, the home folder among them.
@@ -91,12 +94,32 @@ fn in_its_build_folder(places: &[&str], stand_in: &Path, dir: &Path, own: bool) 
         panic!("a build without a stand-in must be refused");
     };
     assert!(why.contains("SCRIBE_SERVICE_MANAGER"), "{why}");
-    // A stand-in must be the full path of a file: a relative name or a
-    // missing file is refused too, never replaced by the real program.
-    for unusable in [Path::new("stand-in"), &dir.join("missing"), dir] {
+    // A stand-in must be the full path of a file: an empty value, a relative
+    // name or a missing file is refused too, never replaced by the real program.
+    for unusable in [
+        Path::new(""),
+        Path::new("stand-in"),
+        &dir.join("missing"),
+        dir,
+    ] {
+        let ctx = Context::resolve(
+            Some(dir),
+            &Env {
+                service_manager: Some(unusable.as_os_str().to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(ctx.service_manager_stand_in(), Some(unusable));
+        let Found::Refused(why) = choose(true, ctx.service_manager_stand_in(), own, places) else {
+            panic!(
+                "a build with an unusable stand-in must be refused: {}",
+                unusable.display()
+            );
+        };
         assert!(
-            matches!(choose(true, Some(unusable), own, places), Found::Refused(_)),
-            "{}",
+            why.contains("SCRIBE_SERVICE_MANAGER") && why.contains("not the full path of a file"),
+            "{}: {why}",
             unusable.display()
         );
     }
@@ -135,14 +158,35 @@ fn an_installed_scribe_runs_the_platforms_program_and_none_the_variable_names() 
         Found::Unavailable(_)
     ));
 
-    // The variable only stops an installed scribe: with it set, neither
-    // the file it names nor the platform's program is run. A copy of a
-    // built scribe in a test is "installed", and stays away this way.
+    // The variable only stops an installed scribe: with it set (including to
+    // the empty string), neither the file it names nor the platform's program
+    // is run. A copy of a built scribe in a test is "installed", and stays
+    // away this way.
+    let unset = Context::resolve(Some(dir.path()), &Env::default()).unwrap();
+    assert_eq!(unset.service_manager_stand_in(), None);
     for named in [stand_in.as_path(), Path::new("")] {
-        let Found::Unavailable(why) = choose(false, Some(named), true, &[real.as_str()]) else {
+        let ctx = Context::resolve(
+            Some(dir.path()),
+            &Env {
+                service_manager: Some(named.as_os_str().to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(ctx.service_manager_stand_in(), Some(named));
+        let Found::Unavailable(why) = choose(
+            false,
+            ctx.service_manager_stand_in(),
+            true,
+            &[real.as_str()],
+        ) else {
             panic!("an installed scribe ran something with the variable set");
         };
         assert!(why.contains("SCRIBE_SERVICE_MANAGER"), "{why}");
+        assert_eq!(
+            TimerState::from(Timer::Unavailable(why)).code,
+            Some("timer_unavailable")
+        );
     }
 
     // Nor does it run anything while HOME is not its account's home: a
