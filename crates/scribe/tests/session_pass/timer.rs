@@ -318,33 +318,103 @@ fn a_root_no_job_file_can_carry_changes_nothing() {
     assert!(setup.fx.asked().is_empty());
 }
 
+/// A link where one of the job's files belongs is the user's: it is never
+/// written through and never deleted, and the answer names it. What it
+/// leads to stays as it was, which may be another store's job. Of the
+/// job's other files none is left: those this command wrote are deleted
+/// again, and the ones after the link were never written.
 #[test]
 fn a_link_where_the_job_file_belongs_is_never_written_through() {
-    let setup = Setup::new();
-    let file = job_files(&setup.fx.home()).remove(0);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let target = setup.fx.elsewhere("another-file");
-    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-    std::fs::write(&target, "kept").unwrap();
-    std::os::unix::fs::symlink(&target, &file).unwrap();
+    for place in 0..job_files(std::path::Path::new("/")).len() {
+        let setup = Setup::new();
+        let files = job_files(&setup.fx.home());
+        let file = &files[place];
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let target = setup.fx.elsewhere("another-file");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, file).unwrap();
 
-    let (code, said, told) = timer_switch(&setup, true);
-    assert_eq!(code, Some(1), "{told}");
-    assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(code, Some(1), "{told}");
+        assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+        let detail = said["timer"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("link") && detail.contains(file.to_str().unwrap()),
+            "{detail}"
+        );
+        // The link and what it points at are as they were, no other file
+        // of the job is left, and the service manager was asked to load
+        // nothing.
+        assert_eq!(std::fs::read_link(file).unwrap(), target, "file {place}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+        for other in files.iter().filter(|other| *other != file) {
+            assert!(other.symlink_metadata().is_err(), "{}", other.display());
+        }
+        let asked = setup.fx.asked();
+        assert!(
+            asked
+                .iter()
+                .all(|request| !request.contains(loading_word())),
+            "{asked:?}"
+        );
+    }
+}
+
+/// On Linux a load that fails once systemd was asked to start the timer
+/// at every login takes that back before the unit files are deleted (§2):
+/// systemd keeps a link of its own for an enabled unit and removes it only
+/// while the unit's file is there. A disable that fails as well changes
+/// neither the code nor the step, and a load that fails before the timer
+/// was enabled asks for no disable.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_load_that_fails_after_enable_takes_the_timer_out_of_every_login() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    setup.fx.service_manager();
+    let manager = setup.fx.elsewhere("service-manager");
+    std::fs::write(manager.join("links"), "").unwrap();
+    let wanted = home.join(".config/systemd/user/timers.target.wants/scribe-work.timer");
+    let refusing = |words: &str| {
+        std::fs::write(manager.join("refuse"), words).unwrap();
+        let before = setup.fx.asked().len();
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(code, Some(1), "{told}");
+        assert!(job_files(&home).iter().all(|file| !file.exists()));
+        (said["timer"].clone(), setup.fx.asked().split_off(before))
+    };
+
+    let (restart, asked) = refusing("restart 5\n");
+    assert_eq!(restart["code"], "timer_not_loaded", "{restart}");
     assert!(
-        said["timer"]["detail"].as_str().unwrap().contains("link"),
-        "{said}"
+        restart["detail"].as_str().unwrap().contains("restart"),
+        "{restart}"
     );
-    // What the link points at is as it was, and the service manager was
-    // asked to load nothing.
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
-    let asked = setup.fx.asked();
+    assert_eq!(
+        asked,
+        [
+            "--user daemon-reload",
+            "--user enable scribe-work.timer",
+            "--user restart scribe-work.timer",
+            "--user disable --now scribe-work.timer",
+            "--user daemon-reload",
+        ]
+    );
     assert!(
-        asked
-            .iter()
-            .all(|request| !request.contains(loading_word())),
-        "{asked:?}"
+        wanted.symlink_metadata().is_err(),
+        "systemd's own link is left"
     );
+
+    // A disable that fails as well: the same answer.
+    let (both, asked) = refusing("restart 5\ndisable 6\n");
+    assert_eq!(both, restart);
+    assert!(asked.iter().any(|request| request.contains("disable")));
+
+    // Before the timer was enabled there is nothing to take back.
+    let (early, asked) = refusing("daemon-reload 5\n");
+    assert_eq!(early["code"], "timer_not_loaded", "{early}");
+    assert_eq!(asked, ["--user daemon-reload", "--user daemon-reload"]);
 }
 
 /// `summaries on --json` with `PATH` and `env`, as its exit code, what it

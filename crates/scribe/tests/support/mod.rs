@@ -77,6 +77,21 @@ case "$1" in
     bootstrap) : > "$dir/loaded" ;;
     bootout) rm -f "$dir/loaded" ;;
 esac
+if [ -f "$dir/links" ]; then
+    units="$HOME/.config/systemd/user"
+    for unit in "$@"; do :; done
+    case "$2" in
+        enable)
+            mkdir -p "$units/timers.target.wants"
+            ln -sf "$units/$unit" "$units/timers.target.wants/$unit" ;;
+        disable)
+            if [ ! -e "$units/$unit" ]; then
+                echo "Unit file $unit does not exist." >&2
+                exit 1
+            fi
+            rm -f "$units/timers.target.wants/$unit" ;;
+    esac
+fi
 exit 0
 "#;
 
@@ -175,7 +190,10 @@ impl Fixture {
     /// names of its environment to `environment`. It keeps whether a
     /// launchd agent is loaded, as `print` must answer. A line `<word>
     /// <code>` in `refuse` beside it makes a request that holds the word
-    /// fail with that code.
+    /// fail with that code. With a file `links` beside it, it keeps
+    /// systemd's own link for an enabled unit as systemd does: `enable`
+    /// makes it, and `disable` removes it only while the unit's file is
+    /// there and fails otherwise.
     pub fn service_manager(&self) -> PathBuf {
         let program = self.elsewhere("service-manager").join("manager");
         if !program.exists() {
