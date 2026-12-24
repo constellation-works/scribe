@@ -14,6 +14,7 @@ mod catch_up;
 mod continuation;
 mod health;
 mod list;
+mod own_sign_in;
 mod pass;
 pub(crate) mod rule;
 mod show;
@@ -51,6 +52,7 @@ pub use health::{
     WAIT_LIMIT, WORKER_DEADLINE, Worker, new_sign_in, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
+pub use own_sign_in::{SIGN_IN_MISSING, SignInFault, usable_sign_in};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,

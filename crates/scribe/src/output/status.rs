@@ -1,7 +1,7 @@
 //! Payload and rendering for `scribe status`.
 
 use cw_cli::Mode;
-use scribe_core::app::session::{Cause, Health, Worker};
+use scribe_core::app::session::{Cause, Health, SignInFault, Worker};
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -25,6 +25,9 @@ const END_PAUSE: &str = "If `scribe status --check` finds every part in order, e
 /// The step that runs Scribe's own worker by hand, for a provider whose
 /// summaries are on: Orbit's plugin gets no work for it.
 const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
+
+/// What an unusable sign-in file means for everything that is saved.
+const NOT_MASKED: &str = "what Scribe saves is masked without the sign-in's value";
 
 /// The step that writes the timer's job and has it loaded.
 const INSTALL: &str = "Install the timer's job, which starts the worker every five minutes: \
@@ -64,6 +67,27 @@ pub(crate) struct EndPayload {
     /// The first of the ends in a row that had this code.
     #[serde(with = "time::serde::rfc3339")]
     pub(crate) since: Timestamp,
+}
+
+/// Scribe's own sign-in file, where it gives no sign-in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct SignInPayload {
+    /// The stable code, as `scribe status --check` gives it.
+    code: &'static str,
+    /// What was found, with the file's path.
+    detail: String,
+    /// The step that repairs it, when there is one.
+    fix: Option<String>,
+}
+
+impl SignInPayload {
+    fn new(fault: &SignInFault) -> Self {
+        Self {
+            code: fault.code,
+            detail: fault.detail.clone(),
+            fix: fault.fix.clone(),
+        }
+    }
 }
 
 /// Scribe's own worker.
@@ -148,6 +172,9 @@ pub(crate) struct StatusPayload {
     /// Scribe's own worker; `null` where its provider's summaries were
     /// never set.
     pub(crate) worker: Option<WorkerPayload>,
+    /// Scribe's own sign-in file, where one exists that gives no sign-in:
+    /// what is saved is then masked without its value. `null` otherwise.
+    pub(crate) sign_in: Option<SignInPayload>,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
 }
@@ -156,6 +183,10 @@ impl StatusPayload {
     /// The payload of `health`.
     pub(crate) fn new(health: &Health) -> Self {
         let problem = health.cause();
+        let mut next = next(health, problem);
+        // The step for the sign-in file, unless the worker's end named it.
+        let repair = health.sign_in.as_ref().and_then(|fault| fault.fix.clone());
+        next.extend(repair.filter(|step| !next.contains(step)));
         Self {
             problem: problem.map(Cause::code),
             summaries: stands(health, problem),
@@ -174,7 +205,8 @@ impl StatusPayload {
             last_hook: health.last_hook,
             unfinished: health.unfinished,
             worker: health.worker.as_ref().map(WorkerPayload::new),
-            next: next(health, problem),
+            sign_in: health.sign_in.as_ref().map(SignInPayload::new),
+            next,
         }
     }
 }
@@ -401,6 +433,14 @@ pub(crate) fn show<O: Write, E: Write>(
         }
         if let Some(worker) = &status.worker {
             write_worker(out, worker)?;
+        }
+        if let Some(sign_in) = &status.sign_in {
+            writeln!(
+                out,
+                "sign-in:      not usable ({}) · {}; {NOT_MASKED}",
+                sign_in.code,
+                one_line(&sign_in.detail)
+            )?;
         }
         writeln!(out, "last success: {}", at(status.last_success))?;
         writeln!(out, "waiting:      {}", status.waiting)?;

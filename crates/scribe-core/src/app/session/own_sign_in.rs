@@ -1,0 +1,97 @@
+//! Scribe's own sign-in as the commands meet it: usable, or what is wrong
+//! with its file and the step that repairs it
+//! (docs/design/worker/2_design.md §4). The file itself is read by the
+//! store's one reader.
+
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, Store};
+
+/// The code of a sign-in file that does not exist. Nothing is wrong with a
+/// store that has none until something needs the sign-in.
+pub const SIGN_IN_MISSING: &str = "signin_missing";
+
+/// Why the sign-in file gives no sign-in. Nothing of what the file holds is
+/// in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInFault {
+    /// The stable code.
+    pub code: &'static str,
+    /// What was found, with the file's path.
+    pub detail: String,
+    /// The step that repairs it, when there is one.
+    pub fix: Option<String>,
+}
+
+/// The Claude Code sign-in of `store`, or why its file gives none.
+///
+/// # Errors
+///
+/// What is wrong with the file, [`SIGN_IN_MISSING`] included.
+pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
+    let path = store.claude_sign_in_path();
+    let again = super::new_sign_in(&path);
+    let fault = |code, detail: String, fix| SignInFault { code, detail, fix };
+    Err(match store.claude_sign_in() {
+        Ok(SignInFile::Ready(token)) => return Ok(token),
+        Ok(SignInFile::Missing) => fault(
+            SIGN_IN_MISSING,
+            format!("{} does not exist", path.display()),
+            Some(format!(
+                "run `claude setup-token` and save its token in {}, mode 600, in a folder of \
+                 mode 700",
+                path.display()
+            )),
+        ),
+        Ok(SignInFile::Empty) => fault(
+            "signin_empty",
+            format!("{} is empty", path.display()),
+            Some(again),
+        ),
+        Ok(SignInFile::NotOneLine) => fault(
+            "signin_malformed",
+            format!("{} is not one line of text", path.display()),
+            Some(again),
+        ),
+        Ok(SignInFile::NotAToken) => fault(
+            "signin_malformed",
+            format!(
+                "{} does not hold a token: a token has at least {MIN_SECRET_CHARS} characters \
+                 and no quote or backslash",
+                path.display()
+            ),
+            Some(again),
+        ),
+        Err(error) => {
+            let (code, fix) = match error.code() {
+                "store_permissions" => ("signin_permissions", loosened(&error)),
+                "store_symlink" => ("signin_link", Some(again)),
+                "store_foreign_owner" => ("signin_owner", Some(again)),
+                "store_not_regular" => ("signin_not_regular", Some(again)),
+                _ => ("signin_unreadable", None),
+            };
+            fault(code, error.to_string(), fix)
+        }
+    })
+}
+
+/// The step that closes what `error` found open to other users, in the
+/// kit's own words: a `chmod` that can be pasted into a shell, with the
+/// path as one quoted word, or, for a path no command can name, what to
+/// do by hand.
+fn loosened(error: &StoreError) -> Option<String> {
+    let StoreError::Permissions { path, mode, .. } = error else {
+        return None;
+    };
+    // The error's text is the kit's: what was found, then the remedy.
+    let found = format!(
+        "refusing {}: mode {mode:o} is open to other users; ",
+        path.display()
+    );
+    let text = error.to_string();
+    let remedy = text.strip_prefix(&found)?;
+    Some(
+        remedy
+            .strip_prefix("fix with: ")
+            .unwrap_or(remedy)
+            .to_owned(),
+    )
+}
