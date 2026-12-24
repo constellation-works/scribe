@@ -13,9 +13,10 @@
 //!   its outcome after output ([`after_output`]).
 //! - The root facades [`action`], [`annotation`], [`brief`], [`group`],
 //!   [`handoff`], [`memory`], [`message`], [`search`] and [`voice`], and the
-//!   re-exports [`activity`] and [`shell_word`]. They keep the paths the
-//!   binary names, each listing by name what it renders for one concern, so
-//!   the binary does not depend on which app or crate defines an item.
+//!   re-exports [`activity`] and [`shell_word`] with its printed-command
+//!   helpers. They keep the paths the binary names, each listing by name what
+//!   it renders for one concern, so the binary does not depend on which app or
+//!   crate defines an item.
 //! - [`repository`]: a shim for the one repository shape the binary renders,
 //!   the history row. The other repository types and the store's transaction
 //!   and lock handles are not public.
@@ -411,9 +412,9 @@ pub(crate) use scribe_store::handoff::HANDOFF_TAG;
 pub(crate) use scribe_store::provider;
 pub(crate) use scribe_tools::origin;
 pub(crate) use scribe_tools::text::claim;
-pub use scribe_tools::text::shell_word;
 pub(crate) use scribe_tools::text::trigger;
 pub(crate) use scribe_tools::text::verbatim;
+pub use scribe_tools::text::{output_escapes, printf_word, replay_word, shell_word};
 pub(crate) use scribe_tools::transcript;
 pub(crate) use session::{Cadence, ControlState, LinkError};
 pub use session::{

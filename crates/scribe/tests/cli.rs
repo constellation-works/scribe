@@ -177,6 +177,21 @@ mod unix {
             assert_eq!(mode & 0o777, fixed, "{command}");
             fx.check(read, Success);
         }
+
+        // The output sink would rewrite a mark in the printed path, so the
+        // refusal names the step and prints no command.
+        let marked = fx.elsewhere("right\u{200f}left");
+        std::fs::rename(&root, &marked).unwrap();
+        chmod(&marked, 0o755);
+        let at = marked.to_str().unwrap();
+        let out = fx.check(&["--root", at, "entry", "list"], Capture);
+        chmod(&marked, 0o700);
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("set its mode to 700 by hand") && !stderr.contains("chmod"),
+            "{stderr}"
+        );
     }
 
     #[test]

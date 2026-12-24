@@ -4,7 +4,7 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-12-20
 ---
 
@@ -25,7 +25,7 @@ A **contract** (`contract/`) is a pure record type with no I/O. A **driver** (`d
 
 - **Data root and database lifecycle (`store/`, `driver/`):** Manages the data directory, locks, transactions, export, and `scribe.db`.
 - **Per-record repositories (`repository/`):** Composes reads (`Snapshot`) and writes (`Tx`), one module per record family.
-- **Shapes, codecs, and utilities (`contract/`, `codec/`, `digest.rs`, `redact.rs`, `error.rs`):** Owns pure record shapes, serialization checks, content digests, free-text redaction, and store errors/refusals.
+- **Shapes, codecs, and utilities (`contract/`, `codec/`, `digest.rs`, `redact.rs`, `printable.rs`, `error.rs`):** Owns pure record shapes, serialization checks, content digests, free-text redaction, the characters printed output escapes, and store errors/refusals.
 - **Legacy file-store handling (`legacy/`):** Detects unmigrated file stores, imports archive directories, and handles legacy archive erasure.
 
 ## Main modules
@@ -45,6 +45,7 @@ driver/              storage mechanisms
     schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
 redact.rs            redaction of persisted free-text fields
+printable.rs         the characters printed output writes as escapes
 error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
 contract/            record shapes
 fixture.rs           shared test records
@@ -62,10 +63,10 @@ Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly.
 Top-level units import only strictly lower units so storage mechanisms stay decoupled from higher coordination (STD-02 R39):
 
 ```text
-contract < error < digest, redact < driver < codec < repository < legacy < store
+contract, printable < error < digest, redact < driver < codec < repository < legacy < store
 ```
 
-`digest` and `redact` share a level, so neither may import the other. `codec` performs no I/O and imports no `driver`. Three layers also declare strict internal orders:
+`contract` and `printable` share the lowest level, and `digest` and `redact` the one above `error`; modules on one level may not import each other. `codec` performs no I/O and imports no `driver`. Three layers also declare strict internal orders:
 
 | Layer | Declared import order (lowest first) |
 |---|---|
@@ -124,7 +125,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 |---|---|
 | Contract modules | `entry` (re-exporting its private `entry/record.rs`), `handoff`, `record`, `provider`, `session` (re-exporting `codec::log::{check_log, LogError}`). |
 | Root shapes | `Provider`, `Pickup`, `ClaudeSeen`, `Group`, `LastGroup`, `NewGroup`, `Seat`, `SeatHold`, `MarkRecord`, `MarkState` and codes, plus memory, message, proposal, and tag shapes. |
-| Store and utilities | `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`. |
+| Store and utilities | `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`, `output_escapes`. |
 | Errors and IDs | `error`, `Error`, `Result`, `WriteRefusal`, `refusal`, `forgotten_refusal`, `group_number`, `EntryList`, and session/memory read results. |
 
 ## Dependencies

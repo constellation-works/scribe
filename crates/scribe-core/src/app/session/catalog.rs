@@ -2,7 +2,7 @@
 //! on with `cataloged_by`. Its windows run as the `scribe-session-catalog`
 //! Orbit job, which begins with the same switch write.
 
-use scribe_tools::text::shell_word;
+use scribe_tools::text::replay_word;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -140,8 +140,10 @@ fn catalog_job_input(
 ) -> String {
     let mut flags = format!("--input session={session} --input author={author}");
     if let Some(project) = project {
-        let project = format!("project={project}");
-        flags.push_str(&format!(" --input {}", shell_word(&project)));
+        // A label holds no newline, so it always has a word.
+        let project = replay_word(&format!("project={project}"))
+            .unwrap_or_else(|| String::from("project=<project>"));
+        flags.push_str(&format!(" --input {project}"));
     }
     if provider != Provider::ClaudeCode {
         flags.push_str(&format!(" --input provider={}", provider.as_str()));

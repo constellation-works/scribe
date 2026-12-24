@@ -59,7 +59,8 @@ fn a_plain_project_keeps_its_bare_form() {
         &query(Some("scribe")),
         None,
         &no_dates(),
-    );
+    )
+    .unwrap();
     assert!(command.contains(" --project scribe -- "), "{command}");
 }
 
@@ -91,7 +92,8 @@ fn a_hint_passes_each_project_as_one_literal_word() {
         "-",
     ];
     for label in labels {
-        let command = message_command(Path::new("/store"), &query(Some(label)), None, &no_dates());
+        let command =
+            message_command(Path::new("/store"), &query(Some(label)), None, &no_dates()).unwrap();
         let words = shell_words(&command);
 
         let value = words
@@ -109,5 +111,18 @@ fn a_hint_passes_each_project_as_one_literal_word() {
         // The same words parse as the search the hint names.
         Cli::try_parse_from(words.iter().map(String::as_str))
             .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+}
+
+/// The rule for printed commands names exactly the characters the pinned sink
+/// rewrites. A CLI test cannot cover every character, and a `cw-cli` release
+/// that escapes more would otherwise break printed commands silently.
+#[test]
+fn the_quoting_rule_covers_what_the_output_sink_escapes() {
+    let mut buffer = [0; 4];
+    for ch in '\0'..=char::MAX {
+        let text: &str = ch.encode_utf8(&mut buffer);
+        let rewritten = cw_cli::escape(text) != text;
+        assert_eq!(scribe_core::output_escapes(ch), rewritten, "{ch:?}");
     }
 }
