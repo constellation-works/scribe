@@ -134,6 +134,7 @@ structure:
 	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 	./scripts/tests/check-cleanup-branches.sh
+	./scripts/tests/check-timer-real-load.sh
 
 # STD-09 R12, R17: every relative link, heading anchor and image path in README.md
 # and covered root and docs/ Markdown files resolves, in Markdown and in HTML
