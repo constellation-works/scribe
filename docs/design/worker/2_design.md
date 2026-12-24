@@ -229,9 +229,9 @@ that has a name and no file. Closing either needs a filter of connections by
 destination, which neither sandbox offers. And on macOS a run can look at a
 path outside the hidden trees, which is to learn its size, owner and times,
 though it can neither read nor list it: the profile's start allows that for
-every path, and the worker closes it for what it hides. Where the provider is installed under the home folder, the run can
-also look at the folders on the way to it, the home folder among them, and
-still not list them.
+every path, and the worker closes it for what it hides. Where the provider
+is installed under the home folder, the run can also look at the folders on
+the way to it, the home folder among them, and still not list them.
 
 The confinement starts from nothing and adds an allow-list. On Linux that is
 an empty Bubblewrap root, with no deny rule to get wrong. On macOS it is a
@@ -248,13 +248,13 @@ outside the home folder and the store, and removed after it.
 
 `cw-sandbox` writes each allow as the caller gives it, so the worker checks
 four things itself before it writes one, and starts nothing when a check
-fails. The home folder must be known: with `HOME` unset or empty the worker
-does not guess what to hide, and says to set it. The program and the working
-folder must be physical paths. Nothing
-that is hidden may lie under a tree the run can read: a store kept under
-`/usr`, or inside the provider's application bundle, is refused. And the
-working folder may not lie inside the home folder, the store or a transcripts
-folder; setting `TMPDIR` elsewhere fixes that. Every path in a Seatbelt rule
+fails. The home folder must be known: with `HOME` unset, empty or relative
+the worker does not guess what to hide, and says to set it. The program and
+the working folder must be physical paths. Nothing that is hidden may lie
+under a tree the run can read: a store kept under `/usr`, or inside the
+provider's application bundle, is refused. And the working folder may not
+lie inside the home folder, the store or a transcripts folder; setting
+`TMPDIR` elsewhere fixes that. Every path in a Seatbelt rule
 goes through the crate's own escaping. The only denies are the boundary's, and
 no allow follows them but the boundary's own. On Linux the working folder is
 the last bind and the only writable one.

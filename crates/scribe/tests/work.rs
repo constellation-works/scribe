@@ -1064,10 +1064,11 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
         assert!(why.contains("TMPDIR"), "{why}");
         assert!(!ran.exists(), "the provider ran");
     }
-    // Without `HOME`, unset or empty, the home folder is not known, so it
-    // cannot be hidden: nothing starts, and the reason says what to set.
+    // Without `HOME`, unset, empty or relative, the home folder is not
+    // known, so it cannot be hidden: nothing starts, and the reason says
+    // what to set.
     let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
-    for home in [None, Some("")] {
+    for home in [None, Some(""), Some(".")] {
         let mut command = setup.command(&script);
         command.arg("--json");
         match home {

@@ -596,13 +596,14 @@ impl Context {
     /// longest existing ancestor, so a link above it cannot hide where it
     /// will be.
     ///
-    /// `None` when `HOME` is unset or empty: the home folder is then not
-    /// known, and it is not guessed.
+    /// `None` when `HOME` is unset, empty or relative: the home folder is
+    /// then not known, and it is not guessed. A relative one would name a
+    /// folder under wherever the worker happened to start.
     #[must_use]
     pub(crate) fn hidden_from_runs(&self) -> Option<Vec<PathBuf>> {
         let home = read(&HOME)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)?;
+            .map(PathBuf::from)
+            .filter(|home| home.is_absolute())?;
         let hidden = [
             Some(self.store.root().to_path_buf()),
             Some(home),
