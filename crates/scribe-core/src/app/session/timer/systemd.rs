@@ -44,13 +44,27 @@ pub(in crate::app::session) fn service(job: &Job) -> Result<String, Unwritable> 
     ))
 }
 
+/// The program that a service's file runs: the first word of `ExecStart`.
+/// `None` for a file this code did not write.
+pub(in crate::app::session) fn program(file: &str) -> Option<String> {
+    Some(started(file)?.0.replace("%%", "%"))
+}
+
 /// The store root that a service's file names: the word after `--root`.
 /// `None` for a file this code did not write.
 pub(in crate::app::session) fn root(file: &str) -> Option<String> {
+    Some(started(file)?.1.replace("%%", "%"))
+}
+
+/// The program and the root of a service's `ExecStart`, each as written
+/// between its quotes. No word holds a quote ([`word`]), so the first
+/// `" --root "` is the one this code wrote.
+fn started(file: &str) -> Option<(&str, &str)> {
     let line = file.lines().find(|line| line.starts_with("ExecStart="))?;
-    let (_, rest) = line.split_once("\" --root \"")?;
-    let root = rest.strip_suffix("\" work")?;
-    Some(root.replace("%%", "%"))
+    let (program, rest) = line
+        .strip_prefix("ExecStart=\"")?
+        .split_once("\" --root \"")?;
+    Some((program, rest.strip_suffix("\" work")?))
 }
 
 /// The timer's file. It names nothing of the user's, so it is the same
