@@ -34,12 +34,6 @@ pub const CATALOG_COMMAND: &str = "session catalog";
 
 const MAX_LISTED: usize = 200;
 
-/// How long a due session with nothing to read waits before the next
-/// automatic attempt. Short enough that a transcript which is only late is
-/// summarised soon, long enough that sessions whose transcript is gone do
-/// not take a selection's places every few minutes.
-const WAIT: time::Duration = time::Duration::minutes(30);
-
 /// The maximum characters of a reason exposed in a pass report.
 const MAX_ERROR_CHARS: usize = 300;
 
@@ -1014,15 +1008,17 @@ impl<E: PortError> Job<'_, E> {
     }
 
     /// Nothing to send the model. At session end the record (if any) is
-    /// marked final and the pass settled. Otherwise, when `wait` (no
-    /// transcript or message yet) the pass stays due and waits [`WAIT`]
-    /// before the next automatic attempt; else (nothing new since the last
-    /// pass) it is settled unchanged.
+    /// marked final and the pass settled. Otherwise an unread session (no
+    /// transcript or message yet) stays due, and waits before its next
+    /// automatic look when an automatic selection took it
+    /// ([`control::wait_until`]); one with nothing new since the last pass
+    /// is settled unchanged.
     fn nothing_new(
         &mut self,
         previous: Option<&SessionRecord>,
-        wait: bool,
+        found: Nothing,
     ) -> Result<PassPayload, PassError> {
+        let wait = matches!(found, Nothing::Unread { .. });
         let settle_write = super::PassWrite::Settle(self.switch.final_pass);
         let cannot_settle = "cannot write the session pass";
         let ending = match &self.catalog {
@@ -1045,10 +1041,10 @@ impl<E: PortError> Job<'_, E> {
         if wait {
             // Without a wait it would keep its place at the front of every
             // automatic selection, in front of the sessions that can be
-            // read. A catalog is one named session and has no queue.
-            let mut payload = self.payload("waiting", previous);
-            if self.catalog.is_none() {
-                let until = self.ctx.clock.now().saturating_add(WAIT);
+            // read. A session named by hand, as a catalog's is, has no
+            // queue.
+            if matches!(found, Nothing::Unread { queued: true }) {
+                let until = control::wait_until(self.switch, self.ctx.clock.now());
                 let expected = previous.map(|record| record.updated);
                 self.settle(
                     None,
@@ -1056,9 +1052,8 @@ impl<E: PortError> Job<'_, E> {
                     super::PassWrite::Wait(until),
                     "cannot make the session wait",
                 )?;
-                payload.retry_after = Some(until);
             }
-            return Ok(payload);
+            return Ok(self.payload("waiting", previous));
         }
         if self.catalog.is_none() {
             let expected = previous.map(|record| record.updated);
@@ -1110,6 +1105,16 @@ impl<E: PortError> Job<'_, E> {
 /// One session's memory across its windows (2_design.md §15.5): the slots
 /// left (refused elements use theirs), what was written and refused, and
 /// the audit targets.
+/// Why a pass has nothing to send the model.
+#[derive(Clone, Copy)]
+enum Nothing {
+    /// Nothing new since the last pass.
+    Unchanged,
+    /// No transcript, or none with a message yet. `queued` when an
+    /// automatic selection took the session.
+    Unread { queued: bool },
+}
+
 struct MemoryTally {
     slots: usize,
     written: usize,

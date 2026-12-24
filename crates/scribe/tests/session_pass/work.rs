@@ -1312,29 +1312,16 @@ fn a_request_holds_no_words_of_another_providers_chat() {
     }
 }
 
-/// Five chats that are due and have no transcript any more, each older
-/// than the chat that can be summarised. Returns their ids.
-fn gone_chats(setup: &Setup) -> Vec<String> {
-    (1..=5)
-        .map(|n| {
-            let id = format!("00000000-0000-4000-8000-00000000000{n}");
-            setup.write(&id, &[line("user", "g-1", "Nothing that stays.")]);
-            let reason = setup.scribe_in(&id, "/scribe on");
-            assert!(reason.contains("on"), "{reason}");
-            std::fs::remove_file(setup.transcript(&id)).unwrap();
-            id
-        })
-        .collect()
-}
-
 /// Chats without a transcript do not stand in the way. One selection takes
-/// five chats, oldest first; with five in front that cannot be read, the
+/// five chats, oldest first; with six in front that cannot be read, the
 /// same worker still reaches the chat behind them and summarises it. The
-/// five wait, and the worker does not count them as work it finished.
+/// six wait, and the worker does not count them as work it finished: its
+/// code is null because no chat it could summarise now is left, and
+/// `waiting` names the six.
 #[test]
 fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
     let setup = Setup::new();
-    let gone = gone_chats(&setup);
+    let gone = gone_chats(&setup, 6);
     if !work_ready(&setup) {
         return;
     }
@@ -1348,23 +1335,26 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
         json!({
             "provider": "claude-code", "status": "done", "code": null, "detail": null,
             "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-            "waiting": 5,
+            "waiting": 6,
         })
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
-    // Each of the five is still on and due, with a wait and no failure.
-    let control = support::control(&setup.fx.root());
+    // Each of the six is still on and due, with a wait and no failure.
     for id in &gone {
-        let switch = &control["sessions"][id.as_str()];
+        let switch = setup.switch_of(id);
         assert_eq!(
-            (&switch["on"], &switch["due"]),
-            (&json!(true), &json!(true)),
+            (
+                &switch["on"],
+                &switch["due"],
+                &switch["consecutive_failures"]
+            ),
+            (&json!(true), &json!(true), &json!(0)),
             "{switch}"
         );
         assert!(switch["retry_after"].is_string(), "{switch}");
-        assert_eq!(switch["consecutive_failures"], 0, "{switch}");
     }
-    // The next worker makes no call and says the same five wait.
+    assert_eq!(status(&setup)["failing"], json!([]));
+    // The next worker makes no call and says the same six wait.
     let again = work(&setup);
     assert_eq!(
         (
@@ -1373,7 +1363,98 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
             &again["waiting"],
             &again["code"]
         ),
-        (&json!(0), &json!(0), &json!(5), &Value::Null),
+        (&json!(0), &json!(0), &json!(6), &Value::Null),
         "{again}"
     );
+}
+
+/// A problem of the machine that is found before the provider starts uses
+/// up none of the day's calls: a `TMPDIR` inside the home folder, a
+/// `TMPDIR` that is not there, so no working folder can be made, and on
+/// macOS a hidden folder that a run could read. The worker ends with the
+/// cause as its code, starts no window and counts nothing, however often it
+/// runs; the chat does not back off, and is summarised once the cause is
+/// gone.
+#[test]
+fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
+    let mut cases = vec![
+        ("home", "sandbox_unavailable", "TMPDIR"),
+        ("gone", "call_not_started", "no working folder"),
+    ];
+    if cfg!(target_os = "macos") {
+        cases.push(("readable", "sandbox_unavailable", "which a run can read"));
+    }
+    for (case, code, why) in cases {
+        let setup = Setup::new();
+        if !work_ready(&setup) {
+            return;
+        }
+        set_summaries(&setup, &["on"]);
+        provider(&setup, &printed(&work_answer()));
+        let broken = || {
+            let mut command = work_command(&setup);
+            match case {
+                "home" => {
+                    let inside = setup.fx.home().join("tmp");
+                    support::private_dir_all(&inside);
+                    command.env("TMPDIR", inside);
+                }
+                "gone" => {
+                    command.env("TMPDIR", setup.fx.elsewhere("no-such-folder"));
+                }
+                _ => {
+                    // The provider as an application bundle, which a run
+                    // reads whole, and a transcripts folder named through
+                    // a link into it.
+                    let bundle = setup.fx.elsewhere("apps/Provider.app");
+                    let program = bundle.join("Contents/MacOS");
+                    support::private_dir_all(&program);
+                    std::fs::copy(setup.fx.elsewhere("bin/claude"), program.join("claude"))
+                        .unwrap();
+                    let alias = setup.fx.elsewhere("alias");
+                    if !alias.exists() {
+                        std::os::unix::fs::symlink(&bundle, &alias).unwrap();
+                    }
+                    let mut path = program.into_os_string();
+                    path.push(":/usr/bin:/bin");
+                    command
+                        .env("PATH", path)
+                        .env("CODEX_HOME", alias.join("codex"));
+                }
+            }
+            command
+        };
+
+        for _ in 0..2 {
+            let out = broken().output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+            let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let detail = report["detail"].as_str().unwrap_or_default().to_owned();
+            assert!(detail.contains(why), "{case}: {report}");
+            assert_eq!(
+                report,
+                json!({
+                    "provider": "claude-code", "status": "done", "code": code,
+                    "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
+                    "calls_today": 0, "waiting": 1,
+                }),
+                "{case}"
+            );
+        }
+        assert_eq!(calls_counted(&setup), 0, "{case}");
+        assert_eq!(setup.control()["retry_after"], Value::Null, "{case}");
+        assert!(setup.record(ON).is_none(), "{case}");
+
+        let report = work(&setup);
+        assert_eq!(
+            (
+                &report["code"],
+                &report["calls"],
+                &report["calls_today"],
+                &report["written"]
+            ),
+            (&Value::Null, &json!(1), &json!(1), &json!(1)),
+            "{case}: {report}"
+        );
+    }
 }

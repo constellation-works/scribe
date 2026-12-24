@@ -59,7 +59,8 @@ pub trait Host {
     fn daily_limit(&self) -> u32;
 
     /// Whether a call can be made on this machine: the sign-in, the
-    /// sandbox and the provider's program. Asked before a call is counted.
+    /// sandbox, the provider's program, and a working folder the
+    /// confinement accepts. Asked before a call is counted.
     ///
     /// # Errors
     ///
@@ -437,11 +438,16 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         report,
     };
     let mut cursor: Option<Value> = None;
-    // Windows started since the last selection of chats.
-    let mut started = 0_usize;
-    // The chats the last selection took.
-    let mut taken = Value::Null;
-    for _ in 0..STEPS {
+    let mut steps = 0_usize;
+    loop {
+        // Every step settles a chat, makes it wait or starts a window, so
+        // the steps end by themselves; this bounds a store that gives the
+        // same chats again and again.
+        if steps == STEPS {
+            worker.report.code = Some("step_limit");
+            break;
+        }
+        steps += 1;
         if let Some((code, detail)) = worker.overdue() {
             worker.report.code = Some(code);
             worker.report.detail = detail;
@@ -458,15 +464,15 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         worker.report.waiting = waiting(&prepared["cursor"]);
         if prepared["done"] == true {
             // One selection takes a few chats. Select again while the last
-            // one got a window started, or took other chats than the one
-            // before it: a chat that could not be read now waits, and no
-            // longer stands in front of those behind it.
-            let chats = &prepared["cursor"]["sessions"];
-            let others = chats.as_array().is_some_and(|chats| !chats.is_empty()) && *chats != taken;
-            if started > 0 || others {
-                taken = chats.clone();
+            // one took any: each was summarised, settled, backed off or
+            // made to wait, so the next selection takes those behind them.
+            // An empty selection is the end: no chat that could be
+            // summarised now is left.
+            let took = prepared["cursor"]["sessions"]
+                .as_array()
+                .is_some_and(|chats| !chats.is_empty());
+            if took {
                 cursor = None;
-                started = 0;
                 continue;
             }
             break;
@@ -492,7 +498,6 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         let flow = worker.window(&prepared)?;
         if worker.report.calls > calls {
             worker.report.windows += 1;
-            started += 1;
         }
         match flow {
             Flow::Next(next) => {

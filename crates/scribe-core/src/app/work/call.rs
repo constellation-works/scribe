@@ -212,10 +212,17 @@ pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Value, Failed
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
 
-fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Failed> {
+/// The confined command of a run in `work`, with every check the
+/// confinement makes before it writes a rule, and nothing started.
+fn confined(
+    ctx: &Context,
+    program: &Path,
+    work: &Path,
+    schema: &str,
+) -> Result<std::process::Command, Failed> {
     let hidden = confine::hidden(ctx).map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
     let cell = Cell {
-        program: request.program,
+        program,
         work,
         hidden: &hidden,
     };
@@ -223,10 +230,24 @@ fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Faile
         .iter()
         .chain(CLAUDE_ANSWER_FLAGS)
         .copied()
-        .chain([request.schema])
+        .chain([schema])
         .collect();
-    let mut command = confine::command(ctx, &cell, &flags)
-        .map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
+    confine::command(ctx, &cell, &flags).map_err(|unavailable| Failed::Unconfined(unavailable.0))
+}
+
+/// Set a run up as [`call`] does and start nothing: the working folder is
+/// made and removed again, and the confinement is checked and written. A
+/// worker asks this before it counts a call, so that a problem of the
+/// machine, such as a `TMPDIR` inside the home folder, uses up none of the
+/// day's calls.
+pub(super) fn rehearse(ctx: &Context, program: &Path) -> Result<(), Failed> {
+    confine::probe().map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
+    crate::store::with_private_workdir(|work| confined(ctx, program, work, "{}").map(|_| ()))
+        .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
+}
+
+fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Failed> {
+    let mut command = confined(ctx, request.program, work, request.schema)?;
     // The confinement starts from an empty environment; these are added
     // after it, so nothing else is inherited.
     command

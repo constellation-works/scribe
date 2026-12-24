@@ -1,0 +1,236 @@
+// A due chat with nothing to read waits, and does not keep its place in
+// front of the chats that can be read (docs/design/0-scribe/2_design.md
+// §5.4). The wait is a time on the chat's switch that only an automatic
+// selection writes and keeps to; no failure is counted.
+
+/// `count` chats that are on and due and have no transcript any more, each
+/// switched on before whatever the caller switches on next. Returns their
+/// ids, oldest first.
+fn gone_chats(setup: &Setup, count: usize) -> Vec<String> {
+    (1..=count)
+        .map(|chat| {
+            let id = format!("00000000-0000-4000-8000-{chat:012}");
+            setup.write(&id, &[line("user", "g-1", "Nothing that stays.")]);
+            let reason = setup.scribe_in(&id, "/scribe on");
+            assert!(reason.contains("on"), "{reason}");
+            std::fs::remove_file(setup.transcript(&id)).unwrap();
+            id
+        })
+        .collect()
+}
+
+/// One run of Orbit's plugin over whatever is due, with the fixture's answer.
+fn plugin_run(setup: &Setup) -> Value {
+    let config = pass::claude_config(&setup.fx);
+    pass::run(
+        |step, input| pass::plugin_step(&setup.fx, &[], step, input, &config),
+        json!({}),
+        |request, header| setup.fixed_response(request, header),
+    )
+    .unwrap()
+}
+
+/// A time a switch holds.
+fn switch_time(at: &Value) -> time::OffsetDateTime {
+    let format = time::format_description::well_known::Rfc3339;
+    time::OffsetDateTime::parse(at.as_str().unwrap(), &format).unwrap()
+}
+
+/// The session and result of each pass a run reports, by session.
+fn results(run: &Value) -> Vec<(String, String)> {
+    run["passes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pass| {
+            (
+                pass["session"].as_str().unwrap().to_owned(),
+                pass["result"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// A run of the plugin takes five chats, oldest first. Five without a
+/// transcript used to keep those places in every run, so the chat behind
+/// them was never summarised. Now they wait, and the next run takes it.
+#[test]
+fn the_plugin_reaches_the_chat_behind_five_without_a_transcript() {
+    let setup = Setup::new();
+    let gone = gone_chats(&setup, 5);
+    setup.scribe("/scribe on");
+
+    let first = plugin_run(&setup);
+
+    let waiting: Vec<_> = gone
+        .iter()
+        .map(|id| (id.clone(), String::from("waiting")))
+        .collect();
+    assert_eq!(results(&first), waiting, "{first}");
+    assert!(setup.record(ON).is_none());
+    for id in &gone {
+        let switch = setup.switch_of(id);
+        assert_eq!(
+            (&switch["due"], &switch["consecutive_failures"]),
+            (&json!(true), &json!(0)),
+            "{switch}"
+        );
+        assert!(switch["retry_after"].is_string(), "{switch}");
+    }
+
+    let second = plugin_run(&setup);
+
+    assert_eq!(
+        results(&second),
+        [(ON.to_owned(), String::from("written"))],
+        "{second}"
+    );
+    assert_eq!(second["remaining"], 5, "{second}");
+    assert!(setup.record(ON).is_some());
+}
+
+/// `/scribe on` marks a chat due at once, so a pass can meet it before its
+/// first message, with no transcript yet or an empty one. It then waits
+/// five minutes, not longer: within them no automatic pass takes it and
+/// nothing calls it failing, and the next pass after them summarises it.
+#[test]
+fn a_chat_met_before_its_first_message_is_summarised_five_minutes_later() {
+    for transcript in ["none", "empty"] {
+        let setup = Setup::new();
+        let said = std::fs::read(setup.transcript(ON)).unwrap();
+        if transcript == "none" {
+            std::fs::remove_file(setup.transcript(ON)).unwrap();
+        } else {
+            setup.write(ON, &[]);
+        }
+        setup.scribe("/scribe on");
+
+        let met = plugin_pass(&setup, "prepare", json!({}));
+
+        assert_eq!(
+            (&met["needs_model"], &met["settled"][0]["result"]),
+            (&json!(false), &json!("waiting")),
+            "{transcript}: {met}"
+        );
+        let switch = setup.control();
+        assert_eq!(
+            (&switch["due"], &switch["consecutive_failures"]),
+            (&json!(true), &json!(0)),
+            "{transcript}: {switch}"
+        );
+        // The pass's clock counts whole seconds, so the wait may read a
+        // second short of five minutes.
+        let wait = switch_time(&switch["retry_after"]) - switch_time(&switch["since"]);
+        assert!(
+            (299..=305).contains(&wait.whole_seconds()),
+            "{transcript}: {switch}"
+        );
+
+        // The first message comes.
+        std::fs::write(setup.transcript(ON), &said).unwrap();
+        let held = plugin_pass(&setup, "prepare", json!({}));
+        assert_eq!(
+            (&held["done"], &held["cursor"]["remaining"]),
+            (&json!(true), &json!(1)),
+            "{transcript}: {held}"
+        );
+        let by_hand = setup.run_any(&["session", "pass", "--json"], b"");
+        let report: Value = serde_json::from_slice(&by_hand.stdout).unwrap();
+        assert_eq!(
+            (&report["passes"], &report["remaining"]),
+            (&json!([]), &json!(1)),
+            "{transcript}: {report}"
+        );
+        let notice = text(&by_hand.stderr);
+        assert!(
+            notice.contains("1 due session pass(es) waiting for a transcript with a message"),
+            "{transcript}: {notice}"
+        );
+        let shown = status(&setup);
+        assert_eq!(
+            (&shown["problem"], &shown["failing"]),
+            (&Value::Null, &json!([])),
+            "{transcript}: {shown}"
+        );
+
+        // Five minutes later.
+        setup.expire_retry();
+        let run = plugin_run(&setup);
+        assert_eq!(
+            results(&run),
+            [(ON.to_owned(), String::from("written"))],
+            "{transcript}: {run}"
+        );
+        let switch = setup.control();
+        assert_eq!(
+            (&switch["due"], &switch["retry_after"]),
+            (&json!(false), &Value::Null),
+            "{transcript}: {switch}"
+        );
+    }
+}
+
+/// The wait is as long again as the chat has been switched on: at least
+/// five minutes, at most a day, and a day where the switch has no time. A
+/// chat that failed before keeps its count of failures.
+#[test]
+fn a_wait_is_as_long_as_the_chat_has_been_on_between_five_minutes_and_a_day() {
+    let setup = Setup::new();
+    let gone = gone_chats(&setup, 4);
+    let root = setup.fx.root();
+    let now = time::OffsetDateTime::now_utc();
+    let ago = |hours: i64| {
+        let at = now - time::Duration::hours(hours);
+        let format = time::format_description::well_known::Rfc3339;
+        format!("'{}'", at.format(&format).unwrap())
+    };
+    support::set_switch(&root, &gone[0], "since", &ago(2));
+    support::set_switch(&root, &gone[1], "since", &ago(72));
+    support::set_switch(&root, &gone[2], "since", "NULL");
+    support::set_switch(&root, &gone[3], "consecutive_failures", "2");
+    support::set_switch(&root, &gone[3], "retry_after", "'2026-01-01T00:00:00Z'");
+
+    let run = plugin_run(&setup);
+
+    assert_eq!(results(&run).len(), 4, "{run}");
+    for (id, minutes, failures) in [
+        (&gone[0], 120, 0),
+        (&gone[1], 1440, 0),
+        (&gone[2], 1440, 0),
+        (&gone[3], 5, 2),
+    ] {
+        let switch = setup.switch_of(id);
+        // Within a minute: the pass ran a moment after `now`.
+        let wait = (switch_time(&switch["retry_after"]) - now).whole_minutes();
+        assert!(
+            (minutes - 1..=minutes + 1).contains(&wait),
+            "{minutes}: {switch}"
+        );
+        assert_eq!(switch["consecutive_failures"], failures, "{switch}");
+        assert_eq!(switch["due"], true, "{switch}");
+    }
+}
+
+/// Only an automatic selection makes a chat wait and keeps to a wait. A
+/// chat named by hand gets none, and is read at once in spite of one.
+#[test]
+fn a_chat_named_by_hand_gets_no_wait_and_ignores_one() {
+    let setup = Setup::new();
+    let said = std::fs::read(setup.transcript(ON)).unwrap();
+    std::fs::remove_file(setup.transcript(ON)).unwrap();
+    setup.scribe("/scribe on");
+
+    let named = setup.pass_session(ON);
+
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "waiting", "{report}");
+    assert_eq!(setup.control()["retry_after"], Value::Null);
+
+    plugin_pass(&setup, "prepare", json!({}));
+    assert!(setup.control()["retry_after"].is_string());
+    std::fs::write(setup.transcript(ON), &said).unwrap();
+    let named = setup.pass_session(ON);
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    assert_eq!(setup.control()["retry_after"], Value::Null);
+}

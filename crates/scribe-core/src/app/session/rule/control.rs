@@ -17,6 +17,13 @@ use super::session::check_link;
 use crate::Author;
 use crate::{Cadence, ControlState, LinkError, SessionControl, SessionId, SessionLink};
 
+/// The longest a due session with nothing to read waits for its next
+/// automatic look, and the wait of one whose switch has no time.
+const WAIT_MAX: time::Duration = time::Duration::hours(24);
+
+/// The shortest such wait.
+const WAIT_MIN: time::Duration = time::Duration::minutes(5);
+
 /// What [`switch`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -375,16 +382,41 @@ pub fn fail(state: &mut ControlState, session: &SessionId, now: OffsetDateTime) 
 }
 
 /// A due session with no transcript, or none with a message yet: it stays
-/// due, and the next automatic attempt waits until `until`, so it does not
-/// keep its place in front of the sessions that can be read. No failure is
-/// counted. Returns whether the state changed.
+/// due, and the next automatic look waits until `until` ([`wait_until`]), so
+/// it does not keep its place in front of the sessions that can be read. No
+/// failure is counted, a failure's count stays, and a later time that a
+/// failure set is never shortened. Returns whether the state changed.
 pub fn wait(state: &mut ControlState, session: &SessionId, until: OffsetDateTime) -> bool {
     let Some(control) = state.sessions.get_mut(session).filter(|control| control.on) else {
         return false;
     };
-    let before = control.retry_after;
+    if control.retry_after.is_some_and(|at| at >= until) {
+        return false;
+    }
     control.retry_after = Some(until);
-    control.retry_after != before
+    true
+}
+
+/// When a due session with nothing to read is next looked at by an automatic
+/// selection: after as long again as it has been switched on, but at least 5
+/// minutes and at most 24 hours, and 24 hours where the switch has no time.
+/// `/scribe on` marks a chat due at once, so a pass can meet it before its
+/// first message, and looks again soon; a chat whose transcript is gone is
+/// looked at once a day.
+#[must_use]
+pub fn wait_until(control: &SessionControl, now: OffsetDateTime) -> OffsetDateTime {
+    let wait = control
+        .since
+        .map_or(WAIT_MAX, |since| (now - since).clamp(WAIT_MIN, WAIT_MAX));
+    now.saturating_add(wait)
+}
+
+/// Whether the session waits for something to read, and not after a failure.
+#[must_use]
+pub fn waits(control: &SessionControl, now: OffsetDateTime) -> bool {
+    control.on
+        && control.consecutive_failures == 0
+        && control.retry_after.is_some_and(|at| now < at)
 }
 
 /// Delay another automatic attempt without changing how the session is due.

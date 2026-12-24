@@ -67,6 +67,12 @@ impl Setup {
         });
         std::fs::write(&path, format!("{line}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        self.unread(chat);
+    }
+
+    /// Switch chat `chat` on and mark it due, with no transcript written.
+    fn unread(&self, chat: usize) {
+        let id = Self::id(chat);
         self.ctx
             .store()
             .update_control(|state| {
@@ -88,7 +94,7 @@ impl Setup {
             .count()
     }
 
-    /// How many chats back off.
+    /// How many chats back off or wait.
     fn backing_off(&self) -> usize {
         let state = self.ctx.store().control().unwrap();
         state
@@ -195,6 +201,35 @@ fn a_worker_starts_at_most_ten_windows() {
     );
 }
 
+/// A worker takes at most 64 steps and says so when they are used up, so a
+/// null code never stands for work it did not see the end of. Sixty chats
+/// without a transcript: each step makes one wait or ends a selection of
+/// five, so 64 steps reach 54 of them. The next worker takes the rest, and
+/// its code is null: no chat it could summarise is left.
+#[test]
+fn a_worker_that_uses_up_its_steps_says_so() {
+    let setup = Setup::new(0);
+    for chat in 0..60 {
+        setup.unread(chat);
+    }
+
+    let report = Fake::new().run(&setup);
+
+    assert_eq!(
+        (report.windows, report.calls, report.code),
+        (0, 0, Some("step_limit")),
+        "{report:?}"
+    );
+    assert_eq!(setup.backing_off(), 54);
+    let next = Fake::new().run(&setup);
+    assert_eq!(
+        (next.windows, next.calls, next.code, next.waiting),
+        (0, 0, None, 60),
+        "{next:?}"
+    );
+    assert_eq!(setup.backing_off(), 60);
+}
+
 #[test]
 fn a_worker_starts_no_window_after_twelve_minutes() {
     let setup = Setup::new(4);
@@ -293,21 +328,24 @@ fn the_daily_limit_holds_until_midnight_utc() {
 
     let report = fake.run(&setup);
 
+    // The third window met the limit before a call, so it is not counted
+    // as a window.
     assert_eq!(
         (
+            report.windows,
             report.calls,
             report.calls_today,
             report.written,
             report.code
         ),
-        (2, 2, 2, Some("daily_limit")),
+        (2, 2, 2, 2, Some("daily_limit")),
         "{report:?}"
     );
     assert!(report.waiting > 0, "{report:?}");
     let same_day = fake.run(&setup);
     assert_eq!(
-        (same_day.calls, same_day.code),
-        (0, Some("daily_limit")),
+        (same_day.windows, same_day.calls, same_day.code),
+        (0, 0, Some("daily_limit")),
         "{same_day:?}"
     );
     assert_eq!(setup.summarised(3), 2);

@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use super::{
-    Config, Conversation, Ctx, Job, Known, Label, MemoryTally, PassError, PassPayload, PassReport,
-    PassRunError, PortError, Redactor, SessionControl, SessionId, SessionRecord, Window, control,
-    memory, pass, refuse_forgotten,
+    Config, Conversation, Ctx, Job, Known, Label, MemoryTally, Nothing, PassError, PassPayload,
+    PassReport, PassRunError, PortError, Redactor, SessionControl, SessionId, SessionRecord,
+    Window, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
 use crate::app::session::pass::{PassWrite, SummaryGate};
@@ -1154,10 +1154,10 @@ pub(crate) fn settle_only<E: PortError>(
         }
     }
     let remaining = cursor.pending() + pending;
-    let deferred = if selection.sessions.is_empty() {
-        deferred(ctx)?
+    let (deferred, unread) = if selection.sessions.is_empty() {
+        (deferred(ctx)?, unread(ctx)?)
     } else {
-        String::new()
+        (String::new(), 0)
     };
     let mut notices = if pending > 0 {
         let mut command = "orbit run job scribe-session-pass".to_owned();
@@ -1168,6 +1168,18 @@ pub(crate) fn settle_only<E: PortError>(
     } else if passes.is_empty() {
         vec![if remaining == 0 {
             "no session pass is due".into()
+        } else if unread >= remaining {
+            format!("{remaining} due session pass(es) waiting for a transcript with a message")
+        } else if unread > 0 {
+            let backoff = if deferred.is_empty() {
+                String::new()
+            } else {
+                format!("; retry backoff: {deferred}")
+            };
+            format!(
+                "{remaining} due session pass(es) waiting, {unread} of them for a transcript \
+                 with a message{backoff}"
+            )
         } else if deferred.is_empty() {
             format!("{remaining} due session pass(es) waiting for retry backoff")
         } else {
@@ -1201,7 +1213,8 @@ fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
     let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = control
         .sessions
         .iter()
-        .filter(|(_, switch)| switch.on)
+        // A session that waits for something to read has not failed.
+        .filter(|(_, switch)| switch.on && switch.consecutive_failures > 0)
         .filter_map(|(id, switch)| {
             switch
                 .retry_after
@@ -1230,6 +1243,18 @@ fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
         named.push(format!("and {} more", waiting.len() - MAX_DEFERRED_NAMED));
     }
     Ok(named.join("; "))
+}
+
+/// How many switched-on sessions wait for something to read: no failure,
+/// only no transcript, or none with a message, when a pass last looked.
+fn unread<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<usize> {
+    let control = ctx.store.read().sessions().control()?;
+    let now = ctx.clock.now();
+    Ok(control
+        .sessions
+        .values()
+        .filter(|switch| control::waits(switch, now))
+        .count())
 }
 
 fn prepare_one<E: PortError>(
@@ -1435,13 +1460,16 @@ fn choose<E: PortError>(
             selection::report_probe_skip(job.id, "transcript_unavailable");
             return Ok(Preparation::Skip);
         }
-        return job.nothing_new(previous, true).map(settled);
+        let queued = selection.sessions.is_empty();
+        return job
+            .nothing_new(previous, Nothing::Unread { queued })
+            .map(settled);
     };
     if offset >= data.conversation.len() {
         if admitted.catch_up {
             return Ok(Preparation::Skip);
         }
-        return job.nothing_new(previous, false).map(settled);
+        return job.nothing_new(previous, Nothing::Unchanged).map(settled);
     }
     // Only a pass by hand has no turn.
     if admitted.gate.is_none() {
@@ -1449,7 +1477,7 @@ fn choose<E: PortError>(
     }
     let known = Known::new(records);
     let Some(window) = job.next_window(previous, &known, &data, None)? else {
-        return job.nothing_new(previous, false).map(settled);
+        return job.nothing_new(previous, Nothing::Unchanged).map(settled);
     };
     let basis = Basis {
         session_id: job.id.clone(),
