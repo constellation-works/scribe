@@ -1011,12 +1011,13 @@ impl<E: PortError> Job<'_, E> {
         Ok(record)
     }
 
-    /// Nothing to send the model. At session end the record (if any) is
-    /// marked final and the pass settled. Otherwise an unread session (no
-    /// transcript or message yet) stays due, and waits before its next
+    /// Nothing to send the model. An unread session (no transcript or
+    /// message yet) stays due, ended or not, and waits before its next
     /// automatic look when an automatic selection took it
-    /// ([`control::wait_until`]); one with nothing new since the last pass
-    /// is settled unchanged.
+    /// ([`control::wait_until`]): it is final only once it was read. One
+    /// that was read has, at session end, its record (if any) marked final
+    /// and the pass settled; with nothing new since the last pass it is
+    /// settled unchanged.
     fn nothing_new(
         &mut self,
         previous: Option<&SessionRecord>,
@@ -1034,10 +1035,8 @@ impl<E: PortError> Job<'_, E> {
             // A live one, or a transcript with no message yet, stays on and
             // due.
             Some(_) => None,
-            None => self
-                .switch
-                .final_pass
-                .then_some((settle_write, cannot_settle)),
+            // An ended chat that could not be read is not final yet.
+            None => (self.switch.final_pass && !wait).then_some((settle_write, cannot_settle)),
         };
         if let Some((write, failure)) = ending {
             return self.settle_final(previous, write, failure);

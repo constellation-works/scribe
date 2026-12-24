@@ -300,6 +300,20 @@ pub(super) fn rehearse(ctx: &Context, program: &Path, now: OffsetDateTime) -> Re
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
 
+/// What the confinement finds wrong with a run of `program` from the
+/// folders of this machine, for the check's sandbox part: a run is set up
+/// in a working folder of the check's own, as [`call`] sets one up, and
+/// nothing is started or put on record. A working folder that cannot be
+/// made is not the confinement's: the call itself meets and names it.
+pub(super) fn unconfinable(ctx: &Context, program: &Path) -> Option<confine::Unavailable> {
+    let set_up =
+        crate::store::with_private_workdir(|work| confined(ctx, program, work, "{}").map(|_| ()));
+    match set_up {
+        Ok(Err(Failed::Unconfined(found, fix))) => Some(confine::Unavailable { found, fix }),
+        Ok(_) | Err(_) => None,
+    }
+}
+
 fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Failed> {
     let mut command = confined(ctx, request.program, work, request.schema)?;
     // The confinement starts from an empty environment; these are added

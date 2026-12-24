@@ -170,6 +170,14 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
             Some("call_not_started"),
             ": scribe work",
         ),
+        // What the provider says is shown by the check alone, and the
+        // step says that the check makes a call.
+        (
+            Some("provider_failing"),
+            12,
+            Some("provider_failing"),
+            "with one call of the check: scribe status --check",
+        ),
         (
             Some("daily_limit"),
             200,

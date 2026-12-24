@@ -1154,11 +1154,14 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
             .unwrap();
         let found: Value = serde_json::from_slice(&out.stdout).unwrap();
 
-        assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-        let why = found["answer"]["detail"].as_str().unwrap();
+        // The sandbox's fault stands in the sandbox part, and no run is
+        // made for the answer.
+        assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+        let why = found["sandbox"]["detail"].as_str().unwrap();
         assert!(why.contains("the folder for temporary files"), "{why}");
-        let fix = found["answer"]["fix"].as_str().unwrap();
+        let fix = found["sandbox"]["fix"].as_str().unwrap();
         assert!(fix.starts_with("set TMPDIR to a folder outside /"), "{fix}");
+        assert_eq!(found["answer"]["code"], "not_run", "{found}");
         assert!(!ran.exists(), "the provider ran");
     }
     // Without `HOME`, unset, empty or relative, the home folder is not
@@ -1184,6 +1187,93 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
         );
         assert_eq!(found["answer"]["code"], "not_run", "{found}");
         assert!(!ran.exists(), "the provider ran");
+    }
+}
+
+/// Every provider's transcripts are hidden from a run also where their
+/// folder lies outside the home folder, named by the provider's own
+/// variable: Claude Code's, Codex's two folders and Antigravity's. A run
+/// can neither read nor look at a chat in any of them, the same program
+/// finds each when nothing confines it, and a folder for temporary files
+/// inside one of them starts nothing.
+#[test]
+fn transcript_folders_outside_the_home_folder_are_hidden_for_every_provider() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let claude = setup.fx.elsewhere("state/claude");
+    let codex = setup.fx.elsewhere("state/codex");
+    let antigravity = setup.fx.elsewhere("state/antigravity");
+    let folders = [
+        ("claude", claude.join("projects")),
+        ("codex", codex.join("sessions")),
+        ("codex archive", codex.join("archived_sessions")),
+        ("antigravity", antigravity.clone()),
+    ];
+    let mut script = String::from("#!/bin/sh\nfound=0\n");
+    for (name, folder) in &folders {
+        private_dir_all(&folder.join("p"));
+        let chat = folder.join("p/chat.jsonl");
+        std::fs::write(&chat, PRIVATE).unwrap();
+        script.push_str(&format!(
+            "if cat '{chat}' >/dev/null 2>&1; then echo \"READ {name}\" >&2; found=1; fi\n\
+             if ls -ld '{chat}' >/dev/null 2>&1; then echo \"SAW {name}\" >&2; found=1; fi\n\
+             if ls '{folder}' >/dev/null 2>&1; then echo \"LISTED {name}\" >&2; found=1; fi\n",
+            chat = chat.display(),
+            folder = folder.display(),
+        ));
+    }
+    script.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
+    let named = |script: &str| {
+        let mut command = setup.command(script);
+        command
+            .arg("--json")
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .env("CODEX_HOME", &codex)
+            .env("ANTIGRAVITY_APP_DATA_DIR", &antigravity);
+        command
+    };
+
+    let out = named(&script).output().unwrap();
+
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    // Unconfined, the same program finds every one of them.
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    for (name, _) in &folders {
+        for breach in ["READ", "SAW", "LISTED"] {
+            let breach = format!("{breach} {name}\n");
+            assert!(said.contains(&breach), "{breach} missing from: {said}");
+        }
+    }
+
+    // A folder for temporary files inside any of them starts nothing.
+    let ran = setup.fx.elsewhere("tmp/ran");
+    let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
+    for (name, folder) in &folders {
+        let inside = folder.join("tmp");
+        private_dir_all(&inside);
+        let out = named(&script).env("TMPDIR", &inside).output().unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&found["sandbox"]["code"], &found["answer"]["code"]),
+            (&json!("sandbox_unavailable"), &json!("not_run")),
+            "{name}: {found}"
+        );
+        let why = found["sandbox"]["detail"].as_str().unwrap();
+        assert!(
+            why.contains("the folder for temporary files"),
+            "{name}: {why}"
+        );
+        assert!(!ran.exists(), "{name}: the provider ran");
     }
 }
 
@@ -1313,16 +1403,18 @@ fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
     let alias = setup.fx.elsewhere("alias");
     std::os::unix::fs::symlink(&bundle, &alias).unwrap();
     let found = check_with(&setup.fx.root(), Some(&alias.join("codex")));
-    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-    let why = found["answer"]["detail"].as_str().unwrap();
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["sandbox"]["detail"].as_str().unwrap();
     assert!(why.contains("which a run can read"), "{why}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
 
     let inside = bundle.join("root");
     private_dir_all(&inside.join("sign-in"));
     std::fs::copy(setup.sign_in_path(), inside.join("sign-in/claude-code")).unwrap();
     make_private(&inside.join("sign-in/claude-code"));
     let found = check(&inside);
-    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-    let why = found["answer"]["detail"].as_str().unwrap();
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["sandbox"]["detail"].as_str().unwrap();
     assert!(why.contains("which a run can read"), "{why}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
 }

@@ -39,6 +39,11 @@ pub const DEADLINE: Duration = session::WORKER_DEADLINE;
 /// The most calls in one UTC day.
 pub const DAILY_LIMIT: u32 = session::DAILY_CALLS;
 
+/// The calls in a row that the provider ends without an answer at which
+/// the worker ends (§3): the first such call is taken as its chat's own,
+/// which backs off; the next one in a row is taken as the provider's.
+const UNANSWERED: u32 = 2;
+
 /// The most steps of any kind in one worker: its windows, and the chats it
 /// passes over without a call.
 const STEPS: usize = 64;
@@ -164,6 +169,9 @@ struct Worker<'a> {
     /// during the worker is never the one a refusal pauses.
     sign_in: Option<String>,
     report: Report,
+    /// Calls in a row that the provider ended without an answer, since
+    /// the worker began or the provider last answered.
+    unanswered: u32,
 }
 
 impl Worker<'_> {
@@ -316,16 +324,39 @@ impl Worker<'_> {
             self.refused()?;
         }
         Ok(match answered {
-            Ok(answer) if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() => {
-                Asked::Answer(answer)
+            Ok(answer) => {
+                // The provider answers: what it ended before was not an
+                // outage.
+                self.unanswered = 0;
+                if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() {
+                    Asked::Answer(answer)
+                } else {
+                    Asked::Failed(
+                        "model_malformed",
+                        String::from("the answer did not have the fields asked for"),
+                    )
+                }
             }
-            Ok(_) => Asked::Failed(
-                "model_malformed",
-                String::from("the answer did not have the fields asked for"),
-            ),
             Err(failed @ Failed::TimedOut(_)) => Asked::Failed("model_timeout", failed.plain()),
             Err(failed @ Failed::TooLarge(_)) => Asked::Failed("model_malformed", failed.plain()),
-            Err(failed @ Failed::Refused { .. }) => Asked::Failed("model_failed", failed.plain()),
+            Err(failed @ Failed::Refused { .. }) => {
+                self.unanswered += 1;
+                if self.unanswered < UNANSWERED {
+                    Asked::Failed("model_failed", failed.plain())
+                } else {
+                    // A busy provider, a used-up plan or a refused flag is
+                    // not this chat's: the worker ends, and the chat does
+                    // not back off as the one before it did.
+                    Asked::Stop(
+                        "provider_failing",
+                        Some(format!(
+                            "the provider ended {UNANSWERED} calls in a row without an answer; \
+                             the last: {}",
+                            failed.plain()
+                        )),
+                    )
+                }
+            }
             // Not the chat's fault: the worker ends and the chat does not
             // back off.
             Err(
@@ -533,6 +564,7 @@ fn worked(
         switch,
         sign_in,
         report,
+        unanswered: 0,
     };
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;

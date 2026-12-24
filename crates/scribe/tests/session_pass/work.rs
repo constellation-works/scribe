@@ -814,6 +814,277 @@ fn either_form_of_a_refusal_pauses_and_another_failure_backs_off() {
     }
 }
 
+/// A chat switched on before whatever the caller switches on next, whose
+/// one typed message is `said`. Returns its id; its message is `e-<number>`.
+fn earlier_chat(setup: &Setup, number: usize, said: &str) -> String {
+    let id = format!("00000000-0000-4000-8000-{number:012}");
+    setup.write(&id, &[line("user", &format!("e-{number}"), said)]);
+    let reason = setup.scribe_in(&id, "/scribe on");
+    assert!(reason.contains("on"), "{reason}");
+    id
+}
+
+/// The summary of the one window of [`earlier_chat`] `number`.
+fn earlier_answer(number: usize) -> Value {
+    let mut body = answer();
+    body["new"][0]["starts_at"] = json!(format!("e-{number}"));
+    body
+}
+
+/// The shell lines of a provider that does `then` for a request that holds
+/// `words`, and `otherwise` for any other.
+fn when(words: &str, then: &str, otherwise: &str) -> String {
+    format!("case \"$request\" in\n*'{words}'*)\n{then}\n;;\n*)\n{otherwise}\n;;\nesac")
+}
+
+/// The failed pass each chat has on record: its chat and its stored code.
+fn failures_kept(setup: &Setup) -> Vec<(String, String)> {
+    scribe_core::Store::open(setup.fx.root())
+        .read()
+        .sessions()
+        .pass_failures()
+        .unwrap()
+        .into_iter()
+        .map(|(chat, failure)| (chat.to_string(), failure.code))
+        .collect()
+}
+
+/// A window whose call fails backs its chat off under the code the pass
+/// records, and the worker goes on to the next chat (§3): a provider that
+/// ends without an answer is `model_failed`, an answer without the fields
+/// asked for `model_malformed`. The chat behind it is summarised by the
+/// same worker.
+#[test]
+fn a_failed_window_keeps_its_code_and_the_worker_goes_on_to_the_next_chat() {
+    let ends = String::from("echo 'PROVIDER-WORDS on stderr' >&2\nexit 3");
+    let lacks_fields = printed(&json!({"title": "An answer with one field"}));
+    for (code, fails) in [("model_failed", ends), ("model_malformed", lacks_fields)] {
+        let setup = Setup::new();
+        let first = earlier_chat(&setup, 1, "Words of the first chat.");
+        if !work_ready(&setup) {
+            return;
+        }
+        set_summaries(&setup, &["on"]);
+        provider(
+            &setup,
+            &when("Words of the first chat.", &fails, &printed(&work_answer())),
+        );
+
+        let report = work(&setup);
+
+        assert_eq!(
+            (
+                &report["code"],
+                &report["windows"],
+                &report["calls"],
+                &report["written"],
+                &report["failed"]
+            ),
+            (&Value::Null, &json!(2), &json!(2), &json!(1), &json!(1)),
+            "{code}: {report}"
+        );
+        assert_eq!(
+            failures_kept(&setup),
+            [(first.clone(), code.to_owned())],
+            "{code}"
+        );
+        let switch = setup.switch_of(&first);
+        assert_eq!(
+            (&switch["due"], &switch["consecutive_failures"]),
+            (&json!(true), &json!(1)),
+            "{code}: {switch}"
+        );
+        assert!(switch["retry_after"].is_string(), "{code}: {switch}");
+        assert_eq!(setup.record(ON).unwrap()["title"], "Defining crew levels");
+        assert_eq!(setup.control()["retry_after"], Value::Null, "{code}");
+    }
+}
+
+/// A provider that ends a call without an answer may be busy, out of its
+/// plan or refusing a flag, which is no chat's own (§3). The first such
+/// call backs its chat off as any failed window does. The second in a row
+/// ends the worker under `provider_failing`: its chat does not back off,
+/// and the chats behind it are not called for. `scribe status` names the
+/// end and the check as its step, and nothing the provider wrote is
+/// printed or stored. The next worker, with a provider that answers,
+/// summarises the chats that did not back off.
+#[test]
+fn the_second_call_in_a_row_that_the_provider_ends_ends_the_worker() {
+    let setup = Setup::new();
+    let first = earlier_chat(&setup, 1, "Words of the first chat.");
+    let second = earlier_chat(&setup, 2, "Words of the second chat.");
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    let busy = json!({"api_error_status": 529, "api_error_type": "overloaded_error"});
+    provider(&setup, &failing(busy));
+
+    let out = work_command(&setup).output().unwrap();
+
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (
+            &report["code"],
+            &report["windows"],
+            &report["calls"],
+            &report["written"],
+            &report["failed"]
+        ),
+        (
+            &json!("provider_failing"),
+            &json!(2),
+            &json!(2),
+            &json!(0),
+            &json!(1)
+        ),
+        "{report}"
+    );
+    let detail = report["detail"].as_str().unwrap();
+    assert!(detail.contains("2 calls in a row"), "{detail}");
+    assert_eq!(calls_counted(&setup), 2);
+    // One chat has backed off, not two.
+    assert_eq!(
+        failures_kept(&setup),
+        [(first.clone(), String::from("model_failed"))]
+    );
+    assert!(setup.switch_of(&first)["retry_after"].is_string());
+    for left in [second.as_str(), ON] {
+        let switch = setup.switch_of(left);
+        assert_eq!(
+            (
+                &switch["due"],
+                &switch["consecutive_failures"],
+                &switch["retry_after"]
+            ),
+            (&json!(true), &json!(0), &Value::Null),
+            "{left}: {switch}"
+        );
+    }
+    let shown = status(&setup);
+    assert_eq!(shown["problem"], "provider_failing", "{shown}");
+    assert_eq!(shown["worker"]["last_end"]["code"], "provider_failing");
+    let next = shown["next"].to_string();
+    assert!(
+        next.contains("with one call of the check: scribe status --check"),
+        "{next}"
+    );
+    let everything = format!(
+        "{}{}{}{}",
+        text(&out.stdout),
+        text(&out.stderr),
+        support::control(&setup.fx.root()),
+        kept(&setup)
+    );
+    assert!(!everything.contains("PROVIDER-WORDS"), "{everything}");
+
+    provider(
+        &setup,
+        &when(
+            "Words of the second chat.",
+            &printed(&earlier_answer(2)),
+            &printed(&work_answer()),
+        ),
+    );
+    let report = work(&setup);
+    assert_eq!(
+        (&report["code"], &report["calls"], &report["written"]),
+        (&Value::Null, &json!(2), &json!(2)),
+        "{report}"
+    );
+    assert!(setup.record(&second).is_some());
+    assert!(setup.record(&first).is_none());
+    assert_eq!(status(&setup)["problem"], Value::Null);
+}
+
+/// A call that the provider answers starts the count again: with every
+/// other call ended by the provider, each of those chats backs off as its
+/// own, the others are summarised, and the worker ends without a code.
+#[test]
+fn a_call_the_provider_answers_starts_the_count_again() {
+    let setup = Setup::new();
+    let first = earlier_chat(&setup, 1, "Words of the first chat.");
+    let second = earlier_chat(&setup, 2, "Words of the second chat.");
+    let third = earlier_chat(&setup, 3, "Words of the third chat.");
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    let ends = "exit 3";
+    provider(
+        &setup,
+        &when(
+            "Words of the first chat.",
+            ends,
+            &when(
+                "Words of the second chat.",
+                &printed(&earlier_answer(2)),
+                &when("Words of the third chat.", ends, &printed(&work_answer())),
+            ),
+        ),
+    );
+
+    let report = work(&setup);
+
+    assert_eq!(
+        (
+            &report["code"],
+            &report["calls"],
+            &report["written"],
+            &report["failed"]
+        ),
+        (&Value::Null, &json!(4), &json!(2), &json!(2)),
+        "{report}"
+    );
+    assert_eq!(
+        failures_kept(&setup),
+        [
+            (first.clone(), String::from("model_failed")),
+            (third.clone(), String::from("model_failed")),
+        ]
+    );
+    assert!(setup.record(&second).is_some());
+    assert!(setup.record(ON).is_some());
+}
+
+/// A summary's call names the form of its answer to the provider (§3):
+/// the program is started with `--json-schema` and a schema that holds the
+/// fields of a summary. The provider here answers only when it was.
+#[test]
+fn a_summarys_call_carries_the_schema_of_its_answer() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    let fields = "title summary goals open next topics related terms new starts_at heading text";
+    provider(
+        &setup,
+        &format!(
+            "schema=\n\
+             while [ $# -gt 0 ]; do\n\
+             if [ \"$1\" = --json-schema ]; then schema=$2; fi\n\
+             shift\n\
+             done\n\
+             case \"$schema\" in '{{'*'\"required\"'*) ;; *) exit 7 ;; esac\n\
+             for name in {fields}; do\n\
+             case \"$schema\" in *\"\\\"$name\\\"\"*) ;; *) exit 8 ;; esac\n\
+             done\n\
+             {}",
+            printed(&work_answer())
+        ),
+    );
+
+    let report = work(&setup);
+
+    assert_eq!(
+        (&report["calls"], &report["written"], &report["failed"]),
+        (&json!(1), &json!(1), &json!(0)),
+        "{report}"
+    );
+}
+
 /// A pause is told only where summaries are on: off or never set shows no
 /// warning and starts no call. Off alone does not end a pause. `scribe
 /// summaries on` does, as the user's own word to try again, whether
@@ -1504,11 +1775,18 @@ fn a_request_holds_no_words_of_another_providers_chat() {
 /// same worker still reaches the chat behind them and summarises it. The
 /// six wait, and the worker does not count them as work it finished: its
 /// code is null because no chat it could summarise now is left, and
-/// `waiting` names the six.
+/// `waiting` names the six. One of the six has ended: it waits with the
+/// others and is counted with them, ended or not, because a chat is final
+/// only once it was read.
 #[test]
 fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
     let setup = Setup::new();
     let gone = gone_chats(&setup, 6);
+    let mut ended = setup.payload("SessionEnd");
+    ended["session_id"] = json!(gone[0]);
+    ended["transcript_path"] = json!(setup.transcript(&gone[0]));
+    setup.hook("session-end", &ended);
+    assert_eq!(setup.switch_of(&gone[0])["final"], true);
     if !work_ready(&setup) {
         return;
     }
@@ -1540,7 +1818,12 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
         );
         assert!(switch["retry_after"].is_string(), "{switch}");
     }
-    assert_eq!(status(&setup)["failing"], json!([]));
+    let shown = status(&setup);
+    assert_eq!(
+        (&shown["waiting"], &shown["failing"]),
+        (&json!(6), &json!([])),
+        "{shown}"
+    );
     // The next worker makes no call and says the same six wait.
     let again = work(&setup);
     assert_eq!(
@@ -1557,9 +1840,10 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
 
 /// A problem of the machine that is found before the provider starts uses
 /// up none of the day's calls: a `TMPDIR` inside the home folder, a
-/// `TMPDIR` that is not there, so no working folder can be made, and on
-/// macOS a hidden folder that a run could read. The worker ends with the
-/// cause as its code, starts no window and counts nothing, however often it
+/// `TMPDIR` that is not there, so no working folder can be made, a sign-in
+/// file that is missing or gives no sign-in, and on macOS a hidden folder
+/// that a run could read. The worker ends with the cause as its code,
+/// starts no window, makes no call and counts nothing, however often it
 /// runs; the chat does not back off, and is summarised once the cause is
 /// gone.
 #[test]
@@ -1567,6 +1851,8 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
     let mut cases = vec![
         ("home", "sandbox_unavailable", "TMPDIR"),
         ("gone", "call_not_started", "no working folder"),
+        ("no sign-in", "signin_missing", "does not exist"),
+        ("two lines", "signin_malformed", "is not one line of text"),
     ];
     if cfg!(target_os = "macos") {
         cases.push(("readable", "sandbox_unavailable", "which a run can read"));
@@ -1577,9 +1863,21 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
             return;
         }
         set_summaries(&setup, &["on"]);
+        // A provider that answers, so that a call would leave a record.
         provider(&setup, &printed(&work_answer()));
+        let sign_in = setup.fx.root().join("sign-in/claude-code");
+        let save = |lines: usize| {
+            std::fs::write(&sign_in, format!("{}\n", work_token()).repeat(lines)).unwrap();
+            make_private(&sign_in);
+        };
+        match case {
+            "no sign-in" => std::fs::remove_file(&sign_in).unwrap(),
+            "two lines" => save(2),
+            _ => {}
+        }
         let in_case = |mut command: std::process::Command| {
             match case {
+                "no sign-in" | "two lines" => {}
                 "home" => {
                     let inside = setup.fx.home().join("tmp");
                     support::private_dir_all(&inside);
@@ -1645,8 +1943,10 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         assert_eq!(setup.control()["retry_after"], Value::Null, "{case}");
         assert!(setup.record(ON).is_none(), "{case}");
 
-        if case == "readable" {
-            set_summaries(&setup, &["on"]);
+        match case {
+            "readable" => set_summaries(&setup, &["on"]),
+            "no sign-in" | "two lines" => save(1),
+            _ => {}
         }
         let report = work(&setup);
         assert_eq!(

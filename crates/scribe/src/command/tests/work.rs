@@ -131,6 +131,9 @@ struct Fake<'a> {
     during: Option<&'a dyn Fn()>,
     /// Whether the provider refuses the sign-in.
     refuses: bool,
+    /// How the next calls end, in order: with a failure, or with an answer
+    /// for `None`. A call beyond them is answered.
+    ends: RefCell<std::collections::VecDeque<Option<Failed>>>,
 }
 
 impl Fake<'_> {
@@ -142,6 +145,7 @@ impl Fake<'_> {
             sent: RefCell::new(Vec::new()),
             during: None,
             refuses: false,
+            ends: RefCell::default(),
         }
     }
 
@@ -177,6 +181,9 @@ impl Host for Fake<'_> {
         }
         if self.refuses {
             return Err(Failed::SignIn);
+        }
+        if let Some(Some(failed)) = self.ends.borrow_mut().pop_front() {
+            return Err(failed);
         }
         Ok(json!({
             "title": "An invented chat", "summary": "Invented words were said.",
@@ -544,6 +551,65 @@ fn a_late_answer_of_scribes_own_run_is_refused_after_off_and_on() {
     // The switch is on, so the next worker summarises both.
     let next = Fake::new().run(&setup);
     assert_eq!((next.written, next.code), (2, None), "{next:?}");
+}
+
+/// A provider that ended a call without an answer.
+fn ended() -> Option<Failed> {
+    Some(Failed::Refused {
+        how: String::from("the provider ended with status 1"),
+        said: String::new(),
+    })
+}
+
+/// A call that ran into its time limit, which no test of the binary can
+/// wait for, backs its chat off under `model_timeout`, and the worker goes
+/// on to the next chat (§3). It is the chat's own: it neither counts as a
+/// call the provider ended without an answer nor starts that count again,
+/// so with one between two such calls the worker still ends at the second.
+#[test]
+fn a_call_that_timed_out_is_its_chats_own_and_the_worker_goes_on() {
+    let timed_out = || Some(Failed::TimedOut(work::DEADLINE));
+    let kept = |setup: &Setup| -> Vec<(usize, String)> {
+        let failures = setup.ctx.store().read().sessions().pass_failures().unwrap();
+        (0..4)
+            .filter_map(|chat| Some((chat, failures.get(&Setup::id(chat))?.code.clone())))
+            .collect()
+    };
+    let setup = Setup::new(2);
+    let fake = Fake::new();
+    fake.ends.borrow_mut().push_back(timed_out());
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.failed, report.written, report.code),
+        (2, 1, 1, None),
+        "{report:?}"
+    );
+    assert_eq!(kept(&setup), [(0, String::from("model_timeout"))]);
+    assert_eq!((setup.backing_off(), setup.summarised(2)), (1, 1));
+
+    let setup = Setup::new(4);
+    let fake = Fake::new();
+    fake.ends
+        .borrow_mut()
+        .extend([ended(), timed_out(), ended()]);
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.failed, report.written, report.code),
+        (3, 2, 0, Some("provider_failing")),
+        "{report:?}"
+    );
+    assert_eq!(
+        kept(&setup),
+        [
+            (0, String::from("model_failed")),
+            (1, String::from("model_timeout"))
+        ]
+    );
+    assert_eq!(setup.backing_off(), 2);
 }
 
 /// A refusal pauses the sign-in file the call was made with. A file that
