@@ -16,9 +16,10 @@ use crate::{Provider, SessionId};
 #[cfg(unix)]
 const IN_USE: Duration = Duration::hours(1);
 
-/// The most transcript bytes `scribe status` reads at once. A chat with no
-/// saved place counts as unfinished after one such read, so status stays quick
-/// when many chats were never read, as after an upgrade.
+/// The most transcript bytes `scribe status` reads at once, except that a
+/// record longer than this takes the rest of the file in one read. A chat with
+/// no saved place counts as unfinished after one such read, so status stays
+/// quick when many chats were never read, as after an upgrade.
 #[cfg(unix)]
 const STATUS_BYTES: u64 = 256 * 1024;
 
@@ -101,9 +102,10 @@ fn code<E: PortError>(error: &ReadError<E>) -> &'static str {
 }
 
 /// How many recorded chats are no longer in use and were never read, or have
-/// typed messages after their saved place that are not saved. Reads only. A
-/// transcript that cannot be read counts as finished here, and
-/// `session catch-up` says why.
+/// a typed message that is not saved: after their saved place, or anywhere
+/// when the transcript no longer fits that place. Reads only. A transcript
+/// that cannot be read counts as finished here, and `session catch-up` says
+/// why.
 #[cfg(unix)]
 pub(super) fn unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -143,7 +145,8 @@ pub(super) fn unfinished<E: PortError>(
 /// after its saved place, or anywhere when the transcript no longer fits that
 /// place. A changed file time alone is taken as read: the Claude app changes
 /// the times of old chats, and `session catch-up` still reads such a chat
-/// again. Every read is at most [`STATUS_BYTES`].
+/// again. Each read takes at most [`STATUS_BYTES`], except that a record
+/// longer than that takes the rest of the file in one read.
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
