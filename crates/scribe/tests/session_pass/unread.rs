@@ -184,6 +184,67 @@ fn a_chat_met_before_its_first_message_is_summarised_five_minutes_later() {
     }
 }
 
+/// A chat that ended is final only once it was read. With its transcript
+/// out of reach at the end, it stays on and due and waits as any unread
+/// chat does, and no pass settles it as final; once the transcript can be
+/// read, the next pass after the wait writes its record and that record is
+/// final. That a worker and `scribe status` count it among the waiting is
+/// in `chats_without_a_transcript_do_not_block_the_one_behind_them`.
+#[test]
+fn an_ended_chat_that_could_not_be_read_waits_and_is_final_once_read() {
+    let setup = Setup::new();
+    let said = std::fs::read(setup.transcript(ON)).unwrap();
+    setup.scribe("/scribe on");
+    std::fs::remove_file(setup.transcript(ON)).unwrap();
+    setup.hook("session-end", &setup.payload("SessionEnd"));
+    assert_eq!(setup.control()["final"], true);
+
+    let met = plugin_pass(&setup, "prepare", json!({}));
+
+    assert_eq!(
+        (&met["needs_model"], &met["settled"][0]["result"]),
+        (&json!(false), &json!("waiting")),
+        "{met}"
+    );
+    let switch = setup.control();
+    assert_eq!(
+        (
+            &switch["on"],
+            &switch["due"],
+            &switch["final"],
+            &switch["consecutive_failures"]
+        ),
+        (&json!(true), &json!(true), &json!(true), &json!(0)),
+        "{switch}"
+    );
+    assert!(switch["retry_after"].is_string(), "{switch}");
+    assert!(setup.record(ON).is_none());
+    assert_eq!(status(&setup)["failing"], json!([]));
+    // Named by hand it is read at once, finds nothing and stays as it is.
+    let named = setup.pass_session(ON);
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "waiting", "{report}");
+    assert_eq!(setup.control()["final"], true);
+
+    // The transcript can be read again.
+    put_back(&setup, &said);
+    setup.expire_retry();
+    let run = plugin_run(&setup);
+
+    assert_eq!(
+        results(&run),
+        [(ON.to_owned(), String::from("written"))],
+        "{run}"
+    );
+    assert_eq!(setup.record(ON).unwrap()["status"], "final");
+    let switch = setup.control();
+    assert_eq!(
+        (&switch["due"], &switch["final"], &switch["retry_after"]),
+        (&json!(false), &json!(false), &Value::Null),
+        "{switch}"
+    );
+}
+
 /// The wait is as long again as the chat has been switched on: at least
 /// five minutes, at most a day, and a day where the switch has no time. A
 /// chat that failed before keeps its count of failures.

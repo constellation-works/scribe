@@ -1372,7 +1372,8 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   found by id under Claude Code's projects directory and passes the hooks' provenance check
   ([4_decisions.md](./4_decisions.md#a-pass-finds-its-transcript-by-session-id)).
   For a hook-marked pass, no transcript or no message yet leaves the pass
-  `waiting` and due. An automatic selection then leaves the session out
+  `waiting` and due, also where the session has ended: a session is final
+  only once its transcript was read. An automatic selection then leaves the session out
   until a time it writes on the switch: as long again as the session has
   been switched on, at least 5 minutes and at most 24 hours, and 24 hours
   where the switch has no time. `/scribe on` marks a session due at once, so
