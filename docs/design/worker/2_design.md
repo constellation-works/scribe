@@ -189,10 +189,18 @@ summaries are on, then removes what a run left (§4). The service manager is
 asked only after the switch's write is committed, so one that hangs or fails
 holds no switch back, and a worker sees an off from then on.
 
-- **A load that fails** leaves summaries on and no job file, and the command
-  exits 1 with `timer_not_loaded`, what the service manager said and the step:
-  fix that and run `scribe summaries on` again, and run `scribe work` by hand
-  until then. `--json` carries the timer's state.
+- **A load that fails** leaves summaries on and none of the job's files that
+  the command wrote, and the command exits 1 with `timer_not_loaded`, what
+  the service manager said and the step: fix that and run `scribe summaries
+  on` again, and run `scribe work` by hand until then. `--json` carries the
+  timer's state. A link that lies where one of the job's files belongs is
+  refused before a byte is written. The answer names it, and it stays as it
+  is with what it leads to: it is the user's, and it may lead to another
+  store's job. On Linux, once systemd was asked to start the timer at every
+  login, it is asked to take that back before the unit files are deleted, so
+  that no link of systemd's own is left for a unit that is gone. Where that
+  fails as well, the answer is the same; a link left then leads to no file
+  and starts nothing.
 - **No service manager that Scribe may use**: `scribe summaries on` exits 0,
   says that no timer starts the worker and why, and that `scribe work` can be
   run by hand or from a scheduler of the user's own.
