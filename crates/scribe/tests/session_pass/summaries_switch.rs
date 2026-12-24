@@ -539,3 +539,43 @@ fn a_hand_off_names_whoever_writes_the_windows() {
         said("a recorded chat", &recorded, false);
     }
 }
+
+/// Whoever turns summaries on is told, at that moment, what holds for
+/// summaries written earlier: the worker sends a chat's earlier summary on
+/// with it. Only where the store holds a summary of one of this provider's
+/// chats; the store does not say who wrote one.
+#[test]
+fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
+    let said = "Summaries that Orbit's plugin wrote earlier are sent on with their chat. If the \
+                plugin was ever set to another provider's crew for these chats, they may hold \
+                words of other providers' chats.";
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let none = switched(&setup, &["summaries", "on", "--yes"]);
+    assert!(none.status.success(), "{}", text(&none.stderr));
+    assert!(!text(&none.stderr).contains("Orbit's plugin"));
+    set_summaries(&setup, &["off"]);
+
+    // The same store once a chat of this provider has a summary. A record
+    // of another provider's chat alone does not count.
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.answer(&answer());
+    setup.pass_session(ON);
+    support::sql(&setup.fx.root(), "UPDATE sessions SET provider = 'codex'");
+    let other = switched(&setup, &["summaries", "on", "--yes"]);
+    assert!(!text(&other.stderr).contains("Orbit's plugin"));
+    set_summaries(&setup, &["off"]);
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE sessions SET provider = 'claude-code'",
+    );
+
+    let on = switched(&setup, &["summaries", "on", "--yes"]);
+
+    assert!(on.status.success(), "{}", text(&on.stderr));
+    assert!(text(&on.stderr).contains(said), "{}", text(&on.stderr));
+    // Off says nothing of it.
+    let off = switched(&setup, &["summaries", "off"]);
+    assert!(!text(&off.stderr).contains("Orbit's plugin"));
+}

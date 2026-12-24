@@ -19,14 +19,25 @@ Examples:
   scribe summaries off
   scribe summaries off --provider codex";
 
+/// What `summaries on` says, before it asks and among its notices, on a
+/// store that holds a summary of one of the provider's chats: the worker
+/// sends a chat's earlier summary on with it, and the store does not say
+/// who wrote one (docs/design/worker/2_design.md §6).
+const EARLIER: &str = "\
+Summaries that Orbit's plugin wrote earlier are sent on with their chat. If
+the plugin was ever set to another provider's crew for these chats, they may
+hold words of other providers' chats.";
+
 /// What `summaries on` tells the user before it asks. It says only what
 /// this build does.
 const NOTICE: &str = "\
 Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
 up to 200 times a day. It counts toward your plan. Chats are summarised when
-`scribe work` is run. Turn it off any time with `scribe summaries off`.
-Summarise recorded chats? [y/N] ";
+`scribe work` is run. Turn it off any time with `scribe summaries off`.";
+
+/// The question itself, after the notice.
+const QUESTION: &str = "Summarise recorded chats? [y/N] ";
 
 /// What `summaries off` says about a request already on its way.
 const OFF_NOTICE: &str = "\
@@ -80,7 +91,7 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
         SummariesCommand::On(args) => {
             // A provider Scribe cannot summarise is refused below, with
             // its line in the audit log, and nobody is asked about it.
-            if work::available(provider) && !args.yes && !agreed()? {
+            if work::available(provider) && !args.yes && !agreed(earlier(ctx)?)? {
                 return unchanged(ctx);
             }
             true
@@ -91,6 +102,9 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     };
     let said = if on { ON_NOTICE } else { OFF_NOTICE };
     let mut notices = vec![String::from(said)];
+    if on && earlier(ctx)? {
+        notices.push(EARLIER.replace('\n', " "));
+    }
     if switched.pause_ended {
         notices.push(String::from(PAUSE_ENDED));
     } else if !switched.changed {
@@ -103,11 +117,26 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     })
 }
 
+/// Whether the store holds a summary of one of this provider's chats.
+fn earlier(ctx: &Context) -> Result<bool, CliError> {
+    Ok(work::summarised(ctx, ctx.provider())?)
+}
+
+/// What is printed before the answer is read: the notice, what holds for
+/// summaries written `earlier` where the store has one, and the question.
+pub(super) fn question(earlier: bool) -> String {
+    if earlier {
+        format!("{NOTICE}\n{EARLIER}\n{QUESTION}")
+    } else {
+        format!("{NOTICE}\n{QUESTION}")
+    }
+}
+
 /// Ask, and return whether the answer was a yes. With no terminal to ask on
 /// nothing is asked and the command is refused, naming the flag that
 /// answers (STD-01 R27).
-fn agreed() -> Result<bool, CliError> {
-    let answer = ask(NOTICE)
+fn agreed(earlier: bool) -> Result<bool, CliError> {
+    let answer = ask(&question(earlier))
         .map_err(|source| CliError::Read {
             what: "the answer".into(),
             source,

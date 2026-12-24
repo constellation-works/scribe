@@ -1368,7 +1368,13 @@ so. The text shows `never set`. `pause_ended` is true when `summaries on`
 ended the pause after a refused sign-in
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
 is a change even where the switch was on already, so it is audited and a
-notice says it. A store that cannot be read gives its error.
+notice says it. A store that cannot be read gives its error. Where the store
+holds a summary of one of the provider's chats, `summaries on` says, in what
+it prints before the question and as a notice after the switch, so also with
+`--yes`: `Summaries that Orbit's plugin wrote earlier are sent on with their
+chat. If the plugin was ever set to another provider's crew for these chats,
+they may hold words of other providers' chats.` Without such a summary it
+does not ([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)).
 
 ### Who is named
 

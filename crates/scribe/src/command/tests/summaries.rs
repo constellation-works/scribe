@@ -7,7 +7,7 @@ use scribe_core::Provider;
 use scribe_core::app::work;
 use scribe_core::composition::Context;
 
-use crate::command::summaries::{is_yes, unchanged};
+use crate::command::summaries::{is_yes, question, unchanged};
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
 
@@ -66,4 +66,27 @@ fn a_no_reports_a_switch_nobody_set_as_never_set() {
 
     std::fs::write(dir.path().join("root/scribe.db"), "not a database").unwrap();
     assert!(unchanged(&ctx).is_err());
+}
+
+/// On a store that holds a summary, the limit on summaries written earlier
+/// stands before the question, so it is read before the answer is given.
+/// Elsewhere the question is asked as before.
+#[test]
+fn the_question_comes_after_what_holds_for_earlier_summaries() {
+    let plain = question(false);
+    assert!(plain.ends_with("`scribe summaries off`.\nSummarise recorded chats? [y/N] "));
+    assert!(!plain.contains("Orbit's plugin"), "{plain}");
+
+    let earlier = question(true);
+    let said = "Summaries that Orbit's plugin wrote earlier are sent on with their chat. If\n\
+                the plugin was ever set to another provider's crew for these chats, they may\n\
+                hold words of other providers' chats.\nSummarise recorded chats? [y/N] ";
+    assert!(earlier.ends_with(said), "{earlier}");
+    assert!(
+        earlier.starts_with(
+            plain
+                .strip_suffix("Summarise recorded chats? [y/N] ")
+                .unwrap()
+        )
+    );
 }

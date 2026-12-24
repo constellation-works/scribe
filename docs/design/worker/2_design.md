@@ -421,6 +421,18 @@ when `scribe work` is run, and it leaves out the weekly profile, which that
 build does not send. `scribe summaries off` asks nothing. Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
+Where the store holds a summary of one of the provider's chats, `scribe
+summaries on` adds, before the question and again among its notices, so also
+with `--yes`:
+
+> Summaries that Orbit's plugin wrote earlier are sent on with their chat. If
+> the plugin was ever set to another provider's crew for these chats, they may
+> hold words of other providers' chats.
+
+On a store without such a summary it says nothing of this. The store does not
+say who wrote a summary, so the sentence also appears where only Scribe's own
+worker wrote them; the reason for it is below.
+
 A chat goes only to the provider that wrote it. Beside the chat's own window, a
 request reuses what other chats left in the store, and the worker takes each of
 these only from chats of its own provider: the topics and terms offered for

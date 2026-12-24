@@ -312,6 +312,20 @@ pub fn run(ctx: &Context, warn: &(dyn Fn(&str) + Sync)) -> Result<Report, Comman
     })
 }
 
+/// Whether the store holds a summary of one of `provider`'s chats. The
+/// store does not say who wrote one, so this cannot tell Orbit's plugin
+/// from Scribe's own worker.
+///
+/// # Errors
+///
+/// A store read error.
+pub fn summarised(ctx: &Context, provider: Provider) -> Result<bool, CommandError> {
+    let loaded = ctx.store().read().sessions().loaded()?;
+    Ok(loaded.records.iter().any(|record| {
+        !record.summary.trim().is_empty() && record.provider.as_str() == provider.as_str()
+    }))
+}
+
 /// Where `provider`'s summary switch stands, as it is shown: `on`, `off`
 /// or `never_set`. Never set is not off: there Orbit's plugin, where it is
 /// installed, still summarises.
