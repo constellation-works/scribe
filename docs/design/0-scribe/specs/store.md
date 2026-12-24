@@ -1524,7 +1524,9 @@ exits 0.
 - **Modes and owners.** Every load refuses the root, a subdirectory, a
   record file or a document owned by another user (`store_foreign_owner`) or
   open to group or others, any group or other mode bit read included
-  (`store_permissions`, naming the `chmod 700` or `chmod 600` that fixes it).
+  (`store_permissions`, naming the `chmod 700` or `chmod 600` that fixes it;
+  for a path holding a [character printed as an
+  escape](output-contract.md), the mode to set by hand).
   Nothing is repaired automatically. Finder metadata files named `.DS_Store`
   or `._*` are ignored by store walks, including during the archive
   import, which never reads them as records and removes those inside an

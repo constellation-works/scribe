@@ -600,7 +600,10 @@ pub(super) fn take_legacy_lock(
         {
             Ok(None)
         }
-        Err(error) => Err(failed(format!("could not lock installation: {error}"))),
+        Err(error) => Err(failed(format!(
+            "could not lock installation: {}",
+            scribe_store::Error::from(error)
+        ))),
     }
 }
 
@@ -630,7 +633,10 @@ pub(super) fn replace_after_check(
         })?
     };
     let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
-        .map_err(|error| failed(format!("could not lock installation: {error}")))?;
+        .map_err(|error| {
+            let error = scribe_store::Error::from(error);
+            failed(format!("could not lock installation: {error}"))
+        })?;
     let recorded = scribe_tools::fs::read_no_follow(receipt, 1024)
         .ok()
         .and_then(|bytes| release::parse_checksum(&bytes).ok());
@@ -662,14 +668,15 @@ pub(super) fn replace_after_check(
 }
 
 /// `path` as one portable POSIX shell word when it is valid UTF-8 and free of
-/// control characters: as is when it holds only characters a shell never splits
-/// or expands, or in POSIX single quotes otherwise, with each `'` closed,
-/// escaped and reopened. Returns `None` for non-UTF-8 paths or paths containing
-/// control characters so callers fall back to non-runnable guidance instead of
-/// emitting shell-specific quoting such as ANSI-C `$'...'`.
+/// the characters the output sink escapes (controls, line and paragraph
+/// separators, bidirectional marks): as is when it holds only characters a
+/// shell never splits or expands, or in POSIX single quotes otherwise, with
+/// each `'` closed, escaped and reopened. Returns `None` for any other path, so
+/// callers fall back to non-runnable guidance instead of emitting
+/// shell-specific quoting such as ANSI-C `$'...'`.
 pub(super) fn shell_word(path: &Path) -> Option<String> {
     let text = path.to_str()?;
-    if text.chars().any(char::is_control) {
+    if text.chars().any(scribe_tools::text::output_escapes) {
         return None;
     }
     Some(scribe_tools::text::shell_word(text))

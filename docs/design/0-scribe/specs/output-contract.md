@@ -154,12 +154,20 @@ hidden ones the search left out. The command repeats the effective store root
 and the filters (`--project`, `--group`, `--topic`, the dates and
 `--include-hidden`), so
 `<n>` counts what it lists. The root is attached with `=` so a dash-leading
-path remains a value. A root with control characters is reconstructed using
-POSIX `printf` octal escapes, without placing controls in the hint; `/.`
-preserves trailing newlines through shell command substitution. Each filter value and the terms are literal shell
+path remains a value. Each filter value and the terms are literal shell
 words: a value a shell would read otherwise is single-quoted, and a `--project`
 or `--group` value that starts with a dash is written `--<flag>=<value>`, so
-the command replays as the search ran. The `--` before the terms preserves a
+the command replays as the search ran. **Characters printed as escapes** are
+the control characters, the line and paragraph separators (U+2028, U+2029) and
+the bidirectional marks (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to
+U+2069); no printed command holds one as itself. A root, filter value or terms
+with one are reconstructed using POSIX `printf` octal escapes, and `/.`
+preserves a root's trailing newlines through shell command substitution. When
+a filter value or the terms need that and end in a newline, which the
+substitution would strip, the line says `the same search with --kind message
+lists them` and prints no command. The next-page command of `message list`
+follows the same rule. A `message show` command is left out when its message id
+holds such a character; an ambiguous id then lists only each `--session`. The `--` before the terms preserves a
 literal term that starts with a dash. Its `--json` object gains `message_matches` (`<n>`)
 after `warnings`. Only that case adds the line or the key: with no matching
 message the output is unchanged, and the default kinds do not change.
@@ -931,7 +939,8 @@ session:<id> [--provider <provider>] --quote '<their words>' --spoken '<statemen
 nothing, record nothing.` `--tag` is the marker's tag hint when it names a
 known tag, else `<tag>`; `--project` is `global` for `#scribe/global`, else
 the turn's project as one POSIX shell word: bare when every character is
-shell-safe, else single-quoted, and joined as `--project=<word>` when it starts
+shell-safe, else single-quoted (or rebuilt by `printf` when it holds a
+character printed as an escape), and joined as `--project=<word>` when it starts
 with `-`; each hashtag on the line is a `--topic`. When the hint
 is an action tag or `handoff`, which refuse `--spoken` (`not_memory_tag`),
 the command ends `--quote '<their words>' '<statement>'` instead. When the hint

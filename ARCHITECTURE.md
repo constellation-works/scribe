@@ -2,7 +2,7 @@
 type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
-updated_date: 2026-12-18
+updated_date: 2026-12-23
 last_validated: 2026-12-18
 ---
 
@@ -22,7 +22,7 @@ scribe  ->  scribe-core  ->  scribe-store
 
 - **`scribe` (binary):** Parses CLI arguments, renders help and command output, and settles audit outcomes through `scribe-core` only; it never opens the store, reads environment variables directly, or names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, keeping terminal code out of the core.
 - **`scribe-core`:** Owns subject apps (`app/<app>/`), shared runtime ports (traits abstracting host effects in `runtime/`), host composition (wiring host inputs in `composition.rs`), and `config.rs`; apps call lower apps only through their `mod.rs` exports in declared order. Root facades preserve compatibility for the binary. The `runtime` module never imports `composition` outside tests.
-- **`scribe-store`:** Sole owner of the data root and `scribe.db`, isolating storage behind the internal order `contract < error < digest, redact < driver < codec < repository < legacy < store`, where a driver wraps SQLite or filesystem mechanisms.
+- **`scribe-store`:** Sole owner of the data root and `scribe.db`, isolating storage behind the internal order `contract, printable < error < digest, redact < driver < codec < repository < legacy < store`, where a driver wraps SQLite or filesystem mechanisms.
 - **`scribe-tools`:** Holds stateless utilities for host files, transcripts, `#scribe` markers, pass windows, hook payloads, project lookup, Orbit activity shapes, and text; it never names `scribe_core`, calls `Store::write`, reads env/clock/randomness, or spawns processes.
 
 ## Crates
