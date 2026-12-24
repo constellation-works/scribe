@@ -1102,9 +1102,6 @@ impl<E: PortError> Job<'_, E> {
     }
 }
 
-/// One session's memory across its windows (2_design.md §15.5): the slots
-/// left (refused elements use theirs), what was written and refused, and
-/// the audit targets.
 /// Why a pass has nothing to send the model.
 #[derive(Clone, Copy)]
 enum Nothing {
@@ -1115,6 +1112,9 @@ enum Nothing {
     Unread { queued: bool },
 }
 
+/// One session's memory across its windows (2_design.md §15.5): the slots
+/// left (refused elements use theirs), what was written and refused, and
+/// the audit targets.
 struct MemoryTally {
     slots: usize,
     written: usize,
