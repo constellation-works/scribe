@@ -166,6 +166,19 @@ loaded() {
   fi
 }
 
+# Whether a time of day (HH:MM:SS) is a fifth minute as a service manager
+# keeps one: from 5 seconds before it, because ps reckons a start from the
+# boot time and can give it a second early, to 65 seconds after it, because
+# systemd starts a timer's unit within a minute of its time.
+at_a_fifth_minute() {
+  local clock="$1" minute second offset
+  minute="${clock#*:}"
+  minute="${minute%%:*}"
+  second="${clock##*:}"
+  offset=$(((10#$minute * 60 + 10#$second) % 300))
+  ((offset >= 295 || offset <= 65))
+}
+
 # The process id of the worker that the service manager runs, or nothing.
 worker() {
   local found
@@ -603,7 +616,7 @@ seen "summaries on exits 0 and the job is loaded, at $(date -u +%H:%M:%S)"
 # A job that started its worker at the load would not wait for a fifth
 # minute. In a fifth minute itself the two cannot be told apart.
 sleep 3
-if [[ -n "$(worker)" ]] && (($(date -u +%-M) % 5 != 0)); then
+if [[ -n "$(worker)" ]] && ! at_a_fifth_minute "$(date +%H:%M:%S)"; then
   fail "a worker runs right after the load, outside a fifth minute"
 fi
 
@@ -612,9 +625,11 @@ wait_for 400 in_a_call || fail "no worker was in a call within 400s of the load"
 first="$(worker)"
 started="$(ps -ww -o lstart= -p "$first" | awk '{ print $4 }')"
 seen "the service manager started the worker (process $first) at $started"
-minute="${started#*:}"
-minute="${minute%%:*}"
-((10#$minute % 5 == 0)) || fail "the worker did not start in a fifth minute"
+if [[ "$KIND" == systemd ]]; then
+  seen "systemd: $(systemctl --user show scribe-work.service -p ExecMainStartTimestamp)"
+  seen "systemd: $(systemctl --user show scribe-work.timer -p LastTriggerUSec)"
+fi
+at_a_fifth_minute "$started" || fail "the worker did not start at a fifth minute"
 
 line="$(ps -ww -o args= -p "$first")"
 [[ "$line" == "$SCRIBE --root $ROOT work"* ]] || fail "the worker runs as: $line"
