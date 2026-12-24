@@ -669,15 +669,24 @@ fn program(ctx: &Context) -> Result<PathBuf, Missing> {
 
 fn check(ctx: &Context) -> Check {
     let (sign_in, token) = sign_in(ctx);
-    let sandbox = match confine::ready(ctx) {
-        Ok(()) => Part::default(),
-        Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.found, unavailable.fix),
-    };
     // The `claude` on this shell's `PATH`: the check reads the sign-in file
     // and nothing else of the store, so not the launcher that
     // `summaries on` recorded. What a worker of the timer found is in its
     // last end, which `scribe status` shows.
     let program = ctx.provider_program(CLAUDE);
+    // Whether the machine can confine a run at all, and then whether it
+    // can confine this one: the folder for temporary files and the folders
+    // a run must not see, as they lie around the provider's program. Both
+    // are the sandbox's, and neither starts anything.
+    let unavailable = confine::ready(ctx).err().or_else(|| {
+        program
+            .as_deref()
+            .and_then(|program| call::unconfinable(ctx, program))
+    });
+    let sandbox = match unavailable {
+        None => Part::default(),
+        Some(unavailable) => Part::wrong("sandbox_unavailable", unavailable.found, unavailable.fix),
+    };
     let provider = match &program {
         Some(_) => Part::default(),
         None => Part::wrong(
