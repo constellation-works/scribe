@@ -834,6 +834,104 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
     assert_eq!(calls_counted(&fresh), 1);
 }
 
+/// A refused sign-in pauses the provider only while the file it refused is
+/// the one in place. `summaries on --yes` ends the pause only then. A file
+/// replaced or removed since ended it already: the command ends nothing,
+/// says `nothing changed` where the switch was on already, and writes no
+/// audit line for it, yet still removes the stale row. The refusal is
+/// seeded as a worker writes it, with the file's identity, so no provider
+/// run and no confinement is needed.
+#[cfg(unix)]
+#[test]
+fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
+    let renewed = "sk-ant-oat01-a-second-invented-one-zyxwvutsrqponmlk";
+    // (case, what happens to the refused file, whether summaries are on)
+    for (case, change, on) in [
+        ("replaced while on", "replaced", true),
+        ("removed while on", "removed", true),
+        ("replaced while off", "replaced", false),
+        ("in place while on", "kept", true),
+        ("in place while off", "kept", false),
+    ] {
+        let setup = Setup::new();
+        let sign_in = setup.fx.root().join("sign-in/claude-code");
+        support::private_dir_all(sign_in.parent().unwrap());
+        std::fs::write(&sign_in, format!("{}\n", work_token())).unwrap();
+        make_private(&sign_in);
+        let steps: &[&str] = if on { &["on"] } else { &["on", "off"] };
+        set_summaries(&setup, steps);
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "INSERT INTO summary_refusals (provider, refused, file)
+                 VALUES ('claude-code', '2026-12-23T10:00:00Z', '{}')",
+                on_disk(&sign_in)
+            ),
+        );
+        match change {
+            "replaced" => {
+                // Beside the file, then renamed over it: another file.
+                let beside = sign_in.with_extension("new");
+                std::fs::write(&beside, format!("{renewed}\n")).unwrap();
+                make_private(&beside);
+                std::fs::rename(&beside, &sign_in).unwrap();
+            }
+            "removed" => std::fs::remove_file(&sign_in).unwrap(),
+            _ => {}
+        }
+        let kept = change == "kept";
+        // The pause is told exactly while it is on and the file is in place.
+        assert_eq!(
+            status(&setup)["problem"] == "signin_expired",
+            kept && on,
+            "{case}"
+        );
+        let lines = switch_audit(&setup).len();
+
+        let out = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+        assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
+        let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            said,
+            json!({
+                "provider": "claude-code", "summaries": "on",
+                "changed": !on, "pause_ended": kept,
+            }),
+            "{case}"
+        );
+        let told = text(&out.stderr);
+        assert_eq!(
+            told.contains("nothing changed"),
+            on && !kept,
+            "{case}: {told}"
+        );
+        assert_eq!(
+            told.contains("the pause after a refused sign-in is ended"),
+            kept,
+            "{case}: {told}"
+        );
+        // Off to on is a change, and a pause ended is one too: each is
+        // audited. On while on with no pause ended is not.
+        let audited = !on || kept;
+        let expected = if audited {
+            vec![(
+                String::from("summaries on"),
+                String::from("claude-code"),
+                String::new(),
+            )]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(
+            &switch_audit(&setup)[lines..],
+            expected.as_slice(),
+            "{case}"
+        );
+        assert!(!refusal_on_record(&setup), "{case}: the stale row stays");
+        assert_eq!(status(&setup)["problem"], Value::Null, "{case}");
+    }
+}
+
 /// The sign-in file's place and times, as the store names a refused file:
 /// device and inode, change time, modification time.
 #[cfg(unix)]
