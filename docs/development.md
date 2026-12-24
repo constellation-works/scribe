@@ -109,9 +109,11 @@ This script builds scratch repositories and verifies `make cleanup-branches CONF
 
 - Uncommitted changes are saved before a dirty worktree is removed: staged changes (`HEAD` to index) go into a `.staged.patch`, and unstaged and untracked changes go into a `.patch`, in a backup directory created outside every selected worktree and reported on the `Worktree backups saved in:` line.
 - Ignored files are archived beside the patches as `.ignored.tar`. Directories holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are reported as build output and not saved; a `target` directory without a valid tag counts as user data.
-- Cleanup keeps a worktree whose uncommitted changes or saveable ignored files cannot be saved, or whose ignored archive exceeds `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; must be a positive byte count, so `0` is refused). Writing is capped at one byte past the limit and the partial archive is removed on refusal.
-- Unmerged commits of removed worktrees (including detached worktrees) and deleted local branches are pinned under `refs/cleanup-backups/<run>/` and reported before removal so they can be restored with `git branch <name> <ref>`; a worktree or branch whose tip cannot be pinned is kept.
+- Cleanup keeps a worktree whose uncommitted changes or saveable ignored files cannot be saved, or whose `.ignored.tar` would exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; must be a positive byte count, so `0` is refused). Writing is capped at one byte past the limit and the partial archive is removed on refusal.
+- Unmerged commits of removed worktrees (including detached worktrees, and missing worktrees whose registration is about to be pruned) and deleted local branches are pinned under `refs/cleanup-backups/<run>/` and reported before removal so they can be restored with `git branch <name> <ref>`; a worktree or branch whose tip cannot be pinned is kept.
 - Each selected worktree is rechecked against Git's current worktree registration before saving and again right before removal; a worktree whose registration or checked-out branch changed after discovery is kept.
+- A worktree whose directory is missing is inspected and pruned on its own, after its unmerged tip is pinned; the dry run marks it `MISSING`. A locked or unreadable one is kept.
+- Submodule content is never saved: a worktree, present or missing, is kept when a submodule holds files or commits that removal would lose.
 
 ## Where this repository came from
 

@@ -52,7 +52,7 @@ help:
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
 	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches"
-	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips under refs/cleanup-backups/, recheck each worktree before removal, then remove selected worktrees and branches; do not run during an Orbit drain"
+	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree before removal, keep worktrees with unsaved submodule work, then remove selected worktrees and branches; do not run during an Orbit drain"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -281,8 +281,9 @@ clean:
 # Destructive with CONFIRM=1: saves uncommitted changes (.staged.patch/.patch)
 # and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output;
 # CLEANUP_BRANCHES_IGNORED_MAX_BYTES refuses 0) outside removed worktrees, pins
-# unmerged tips under refs/cleanup-backups/, rechecks each worktree before
-# removal, then removes selected worktrees and branches.
+# unmerged tips (missing worktrees included) under refs/cleanup-backups/,
+# rechecks each worktree before removal, keeps worktrees with unsaved submodule
+# work, then removes selected worktrees and branches.
 cleanup-branches:
 ifeq ($(CONFIRM),1)
 	./scripts/cleanup-branches.sh --confirm

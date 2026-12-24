@@ -441,6 +441,40 @@ if [[ -n "$detached_ref" ]]; then
     "$(git -C "$case_dir/repo" show restored-detached:orphan)" = detached-work
 fi
 
+# --- a missing detached worktree is pinned before its registration is pruned -
+# Its registration holds the only reference to the detached HEAD.
+new_case missing-detached
+git -C "$case_dir/wt" checkout -q --detach HEAD
+printf 'missing-work\n' >"$case_dir/wt/orphan"
+git -C "$case_dir/wt" add orphan
+git -C "$case_dir/wt" commit -q -m "unmerged commit of a missing worktree"
+missing_sha=$(git -C "$case_dir/wt" rev-parse HEAD)
+mv "$case_dir/wt" "$case_dir/wt-moved"
+ok "missing-detached: dry run marks MISSING and UNMERGED" grep -q \
+  'branch=detached  \[MISSING.*UNMERGED' < <(cd "$case_dir/repo" && "$SCRIPT")
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "missing-detached: cleanup succeeds" test "$rc" -eq 0
+ok "missing-detached: registration pruned" test "$(
+  git -C "$case_dir/repo" worktree list --porcelain | grep -c '^worktree '
+)" -eq 1
+missing_ref=$(
+  printf '%s\n' "$out" |
+    sed -n 's/^Preserved unmerged tip: \([^ ]*\) .*detached HEAD.*/\1/p' |
+    head -n 1
+)
+ok "missing-detached: detached ref reported under cleanup-backups" test \
+  "${missing_ref#refs/cleanup-backups/}" != "$missing_ref"
+ok "missing-detached: pin reported before the prune" test "$(
+  printf '%s\n' "$out" |
+    sed -n -e 's/^Preserved unmerged tip: .*/pin/p' -e 's/^Pruning missing worktree: .*/prune/p'
+)" = "$(printf 'pin\nprune')"
+if [[ -n "$missing_ref" ]]; then
+  ok "missing-detached: pinned SHA matches" test \
+    "$(git -C "$case_dir/repo" rev-parse "$missing_ref")" = "$missing_sha"
+fi
+
 # --- a worktree kept when it changed after the listing ----------------------
 real_git=$(command -v git)
 
