@@ -6285,9 +6285,11 @@ finds it. `scribe search --kind memory` (`RecordKind::Memory`,
 `crates/scribe-core/src/app/search/rule/memory.rs`) ranks the items of
 `now/` (open and closed), `milestones/` and the `now` and milestone rows of
 `memory_history` with the same BM25 as the other kinds. A hit's cite is the
-item's id, which `scribe memory show` prints; its status is `open`,
-`happened` or `cancelled` for a `now` item, `milestone`, or `history`. A
-`now` item's `said` quote is searched with its title and text. Memory
+item's id; `scribe memory show` prints live `now` items and milestones, not
+settled `memory_history` rows (`status: "history"`), which have no
+`memory show` reader. A hit's status is `open`, `happened` or `cancelled`
+for a `now` item, `milestone`, or `history`. A `now` item's `said` quote is
+searched with its title and text. Memory
 carries no tag, project, topic or group, so `--tag`, `--project`, `--topic`
 and `--group` are usage errors with `--kind memory`; `--since` and
 `--until` read the item's own date. A search with no `--kind` still ranks

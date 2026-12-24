@@ -497,8 +497,10 @@ scopes every kind but `memory` to the group's member sessions.
 (2_design.md §15.5) `scribe search --kind memory` ranks the user's memory
 with the same BM25: the `now` items still in `now/` (open or closed), the
 milestones, and the `now` and milestone rows of `memory_history`. A hit's
-`kind` is `memory`; its `cite` and `id` are the item's id, which `scribe
-memory show` prints; its `status` is `open`, `happened` or `cancelled` for a
+`kind` is `memory`; its `cite` and `id` are the item's id (`scribe memory
+show` prints live `now` items and milestones, not settled `memory_history`
+rows with `status: "history"`, which have no `memory show` reader and return
+`memory_not_found`); its `status` is `open`, `happened` or `cancelled` for a
 `now` item, `milestone`, or `history`; its `title` is `<id> (<now|now,
 closed|milestone|history>) · <title>`, its `project` is `global`, its
 `topics` are empty and `author`, `active` and `as_of` are `null`; `updated`

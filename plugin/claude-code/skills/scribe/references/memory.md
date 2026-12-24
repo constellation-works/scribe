@@ -10,8 +10,9 @@ same block. Use the human's preferences for rules.
 
 Run `scribe memory show <id> --json` to read one item and its source sessions.
 Older or closed items, milestones and settled history are found with
-`scribe search "<words>" --kind memory --json`; each hit's `cite` is the id
-for `scribe memory show`.
+`scribe search "<words>" --kind memory --json`. For a live `now` item or
+milestone, the hit's `cite` is the id for `scribe memory show`; settled
+`memory_history` hits (`status: "history"`) have no `memory show` reader.
 
 - **Now.** Raise a `now` item at most once before its date and once after
   it (the two days it shows as `passed`), when the conversation goes near
