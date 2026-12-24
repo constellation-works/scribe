@@ -1128,8 +1128,7 @@ fn a_provider_under_the_home_folder_sees_nothing_beside_itself() {
             ));
         }
         script.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
-        std::fs::write(&program, answering(&script)).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        support::write_executable(&program, answering(&script).as_bytes(), 0o700);
         let mut path = program.parent().unwrap().to_path_buf().into_os_string();
         path.push(":/usr/bin:/bin");
 
@@ -1188,8 +1187,7 @@ fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
         beside = setup.fx.elsewhere("apps/beside").display(),
         home = setup.fx.home().join("notes.txt").display(),
     );
-    std::fs::write(&program, answering(&script)).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    support::write_executable(&program, answering(&script).as_bytes(), 0o700);
     let mut path = program.parent().unwrap().to_path_buf().into_os_string();
     path.push(":/usr/bin:/bin");
     let check_with = |root: &Path, codex: Option<&Path>| -> Value {
