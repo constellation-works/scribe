@@ -759,7 +759,11 @@ pass's failures appear in its report and audit lines, and the run's
 `session_pass_failed` error names each with its code:
 `provenance_failed`, `io_error`, `session_answer_invalid` (budgets or
 shape), `model_timeout`, `model_unavailable`, `model_failed`,
-`model_malformed`, and the store codes. A not-found error names the path it looked
+`model_malformed`, and the store codes. A `session catch-up` failure appears
+in its `failed` list, audit line, and `session_catch_up_failed` error with
+`provenance_failed`, `io_error`, `transcript_changed` (every read attempt
+found the transcript or its saved place changed), or a store or port code.
+A not-found error names the path it looked
 for and the `list` command that shows the existing ids.
 
 ## Hook replies
@@ -1314,9 +1318,11 @@ no problem, and adds one step to `next`.
 the typed messages that are missing. JSON: `{"chats", "saved", "no_transcript",
 "failed"}`: `chats` the number read, `saved` `{"session", "messages"}` for each
 that missed some, `no_transcript` the number with no transcript here, `failed`
-`{"session", "error_code"}`. When a chat failed, the report is printed and the
-run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
-audit line with the target `messages:<id>`.
+`{"session", "error_code"}` (`provenance_failed`, `io_error`,
+`transcript_changed` when every read attempt found the transcript or its saved
+place changed, or a store or port code). When a chat failed, the report is
+printed and the run exits 1 with `session_catch_up_failed`. Each chat saved or
+failed is one audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended"}`, with `summaries` `"on"`,
