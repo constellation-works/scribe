@@ -10,7 +10,7 @@ use scribe_core::app::message::Holders;
 use scribe_core::app::search::Searched;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
-use scribe_core::{Project, TagName, Topic, shell_word};
+use scribe_core::{Project, TagName, Topic, output_escapes, printf_word, replay_word, shell_word};
 use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
@@ -289,9 +289,10 @@ fn search_notices(
         } else {
             ""
         };
+        let lists = message_command(root, query, group, dates)
+            .unwrap_or_else(|| String::from("the same search with --kind message"));
         notices.push(format!(
-            "{count} stored message(s) match, and no {scope}entry or session does: {} lists them",
-            message_command(root, query, group, dates)
+            "{count} stored message(s) match, and no {scope}entry or session does: {lists} lists them"
         ));
     }
     notices
@@ -299,22 +300,23 @@ fn search_notices(
 
 /// The `scribe search` command that lists the messages a hint counts: the
 /// effective store root, the same filters as shell words, then the literal
-/// terms after `--`. It replays in a POSIX shell as the search ran.
+/// terms after `--`. It replays in a POSIX shell as the search ran; `None`
+/// when a value has no word ([`replay_word`]).
 pub(super) fn message_command(
     root: &std::path::Path,
     query: &SearchQuery,
     group: Option<&str>,
     dates: &DateArgs,
-) -> String {
+) -> Option<String> {
     let mut words = vec![
         format!("scribe --root={}", shell_root(root)),
         String::from("search --kind message"),
     ];
     if let Some(project) = &query.project {
-        words.push(flag_words("--project", project.as_str()));
+        words.push(flag_words("--project", project.as_str())?);
     }
     if let Some(group) = group {
-        words.push(flag_words("--group", group));
+        words.push(flag_words("--group", group)?);
     }
     words.extend(query.topics.iter().map(|topic| format!("--topic {topic}")));
     words.extend(dates.criteria());
@@ -322,13 +324,14 @@ pub(super) fn message_command(
         words.push(String::from("--include-hidden"));
     }
     words.push(String::from("--"));
-    words.push(shell_word(&query.terms));
-    words.join(" ")
+    words.push(replay_word(&query.terms)?);
+    Some(words.join(" "))
 }
 
-/// Encode a root containing controls as bytes reconstructed by POSIX printf.
-/// Appending `/.` keeps trailing newlines from being stripped by command
-/// substitution while still naming the same directory.
+/// Encode a root that is not UTF-8, or holds a character the output sink
+/// escapes, as bytes reconstructed by POSIX printf. Appending `/.` keeps
+/// trailing newlines from being stripped by command substitution while still
+/// naming the same directory.
 fn shell_root(root: &std::path::Path) -> String {
     #[cfg(unix)]
     let bytes = {
@@ -339,16 +342,11 @@ fn shell_root(root: &std::path::Path) -> String {
     let bytes = root.to_string_lossy().as_bytes().to_vec();
 
     if let Ok(text) = std::str::from_utf8(&bytes)
-        && !text.chars().any(char::is_control)
+        && !text.chars().any(output_escapes)
     {
         return shell_word(text);
     }
-    let mut octal = String::new();
-    for byte in bytes {
-        use std::fmt::Write;
-        let _ = write!(octal, "\\{byte:03o}");
-    }
-    format!("\"$(printf '{octal}/.')\"")
+    printf_word(&bytes, "/.")
 }
 
 /// `scribe`, with the data directory when `--root` named it: a command this

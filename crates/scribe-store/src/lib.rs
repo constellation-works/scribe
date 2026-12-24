@@ -51,6 +51,7 @@ pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 mod legacy;
+mod printable;
 mod redact;
 pub mod repository;
 mod store;
@@ -112,6 +113,7 @@ pub use driver::file::{with_package_archive, with_private_workdir};
 pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, Skipped, WriteRefusal, forgotten_refusal, refusal};
 pub use legacy::import::{ImportFacts, Imported};
+pub use printable::output_escapes;
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entry::EntryList;

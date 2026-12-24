@@ -1261,7 +1261,7 @@ DECLARED_ORDERS = {
 # The crate-root re-exports resolve to their defining layer. Digest and
 # redaction share a level, so neither may depend on the other.
 STORE_LEVELS = (
-    "contract",
+    "contract printable",
     "error",
     "digest redact",
     "driver",

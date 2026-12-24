@@ -8,14 +8,16 @@
 //!
 //! Beside them: the quote check ([`verbatim`]), the claim checks
 //! ([`claim`]), the trigger phrases ([`trigger`]) and POSIX shell-word
-//! quoting ([`shell_word`]).
+//! quoting ([`shell_word`], and [`replay_word`] for a printed command).
 
 pub mod claim;
 pub mod trigger;
 pub mod verbatim;
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::fmt::{self, Write as _};
+
+pub use scribe_store::output_escapes;
 
 /// Words that carry no meaning for ranking.
 const STOPWORDS: &[&str] = &[
@@ -172,6 +174,32 @@ pub fn sensitive_word(text: &str) -> Option<SensitiveKind> {
 #[must_use]
 pub fn finance_word(text: &str) -> bool {
     FINANCE_WORDS.iter().any(|word| has_phrase(text, word))
+}
+
+/// `value` as one POSIX shell word that still names it once printed:
+/// [`shell_word`], or, when it holds a character the output sink escapes
+/// ([`output_escapes`]), its bytes rebuilt by [`printf_word`]. `None` when
+/// such a value ends in a newline, which command substitution would strip.
+#[must_use]
+pub fn replay_word(value: &str) -> Option<String> {
+    if !value.chars().any(output_escapes) {
+        return Some(shell_word(value));
+    }
+    (!value.ends_with('\n')).then(|| printf_word(value.as_bytes(), ""))
+}
+
+/// One POSIX shell word that rebuilds `bytes` from `printf` octal escapes,
+/// followed by the literal `suffix`, which must mean itself inside a single
+/// quoted `printf` format. The shell strips newlines that end the result, so a
+/// caller whose `bytes` may end in one passes a suffix or prints no command.
+#[must_use]
+pub fn printf_word(bytes: &[u8], suffix: &str) -> String {
+    let mut octal = String::new();
+    for byte in bytes {
+        // Writing into a `String` cannot fail.
+        let _ = write!(octal, "\\{byte:03o}");
+    }
+    format!("\"$(printf '{octal}{suffix}')\"")
 }
 
 /// `value` as one POSIX shell word: bare when it holds only characters a

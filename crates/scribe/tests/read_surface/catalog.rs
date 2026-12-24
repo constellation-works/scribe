@@ -545,6 +545,77 @@ fn printed_commands_open_the_exact_turn_from_a_shell() {
     }
 }
 
+/// STD-05 R28: the output sink writes these characters as visible escapes, so
+/// a printed command rebuilds a value holding one, or is left out.
+#[test]
+#[cfg(unix)]
+fn printed_commands_never_hold_a_value_the_output_sink_rewrites() {
+    let fixture = Fixture::seeded();
+    let sessions = read(&fixture, &["session", "list"]);
+    let other = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|session| session["id"].as_str().unwrap())
+        .find(|session| *session != SESSION)
+        .unwrap();
+    let long = "filler\n".repeat(20);
+    for session in [SESSION, other] {
+        put_session(
+            &fixture,
+            session,
+            &[&format!("walrus\n{long}"), &format!("heron\n{long}")],
+        );
+    }
+    let project = "right\u{200f}left\u{202e}";
+    sql(
+        &fixture.root(),
+        &format!("UPDATE sessions SET project='{project}' WHERE provider_session='{SESSION}'"),
+    );
+
+    let args = [
+        "message",
+        "list",
+        "--project",
+        project,
+        "--limit",
+        "1",
+        "--format",
+        "table",
+    ];
+    let page = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+    let next = page.lines().last().unwrap();
+    let next = next
+        .strip_prefix("page 1 of 2, 2 messages; next: ")
+        .unwrap_or_else(|| panic!("{page}"));
+    assert!(
+        !next.contains(['\u{200f}', '\u{202e}']) && !next.contains(r"\u{"),
+        "{next}"
+    );
+    let second = paste(&fixture, next);
+    assert_eq!(second["total"], 2, "{next}");
+    assert_eq!(second["messages"][0]["message"], "turn-1", "{next}");
+
+    // An id no terminal line can hold gets no `message show` command.
+    sql(
+        &fixture.root(),
+        "UPDATE messages SET message='turn\u{2028}' WHERE message='turn-0'",
+    );
+    let args = ["message", "list", "--session", other, "--format", "table"];
+    let page = support::text(&Success.observe(&mut fixture.cmd(&args)).stdout);
+    assert!(
+        page.contains(" more lines]") && !page.contains("message show 'turn"),
+        "{page}"
+    );
+    assert_eq!(open_command(&fixture, "walrus", "message"), None);
+    let refused = Capture.observe(&mut fixture.cmd(&["message", "show", "turn\u{2028}"]));
+    let refused = support::text(&refused.stderr);
+    assert!(
+        refused.contains("--session ") && !refused.contains("message show"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn newest_orders_by_time_across_sessions_with_its_own_cursor() {
     const OTHER: &str = "0d3c0e25-9f60-4b4c-a2d7-300f9e8b7c13";

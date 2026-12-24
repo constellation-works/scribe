@@ -30,6 +30,7 @@
 //! [`Brief::text`] renders the one text both the command and the hook print.
 
 use scribe_store::handoff;
+use scribe_tools::text::{output_escapes, replay_word};
 use std::collections::{BTreeMap, BTreeSet};
 use time::{OffsetDateTime, UtcOffset};
 
@@ -175,14 +176,8 @@ impl Brief {
             let extra = self.open_items.len() - 10;
             let scope = self.project.as_ref().map_or(String::new(), |project| {
                 let value = project.as_str();
-                let word = if value
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || "-_./:=,@%+".contains(ch))
-                {
-                    value.to_owned()
-                } else {
-                    format!("'{}'", value.replace('\'', r"'\''"))
-                };
+                // A label holds no newline, so it always has a word.
+                let word = replay_word(value).unwrap_or_else(|| String::from("<project>"));
                 let separator = if value.starts_with('-') { "=" } else { " " };
                 format!(" --review-project{separator}{word}")
             });
@@ -600,27 +595,11 @@ fn cut(text: &str) -> String {
 /// included, become one space.
 pub(super) fn one_line(text: &str) -> String {
     text.chars()
-        .map(|ch| if is_unsafe_control(ch) { ' ' } else { ch })
+        .map(|ch| if output_escapes(ch) { ' ' } else { ch })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// Whether `ch` is a control, line-separator, or directional formatting
-/// character that should not pass through into derived brief blocks.
-fn is_unsafe_control(ch: char) -> bool {
-    ch.is_control()
-        || matches!(
-            ch,
-            '\u{061C}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{200E}'
-                | '\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2066}'..='\u{2069}'
-        )
 }
 
 /// Neutralize angle-bracket delimiters and control characters in derived text
@@ -639,7 +618,7 @@ fn neutralize_derived_block(text: &str) -> String {
             '\n' | '\t' => out.push(ch),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            ch if is_unsafe_control(ch) => out.push(' '),
+            ch if output_escapes(ch) => out.push(' '),
             ch => out.push(ch),
         }
     }
