@@ -1311,3 +1311,69 @@ fn a_request_holds_no_words_of_another_providers_chat() {
         );
     }
 }
+
+/// Five chats that are due and have no transcript any more, each older
+/// than the chat that can be summarised. Returns their ids.
+fn gone_chats(setup: &Setup) -> Vec<String> {
+    (1..=5)
+        .map(|n| {
+            let id = format!("00000000-0000-4000-8000-00000000000{n}");
+            setup.write(&id, &[line("user", "g-1", "Nothing that stays.")]);
+            let reason = setup.scribe_in(&id, "/scribe on");
+            assert!(reason.contains("on"), "{reason}");
+            std::fs::remove_file(setup.transcript(&id)).unwrap();
+            id
+        })
+        .collect()
+}
+
+/// Chats without a transcript do not stand in the way. One selection takes
+/// five chats, oldest first; with five in front that cannot be read, the
+/// same worker still reaches the chat behind them and summarises it. The
+/// five wait, and the worker does not count them as work it finished.
+#[test]
+fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
+    let setup = Setup::new();
+    let gone = gone_chats(&setup);
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    provider(&setup, &printed(&work_answer()));
+
+    let report = work(&setup);
+
+    assert_eq!(
+        report,
+        json!({
+            "provider": "claude-code", "status": "done", "code": null, "detail": null,
+            "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
+            "waiting": 5,
+        })
+    );
+    assert_eq!(said(&setup)["title"], "Defining crew levels");
+    // Each of the five is still on and due, with a wait and no failure.
+    let control = support::control(&setup.fx.root());
+    for id in &gone {
+        let switch = &control["sessions"][id.as_str()];
+        assert_eq!(
+            (&switch["on"], &switch["due"]),
+            (&json!(true), &json!(true)),
+            "{switch}"
+        );
+        assert!(switch["retry_after"].is_string(), "{switch}");
+        assert_eq!(switch["consecutive_failures"], 0, "{switch}");
+    }
+    // The next worker makes no call and says the same five wait.
+    let again = work(&setup);
+    assert_eq!(
+        (
+            &again["windows"],
+            &again["calls"],
+            &again["waiting"],
+            &again["code"]
+        ),
+        (&json!(0), &json!(0), &json!(5), &Value::Null),
+        "{again}"
+    );
+}
