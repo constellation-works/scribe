@@ -29,6 +29,7 @@ use crate::codex::TypedTurn;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, Unreadable};
 use crate::store::NewMessage;
+use crate::transcript::rollout_session;
 use crate::{Label, Provider, SessionId};
 
 /// The fields of a `Stop` payload the Stop hook runs on.
@@ -63,6 +64,18 @@ pub struct CodexInput<'i, E, R> {
 #[must_use]
 pub fn has_marks(prompt: &str) -> bool {
     !is_control(prompt) && !marker::marks(prompt).is_empty()
+}
+
+/// Whether `text` holds a `/scribe` control or a settling line, which the
+/// prompt hook applies.
+pub(super) fn applies(text: &str) -> bool {
+    control::parse(&command_text(text)).is_some() || !marker::lines(text).is_empty()
+}
+
+/// Whether a prompt asks anything of scribe, so that the user is told when it
+/// cannot be verified.
+pub(super) fn needs_scribe(text: &str) -> bool {
+    applies(text) || has_marks(text)
 }
 
 fn relevant(turn: &TypedTurn) -> bool {
@@ -134,6 +147,45 @@ fn run_stop<E: HookPortError>(
     )
 }
 
+/// Whether a run Codex keeps no transcript of misses something the user is to
+/// be told: a prompt that asks something of scribe (or cannot be read), or the
+/// end of a turn or session that is switched on.
+fn missed_without_transcript<E>(
+    ctx: &Ctx<'_, E>,
+    event: &str,
+    payload: &Value,
+    session: &SessionId,
+) -> Result<bool, HookError<E>> {
+    if event == EVENT {
+        return Ok(payload["prompt"].as_str().is_none_or(needs_scribe));
+    }
+    Ok(ctx
+        .store
+        .read()
+        .sessions()
+        .control()?
+        .get(session)
+        .is_some_and(|control| control.on))
+}
+
+/// Whether `path`, refused as `session`'s transcript, is the rollout of a
+/// subagent that names `session` as its parent. The file is read under the id
+/// it is named for, with every check of a session's own transcript.
+fn subagent_for_parent<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    path: &Path,
+    session: &SessionId,
+) -> bool {
+    let Some(own) = rollout_session(path).filter(|own| own != session) else {
+        return false;
+    };
+    matches!(
+        ctx.transcripts.read_checked_unparsed(provider, path, &own),
+        Ok(Some(bytes)) if crate::codex::is_subagent_of(&bytes, &own, session)
+    )
+}
+
 /// Ingest a Codex lifecycle hook other than `SessionStart`.
 ///
 /// # Errors
@@ -190,6 +242,10 @@ where
         return Ok(refused(event, "invalid Codex session_id; nothing changed"));
     };
     let Some(path) = value["transcript_path"].as_str().map(Path::new) else {
+        if value["transcript_path"].is_null() && !missed_without_transcript(ctx, event, value, &id)?
+        {
+            return Ok(silent(event));
+        }
         return Ok(refused(
             event,
             "Codex supplied no transcript; recording is unavailable. Use a supported desktop user thread and review scribe hooks",
@@ -202,6 +258,10 @@ where
                 event,
                 "waiting for Codex transcript persistence; nothing recorded yet; Stop will retry verified inputs",
             ));
+        }
+        Err(Unreadable::Refused(_)) if subagent_for_parent(ctx, provider, path, &id) => {
+            *excluded = true;
+            return Ok(silent(event));
         }
         Err(Unreadable::Refused(reason)) => return Ok(refused(event, &reason)),
         Err(Unreadable::Io(error)) => return Ok(refused(event, &error.to_string())),
@@ -252,10 +312,7 @@ where
             .iter()
             .any(|turn| turn.turn_id == turn_id && turn.message.text() == prompt)
         {
-            if control::parse(&command_text(prompt)).is_none()
-                && marker::lines(prompt).is_empty()
-                && !has_marks(prompt)
-            {
+            if !needs_scribe(prompt) {
                 return Ok(silent(event));
             }
             return Ok(refused(

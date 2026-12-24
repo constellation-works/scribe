@@ -8425,6 +8425,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
 - [ORB-37612] — kept Codex rollouts past 64 MiB recorded and passed by
   streaming the records the rollout parser reads, within fixed bounds.
+- [ORB-41291] — left Codex subagents that name their parent, and runs without
+  a transcript, out of the hooks silently.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -8463,17 +8465,36 @@ replay. On the Codex ingestion events `UserPromptSubmit`, `Stop` and
 `SessionEnd`, an explicit rollout whose single `session_meta` names source
 `exec` or `codex_exec`, or a source object carrying a `subagent` key, is
 silently excluded without an audit failure — no memory, capture, audit line
-or reply — only when its session identity is valid and matches the hook's
-`session_id` (the `id` parses, and any `session_id` alias agrees with it).
+or reply — only when its identity fits the hook's `session_id`:
+
+- `exec` and `codex_exec`: the `id` parses and is the hook's `session_id`,
+  and any `session_id` alias agrees with it.
+- A subagent, when the hook names the subagent: the `id` is the hook's
+  `session_id`, and any `session_id` in the metadata is a valid id. Codex
+  0.179 and later write the parent's id there ([ORB-41291]).
+- A subagent, when the hook names its parent: the file is named for the
+  metadata's own `id`, and the metadata's `session_id` is the hook's. The
+  file is read under its own id with the same ownership and path checks. Any
+  other file not named for the hook's `session_id` is refused.
+
 `SessionStart` is dispatched through the common startup handler before Codex
 ingestion and does not run this rollout classifier. Checked transcript reads
 refuse these explicit sources even when their identity matches; they do not
 apply the hook's silent exclusion. When the identity check fails (a missing,
-unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
-ingestion event instead returns a nonblocking, audited `provenance_failed`
-refusal; unsupported or missing metadata does the same. Descriptor-rooted
-no-follow reads validate the opened file before parsing. A rollout up to
-64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
+unparsable or mismatched `id`, or a `session_id` that breaks the rules
+above), the ingestion event instead returns a nonblocking, audited
+`provenance_failed` refusal; unsupported or missing metadata does the same,
+so a user's own chat with a wrong identity is always told.
+
+A run Codex keeps no transcript of (`transcript_path` null or absent) is
+silent, with no audit line, for a prompt without a `/scribe` or `#scribe`
+line and for a `Stop` or `SessionEnd` of a session that is not switched on
+([ORB-41291]). A prompt with such a line, and either end of a session that is
+on, gets the audited refusal. A path that names a file not written yet is not
+such a run: it is refused as pending, and Stop retries.
+
+Descriptor-rooted no-follow reads validate the opened file before parsing. A
+rollout up to 64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
 exceeds 64 MiB" before [ORB-37612], is streamed from its start one record at a
 time, and only the records the rollout parser reads (`session_meta` and
 `response_item` messages) are kept, unchanged and in order. One record and the
