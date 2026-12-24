@@ -271,6 +271,14 @@ and a stand-in for the provider. It shows, and fails when it does not:
 - **Off during a call.** The worker and its provider end at once, the job is
   unloaded, its files and the working folder's record are gone, and the exit
   is 0.
+- **What systemd keeps.** After `scribe summaries off`, systemd keeps one
+  file of its own, `~/.local/share/systemd/timers/stamp-scribe-work.timer`.
+  It is empty; its date is the time the timer last ran out. Scribe leaves it
+  and asks the service manager nothing about it. When a fifth minute has
+  passed with the job removed, the next `scribe summaries on` starts a
+  worker at once, as `Persistent=true` does after a time the machine was
+  off. With no fifth minute missed, or with no such file, the first worker
+  starts at the next fifth minute. launchd keeps nothing of the kind.
 
 ## 3. One run
 
