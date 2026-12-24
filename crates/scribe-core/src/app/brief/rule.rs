@@ -598,7 +598,7 @@ fn cut(text: &str) -> String {
 
 /// `text` on one line: control characters and runs of whitespace, newlines
 /// included, become one space.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.chars()
         .map(|ch| if is_unsafe_control(ch) { ' ' } else { ch })
         .collect::<String>()

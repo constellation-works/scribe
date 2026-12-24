@@ -324,7 +324,16 @@ provider without a row was never set, and a row is never deleted, so a switch
 that was set does not return to that. Both are omitted from exports, and reads
 of an older database find every switch never set and no call counted.
 
-### Tables (version 34)
+Version 35 adds `summary_refusals`: the provider that refused Scribe's own
+sign-in, when, and which sign-in file that was
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)). The
+file is named by its device and inode numbers and its change and modification
+times, never by anything it holds. The provider is paused while that file is
+still in place; a row for another file is removed by the next worker, and
+`scribe summaries on` removes the provider's row. It is omitted from exports,
+and reads of an older database find no refusal.
+
+### Tables (version 35)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -343,6 +352,7 @@ of an older database find every switch never set and no call counted.
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
 | `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
 | `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
+| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker once the file is another one, and by `scribe summaries on` |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

@@ -56,6 +56,18 @@ impl Store {
         self.root.join(SIGN_IN_DIR).join(CLAUDE_CODE)
     }
 
+    /// The Claude Code sign-in file as it lies on disk, without opening it:
+    /// which file it is and when it was last written or changed. Replacing
+    /// or rewriting the file gives another value; nothing of what the file
+    /// holds goes into it, not even its length. `None` when there is no
+    /// file or it cannot be examined.
+    #[must_use]
+    pub fn claude_sign_in_file(&self) -> Option<String> {
+        let root = file::resolve_root(&self.root).ok()??;
+        let meta = file::symlink_metadata(&root.join(SIGN_IN_DIR).join(CLAUDE_CODE)).ok()??;
+        on_disk(&meta)
+    }
+
     /// Read the Claude Code sign-in. A read: nothing is created or changed.
     ///
     /// # Errors
@@ -118,4 +130,40 @@ fn check_single_link(path: &Path) -> Result<()> {
 )]
 fn check_single_link(_path: &Path) -> Result<()> {
     Ok(())
+}
+
+/// Where a file lies and when it was written: its device and inode, and
+/// its change and modification times.
+#[cfg(unix)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the twin for other platforms can find no time"
+)]
+fn on_disk(meta: &std::fs::Metadata) -> Option<String> {
+    use std::os::unix::fs::MetadataExt as _;
+    Some(format!(
+        "{}:{} {}.{:09} {}.{:09}",
+        meta.dev(),
+        meta.ino(),
+        meta.ctime(),
+        meta.ctime_nsec(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+    ))
+}
+
+/// When a file was written: the one sign of a replaced file this platform
+/// gives.
+#[cfg(not(unix))]
+fn on_disk(meta: &std::fs::Metadata) -> Option<String> {
+    let written = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!(
+        "{}.{:09}",
+        written.as_secs(),
+        written.subsec_nanos()
+    ))
 }
