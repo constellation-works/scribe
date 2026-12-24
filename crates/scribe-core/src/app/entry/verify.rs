@@ -148,7 +148,7 @@ pub(crate) fn self_refresh<E: PortError>(
     if mode.is_none() || current != target.map(Related::target) || current.is_none() {
         return Err(refuse(
             WriteRefusal::QuoteRequired,
-            "a quote-less refresh requires --mode and the current CLAUDE_CODE_SESSION_ID matching the related session",
+            "a handoff quotes the user's request in --quote; only a session refresh goes without it, and that requires --mode and the current CLAUDE_CODE_SESSION_ID matching the related session",
         ));
     }
     let id = target
