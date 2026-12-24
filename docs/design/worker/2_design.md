@@ -212,10 +212,21 @@ therefore reach the real `launchctl` or `systemctl`. None of this stops
 `summaries off`: the switch is set first, and what could not be removed is
 said after it.
 
+**Whose job it is.** The installed job is this scribe's own when the program
+it runs and the root it names lead to this scribe's file and this store's
+folder, whatever they are called in the job's file, and everything else in the
+file is, byte for byte, what this scribe writes from the record. macOS names a
+running program as it was started, so a scribe found through a link writes the
+link, and the same scribe started by its real path, as a hook or an init may
+start it, takes that job as its own. A file that is written again keeps those
+names: the link is what still leads to scribe once an update has moved the
+file behind it. A name that leads to another file, or to nothing, makes it
+another program's job.
+
 **After an update.** `scribe update` runs the new binary's `scribe init` in
 each project it converges. That init writes and loads the job again only when
-the job installed for this store differs, byte for byte, from what the new
-binary writes from the record, and only while a provider's summaries are on.
+the job installed for this store is not the new binary's own, as above, and
+only while a provider's summaries are on.
 It installs no job where there is none and never fails init: a load that
 fails is one notice with its step, and `scribe status` then reports
 `timer_missing`. An update that replaced the binary and converged no project
@@ -651,7 +662,14 @@ is found by reading:
   count is at the limit, a sign-in code of the check, `sandbox_unavailable`,
   `provider_missing`, `call_not_started` and `redact_env_unset`. A code
   Scribe does not know is `worker_failed`. An end by a limit of the worker's
-  own, by a changed switch or with no code is none. The brief names such an
+  own, by a changed switch or with no code is none. The step leads to what
+  shows or mends the cause. For a sign-in code and `sandbox_unavailable` it
+  is `scribe status --check`, which reads the same file and tries the same
+  confinement. For `provider_missing` it is `scribe summaries on` from a
+  shell that finds `claude`: a worker runs the recorded launcher, and the
+  check, which looks on the shell's `PATH`, would find every part in order.
+  For `call_not_started` and `worker_failed` it is `scribe work`, whose
+  report says what happened. The brief names such an
   end once chats have waited through two hours of the user's activity.
 - **Waiting chats.** With summaries on, chats that wait through more than two
   hours of the user's activity are a problem also where no pass of the

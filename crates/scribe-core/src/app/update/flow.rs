@@ -45,7 +45,6 @@ const ROOT_BY_REFERENCE: &str = concat!(
     "(the --root or SCRIBE_ROOT you gave it, or ~/.scribe if you gave neither)"
 );
 
-/// The receipt `init` leaves for each provider, under the project.
 /// What `update` says after it replaced the binary and ran no `init` of
 /// the new one, while a timer's job of this store is installed: only the
 /// new binary can tell whether its job is still the same.
@@ -53,6 +52,7 @@ const TIMER_STEP: &str = "No project was converged, so the timer of `scribe work
     job the earlier version wrote. If `scribe status` reports timer_missing, run \
     `scribe summaries on` to write and load it again.";
 
+/// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
     (Provider::ClaudeCode, ".claude/scribe-init.json"),
     (Provider::Codex, ".codex/scribe-init.json"),

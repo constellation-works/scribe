@@ -151,11 +151,12 @@ pub const WORKER_RUN: EnvVar = EnvVar::app(
 
 /// `SCRIBE_SERVICE_MANAGER`: a stand-in for `launchctl` or `systemctl`,
 /// for tests. Only a scribe that still sits in the folder that built it
-/// reads it, and such a scribe needs it: it never runs the real program
+/// runs it, and such a scribe needs it: it never runs the real program.
+/// An installed scribe that finds it set manages no job at all
 /// (docs/design/worker/2_design.md §2).
 pub const SERVICE_MANAGER: EnvVar = EnvVar::app(
     "SERVICE_MANAGER",
-    "A stand-in for `launchctl` or `systemctl`, as an absolute path, for tests of the timer job. Only a scribe that still sits in the build folder that built it reads it; an installed scribe ignores it.",
+    "A stand-in for `launchctl` or `systemctl`, as an absolute path, for tests of the timer job. Only a scribe that still sits in the build folder that built it runs it; an installed scribe manages no timer job while it is set.",
 );
 
 /// Every variable scribe reads, in the order the usage table lists them. The
