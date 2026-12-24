@@ -2,7 +2,7 @@
 //! pass reports).
 
 use cw_cli::{Column, Mode, Role};
-use scribe_core::PassFailure as LastFailure;
+use scribe_core::PassFailure;
 use scribe_core::activity::{ActiveChange, CatalogedBy};
 use scribe_core::{
     Child, Entry, Segment, SessionControl, SessionId, SessionRecord, ShortIds, Term,
@@ -420,7 +420,7 @@ impl SessionPayload {
     }
 
     /// With its latest failed pass, shown while its switch counts failures.
-    pub(crate) fn with_pass_failure(mut self, failure: Option<&LastFailure>) -> Self {
+    pub(crate) fn with_pass_failure(mut self, failure: Option<&PassFailure>) -> Self {
         if let Some(failure) = failure.filter(|_| self.failures > 0) {
             self.last_error = Some(failure.code.clone());
             self.last_failed = Some(failure.at);
@@ -462,39 +462,32 @@ pub(crate) struct TreeRow {
     pub(crate) session: SessionPayload,
 }
 
-/// The run's error of a [`PassReport`].
-pub(crate) trait PassFailure {
-    /// The run's error when any pass failed, naming each failed session,
-    /// code and short reason; `None` when none did.
-    fn failure(&self) -> Option<crate::error::CliError>;
-}
-
-impl PassFailure for PassReport {
-    fn failure(&self) -> Option<crate::error::CliError> {
-        let failed: Vec<String> = self
-            .passes
-            .iter()
-            .filter_map(|pass| {
-                let code = pass.error_code?;
-                let reason = pass.error.as_deref().unwrap_or("reason unavailable");
-                Some(format!("{} {code}: {reason}", pass.session))
-            })
-            .collect();
-        (!failed.is_empty()).then(|| {
-            if self.catalog {
-                return crate::error::CliError::PassFailed(format!(
-                    "{} session catalog(s) failed: {}; the switch stays due; run 'orbit run job scribe-session-catalog' for the session again to resume",
-                    failed.len(),
-                    failed.join(", ")
-                ));
-            }
-            crate::error::CliError::PassFailed(format!(
-                "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
+/// The run's error of a [`PassReport`] when any pass failed, naming each
+/// failed session, code and short reason; `None` when none did.
+pub(crate) fn pass_failure(report: &PassReport) -> Option<crate::error::CliError> {
+    let failed: Vec<String> = report
+        .passes
+        .iter()
+        .filter_map(|pass| {
+            let code = pass.error_code?;
+            let reason = pass.error.as_deref().unwrap_or("reason unavailable");
+            Some(format!("{} {code}: {reason}", pass.session))
+        })
+        .collect();
+    (!failed.is_empty()).then(|| {
+        if report.catalog {
+            return crate::error::CliError::PassFailed(format!(
+                "{} session catalog(s) failed: {}; the switch stays due; run 'orbit run job scribe-session-catalog' for the session again to resume",
                 failed.len(),
                 failed.join(", ")
-            ))
-        })
-    }
+            ));
+        }
+        crate::error::CliError::PassFailed(format!(
+            "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
+            failed.len(),
+            failed.join(", ")
+        ))
+    })
 }
 
 /// Render a `session list` result.
@@ -740,6 +733,24 @@ fn pass_row(payload: &PassPayload, shorts: Option<&ShortIds>) -> Vec<Cell> {
     ]
 }
 
+/// One plain-mode `handoff` line.
+fn handoff_plain(out: &mut Detail, handoff: &HandoffPayload) -> fmt::Result {
+    writeln!(
+        out,
+        "handoff\t{}\t{}\t{}\t{}",
+        handoff.id,
+        author(&handoff.author),
+        timestamp(handoff.created),
+        format_args!(
+            "{}{}",
+            handoff
+                .handoff_mode
+                .map_or(String::new(), |mode| format!("mode: {} ", mode.as_str())),
+            one_line(&handoff.content)
+        )
+    )
+}
+
 fn session_plain(
     out: &mut Detail,
     shorts: &ShortIds,
@@ -755,20 +766,7 @@ fn session_plain(
         writeln!(out, "forgotten\t{}", timestamp(at))?;
     }
     for handoff in session.handoffs.iter().flatten() {
-        writeln!(
-            out,
-            "handoff\t{}\t{}\t{}\t{}",
-            handoff.id,
-            author(&handoff.author),
-            timestamp(handoff.created),
-            format_args!(
-                "{}{}",
-                handoff
-                    .handoff_mode
-                    .map_or(String::new(), |mode| format!("mode: {} ", mode.as_str())),
-                one_line(&handoff.content)
-            )
-        )?;
+        handoff_plain(out, handoff)?;
     }
     for segment in session.log.iter().flatten() {
         writeln!(
@@ -802,20 +800,7 @@ fn session_handoffs_plain(
         latest
     )?;
     for handoff in &session.handoffs {
-        writeln!(
-            out,
-            "handoff\t{}\t{}\t{}\t{}",
-            handoff.id,
-            author(&handoff.author),
-            timestamp(handoff.created),
-            format_args!(
-                "{}{}",
-                handoff
-                    .handoff_mode
-                    .map_or(String::new(), |mode| format!("mode: {} ", mode.as_str())),
-                one_line(&handoff.content)
-            )
-        )?;
+        handoff_plain(out, handoff)?;
     }
     Ok(())
 }

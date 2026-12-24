@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 last_validated: 2026-12-18
 ---
 
@@ -11,8 +11,10 @@ last_validated: 2026-12-18
 Scribe is a CLI over one store. Every command and hook parses its input, calls
 one `exec` in `scribe-core`, and renders what comes back. Everything about one
 subject (`group`, `entry`, `session`) is in one app folder in the core and one
-repository in the store. Scribe starts no model and no agent: work that needs
-one is an Orbit job that reads and writes through scribe's commands.
+repository in the store. Scribe starts a model in two commands only, `scribe work`
+and `scribe status --check`, both in the `work` app ([model calls](#model-calls)).
+Other work that needs a model is an Orbit job that reads and writes through
+scribe's commands.
 
 Written by 0-chief for Daniel on 2026-11-24 against scribe at `763052c`
 (after ORB-27911 removed `ask` and the tmux popup), and approved by him. It
@@ -135,7 +137,9 @@ Invariants:
 |---|---|
 | `entry` | `entry` |
 | `group` | `group` |
-| `session`, `status` | `session` |
+| `session` | `session` |
+| `status` | `session`, except `status --check`, which runs the `work` app's check |
+| `work`, `summaries` | `work` |
 | `transcript` | `transcript` |
 | `mark` | `mark` |
 | `proposal` | `proposal` |
@@ -149,7 +153,8 @@ Invariants:
 | `update` | `update` |
 | `store`, `export` | `store` (both act on the one store resource; see the amendment below) |
 
-Every top-level command except `plugin` maps to exactly one app.
+Every top-level command except `plugin` maps to one app. `status --check` is the
+one path that calls another, `work`.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
@@ -232,7 +237,7 @@ config/voice.rs      the prompt half of voice
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < work < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < message < brief < hook < init < update < work < store
   ```
 - There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about
@@ -307,6 +312,25 @@ answers. The request and answer shapes live in `scribe-tools`. Orbit owns
 model execution and crew selection for session pass, catalog, and memory
 refresh. Group close is a CLI command; its optional `--if-evidence` flag
 checks the evidence digest only when supplied. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
+
+### Model calls
+
+Two commands start a model. Both run in the `work` app (`app/work/`; the worker
+and its design are in [worker design](../../worker/2_design.md)), and both use
+Scribe's own sign-in, not the user's:
+
+- `scribe work` is one worker. It summarises the due chats of a provider whose
+  summary switch is on (`scribe summaries on`; Claude Code only for now). It
+  ends at its deadline, or when the switch changes during a call.
+- `scribe status --check` makes one small confined run with an invented request,
+  to show that the sign-in, the sandbox and the provider work together. It
+  writes nothing to the store.
+
+`scribe summaries on` and `off` start nothing. Orbit's jobs are the other model
+callers, and a provider's summary switch divides its work between the two. While
+a provider's switch was never set, the Orbit session pass and catalog jobs
+prepare its windows. Once it is set, they prepare none for that provider. The
+Orbit memory refresh runs only while no provider's switch is set.
 
 ## `scribe-store`
 
@@ -590,6 +614,8 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `Cargo.toml` denies `clippy::dbg_macro`. These independent macro lints remain
   active in the helpers;
 - `std::process::Command::{output,status,spawn}` are banned in production code.
+  A child runs only through `cw_supervise::run::Run::run`, in `app/update/child.rs`
+  (`scribe update`) and `app/work/call.rs` (the worker's provider calls).
 - `std::process::exit` (also denied outside `main` by the independent
   `clippy::exit` lint, including in modules with disallowed-method expectations;
   the disallowed-path lint covers `main`, so commands exit through normal

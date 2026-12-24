@@ -182,6 +182,9 @@ pub struct Switched {
     pub summaries: &'static str,
     /// Whether this command changed it.
     pub changed: bool,
+    /// Whether this command ended the pause after a refused sign-in: only
+    /// `summaries on` does, and the next worker then calls again.
+    pub pause_ended: bool,
 }
 
 /// One part of the check: in order when `code` is `None`.
@@ -233,14 +236,16 @@ pub enum Outcome {
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
-/// when it changed, and writes no line when it did not.
+/// when it changed or ended a pause, and writes no line when it did
+/// neither.
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Checked(_) => vec![Line::success(None)],
-            Self::Switched(switched) => {
-                Line::written(Some(switched.provider.to_owned()), switched.changed)
-            }
+            Self::Switched(switched) => Line::written(
+                Some(switched.provider.to_owned()),
+                switched.changed || switched.pause_ended,
+            ),
         }
     }
 }
@@ -322,7 +327,9 @@ pub const fn available(provider: Provider) -> bool {
 
 /// Set `provider`'s summary switch. Only Claude Code can be turned on: no
 /// other provider has a run of Scribe's own yet. Any provider can be turned
-/// off, which also ends Orbit's turn for it.
+/// off, which also ends Orbit's turn for it. Turning it on, also where it
+/// is on already, ends the pause after a refused sign-in (§4): it is the
+/// user's own word to try again. Turning it off leaves a pause as it is.
 fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, CommandError> {
     if on && !available(provider) {
         return Err(CommandError::Usage(format!(
@@ -331,15 +338,18 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
     }
     let core = ctx.core();
     let now = core.clock.now();
-    let (before, after) = core.store.write(|tx| -> crate::Result<_> {
+    let (before, after, pause_ended) = core.store.write(|tx| -> crate::Result<_> {
         let sessions = tx.sessions();
         let before = sessions.summaries_now(provider)?;
-        Ok((before, sessions.set_summaries(provider, on, now)?))
+        let after = sessions.set_summaries(provider, on, now)?;
+        let pause_ended = on && sessions.forget_sign_in_refusal(provider)?;
+        Ok((before, after, pause_ended))
     })?;
     Ok(Switched {
         provider: provider.as_str(),
         summaries: shown(after.position),
         changed: before != after,
+        pause_ended,
     })
 }
 
@@ -394,10 +404,7 @@ fn check(ctx: &Context) -> Check {
 /// The state of the Claude Code sign-in, and the sign-in when it is usable.
 fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
     let path = ctx.store().claude_sign_in_path();
-    let again = format!(
-        "remove {} and save the token of `claude setup-token` there again",
-        path.display()
-    );
+    let again = crate::app::session::new_sign_in(&path);
     match ctx.store().claude_sign_in() {
         Ok(SignInFile::Ready(token)) => (Part::default(), Some(token)),
         Ok(SignInFile::Missing) => (

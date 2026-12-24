@@ -23,6 +23,12 @@ for `scribe memory show`.
   `profile_refresh_crew` (default `haiku`) whether `session_provider_only` is
   true or false: provider binding does not apply to it.
 
+  Once any provider's summary switch is set (`scribe summaries on` or `off`),
+  the job has nothing to do: its prepare answers `nothing_new`, and its apply
+  refuses an answer it holds with `summaries_changed`. `scribe work` does not
+  write the profile, so no job refreshes it then; the manual steps below still
+  work.
+
   An interactive refresh can use
   `scribe memory prepare --json` and `scribe memory apply` with a supplied
   answer; these CLI steps do not call a model. Treat the prepared mixed-session

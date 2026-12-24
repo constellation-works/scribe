@@ -2,9 +2,11 @@
 //! substitute clock and provider. The limits are 10 windows, 12 and 30
 //! minutes and 200 calls a day, which no test of the built binary can wait
 //! for or reach, so they are tested here, on the worker's own loop with the
-//! real store and the real `prepare` and `apply` (STD-04 R23). What a real
-//! call, a second worker, a kill and a stop signal do is tested through the
-//! binary (`crates/scribe/tests/session_pass/work.rs`).
+//! real store and the real `prepare` and `apply` (STD-04 R23). So is a
+//! sign-in file replaced while a call is out: the binary's substitute
+//! provider is confined and cannot reach the store. What a real call, a
+//! second worker, a kill, a stop signal and a refused sign-in do is tested
+//! through the binary (`crates/scribe/tests/session_pass/work.rs`).
 
 use scribe_core::app::work::{self, Ask, Failed, Host, Report, run_with};
 use scribe_core::composition::Context;
@@ -107,6 +109,8 @@ struct Fake<'a> {
     sent: RefCell<Vec<String>>,
     /// Run during each call, before it answers.
     during: Option<&'a dyn Fn()>,
+    /// Whether the provider refuses the sign-in.
+    refuses: bool,
 }
 
 impl Fake<'_> {
@@ -117,6 +121,7 @@ impl Fake<'_> {
             limit: work::DAILY_LIMIT,
             sent: RefCell::new(Vec::new()),
             during: None,
+            refuses: false,
         }
     }
 
@@ -147,6 +152,9 @@ impl Host for Fake<'_> {
         self.now.set(self.now.get() + self.takes.get());
         if let Some(during) = self.during {
             during();
+        }
+        if self.refuses {
+            return Err(Failed::SignIn);
         }
         Ok(json!({
             "title": "An invented chat", "summary": "Invented words were said.",
@@ -344,4 +352,55 @@ fn a_late_answer_of_scribes_own_run_is_refused_after_off_and_on() {
     // The switch is on, so the next worker summarises both.
     let next = Fake::new().run(&setup);
     assert_eq!((next.written, next.code), (2, None), "{next:?}");
+}
+
+/// A refusal pauses the sign-in file the call was made with. A file that
+/// replaced it while the call was out is another sign-in: it is not paused,
+/// and the next worker calls with it.
+#[test]
+fn a_sign_in_replaced_during_a_call_is_not_the_one_paused() {
+    use std::os::unix::fs::PermissionsExt;
+    let setup = Setup::new(2);
+    let path = setup.ctx.store().claude_sign_in_path();
+    private_dir_all(path.parent().unwrap());
+    let save = |token: &str| {
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, format!("{token}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    save("sk-ant-oat01-invented-for-tests-0123456789abcdefghij");
+    let replace = || save("sk-ant-oat01-a-second-invented-one-zyxwvutsrqponmlk");
+    let refusing = Fake {
+        during: Some(&replace),
+        refuses: true,
+        ..Fake::new()
+    };
+
+    let refused = refusing.run(&setup);
+
+    assert_eq!(
+        (refused.calls, refused.code),
+        (1, Some("signin_expired")),
+        "{refused:?}"
+    );
+    let next = Fake::new().run(&setup);
+    assert_eq!(
+        (next.calls, next.written, next.code),
+        (2, 2, None),
+        "{next:?}"
+    );
+
+    // The same refusal with the file left alone does pause it.
+    setup.record(2);
+    let left_alone = Fake {
+        refuses: true,
+        ..Fake::new()
+    };
+    assert_eq!(left_alone.run(&setup).calls, 1);
+    let paused = Fake::new().run(&setup);
+    assert_eq!(
+        (paused.calls, paused.code),
+        (0, Some("signin_expired")),
+        "{paused:?}"
+    );
 }

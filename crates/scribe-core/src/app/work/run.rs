@@ -7,7 +7,9 @@
 //! as `session pass`: a worker adds no second way to accept an answer. What
 //! it adds is when a call may start: only while the provider's summary
 //! switch is on and has not changed since the worker began, within the
-//! day's count, and before the worker's own limits.
+//! day's count, and before the worker's own limits. A provider that refused
+//! the sign-in is paused: no worker calls it again until the sign-in file
+//! is replaced (§4).
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -131,6 +133,10 @@ struct Worker<'a> {
     began: OffsetDateTime,
     /// The switch when the worker began. Any change ends the worker.
     switch: SummarySwitch,
+    /// The sign-in file as it lay when the worker began, before anything
+    /// read it: a refusal names this file. Taken first, so a file swapped
+    /// during the worker is never the one a refusal pauses.
+    sign_in: Option<String>,
     report: Report,
 }
 
@@ -147,6 +153,41 @@ impl Worker<'_> {
                 )),
             )
         })
+    }
+
+    /// The stop a paused provider makes, checked before a window is
+    /// started: it refused the sign-in file that is still in place. A
+    /// refusal of another file is over, and is removed. The steps that need
+    /// no call come before this and go on during a pause.
+    fn paused(&self) -> Result<Option<(&'static str, Option<String>)>, CommandError> {
+        let store = self.ctx.store();
+        let Some(refusal) = store.read().sessions().sign_in_refusal(PROVIDER)? else {
+            return Ok(None);
+        };
+        if self.sign_in.as_deref() == Some(refusal.file.as_str()) {
+            return Ok(Some((
+                "signin_expired",
+                Some(session::sign_in_paused(
+                    refusal.at,
+                    &store.claude_sign_in_path(),
+                )),
+            )));
+        }
+        store.write(|tx| tx.sessions().forget_sign_in_refusal(PROVIDER))?;
+        Ok(None)
+    }
+
+    /// Record that the provider refused the sign-in, so that no later
+    /// worker calls it with the same file.
+    fn refused(&self) -> Result<(), CommandError> {
+        let Some(file) = self.sign_in.as_deref() else {
+            return Ok(());
+        };
+        let at = self.host.now();
+        self.ctx
+            .store()
+            .write(|tx| tx.sessions().refuse_sign_in(PROVIDER, at, file))?;
+        Ok(())
     }
 
     fn prepare(&self, cursor: Option<&Value>) -> Result<Value, CommandError> {
@@ -203,7 +244,8 @@ impl Worker<'_> {
 
     /// Make one call, unless the worker must stop first: past its deadline,
     /// the switch changed, the machine is not ready, or the day is full.
-    /// The call is counted before it is sent.
+    /// The call is counted before it is sent. A refused sign-in is put on
+    /// record before the worker ends, so no later one calls with it.
     fn ask<T: DeserializeOwned>(
         &mut self,
         instructions: &str,
@@ -243,7 +285,11 @@ impl Worker<'_> {
             schema,
             changes: self.switch.changes,
         };
-        Ok(match self.host.call(self.ctx, &ask) {
+        let answered = self.host.call(self.ctx, &ask);
+        if matches!(answered, Err(Failed::SignIn)) {
+            self.refused()?;
+        }
+        Ok(match answered {
             Ok(answer) if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() => {
                 Asked::Answer(answer)
             }
@@ -387,6 +433,7 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         host,
         began,
         switch,
+        sign_in: ctx.store().claude_sign_in_file(),
         report,
     };
     let mut cursor: Option<Value> = None;
@@ -421,7 +468,12 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
             cursor = Some(prepared["cursor"].clone());
             continue;
         }
-        // A limit ends the worker only when there was a window to start.
+        // A limit or a pause ends the worker only when there was a window
+        // to start.
+        let stop = match stop {
+            Some(limit) => Some(limit),
+            None => worker.paused()?,
+        };
         if let Some((code, detail)) = stop {
             worker.report.code = Some(code);
             worker.report.detail = detail;

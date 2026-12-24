@@ -1,15 +1,18 @@
 //! Whether session summaries still work (docs/design/worker/2_design.md §7).
 //!
-//! It only reads: the switches, the records, the last failures, the audit
-//! log's hook times and the ends of the waiting transcripts. It never needs a pass to have reported
-//! anything, because Orbit can refuse a pass before Scribe records a failure.
+//! It only reads: the switches, the records, the last failures, a refused
+//! sign-in, the audit log's hook times and the ends of the waiting
+//! transcripts. It never needs a pass to have reported anything, because
+//! Orbit can refuse a pass before Scribe records a failure.
 
 use scribe_store::HookRun;
 use scribe_tools::window;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use time::{Duration, OffsetDateTime};
 
 use crate::runtime::{Ctx, PortError};
+use crate::session::Summaries;
 use crate::{Provider, SessionId};
 
 /// Activity a chat may wait through before the brief warns.
@@ -24,9 +27,14 @@ const IDLE_GAP: Duration = Duration::minutes(30);
 /// The most waiting transcripts read for activity, last written first.
 const MAX_READ: usize = 8;
 
+/// The provider Scribe's own worker calls, with a sign-in of Scribe's own.
+const WORKER: Provider = Provider::ClaudeCode;
+
 /// Why summaries need attention.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
+    /// The provider refused Scribe's sign-in, and is paused.
+    SignIn,
     /// Passes ran and failed.
     Failing,
     /// Chats waited and nothing succeeded or failed: no pass reached Scribe.
@@ -38,6 +46,7 @@ impl Cause {
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
+            Self::SignIn => "signin_expired",
             Self::Failing => "passes_failing",
             Self::NoPass => "no_pass_ran",
         }
@@ -70,6 +79,32 @@ pub struct Stall {
     pub waiting: usize,
 }
 
+/// A provider that refused Scribe's sign-in. No worker calls it again until
+/// the sign-in file is replaced or rewritten, or the user runs `scribe
+/// summaries on`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paused {
+    /// The provider.
+    pub provider: Provider,
+    /// When it refused the sign-in.
+    pub since: OffsetDateTime,
+    /// The step that replaces the sign-in, which ends the pause.
+    pub fix: String,
+}
+
+impl Paused {
+    /// The fix, as a step of `scribe status`.
+    #[must_use]
+    pub fn step(&self) -> String {
+        format!(
+            "Replace Scribe's sign-in for {}, refused on {}: {}",
+            self.provider,
+            short(self.since),
+            self.fix
+        )
+    }
+}
+
 /// What the store says about session summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Health {
@@ -88,13 +123,26 @@ pub struct Health {
     /// Chats no longer in use whose typed messages are not all saved. Counted
     /// for `scribe status` only.
     pub unfinished: usize,
+    /// The provider that refused Scribe's sign-in and is paused, while its
+    /// summaries are on.
+    pub paused: Option<Paused>,
 }
 
 impl Health {
     /// The one line the brief shows, or `None` when there is no cause. It
-    /// holds counts, a time and a code only, never a chat's words.
+    /// holds counts, a time, a code and the sign-in's path only, never a
+    /// chat's words.
     #[must_use]
     pub fn warning(&self) -> Option<String> {
+        if let Some(paused) = &self.paused {
+            return Some(format!(
+                "Scribe summaries are paused (signin_expired): the sign-in for {} was refused \
+                 on {}. The user's fix: {}.",
+                paused.provider,
+                short(paused.since),
+                paused.fix
+            ));
+        }
         let chats = |waiting: usize| {
             if waiting == 1 {
                 String::from("1 chat waits")
@@ -109,7 +157,7 @@ impl Health {
                 chats(stall.waiting),
                 short(stall.since),
             )),
-            (Cause::NoPass, None) => None,
+            (Cause::NoPass, None) | (Cause::SignIn, _) => None,
             (Cause::Failing, _) => {
                 let code = self
                     .failing
@@ -129,6 +177,9 @@ impl Health {
     /// summaries never worked here.
     #[must_use]
     pub fn cause(&self) -> Option<Cause> {
+        if self.paused.is_some() {
+            return Some(Cause::SignIn);
+        }
         if self
             .failing
             .first()
@@ -266,7 +317,52 @@ pub(crate) fn read<E: PortError>(
         } else {
             0
         },
+        paused: paused(ctx, store)?,
     })
+}
+
+/// The worker's provider, when it refused the sign-in file that is still
+/// in place and its summaries are on. Off or never set is no pause to tell
+/// of, and a replaced file ends one.
+fn paused<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    store: &scribe_store::Snapshot<'_>,
+) -> crate::Result<Option<Paused>> {
+    if store.sessions().summaries(WORKER)?.position != Summaries::On {
+        return Ok(None);
+    }
+    let Some(refusal) = store.sessions().sign_in_refusal(WORKER)? else {
+        return Ok(None);
+    };
+    if ctx.store.claude_sign_in_file().as_deref() != Some(refusal.file.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(Paused {
+        provider: WORKER,
+        since: refusal.at,
+        fix: new_sign_in(&ctx.store.claude_sign_in_path()),
+    }))
+}
+
+/// The step that replaces Scribe's Claude Code sign-in at `path`.
+#[must_use]
+pub fn new_sign_in(path: &Path) -> String {
+    format!(
+        "remove {} and save the token of `claude setup-token` there again",
+        path.display()
+    )
+}
+
+/// What a worker says of the provider it may not call: when the sign-in at
+/// `path` was refused, and what ends the pause.
+#[must_use]
+pub fn sign_in_paused(at: OffsetDateTime, path: &Path) -> String {
+    format!(
+        "the sign-in was refused on {}, and no call is made until it is replaced or `scribe \
+         summaries on` is run: {}",
+        short(at),
+        new_sign_in(path)
+    )
 }
 
 /// The user's activity since the first of `chats` began to wait, after

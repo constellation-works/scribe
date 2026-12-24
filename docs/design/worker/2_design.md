@@ -178,7 +178,7 @@ stopped for a reason it names.
 | `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
 | `daily_limit` | the day's calls are used up |
 | `summaries_changed` | the switch changed since it began |
-| `signin_expired` | the provider refused the sign-in |
+| `signin_expired` | the provider refused the sign-in, or is paused because it refused it before (§4) |
 | a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
 
 A window whose call fails backs off as under Orbit, with the codes the pass
@@ -294,8 +294,54 @@ another user's file, one open to a group or others, or a file with a second
 hard link is refused unread, with a code and the step that fixes it. An export never includes the folder.
 
 **When a sign-in stops working,** that provider pauses at the first failure,
-without retries. The brief shows `signin_expired` and the command that fixes it.
+without retries. The brief shows `signin_expired` and the step that fixes it.
 The other provider and typed messages carry on.
+
+The design left open what ends the pause. This rule was settled while
+building [ORB-41070].
+
+The pause belongs to the sign-in file that was refused. At a refusal the
+worker records the provider, the time, and which file it was: its device and
+inode numbers and its change and modification times, as they were when the
+worker began, before anything read the token. The provider is paused while
+that row exists, its summaries are on, and the file at the path is still that
+file. No later worker starts a window for it, and none counts a call.
+
+Two things end the pause, and nothing else does: no clock and no retry.
+
+1. **Replacing or rewriting the file.** That is the step every unusable
+   sign-in already names, remove the file and save the token of
+   `claude setup-token` there again. The brief and `scribe status` find a
+   pause by comparing the row with the file's metadata, so they still only
+   read, and they stop showing it as soon as the file is another one. The next
+   worker removes the row and calls.
+2. **`scribe summaries on`,** run while summaries are on or after an off. A
+   refusal can be the provider's mistake: `scribe status --check` then finds
+   every part in order while the worker stays paused, and without this the
+   user would have to replace a good token. It is the user's own word to try
+   again, so it is no retry of Scribe's. It asks as it always does, or needs
+   `--yes`, and does nothing else that it did not do before.
+
+Either way a sign-in that is still refused costs one call, and the pause is
+back.
+
+- Nothing of the token is kept: no hash, no part of it and not the file's
+  size, which is the token's length. Where and when a file was written says
+  nothing about what it holds.
+- Anything that changes the file ends the pause, a `touch` or a `chmod` as
+  well. That costs one refused call, and the pause is back.
+- `scribe summaries off` stops every run and leaves the row as it is. Only
+  turning summaries on ends a pause by command.
+- The file's identity is taken before the token is read. A file that replaced
+  it while a call was out is therefore never the one paused: the row names the
+  old file, and the next worker calls with the new one.
+- With summaries off or never set there is no warning and no call.
+- A file that is missing or unusable is not a pause. It has its own code
+  (§7), and no call is made with it either.
+- `scribe status --check` opens no database, so it neither sees a pause nor
+  ends one. It stays the one call the user asks for.
+- The pause is checked when a window is about to start, so a worker's steps
+  that need no call go on during it.
 
 **What is proven, and when the rest is.** Scribe ran its own model calls before
 Orbit did, so part of this was tried then. These runs show that the providers
@@ -432,10 +478,12 @@ provider refuses the sign-in it was given, as an expired or withdrawn token is;
 the first real calls showed that form, with an invented token. Any other error,
 a refused permission or a busy provider among them, is a `call_failed`, with the
 provider's words in the check and without them in a worker. `call_stopped` is a call that was stopped with its
-worker. The lasting pause after a refused sign-in, with its line in the brief,
-comes with the timer of step 4, which would otherwise try again every five
-minutes; a worker run by hand ends at once and tries again when it is next
-run.
+worker. A refused sign-in pauses the provider (§4): the worker that met it
+ends at once, and every later one ends with `signin_expired` before it counts
+a call, whether a timer or a hand started it. `scribe status` then shows
+`signin_expired` as its problem, ahead of any other, with two steps: replace
+the sign-in, or, if `scribe status --check` finds every part in order, run
+`scribe summaries on`. The brief names the first in one line.
 
 ## 8. Why the first attempt left, and what differs
 
@@ -551,5 +599,6 @@ when it goes.
 - [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
 - [ORB-40709] builds the confined call of sections 3 to 5 and `scribe status --check`, and counts its starts and real calls.
 - [ORB-40711] builds `scribe work`, the switch of section 9, and `scribe summaries on` and `off` with the `--yes` flag of section 6.
+- [ORB-41070] builds the pause after a refused sign-in of section 4, and the rule that ends it.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

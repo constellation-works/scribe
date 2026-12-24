@@ -183,8 +183,9 @@ page 1 of 2285, 2285 messages; next: scribe message list --limit 1 --page 2
 
 Built [ORB-40358]. As a table at 100 columns the snippet had about 25, too few
 to judge a hit by. On a terminal each hit is now its ID, day and title, then
-its matching words at full width. The page ends with a command that opens the
-best hit of each kind shown:
+its matching words at full width. An ID wider than the line is never broken: it
+stands whole on a line of its own, and the day, cite and title wrap under it.
+The page ends with a command that opens the best hit of each kind shown:
 
 ```
 decision-2  2 Nov 2026  (decision, by the user)
@@ -235,6 +236,8 @@ retired entry, or of an inactive session, is muted.
   width. At 80 columns `TOPICS` is absent and stderr names it.
 - A session cite printed by `search` in a table is accepted by
   `scribe session show`.
+- At 36, 40 and 41 columns `search` prints a 40-column message ID once, whole,
+  on a line of its own, and no line under it is wider than the terminal.
 - At eight columns or more, a wrapped detail value has no line wider than
   the terminal, and prints whole with no width.
 

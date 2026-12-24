@@ -109,7 +109,12 @@ fn build<E: PortError>(
         &brief::open_proposals(&proposals),
     );
     brief.memory = memory;
-    brief.warning = crate::app::session::health(ctx, &ctx.store.read(), false)?.warning();
+    // The line is printed as Scribe's own words, outside the derived
+    // blocks, and it can name a path: whatever that path holds, it stays
+    // one line without control characters.
+    brief.warning = crate::app::session::health(ctx, &ctx.store.read(), false)?
+        .warning()
+        .map(|line| brief::one_line(&line));
     if let Some(project) = project {
         brief.last_group = ctx.store.read().groups().last(project)?;
     }

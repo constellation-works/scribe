@@ -761,6 +761,18 @@ pub struct SummarySwitch {
     pub changes: u32,
 }
 
+/// A provider's refusal of Scribe's sign-in
+/// (docs/design/worker/2_design.md §4). The provider is paused while the
+/// refused file is still the one in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInRefusal {
+    /// When the provider refused it.
+    pub at: OffsetDateTime,
+    /// The sign-in file that was refused, named by where and when it was
+    /// written (`Store::claude_sign_in_file`), never by anything in it.
+    pub file: String,
+}
+
 /// What `#scribe forget s-<n>` did (`ProposalVerbs::settle` in scribe-core).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionForget {

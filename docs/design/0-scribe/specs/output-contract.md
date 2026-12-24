@@ -1286,10 +1286,18 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 ## Status
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
-"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `no_pass_ran`,
-`passes_failing` or `null`; `failing` lists `{"session", "failures",
+"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `signin_expired`,
+`no_pass_ran`, `passes_failing` or `null`; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
-are RFC 3339 or `null`. Only chats of a provider whose passes succeeded before
+are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
+Scribe's own sign-in, its summaries are on, and the refused file is still in
+place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
+`next` is then two steps, replace the sign-in, or run `scribe summaries on`
+if `scribe status --check` finds every part in order, and the text shows
+`paused (signin_expired)`. The first step names the sign-in's path. In
+the text each step is one line whatever that path holds, and so are the
+brief's warning, which also drops control and direction characters, and the
+reason `scribe work` gives. Only chats of a provider whose passes succeeded before
 count as waiting, and Antigravity's never do. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
 than two hours of the user's activity since its last success. The wait starts
@@ -1311,11 +1319,15 @@ run exits 1 with `session_catch_up_failed`. Each chat saved or failed is one
 audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
-JSON: `{"provider", "summaries", "changed"}`, with `summaries` `"on"`,
+JSON: `{"provider", "summaries", "changed", "pause_ended"}`, with `summaries` `"on"`,
 `"off"` or `"never_set"`. Never set is what a no to `summaries on` reports on
 a store where nobody has set the switch: it is not off, because Orbit's
 plugin, where it is installed, still summarises there, and the notice says
-so. The text shows `never set`. A store that cannot be read gives its error.
+so. The text shows `never set`. `pause_ended` is true when `summaries on`
+ended the pause after a refused sign-in
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
+is a change even where the switch was on already, so it is audited and a
+notice says it. A store that cannot be read gives its error.
 
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
@@ -1326,7 +1338,9 @@ where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
 `window_limit`, `start_limit`, `worker_deadline`, `daily_limit`,
 `summaries_changed`, `signin_expired`, `call_stopped`, or a code of
-`status --check`. `windows` counts those a call was made for, `written` and
+`status --check`. `signin_expired` is also how a worker ends, with no window
+and no call, while the provider is paused for a sign-in it refused before;
+`detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
 `failed` how they ended, `calls` this worker's calls and `calls_today` every
 worker's in the UTC day, `waiting` the chats left. `detail` is Scribe's own
 sentence, never the provider's words. Each window is audited as `session

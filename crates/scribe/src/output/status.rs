@@ -11,7 +11,12 @@ use time::OffsetDateTime;
 use super::common::console::Sink;
 use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
-use super::common::table::Result;
+use super::common::table::{Result, one_line};
+
+/// The second way out of a pause, for a refusal that was not the sign-in's
+/// fault.
+const END_PAUSE: &str = "If `scribe status --check` finds every part in order, end the pause: \
+                         scribe summaries on";
 
 /// A waiting chat whose latest passes failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -28,7 +33,8 @@ pub(crate) struct FailingPayload {
 /// `scribe status`. Field names are a contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct StatusPayload {
-    /// `no_pass_ran` or `passes_failing`; `null` when nothing needs attention.
+    /// `signin_expired`, `no_pass_ran` or `passes_failing`; `null` when
+    /// nothing needs attention.
     pub(crate) problem: Option<&'static str>,
     /// When a chat was last summarised, or `null` when none ever was.
     #[serde(with = "time::serde::rfc3339::option")]
@@ -83,6 +89,11 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
 
 fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
     match problem {
+        Some(Cause::SignIn) => health
+            .paused
+            .iter()
+            .flat_map(|paused| [paused.step(), String::from(END_PAUSE)])
+            .collect(),
         Some(Cause::NoPass) => vec![
             String::from(
                 "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",
@@ -130,6 +141,7 @@ pub(crate) fn show<O: Write, E: Write>(
             out,
             "summaries:    {}",
             match status.problem {
+                Some("signin_expired") => "paused (signin_expired)",
                 Some("no_pass_ran") => "stopped (no_pass_ran)",
                 Some(_) => "failing (passes_failing)",
                 None if status.last_success.is_none() => "never ran",
@@ -152,8 +164,9 @@ pub(crate) fn show<O: Write, E: Write>(
         if status.unfinished > 0 {
             writeln!(out, "unfinished:   {}", status.unfinished)?;
         }
+        // A step can name a path: one line each, whatever the path holds.
         for step in &status.next {
-            writeln!(out, "next:         {step}")?;
+            writeln!(out, "next:         {}", one_line(step))?;
         }
         Ok(())
     })
@@ -229,7 +242,10 @@ pub(crate) fn show_worked<O: Write, E: Write>(
         )?;
         writeln!(out, "{:<13} {}", "waiting:", report.waiting)?;
         match (report.code, &report.detail) {
-            (Some(code), Some(detail)) => writeln!(out, "{:<13} {code} · {detail}", "stopped:")?,
+            // The detail of a pause names the sign-in's path.
+            (Some(code), Some(detail)) => {
+                writeln!(out, "{:<13} {code} · {}", "stopped:", one_line(detail))?;
+            }
             (Some(code), None) => writeln!(out, "{:<13} {code}", "stopped:")?,
             (None, _) => {}
         }

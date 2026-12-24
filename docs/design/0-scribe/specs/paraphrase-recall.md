@@ -257,7 +257,7 @@ Local embeddings create a real tension with two standing design rules. Rather th
 | Output | Free-form generated text; can hallucinate or misquote | **Fixed-length float vector** used solely as a ranking signal; never alters displayed text or quotes |
 | Determinism | Non-deterministic across runs | **Deterministic** for a pinned `(model_id, model_sha256)` |
 | Read-only store (`STD-01 §R31`) | N/A | **Strictly preserved** — `scribe search` only reads `unit_embeddings` and never writes, locks, or downloads |
-| Sync & drift risk | N/A | **Bounded inside `scribe.db`** — same database file, same transaction invalidation triggers as `messages_fts` ([store.md](./store.md#tables-version-34)) |
+| Sync & drift risk | N/A | **Bounded inside `scribe.db`** — same database file, same transaction invalidation triggers as `messages_fts` ([store.md](./store.md#tables-version-35)) |
 
 ### 4.3 Amendments proposed for the historical embedding alternative
 
@@ -270,7 +270,7 @@ The earlier embedding proposal called for two documentation updates after Stage 
 
 ### 5.1 SQLite schema (`V31`, derived, no `FORMAT` bump)
 
-Embeddings are a derived index inside `scribe.db`, following the pattern of `messages_fts` in [specs/store.md](./store.md#tables-version-34) and [specs/store-layout.md](./store-layout.md#schema-steps):
+Embeddings are a derived index inside `scribe.db`, following the pattern of `messages_fts` in [specs/store.md](./store.md#tables-version-35) and [specs/store-layout.md](./store-layout.md#schema-steps):
 
 - Append one migration step (`V31` in `crates/scribe-store/src/driver/sqlite/schema/embedding.rs`, registered in `schema/mod.rs::MIGRATIONS`).
 - **Do not bump `FORMAT`** in `crates/scribe-store/src/codec/mod.rs`: no exported document shape changes, and `scribe export` omits both embedding tables.

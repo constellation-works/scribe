@@ -56,9 +56,8 @@ pub(crate) use proposal::ProposalPayload;
 pub(crate) use search::HitPayload;
 #[cfg(test)]
 pub(crate) use session::PassPayload;
-pub(crate) use session::{
-    Kin, PassFailure, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow,
-};
+pub(crate) use session::pass_failure;
+pub(crate) use session::{Kin, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow};
 pub(crate) use status::StatusPayload;
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
@@ -314,7 +313,7 @@ impl RenderOutput for Output {
 
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
-            Self::Pass(report) => report.failure().map_or(Ok(()), Err),
+            Self::Pass(report) => pass_failure(report).map_or(Ok(()), Err),
             Self::CaughtUp(done) => done.failure().map_or(Ok(()), Err),
             Self::Messages { .. }
             | Self::Init(_)
