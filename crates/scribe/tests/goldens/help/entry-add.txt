@@ -43,3 +43,28 @@ Examples:
   scribe entry add --tag standard --author opus --related session:<id> --quote '<quoted words>' 'Name the unit in every size'
   scribe entry add --tag decision --author opus --decided-by user --quote '<their words>' --related session:<id> --related task:<id> 'Keep the stable API'
   scribe entry add --tag open-item --author opus --asked-by 0-chief --blocked 'Local checks' --answer-in hand 'Restart the dashboard'
+
+Handoffs (--tag handoff):
+  The body is at most 3000 characters and holds six headings, each once, in this
+  order, with nothing before the first: '## State', '## In flight', '## Next',
+  '## Waiting on you', '## Do not touch' and '## Pointers'.
+  --related session:<id> is required and names one session.
+  --quote is required: the user's request, word for word (at least 8 characters)
+  from a turn they typed in that session.
+  Only a self-refresh needs no --quote. It takes --mode continue or new, its
+  --related names the session you run in (CLAUDE_CODE_SESSION_ID), and that
+  session, or one it follows from by clear or launch, holds a turn the user typed.
+  It still needs --related.
+
+  scribe entry add --tag handoff --author opus --related session:<id> --quote '<their request>' '## State
+Parser fixed; tests pass.
+## In flight
+(none)
+## Next
+Update the docs.
+## Waiting on you
+(none)
+## Do not touch
+(none)
+## Pointers
+src/parser.rs'

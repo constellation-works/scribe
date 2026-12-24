@@ -132,17 +132,31 @@ pub fn session_refs_changed(before: &[Related], after: &[Related]) -> bool {
 ///
 /// # Errors
 ///
-/// [`HandoffError`] naming the exact fault: size limit, preamble, missing
-/// heading(s), duplicate heading, unknown heading, or out-of-order headings.
+/// [`HandoffError`] naming the first fault [`inspect`] finds.
 pub fn check(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
+    let (sections, faults) = inspect(text);
+    match faults.into_iter().next() {
+        Some(fault) => Err(fault),
+        None => Ok(sections),
+    }
+}
+
+/// The sections of a handoff body and every fault of it, in this order: size
+/// limit, preamble, missing heading(s), duplicate and unknown headings,
+/// out-of-order headings. No faults means the body passes.
+pub(super) fn inspect(text: &str) -> (Vec<(&str, &str)>, Vec<HandoffError>) {
+    let mut faults = Vec::new();
     let chars = text.chars().count();
     if chars > MAX_CHARS {
-        return Err(HandoffError::TooLong {
+        faults.push(HandoffError::TooLong {
             chars,
             max: MAX_CHARS,
         });
     }
-    let sections = parse_sections(text)?;
+    let (preamble, sections) = parse_sections(text);
+    if preamble {
+        faults.push(HandoffError::Preamble);
+    }
     let found: Vec<&str> = sections.iter().map(|(heading, _)| *heading).collect();
     let missing: Vec<&'static str> = HEADINGS
         .iter()
@@ -150,24 +164,28 @@ pub fn check(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
         .filter(|heading| !found.contains(heading))
         .collect();
     if !missing.is_empty() {
-        return Err(HandoffError::MissingHeadings(missing));
+        faults.push(HandoffError::MissingHeadings(missing));
     }
     let mut seen: Vec<&str> = Vec::with_capacity(found.len());
+    let mut positions: Vec<usize> = Vec::with_capacity(HEADINGS.len());
     for heading in &found {
-        if !HEADINGS.contains(heading) {
-            return Err(HandoffError::UnknownHeading((*heading).to_owned()));
-        }
+        let Some(position) = HEADINGS.iter().position(|known| known == heading) else {
+            faults.push(HandoffError::UnknownHeading((*heading).to_owned()));
+            continue;
+        };
         if seen.contains(heading) {
-            return Err(HandoffError::DuplicateHeading((*heading).to_owned()));
+            faults.push(HandoffError::DuplicateHeading((*heading).to_owned()));
+            continue;
         }
         seen.push(heading);
+        positions.push(position);
     }
-    if found.as_slice() != HEADINGS {
-        return Err(HandoffError::OutOfOrder(
+    if !positions.is_sorted() {
+        faults.push(HandoffError::OutOfOrder(
             found.into_iter().map(str::to_owned).collect(),
         ));
     }
-    Ok(sections)
+    (sections, faults)
 }
 
 /// Whether `text` looks like a handoff (all six [`HEADINGS`] appear as `## `
@@ -226,10 +244,11 @@ fn references_session(entry: &Entry, id: &SessionId) -> bool {
 }
 
 /// Split `text` into `(heading, body)` sections on top-level `## ` lines
-/// outside fenced code blocks. Refuses non-blank text before the first
-/// heading.
-fn parse_sections(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
+/// outside fenced code blocks. The flag says whether non-blank text comes
+/// before the first heading.
+fn parse_sections(text: &str) -> (bool, Vec<(&str, &str)>) {
     let mut out: Vec<(&str, &str)> = Vec::new();
+    let mut preamble = false;
     let mut head: Option<&str> = None;
     let mut body_start = 0usize;
     let mut offset = 0usize;
@@ -241,11 +260,7 @@ fn parse_sections(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
         {
             match head {
                 Some(heading) => out.push((heading, &text[body_start..offset])),
-                None => {
-                    if !text[..offset].trim().is_empty() {
-                        return Err(HandoffError::Preamble);
-                    }
-                }
+                None => preamble = !text[..offset].trim().is_empty(),
             }
             head = Some(heading.trim_end());
             body_start = offset + line.len();
@@ -255,7 +270,7 @@ fn parse_sections(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
     if let Some(heading) = head {
         out.push((heading, &text[body_start..]));
     }
-    Ok(out)
+    (preamble, out)
 }
 
 /// Track opening/closing Markdown code fences (` ``` ` or `~~~`). Returns
