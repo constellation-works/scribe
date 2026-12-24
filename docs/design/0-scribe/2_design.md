@@ -6431,7 +6431,8 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
 items. The rebuild is the Orbit job `scribe-memory-refresh`
 ([§19.3.5](#1935-memory-refresh-scribe-memory-refresh-job-and-routine)),
-which the seeded routine runs weekly (disabled until the user enables it) and
+which the seeded routine runs weekly (disabled until the user enables it, with
+`missed_run: catch_up_once` so a missed Sunday is caught up once) and
 a user can start with `orbit run job scribe-memory-refresh`. The command
 itself is deterministic: it replays an open journal and archives legacy items,
 and when a model rebuild is due it exits with a usage error naming the job.
@@ -8253,7 +8254,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 #### 19.3.5 `memory refresh` (`scribe-memory-refresh` job and routine)
 
-The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`):
+The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_once`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`). When a Sunday 05:00 run is missed (for example, while the computer is asleep), Orbit runs one catch-up pass on the next clock tick instead of skipping the week, without stacking multiple missed Sundays. An existing routine copy in a user's workspace is theirs and is not changed or replaced by a plugin upgrade; a user with an older copy changes `missed_run: skip` to `missed_run: catch_up_once` in their workspace's routine YAML under `.orbit/routines/` (check with `orbit routine show scribe-memory-refresh`). The job steps are:
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
    - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.

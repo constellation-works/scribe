@@ -352,6 +352,26 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
         let steps = job["spec"]["steps"].as_sequence().expect("steps");
         if job_name == "scribe-memory-refresh" {
             saw_memory_refresh = true;
+            assert_eq!(
+                routine["trigger"]["cron"].as_str(),
+                Some("0 5 * * 0"),
+                "{name}"
+            );
+            assert_eq!(
+                routine["trigger"]["missed_run"].as_str(),
+                Some("catch_up_once"),
+                "{name}"
+            );
+            assert_eq!(
+                routine["policy"]["overlap"].as_str(),
+                Some("forbid"),
+                "{name}"
+            );
+            assert_eq!(
+                codex_yaml("routines/memory_refresh.yaml"),
+                routine,
+                "{name}: Codex routine matches canonical"
+            );
             assert_eq!(steps.len(), 2, "{name}");
             assert_eq!(
                 steps[0]["spec"]["config"]["tool"].as_str(),
