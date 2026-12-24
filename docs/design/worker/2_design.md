@@ -21,11 +21,13 @@ Built so far: section 1; section 2, the timer, whose real load by launchd and
 systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
 section 5; `scribe summaries on` and `off` of section 6; section 7 without
-`profile_paused`; and section 9's switch. Not built: `scribe init`'s question
-and `--summaries`, the weekly profile run and `scribe summaries profile`
-(section 6), a run of Scribe's own for Codex and Antigravity, and section 4's
-setup steps: the prompt for the token, `--forget-sign-in`, and what setup
-says about a key and about a token's end.
+`profile_paused`; and section 9's switch. Of section 4's setup steps:
+`--forget-sign-in`, the refusal of an API key, and what whoever sets up or
+removes the sign-in is told about cancelling the token. Not built: `scribe
+init`'s question and `--summaries`, the weekly profile run and `scribe
+summaries profile` (section 6), a run of Scribe's own for Codex and
+Antigravity, and of section 4 the hidden prompt for the token and the notice
+before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -314,7 +316,19 @@ read-only mode with an output schema.
 | One call | 5 minutes |
 | One worker | 10 windows, starting none after 12 minutes; a window takes at most 15; stopped at 30 |
 
-The one setting is the **daily limit: 200 calls** by default. A window takes one
+The one setting is the **daily limit: 200 calls** by default, `[summaries]
+daily_limit` in `config.toml`. A value that is not a whole number of at least 1
+is refused when the config is read, as any bad value there is. Every text that
+names the limit shows the one in force: the notice of `scribe summaries on`,
+`scribe status`, and the worker's end at the limit. The help of `scribe work`
+names the default and the key. A worker reads the limit when it is about to
+count a call, so a config that is refused ends a worker that has a window to
+summarise as any failed step does, with the end on record, and leaves a worker
+whose summaries are off to say so. `scribe status` and the brief read the limit
+once the worker's switch was set, and a refused config stops neither: no limit
+is in force then, so none is shown, and with summaries on the config is the
+problem they name (`config_invalid`), with its line and the step. `scribe
+summaries off` reads no config. A window takes one
 or two calls: the summary, then a correction or a shorter header when `apply`
 asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
@@ -504,9 +518,25 @@ user out of their own chats.
 | Removing | `scribe summaries off --forget-sign-in` deletes Scribe's copy | The same, after `codex logout` for that folder |
 
 Deleting Scribe's copy of the Claude token does not cancel the token. The
-documentation we read does not say how to cancel one early; setup says that.
+documentation we read gives a token a year and does not say how to cancel one
+early; setup says that.
+Until the hidden prompt is built, setup is the step that `signin_missing`
+names, and it carries the sentence; `--forget-sign-in` says it as well.
 The token needs a paid Claude plan. An API key is not supported at first, and
-setup says so instead of failing later.
+setup says so instead of failing later: a sign-in file whose line begins as an
+Anthropic API key does, with `sk-ant-api`, is refused by that form under
+`signin_api_key`. No call is made with it. The worker ends with the code, the
+check and `scribe status` name it with its step, and nothing of the line is
+printed or stored.
+
+`scribe summaries off --forget-sign-in` sets the switch off first and then
+deletes Scribe's own sign-in file, and nothing else: the folder stays, with
+whatever else lies in it. It succeeds where there is no file, and says so. A
+link at the file's place or at the folder's is neither followed nor removed:
+the command says what it found and the step, and exits 1 with
+`signin_not_removed` after it said that summaries are off. For a provider
+Scribe keeps no sign-in for there is none to delete, and the answer says that
+of the provider, not of the store.
 
 The token is never an argument, and never appears in output, logs, audit lines,
 exports or the brief. Scribe's redactor knows its value and masks it anywhere.
@@ -637,8 +667,10 @@ An agent passes it only when the user's own turn says to turn summaries on.
 Its notice says what this build does: in place of the sentence on the weekly
 profile, which this build does not send, it says "A timer that Scribe installs
 for your account starts `scribe work` every five minutes." After a yes it says
-where the timer stands and what it recorded for it (§2). `scribe summaries
-off` asks nothing. Both take
+where the timer stands and what it recorded for it (§2). The number of calls
+in the notice is the daily limit in force (§3). `scribe summaries
+off` asks nothing; with `--forget-sign-in` it also deletes Scribe's copy of
+the sign-in (§4). Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
 Where the store holds a summary of one of the provider's chats, `scribe
@@ -725,7 +757,7 @@ succeeded before. A user who never turned them on, and chats from Antigravity
 or a provider that is not set up, never cause a warning.
 
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
-`timer_missing`, `worker_stuck`, `daily_limit`, `provider_failing`,
+`timer_missing`, `worker_stuck`, `config_invalid`, `daily_limit`, `provider_failing`,
 `no_pass_ran`, `passes_failing` and `profile_paused`. `no_pass_ran` is chats
 that wait where no pass ran, and `passes_failing` passes that failed three
 times in a row. A refused answer has no code of its own among them: it fails
@@ -773,7 +805,7 @@ is found by reading:
 
 | Part of the check | Codes |
 |---|---|
-| Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
+| Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_api_key`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |

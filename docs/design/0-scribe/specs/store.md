@@ -1362,6 +1362,9 @@ env = []                         # more variables whose values are masked
 [sessions]
 inactive_after_days = 120        # accepted, checked and ignored since 0.8.0
 
+[summaries]
+daily_limit = 200                # calls Scribe's own worker makes in a day
+
 # [memory] has no keys (2_design.md §15.5): memory has one fixed shape, and
 # `scribe memory rules` prints the fixed rules. Any `[memory]` table or key is
 # refused as `config_invalid`.
@@ -1455,8 +1458,12 @@ lowercase kebab-case, since it is a
 directory; aliases are matched case-insensitively. An unknown key, a zero
 cadence or window bound, or an invalid variable name is `config_invalid`,
 naming the file and, where the parser knows it, the line. So is a zero
-`segment_windows` or `inactive_after_days`, a project slug that is not
-lowercase kebab-case, or an empty `paths`.
+`segment_windows` or `inactive_after_days`, a `daily_limit` that is not a
+whole number of at least 1, a project slug that is not
+lowercase kebab-case, or an empty `paths`. `scribe status` and the brief
+read `daily_limit` once the worker's switch was set, and a refused config
+stops neither: they print everything else, and status names the config as
+its problem ([worker design §3](../../worker/2_design.md#3-one-run)).
 
 `tag list` reports every configured tag and every directory under
 `entries/` with its entry count; a directory no configured tag names is
