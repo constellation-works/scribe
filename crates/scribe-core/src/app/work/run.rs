@@ -439,8 +439,11 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
     };
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;
+    // Whether a step since the last selection settled a chat, made one
+    // wait or made a call for a window.
+    let mut moved = false;
     loop {
-        // Every step settles a chat, makes it wait or starts a window, so
+        // A step that moves takes its chat out of the next selection, so
         // the steps end by themselves; this bounds a store that gives the
         // same chats again and again.
         if steps == STEPS {
@@ -464,20 +467,21 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         worker.report.waiting = waiting(&prepared["cursor"]);
         if prepared["done"] == true {
             // One selection takes a few chats. Select again while the last
-            // one took any: each was summarised, settled, backed off or
-            // made to wait, so the next selection takes those behind them.
-            // An empty selection is the end: no chat that could be
-            // summarised now is left.
-            let took = prepared["cursor"]["sessions"]
-                .as_array()
-                .is_some_and(|chats| !chats.is_empty());
-            if took {
+            // one moved: a chat that was summarised, settled, backed off
+            // or made to wait is not taken again, so the next selection
+            // takes those behind it. A selection that moved nothing is the
+            // end: no chat that could be summarised now is left.
+            if moved {
                 cursor = None;
+                moved = false;
                 continue;
             }
             break;
         }
         if prepared["needs_model"] != true {
+            moved |= prepared["settled"]
+                .as_array()
+                .is_some_and(|settled| !settled.is_empty());
             cursor = Some(prepared["cursor"].clone());
             continue;
         }
@@ -498,6 +502,7 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         let flow = worker.window(&prepared)?;
         if worker.report.calls > calls {
             worker.report.windows += 1;
+            moved = true;
         }
         match flow {
             Flow::Next(next) => {
