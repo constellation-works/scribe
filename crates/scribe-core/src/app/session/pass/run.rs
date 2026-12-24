@@ -34,6 +34,12 @@ pub const CATALOG_COMMAND: &str = "session catalog";
 
 const MAX_LISTED: usize = 200;
 
+/// How long a due session with nothing to read waits before the next
+/// automatic attempt. Short enough that a transcript which is only late is
+/// summarised soon, long enough that sessions whose transcript is gone do
+/// not take a selection's places every few minutes.
+const WAIT: time::Duration = time::Duration::minutes(30);
+
 /// The maximum characters of a reason exposed in a pass report.
 const MAX_ERROR_CHARS: usize = 300;
 
@@ -1009,8 +1015,9 @@ impl<E: PortError> Job<'_, E> {
 
     /// Nothing to send the model. At session end the record (if any) is
     /// marked final and the pass settled. Otherwise, when `wait` (no
-    /// transcript or message yet) the pass stays due for the next run;
-    /// else (nothing new since the last pass) it is settled unchanged.
+    /// transcript or message yet) the pass stays due and waits [`WAIT`]
+    /// before the next automatic attempt; else (nothing new since the last
+    /// pass) it is settled unchanged.
     fn nothing_new(
         &mut self,
         previous: Option<&SessionRecord>,
@@ -1036,7 +1043,22 @@ impl<E: PortError> Job<'_, E> {
             return self.settle_final(previous, write, failure);
         }
         if wait {
-            return Ok(self.payload("waiting", previous));
+            // Without a wait it would keep its place at the front of every
+            // automatic selection, in front of the sessions that can be
+            // read. A catalog is one named session and has no queue.
+            let mut payload = self.payload("waiting", previous);
+            if self.catalog.is_none() {
+                let until = self.ctx.clock.now().saturating_add(WAIT);
+                let expected = previous.map(|record| record.updated);
+                self.settle(
+                    None,
+                    expected,
+                    super::PassWrite::Wait(until),
+                    "cannot make the session wait",
+                )?;
+                payload.retry_after = Some(until);
+            }
+            return Ok(payload);
         }
         if self.catalog.is_none() {
             let expected = previous.map(|record| record.updated);

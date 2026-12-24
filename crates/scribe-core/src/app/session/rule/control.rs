@@ -374,6 +374,19 @@ pub fn fail(state: &mut ControlState, session: &SessionId, now: OffsetDateTime) 
     }
 }
 
+/// A due session with no transcript, or none with a message yet: it stays
+/// due, and the next automatic attempt waits until `until`, so it does not
+/// keep its place in front of the sessions that can be read. No failure is
+/// counted. Returns whether the state changed.
+pub fn wait(state: &mut ControlState, session: &SessionId, until: OffsetDateTime) -> bool {
+    let Some(control) = state.sessions.get_mut(session).filter(|control| control.on) else {
+        return false;
+    };
+    let before = control.retry_after;
+    control.retry_after = Some(until);
+    control.retry_after != before
+}
+
 /// Delay another automatic attempt without changing how the session is due.
 pub(crate) fn back_off(control: &mut SessionControl, now: OffsetDateTime) {
     control.consecutive_failures = control.consecutive_failures.saturating_add(1);

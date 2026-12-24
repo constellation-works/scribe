@@ -439,6 +439,8 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
     let mut cursor: Option<Value> = None;
     // Windows started since the last selection of chats.
     let mut started = 0_usize;
+    // The chats the last selection took.
+    let mut taken = Value::Null;
     for _ in 0..STEPS {
         if let Some((code, detail)) = worker.overdue() {
             worker.report.code = Some(code);
@@ -455,9 +457,14 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         let prepared = worker.prepare(cursor.as_ref())?;
         worker.report.waiting = waiting(&prepared["cursor"]);
         if prepared["done"] == true {
-            // One selection takes a few chats. While more wait and the
-            // last selection got a window started, select again.
-            if worker.report.waiting > 0 && started > 0 {
+            // One selection takes a few chats. Select again while the last
+            // one got a window started, or took other chats than the one
+            // before it: a chat that could not be read now waits, and no
+            // longer stands in front of those behind it.
+            let chats = &prepared["cursor"]["sessions"];
+            let others = chats.as_array().is_some_and(|chats| !chats.is_empty()) && *chats != taken;
+            if started > 0 || others {
+                taken = chats.clone();
                 cursor = None;
                 started = 0;
                 continue;
@@ -479,9 +486,15 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
             worker.report.detail = detail;
             break;
         }
-        worker.report.windows += 1;
-        started += 1;
-        match worker.window(&prepared)? {
+        // A window counts once a call was made for it: a stop before the
+        // first call starts none.
+        let calls = worker.report.calls;
+        let flow = worker.window(&prepared)?;
+        if worker.report.calls > calls {
+            worker.report.windows += 1;
+            started += 1;
+        }
+        match flow {
             Flow::Next(next) => {
                 worker.report.waiting = waiting(&next);
                 cursor = Some(next);
