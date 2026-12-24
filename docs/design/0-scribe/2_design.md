@@ -1372,7 +1372,18 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   found by id under Claude Code's projects directory and passes the hooks' provenance check
   ([4_decisions.md](./4_decisions.md#a-pass-finds-its-transcript-by-session-id)).
   For a hook-marked pass, no transcript or no message yet leaves the pass
-  `waiting` and due.
+  `waiting` and due. An automatic selection then leaves the session out
+  until a time it writes on the switch: as long again as the session has
+  been switched on, at least 5 minutes and at most 24 hours, and 24 hours
+  where the switch has no time. `/scribe on` marks a session due at once, so
+  a pass can meet it before its first message, and looks again soon; a
+  session whose transcript is gone is looked at once a day, and no longer
+  holds one of a run's five places in front of the sessions that can be
+  read. The wait uses the switch's retry time and counts no failure: it
+  leaves the failure count as it is, never shortens a later time that a
+  failure set, and is written only while the switch stands as the pass read
+  it. A session named by hand, or by a catalog, gets no wait and ignores
+  one, as it ignores backoff.
 - The conversation drops tool payloads, thinking, turns that open with a
   synthetic tag (`<task-notification>`, `<system-reminder>`,
   `<command-name>` and the like, except a slash command's `<command-args>`,
@@ -8204,7 +8215,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
    - **`prepare` (`plugin.tool_call`: `scribe.session-pass-prepare`)**:
      - Takes optional `{sessions, resolve, max_sessions: 5, deadline_epoch_s}` (and tracks per-run window/session budget in its input or `remaining` cursor).
      - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since selection, or after an earlier `deadline_epoch_s`. The run's first window always starts. Known work left in the run counts in `remaining`.
-     - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff.
+     - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff. A due session that an automatic selection found with no transcript or message waits likewise, for the time §5.3 gives, and counts as remaining.
      - The catch-up scan checks at most 64 unmarked crewed transcripts and 64 unmarked uncrewed transcripts per run (at most 128 total). Uncrewed hits count as remaining but are never scheduled and do not displace crewed probes. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
      - When either queue has more than 64 candidates, prepare saves its last checked short session number independently and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.

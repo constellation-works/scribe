@@ -169,12 +169,17 @@ signal then a kill, and a sweep. Scribe adds no process code of its own.
 and those that failed, the calls it counted and the day's count, the chats
 still waiting, and a code when it ended before it ran out of work. It exits 0
 whatever it found, as the check does, so a timer does not report a worker that
-stopped for a reason it names.
+stopped for a reason it names. No code means that no chat it could summarise
+now is left. A due chat with no transcript, or none with a message yet, is not
+one of those: the pass makes it wait
+([pass](../0-scribe/2_design.md#53-a-pass)), the worker goes on to
+the chats behind it, and it is counted among the chats still waiting.
 
 | Code | The worker ended because |
 |---|---|
 | `window_limit` | it had started 10 windows |
 | `start_limit` | 12 minutes had passed, and work was left |
+| `step_limit` | it had taken 64 steps, each a chat settled, made to wait or given a window, and had not seen the end of its work |
 | `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
 | `daily_limit` | the day's calls are used up |
 | `summaries_changed` | the switch changed since it began |
@@ -186,8 +191,12 @@ already records (`model_timeout`, `model_malformed`, `model_failed`), and the
 worker goes on to the next. A cause that every window would meet ends the
 worker instead, and no chat backs off for it: a refused sign-in, a missing
 sandbox, a switch that changed. Nothing the provider wrote is printed or
-stored by a worker; only the check shows it. A problem found before a call,
-such as a missing sign-in, uses up none of the day's count. With summaries not
+stored by a worker; only the check shows it. A problem found before the
+provider starts uses up none of the day's count: a missing sign-in, and also
+a working folder that cannot be made or that the confinement refuses (§4),
+such as a `TMPDIR` inside the home folder. The worker sets a run up once
+without starting it before it counts the call. `windows` counts the windows a
+call was made for. With summaries not
 on, or another worker running, it says so and does nothing. It tells never
 set from off, as `scribe summaries on` does when the answer is no: where the
 switch was never set, Orbit's plugin may still be summarising, and saying

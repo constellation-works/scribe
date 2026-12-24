@@ -1199,8 +1199,10 @@ editing it outside Pinned.
   `since` and `retry_after` are RFC 3339 timestamps or `null`; the failure
   count is a saturating unsigned integer. After a failed pass, the next
   automatic attempt waits 5, 10, 20, 40, then at most 60 minutes.
-  A catch-up failure sets the retry fields and leaves `due` clear. Success
-  or switching off resets both retry fields. Explicit `--session` bypasses
+  A catch-up failure sets the retry fields and leaves `due` clear. A due
+  session that an automatic pass found with no transcript or message has
+  `retry_after` set and the failure count unchanged: it waits, and has not
+  failed. Success or switching off resets both retry fields. Explicit `--session` bypasses
   the delay.
 - `proposals.json` (written at format 22; through phase 7 an older file upgraded on read): `{"proposals": [{"id": "p-<n>", "kind":
   "supersedes"|"stale", "older", "newer", "reason", "quotes": [{"entry",

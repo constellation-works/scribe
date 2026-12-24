@@ -1,6 +1,6 @@
 // A due chat with nothing to read waits, and does not keep its place in
 // front of the chats that can be read (docs/design/0-scribe/2_design.md
-// §5.4). The wait is a time on the chat's switch that only an automatic
+// §5.3). The wait is a time on the chat's switch that only an automatic
 // selection writes and keeps to; no failure is counted.
 
 /// `count` chats that are on and due and have no transcript any more, each
@@ -68,6 +68,12 @@ fn the_plugin_reaches_the_chat_behind_five_without_a_transcript() {
         .collect();
     assert_eq!(results(&first), waiting, "{first}");
     assert!(setup.record(ON).is_none());
+    // The five have not failed: a pass by hand finds the chat behind them
+    // ready and names no backoff.
+    let by_hand = setup.run_any(&["session", "pass", "--json"], b"");
+    let notice = text(&by_hand.stderr);
+    assert!(notice.contains("session windows are ready"), "{notice}");
+    assert!(!notice.contains("backoff"), "{notice}");
     for id in &gone {
         let switch = setup.switch_of(id);
         assert_eq!(
@@ -233,4 +239,40 @@ fn a_chat_named_by_hand_gets_no_wait_and_ignores_one() {
     let report: Value = serde_json::from_slice(&named.stdout).unwrap();
     assert_eq!(report["passes"][0]["result"], "written", "{report}");
     assert_eq!(setup.control()["retry_after"], Value::Null);
+}
+
+/// A recorded chat whose transcript went missing waits like any other, and
+/// nothing reads its wait as a failure: `session show` keeps `retry_after`
+/// for a failing chat, and status names none.
+#[test]
+fn a_recorded_chat_that_waits_is_not_shown_as_failing() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    std::fs::remove_file(setup.transcript(ON)).unwrap();
+    support::set_switch(&setup.fx.root(), ON, "due", "1");
+
+    let met = plugin_pass(&setup, "prepare", json!({}));
+
+    assert_eq!(met["settled"][0]["result"], "waiting", "{met}");
+    assert!(setup.control()["retry_after"].is_string());
+    let shown: Value = setup
+        .fx
+        .check(Cli(&["session", "show", ON, "--json"]), Json);
+    assert_eq!(
+        (
+            &shown["due"],
+            &shown["failures"],
+            &shown["retry_after"],
+            &shown["last_error"]
+        ),
+        (&json!(true), &json!(0), &Value::Null, &Value::Null),
+        "{shown}"
+    );
+    let health = status(&setup);
+    assert_eq!(
+        (&health["problem"], &health["failing"]),
+        (&Value::Null, &json!([])),
+        "{health}"
+    );
 }

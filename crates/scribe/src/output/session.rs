@@ -398,7 +398,11 @@ impl SessionPayload {
             failures: control.map_or(0, |control| control.consecutive_failures),
             last_error: None,
             last_failed: None,
-            retry_after: control.and_then(|control| control.retry_after),
+            // A time on a switch without failures is the wait of a chat
+            // with nothing to read, which is no retry.
+            retry_after: control
+                .filter(|control| control.consecutive_failures > 0)
+                .and_then(|control| control.retry_after),
             active: record.active,
             keep_active: record.keep_active,
             active_change: record.active_change.as_ref().map(ActiveChangePayload::from),
