@@ -182,10 +182,10 @@ pub enum CommandError {
     },
     /// `session catalog` found a record without a resumable catalog switch,
     /// or a switch that is not still on and due with `cataloged_by` set.
-    #[error(
-        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session"
-    )]
-    SessionCataloged(crate::SessionId),
+    /// The text is the next step, which names whoever writes the provider's
+    /// windows.
+    #[error("session {0} already has a record or was switched on; {1}")]
+    SessionCataloged(crate::SessionId, &'static str),
     /// No Claude Code transcript has this id.
     #[error("no transcript {id} under {}", dir.display())]
     TranscriptNotFound {
@@ -215,7 +215,7 @@ impl CommandError {
             Self::SegmentNotFound { .. } => "segment_not_found",
             Self::ForgetConfirmRequired(_) => "confirm_required",
             Self::TranscriptRefused { .. } => "provenance_failed",
-            Self::SessionCataloged(_) => "session_cataloged",
+            Self::SessionCataloged(..) => "session_cataloged",
             Self::TranscriptNotFound { .. } => "transcript_not_found",
         }
     }

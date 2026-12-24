@@ -108,7 +108,8 @@ impl Paused {
 /// What the store says about session summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Health {
-    /// Chats marked due, of providers whose passes worked before.
+    /// Chats marked due, of providers whose passes worked before and whose
+    /// summaries are not off.
     pub waiting: Vec<SessionId>,
     /// When a pass last succeeded; `None` when none ever did.
     pub last_success: Option<OffsetDateTime>,
@@ -126,6 +127,9 @@ pub struct Health {
     /// The provider that refused Scribe's sign-in and is paused, while its
     /// summaries are on.
     pub paused: Option<Paused>,
+    /// Providers whose summaries are on: Scribe's own worker writes them,
+    /// not Orbit's plugin, so a step for one of them names the worker.
+    pub own: Vec<Provider>,
 }
 
 impl Health {
@@ -226,6 +230,17 @@ pub(crate) fn read<E: PortError>(
     let loaded = store.sessions().loaded()?;
     let mut updated = BTreeMap::new();
     let mut successes = Vec::new();
+    // Where each provider's summaries stand. Off means that nobody
+    // summarises its chats, so none of them waits and nothing is wrong
+    // (docs/design/worker/2_design.md §9).
+    let (mut own, mut off) = (Vec::new(), Vec::new());
+    for provider in Provider::ALL {
+        match store.sessions().summaries(provider)?.position {
+            Summaries::On => own.push(provider),
+            Summaries::Off => off.push(provider),
+            Summaries::NeverSet => {}
+        }
+    }
     for provider in Provider::ALL {
         if provider == Provider::Antigravity {
             continue;
@@ -248,6 +263,7 @@ pub(crate) fn read<E: PortError>(
         .filter(|(id, switch)| {
             switch.on
                 && switch.due
+                && !off.contains(&switch.provider)
                 && successes
                     .iter()
                     .any(|(provider, _)| *provider == switch.provider)
@@ -318,6 +334,7 @@ pub(crate) fn read<E: PortError>(
             0
         },
         paused: paused(ctx, store)?,
+        own,
     })
 }
 

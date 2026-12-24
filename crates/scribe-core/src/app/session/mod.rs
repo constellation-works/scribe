@@ -22,6 +22,7 @@ mod tests;
 pub(crate) mod typed;
 mod verb;
 mod view;
+mod writer;
 
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
@@ -61,6 +62,7 @@ pub(crate) use rule::control::{
 pub use show::Shown;
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};
+pub use writer::Writer;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use pass::{ClaimsWritten, PassVerbs, PassWindow, PassWrite, PassWritten, short_reason};

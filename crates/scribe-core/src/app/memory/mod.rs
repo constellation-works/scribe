@@ -221,6 +221,9 @@ pub enum Error<E> {
         corrections: bool,
         /// Passed `now` items to settle.
         passed: usize,
+        /// Whether a provider's summary switch has been set: Orbit's job
+        /// then writes no profile, so it is not named.
+        switched: bool,
     },
 }
 
@@ -241,6 +244,7 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
                 sessions,
                 corrections,
                 passed,
+                switched,
             } => {
                 let mut pending = Vec::new();
                 if sessions > 0 {
@@ -252,8 +256,14 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
                 if passed > 0 {
                     pending.push(format!("{passed} passed now item(s)"));
                 }
+                let how = if switched {
+                    "summaries were switched, so Orbit's job no longer writes the profile; \
+                     use `scribe memory prepare --json` and `scribe memory apply`"
+                } else {
+                    "run `orbit run job scribe-memory-refresh`, or use `scribe memory prepare --json` and `scribe memory apply`"
+                };
                 Self::Usage(format!(
-                    "memory refresh needs a model run ({}); run `orbit run job scribe-memory-refresh`, or use `scribe memory prepare --json` and `scribe memory apply`",
+                    "memory refresh needs a model run ({}); {how}",
                     pending.join(", ")
                 ))
             }
@@ -301,7 +311,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             return match ready {
                 Ready::Prepared(prepared) => Ok(Outcome::Prepared(Box::new(prepared))),
                 Ready::Due(due) => {
-                    refresh::check_deterministic(&due)?;
+                    refresh::check_deterministic(&ctx.core(), &due)?;
                     Ok(Outcome::RefreshedNothingNew)
                 }
             };

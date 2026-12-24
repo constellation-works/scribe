@@ -255,10 +255,15 @@ fn run_catalog<E: HookPortError>(
         Ok(begun) => {
             let id = &begun.id;
             let job = catalog_job_input(id, provider);
+            // The reply stands without it: a store that cannot be read
+            // here words the hand-off as before the switch existed.
+            let when = session::Writer::of(ctx, provider)
+                .unwrap_or_default()
+                .catalog_in_chat(provider, &job);
             if begun.wrote_switch {
                 blocked(
                     format!(
-                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`; the record keeps cataloged_by user"
+                        "scribe: cataloging {id} as yours — {when}; the record keeps cataloged_by user"
                     ),
                     vec![HookOutcome {
                         target: Some(format!("session:{id}")),
@@ -267,9 +272,7 @@ fn run_catalog<E: HookPortError>(
                 )
             } else {
                 blocked(
-                    format!(
-                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`"
-                    ),
+                    format!("scribe: {id} is already being cataloged — nothing changed; {when}"),
                     Vec::new(),
                 )
             }

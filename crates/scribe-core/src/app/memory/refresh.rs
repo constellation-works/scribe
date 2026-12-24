@@ -217,7 +217,7 @@ pub fn apply<E: PortError>(
 /// [`Error::NeedsOrbit`] when sessions, hand edits or passed `now` items need
 /// a model rebuild, or a store error.
 pub fn refresh_deterministic<E: PortError>(ctx: &Ctx<'_, E>) -> Result<(), Error<E>> {
-    check_deterministic(&due(ctx)?)
+    check_deterministic(ctx, &due(ctx)?)
 }
 
 /// What a deterministic refresh found to rebuild. It replays any open
@@ -229,7 +229,10 @@ pub(super) fn due<E: PortError>(ctx: &Ctx<'_, E>) -> Result<ProfileInputs, Error
         .profile_inputs(ctx.clock.now(), &crate::Redactor::default())?)
 }
 
-pub(super) fn check_deterministic<E>(inputs: &ProfileInputs) -> Result<(), Error<E>> {
+pub(super) fn check_deterministic<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    inputs: &ProfileInputs,
+) -> Result<(), Error<E>> {
     if inputs.nothing_new() {
         return Ok(());
     }
@@ -237,6 +240,9 @@ pub(super) fn check_deterministic<E>(inputs: &ProfileInputs) -> Result<(), Error
         sessions: inputs.sessions.len(),
         corrections: inputs.corrections.is_some(),
         passed: inputs.passed.len(),
+        // Once a provider's summary switch has been set, Orbit's job
+        // answers that there is nothing to do ([`prepare`]).
+        switched: ctx.store.read().sessions().summaries_set()?,
     })
 }
 

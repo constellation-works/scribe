@@ -515,6 +515,15 @@ a call, whether a timer or a hand started it. `scribe status` then shows
 the sign-in, or, if `scribe status --check` finds every part in order, run
 `scribe summaries on`. The brief names the first in one line.
 
+The next step follows the provider's switch (§9). With summaries on, a
+provider whose chats wait and are not summarised gets two steps, run `scribe
+work` and read what it reports, then `scribe status --check`; a provider
+whose passes fail gets `scribe status --check` first. Neither names Orbit,
+whose plugin has no work for that provider. With the switch never set the
+steps name Orbit's routine and its runs, as before. With summaries off the
+provider's chats do not count as waiting, so they cause no problem in
+`scribe status` and no line in the brief, however long the user is active.
+
 ## 8. Why the first attempt left, and what differs
 
 Scribe ran models inside its own process until November 2026.
@@ -566,6 +575,14 @@ When the switch changes:
   `scribe plugin call`, which this rule covers.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
+- **Hand-offs** name whoever writes the windows. With the switch never set,
+  `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
+  and `scribe memory refresh` name Orbit's job, as before. With summaries on
+  they name `scribe work`; with summaries off they say that nothing writes
+  them and name `scribe summaries on`. Once any provider's switch is set,
+  `scribe memory refresh` names `scribe memory prepare` and `memory apply`
+  only. None of them names an Orbit job that would answer that there is
+  nothing to do.
 
 A late answer is refused with the code `summaries_changed`. Nothing is stored
 for it, not even a failure, so a chat does not back off because its provider

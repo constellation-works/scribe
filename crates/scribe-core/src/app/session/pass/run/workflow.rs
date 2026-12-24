@@ -17,6 +17,7 @@ use super::{
     Window, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
+use crate::app::session::Writer;
 use crate::app::session::pass::{PassWrite, SummaryGate};
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
@@ -1159,15 +1160,12 @@ pub(crate) fn settle_only<E: PortError>(
     } else {
         (String::new(), 0)
     };
+    let writer = Writer::of(ctx, provider)?;
     let mut notices = if pending > 0 {
-        let mut command = "orbit run job scribe-session-pass".to_owned();
-        if !forced.is_empty() {
-            command.push_str(&format!(" --input 'sessions={}'", json!(forced)));
-        }
-        vec![format!("session windows are ready; run {command}")]
+        vec![writer.pass_ready(provider, &forced)]
     } else if passes.is_empty() {
         vec![if remaining == 0 {
-            "no session pass is due".into()
+            writer.none_due(provider)
         } else if unread >= remaining {
             format!("{remaining} due session pass(es) waiting for a transcript with a message")
         } else if unread > 0 {
@@ -1199,6 +1197,7 @@ pub(crate) fn settle_only<E: PortError>(
         switch_written: false,
         persisted_targets: Vec::new(),
         memory_targets: Vec::new(),
+        writer,
     })
 }
 

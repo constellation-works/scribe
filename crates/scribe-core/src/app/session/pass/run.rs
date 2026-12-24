@@ -191,6 +191,10 @@ pub struct PassReport {
     /// audit line each, ids only.
     #[serde(skip)]
     pub memory_targets: Vec<String>,
+    /// Who writes the provider's windows, for the hand-off a failure
+    /// names.
+    #[serde(skip)]
+    pub writer: crate::app::session::Writer,
 }
 
 /// The store's records: their topics and terms, offered to the model for

@@ -115,6 +115,8 @@ scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
 
+Once you have turned Scribe's own summaries on for a provider, its windows are written by `scribe work`, not by the Orbit jobs, and these commands say so.
+
 Save messages you typed that no hook saved, when `scribe status` shows unfinished chats:
 
 ```sh

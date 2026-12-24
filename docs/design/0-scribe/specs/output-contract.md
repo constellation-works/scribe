@@ -606,7 +606,8 @@ write that changed nothing prints the record unchanged and `nothing
 changed` on stderr. `session catalog` is a preflight; it runs no window and
 calls no model. A successful catalog preflight reports one `waiting` pass with
 `error_code: null` and `remaining: 1`, and prints the `orbit run job` command
-that runs its windows on stderr. `switch_written` is internal, not an output
+that runs its windows on stderr, or what stands in its place once the
+provider's summary switch is set ([who is named](#who-is-named)). `switch_written` is internal, not an output
 field. See [design §19.3.3](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)
 for job behavior. *(S10, as built)* `session deactivate` and `session
 activate` print the session in `session show`'s shape (`--json`: the
@@ -1095,7 +1096,7 @@ replies `scribe: cataloging <id> as yours — its windows run at the next
 session pass, …` (the rest names `orbit run job scribe-session-catalog
 --input session=<id> --input author=<name>` for running them now; a
 non-Claude hook adds `--input provider=<provider>` after `author`, and Claude
-Code omits `provider`), `scribe: <id> is already being cataloged — nothing changed; …`
+Code omits `provider`; once the provider's summary switch is set the rest follows [who is named](#who-is-named)), `scribe: <id> is already being cataloged — nothing changed; …`
 (a catalog switch still due; the same job input, and no new switch write), or `scribe: /scribe catalog <id> refused —
 <message>` with the code `session catalog` would give
 (`session_cataloged`, `transcript_not_found`, `id_ambiguous`, …). A switch,
@@ -1156,7 +1157,9 @@ failure, and the pass's audit line names each `memory:now/<stem>` and
 `session:<id>/next` success line per routed note. *(S14, built)*
 The `scribe session catalog` preflight reports one session `waiting` with
 `error_code: null` and `remaining: 1`; `author` stays `null` (the catalog
-flag is not a JSON field). Its notice names the catalog job on stderr.
+flag is not a JSON field). Its notice names the catalog job on stderr, or
+what stands in its place once the provider's summary switch is set
+([who is named](#who-is-named)).
 Claude Code's input is `--input session=<id> --input author=<name>`, plus
 `--input project=<slug>` when `--project` is set. A non-Claude catalog adds
 `--input provider=<provider>` after that optional project (`--input provider=codex`
@@ -1198,7 +1201,8 @@ Each warning also prints on stderr in every CLI mode as `warning: session
 Plain and table
 print one row per pass (`session result error_code passes dropped_terms`);
 with nothing due stdout is empty, stderr says `no session pass is due` and
-the exit is 0. If all due sessions are waiting for backoff, `passes` is
+the exit is 0 (once the provider's summary switch is set the line goes on:
+[who is named](#who-is-named)). If all due sessions are waiting for backoff, `passes` is
 empty, `remaining` counts them, and stderr names the retry wait:
 `<n> due session pass(es) waiting for retry backoff: <id> <code> after <n>
 failure(s), retry at <time>; ...` (at most five named, earliest retry first;
@@ -1215,7 +1219,7 @@ backoff and that wait. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
 session pass(es) failed: <id> <code>: <reason>, ...; automatic retries use
 backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now` (or that message in the JSON error object
-under `--json`); on a closed stdout the run exits 0 with no aggregate pass error (EPIPE ends silently, as §Errors states). `--session <id>` naming a session that is not on exits 1
+under `--json`; the part after the last `;` follows [who is named](#who-is-named)); on a closed stdout the run exits 0 with no aggregate pass error (EPIPE ends silently, as §Errors states). `--session <id>` naming a session that is not on exits 1
 with `session_not_on` before any pass. Each pass except a `waiting`
 one writes one audit line (`target` `session:<id>`, with its code only; the
 reason is never added to the audit line).
@@ -1276,7 +1280,9 @@ audit line.
 and succeeds with `result: "nothing_new"` when there are no new sessions,
 profile edits or passed `now` items; otherwise it exits 2 (`usage_error`)
 directing the caller to `orbit run job scribe-memory-refresh` (or `memory
-prepare` / `memory apply`). A `now` item counts as passed when it is more
+prepare` / `memory apply`). Once any provider's summary switch is set, Orbit's
+job no longer writes the profile, and the message says so and names `memory
+prepare` and `memory apply` only. A `now` item counts as passed when it is more
 than 14 days past its date or a session closed it; `memory prepare` lists
 each in `inputs.passed` with `stem`, `date`, `title` and `outcome`
 (`happened`, `cancelled`, or null for an expired open item). `memory prepare` prints the bounded inputs,
@@ -1321,7 +1327,12 @@ if `scribe status --check` finds every part in order, and the text shows
 the text each step is one line whatever that path holds, and so are the
 brief's warning, which also drops control and direction characters, and the
 reason `scribe work` gives. Only chats of a provider whose passes succeeded before
-count as waiting, and Antigravity's never do. There is a problem when one chat
+count as waiting, and Antigravity's never do, nor those of a provider whose
+summaries are off. For a provider whose summaries are on, `next` names Scribe's
+own run and never Orbit: for `no_pass_ran`, `scribe work` and then `scribe
+status --check`; for `passes_failing`, `scribe status --check` in place of
+`orbit run history`. With the switch never set the steps are Orbit's, as
+before. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
 than two hours of the user's activity since its last success. The wait starts
 at `/scribe on` for a chat not passed since, else when a hook marked the first
@@ -1358,6 +1369,26 @@ ended the pause after a refused sign-in
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
 is a change even where the switch was on already, so it is audited and a
 notice says it. A store that cannot be read gives its error.
+
+### Who is named
+
+A text that hands work on names whoever writes the provider's windows, which
+its summary switch decides
+([worker design §9](../../worker/2_design.md#9-moving-over)). With the switch
+never set every text is Orbit's, as before the switch existed. Otherwise:
+
+| Text | Summaries on | Summaries off |
+|---|---|---|
+| `session catalog`, after `the catalog switch is on; ` | `summaries are on for <provider>, so Scribe's own worker writes its windows; run scribe work` | `summaries are off for <provider>, so nothing writes its windows; scribe summaries on turns them on` |
+| `/scribe catalog` in a chat, after `… as yours — ` or `nothing changed; ` | ``its windows run when Scribe's own worker next runs, or now with `scribe work` `` | ``summaries are off for <provider>, so its windows wait until `scribe summaries on` `` |
+| `session pass` with windows ready, after `session windows are ready; ` | `summaries are on for <provider>, so Scribe's own worker writes them in its own order; run scribe work` | `summaries are off for <provider>, so nothing writes them; scribe summaries on turns them on` |
+| `session pass` with nothing taken | `no session pass is due here; summaries are on for <provider>, so Scribe's own worker passes its sessions; run scribe work` | `no session pass is due here; summaries are off for <provider>, so nothing passes its sessions; scribe summaries on turns them on` |
+| `session_pass_failed`, after the failed passes | `summaries are on, so Scribe's own worker ('scribe work') retries them, with backoff` | `summaries are off, so nothing retries them until 'scribe summaries on'` |
+| A failed catalog, after `the switch stays due; ` | `summaries are on, so Scribe's own worker ('scribe work') resumes it` | `summaries are off, so nothing resumes it until 'scribe summaries on'` |
+| `session_cataloged`, after `already has a record or was switched on; ` | `summaries are on, so Scribe's own worker ('scribe work') passes it when it is due` | `summaries are off, so nothing passes it until 'scribe summaries on'` |
+
+A pass by hand that names no session leaves out a provider whose switch is
+set, which is why "nothing taken" says where the work went.
 
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
