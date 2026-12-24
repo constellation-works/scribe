@@ -89,7 +89,9 @@ of the user, not those of the job.
 
 The launchd agent runs with what macOS offers and no more is claimed:
 
-- **No memory ceiling.** None is set.
+- **No memory ceiling.** None is set. What stands in for it is the worker's
+  own 30-minute deadline with its watchdog and the process ceiling of 2048:
+  they bound how long and in how many processes a job can grow, not how far.
 - **A coarse process ceiling.** The job starts no process while the user has
   2048 or more. It stops a runaway, and it is not a limit on this job.
 - **No outer time limit.** The worker's own 30-minute deadline and its watchdog

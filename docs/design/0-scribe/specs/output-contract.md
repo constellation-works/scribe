@@ -1315,26 +1315,50 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 ## Status
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
-"waiting", "failing", "last_hook", "unfinished", "next"}`. `problem` is `signin_expired`,
-`no_pass_ran`, `passes_failing` or `null`; `failing` lists `{"session", "failures",
+"waiting", "failing", "last_hook", "unfinished", "summaries", "worker",
+"next"}`. `problem` is `signin_expired`, `worker_stuck`, `timer_missing`,
+`passes_failing`, a code of the worker's last end, `no_pass_ran` or `null`,
+in that order of rank; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in
 place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
 `next` is then two steps, replace the sign-in, or run `scribe summaries on`
 if `scribe status --check` finds every part in order, and the text shows
-`paused (signin_expired)`. The first step names the sign-in's path. In
+`paused (signin_expired)`. `summaries` is one word for the whole: `working`,
+`off`, `on` (on, and nothing summarised yet), `never_ran`, `paused`, `stuck`,
+`no_timer`, `failing` or `stopped`; with summaries off it is `off` whatever
+worked before. `worker` is `null` while nobody has set the worker's switch,
+and otherwise `{"provider", "summaries", "since", "timer", "running",
+"last_end", "calls_today", "daily_limit"}`: `summaries` is `on` or `off` and
+`since` when it was set; `timer` is `{"state", "code", "detail", "fix"}` with
+`state` `installed`, `none`, `differs`, `other_store` or `unavailable`, and
+`null` with summaries off; `running` is `{"pid", "since", "stuck"}` for a
+worker that holds the lock; `last_end` is `{"code", "since"}` for the end
+kept since summaries were last turned on. With summaries on, `worker_stuck`
+is a worker that holds the lock past its 30 minutes, and `timer_missing` a
+job that is not installed, that is not what this scribe writes from the
+store's record, or that is installed while no worker has ended a run 35
+minutes after summaries were turned on. An end is a problem under its own
+code when a later worker would meet the same: `daily_limit` while the day's
+count is at the limit, a sign-in code, `sandbox_unavailable`,
+`provider_missing`, `call_not_started`, `redact_env_unset`, and
+`worker_failed` for a code Scribe does not know
+([worker design §7](../../worker/2_design.md#7-failures-are-visible)). The
+text shows the switch, the timer, a running worker, the last end and the
+day's calls, each on a line. The first step names the sign-in's path. In
 the text each step is one line whatever that path holds, and so are the
 brief's warning, which also drops control and direction characters, and the
-reason `scribe work` gives. Only chats of a provider whose passes succeeded before
-count as waiting, and Antigravity's never do, nor those of a provider whose
-summaries are off. For a provider whose summaries are on, `next` names Scribe's
+reason `scribe work` gives. Only chats of a provider whose passes succeeded before,
+or whose summaries are on, count as waiting, and Antigravity's never do, nor
+those of a provider whose summaries are off. For a provider whose summaries are on, `next` names Scribe's
 own run and never Orbit: for `no_pass_ran`, `scribe work` and then `scribe
 status --check`; for `passes_failing`, `scribe status --check` in place of
 `orbit run history`. With the switch never set the steps are Orbit's, as
 before. There is a problem when one chat
 failed three times in a row, or when a provider's chats waited through more
-than two hours of the user's activity since its last success. The wait starts
+than two hours of the user's activity since its last success or, where none
+ever succeeded, since its summaries were turned on. The wait starts
 at `/scribe on` for a chat not passed since, else when a hook marked the first
 such chat due after its last pass. Activity is when hooks succeeded, from the audit log, and when the
 user typed, from the ends of the eight waiting transcripts written last. Gaps
@@ -1381,8 +1405,23 @@ printed and the run exits 1 with `session_catch_up_failed`. Each chat saved or
 failed is one audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
-JSON: `{"provider", "summaries", "changed", "pause_ended"}`, with `summaries` `"on"`,
-`"off"` or `"never_set"`. Never set is what a no to `summaries on` reports on
+JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
+"recorded", "timer_lacks", "timer_stops_at_logout"}`, with `summaries` `"on"`,
+`"off"` or `"never_set"`. `timer` is the job that starts the worker after the
+command, `{"state", "code", "detail", "fix"}`: `loaded` when the service
+manager loaded it, `none` when there is none for this store, `installed`
+when it was left in place, and otherwise what stands in the way with a code:
+`unavailable` (`timer_unavailable`, no service manager Scribe may use; exit
+0), `other_store` (`timer_other_store`; exit 0), `not_loaded`
+(`timer_not_loaded`; summaries are on, no job file is left, exit 1) and
+`not_unloaded` (`timer_not_unloaded`; summaries are off, and exit 1 only
+when the service manager was asked and failed). `recorded` is what `summaries
+on` recorded for the worker, `{"launcher", "paths": [{"name", "path"}]}`, and
+`null` otherwise; a notice names each. `timer_lacks` lists the names in
+`[redact] env`, which the timer's worker does not have, and a notice names
+the three ways out. `timer_stops_at_logout` is true on Linux when the job was
+loaded for an account that does not linger, and a notice says so
+([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)). Never set is what a no to `summaries on` reports on
 a store where nobody has set the switch: it is not off, because Orbit's
 plugin, where it is installed, still summarises there, and the notice says
 so. The text shows `never set`. `pause_ended` is true when `summaries on`
@@ -1439,7 +1478,10 @@ cannot summarise <provider> chats yet`.
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
 "status", "code", "detail", "windows", "written", "failed", "calls",
-"calls_today", "waiting"}`. `status` is `"done"`, `"off"` (summaries are off;
+"calls_today", "waiting", "caught_up"}`. `caught_up` is `{"chats", "messages",
+"failed"}` for the first worker of an hour, which saves the typed messages
+that no hook saved as `session catch-up` does and is audited as it, and
+`null` for every other worker. `status` is `"done"`, `"off"` (summaries are off;
 nothing was read), `"never_set"` (nobody has set them, so Orbit's plugin,
 where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:

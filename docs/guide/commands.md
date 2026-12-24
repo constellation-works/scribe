@@ -148,12 +148,14 @@ scribe status --check
 
 Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not.
 
+`on` also installs a timer for your account that starts `scribe work` every five minutes: a launchd agent on macOS, a systemd user timer on Linux. It records where it found the provider's program and which folders your shell names, says each, and writes the timer from that record. It tells you when no timer could be installed and why; summaries are on either way, and `scribe work` can be run by hand. On Linux it says when the timer stops at logout. `off` removes the timer once no provider's summaries are on. After `scribe update`, run `scribe summaries on` again if `scribe status` reports `timer_missing`.
+
 ```sh
 scribe summaries on
 scribe summaries off
 ```
 
-Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls. Only one runs at a time. It prints what it did and, when it ended early, a code that says why.
+Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls. Only one runs at a time. It prints what it did and, when it ended early, a code that says why. Once an hour it also saves the messages you typed that no hook saved, as `scribe session catch-up` does. `scribe status` shows the timer, a running worker, how the last one ended and the day's calls.
 
 ```sh
 scribe work

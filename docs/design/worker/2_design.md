@@ -17,8 +17,15 @@ related_artifacts: [ORB-40393, ORB-40381]
 
 # Worker — Design
 
-Built so far: section 1, and section 7's warning for users whose passes worked
-before.
+Built so far: section 1; section 2, the timer, whose real load by launchd and
+systemd is not yet proven (it runs on hosted CI in a change of its own);
+section 3 for Claude Code; section 4's confinement, sign-in file and pause;
+section 5; `scribe summaries on` and `off` of section 6; section 7 without
+`profile_paused`; and section 9's switch. Not built: `scribe init`'s question
+and `--summaries`, the weekly profile run and `scribe summaries profile`
+(section 6), a run of Scribe's own for Codex and Antigravity, and in section 4
+`--forget-sign-in`, the hidden prompt for the token, the refusal of an API
+key and the notice before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -56,7 +63,8 @@ at the prompt.
 A chat still in use therefore finishes even when summaries are off. A chat that
 has ended gets no more hooks: `scribe status` counts the unfinished ones, those
 not written to for an hour that were never read or hold an unsaved typed message
-after their saved place, and names the command.
+after their saved place, and names the command. With summaries on, the worker
+finishes them within the hour (§2).
 
 `status` checks a saved place by the file's device and inode, its size and
 samples of its start and of the text before the place. When one does not fit, as
@@ -89,7 +97,11 @@ our release rules that is a breaking change, so it ships in one.
 Turning summaries on installs one user-level job that runs `scribe work` every
 five minutes: a launchd agent on macOS, a systemd user timer on Linux. The
 worker checks which chats are due and usually exits at once. A wider look at
-transcripts that hooks may have missed happens hourly.
+transcripts that hooks may have missed happens hourly: the first worker of an
+hour runs what `scribe session catch-up` runs (§1), audited as that command,
+before its windows, and the store keeps when. The other workers of that hour
+read no transcript on. A reading that could not be made is left to the next
+worker and never ends this one.
 
 | Need | macOS (launchd) | Linux (systemd) |
 |---|---|---|
@@ -97,6 +109,13 @@ transcripts that hooks may have missed happens hourly.
 | Memory and process limits | No memory limit: macOS refuses one. A process limit that counts all of the user's processes | `MemoryMax`, `TasksMax` for the whole job |
 | Time limit | None from launchd: the worker stops itself | `RuntimeMaxSec`, and the worker stops itself |
 | Logged out | Does not run | Runs only with lingering on; setup says so on a server |
+
+The agent is `works.constellation.scribe.work` in `~/Library/LaunchAgents`. The
+units are `scribe-work.service` and `scribe-work.timer` in
+`~/.config/systemd/user`. Both run this scribe by its full path as `work`, with
+`--root` and the store's root, at every fifth minute and not when they are
+loaded. systemd's limits are `MemoryMax=2G`, `TasksMax=256` and
+`RuntimeMaxSec=2100` with `Type=exec`; launchd's process limit is 2048.
 
 A hung worker would block launchd's next starts, so the worker has its own
 30-minute deadline. A watchdog thread stops the provider's process group first
@@ -137,11 +156,87 @@ provider stopped.
 One test kills a real worker during a call and shows that the next one starts,
 runs the same window, and still counts the lost call.
 
-Setup records the full path of the provider's launcher, such as
-`~/.local/bin/claude`, because a background job has a shorter `PATH`. Each run
-resolves it again, since the program behind it moves with every update.
-`scribe update` refreshes the job. Where neither service manager exists,
-`scribe work` is safe to call by hand or from any scheduler.
+**What the job is written from.** Setup records the full path of the
+provider's launcher, such as `~/.local/bin/claude`, because a background job
+has a shorter `PATH`. Each run resolves it again, since the program behind it
+moves with every update. `scribe summaries on` records it in the store as it
+finds it on the `PATH` of the shell it is run from, with the home folder and
+those of `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`,
+`SSL_CERT_FILE`, `SSL_CERT_DIR` and `NODE_EXTRA_CA_CERTS` that the shell names,
+and says each by name and path. The job is written from that record and this
+scribe's own path, with `PATH=/usr/bin:/bin`, and from nothing else: no proxy,
+no locale, no `SCRIBE_LOG`, no token and no variable that `[redact] env`
+names. The service manager is never asked what it has. A worker started by
+hand runs the recorded launcher too. A store whose summaries were turned on
+before the record existed has none: its worker finds the provider on `PATH`
+as before, and `scribe status` reports `timer_missing` until `scribe summaries
+on` is run again.
+
+The timer's worker therefore has none of the variables that `[redact] env`
+names, and a worker stores nothing while one of them is unset: it ends with
+`redact_env_unset`. `scribe summaries on` says so and names three ways, the
+one without a price first: run `scribe work` from a shell that has the name;
+give the name to the service manager, where every program of the user's
+session can read it; or take the name out of `[redact] env`, and Scribe no
+longer masks that value. `scribe status` names the same three.
+
+**Installing and removing.** `scribe summaries on` writes the switch, then
+writes the job's files and has the service manager load them. `scribe
+summaries off` writes the switch, then removes the job when no provider's
+summaries are on, then removes what a run left (§4). The service manager is
+asked only after the switch's write is committed, so one that hangs or fails
+holds no switch back, and a worker sees an off from then on.
+
+- **A load that fails** leaves summaries on and no job file, and the command
+  exits 1 with `timer_not_loaded`, what the service manager said and the step:
+  fix that and run `scribe summaries on` again, and run `scribe work` by hand
+  until then. `--json` carries the timer's state.
+- **No service manager that Scribe may use**: `scribe summaries on` exits 0,
+  says that no timer starts the worker and why, and that `scribe work` can be
+  run by hand or from a scheduler of the user's own.
+- **One job for an account.** The job's name is fixed. Where the job
+  installed names another root whose store still exists, `summaries on`
+  leaves it, sets the switch and says that this store gets no timer.
+  `summaries off` and `scribe update` touch only a job that names their own
+  root.
+- **Lingering.** On Linux, `summaries on` reads whether systemd keeps the
+  account's lingering file, never asks `loginctl`, and says when the timer
+  stops at logout.
+
+**Who may ask the service manager.** A scribe that sits in a build folder asks
+only the program that `SCRIBE_SERVICE_MANAGER` names by its full path. Without
+one, `summaries on` is refused and changes nothing. An installed scribe that
+finds that variable set, or whose `HOME` is not its account's own home folder,
+manages no job and says so. No test, and no build that a test runs, can
+therefore reach the real `launchctl` or `systemctl`. None of this stops
+`summaries off`: the switch is set first, and what could not be removed is
+said after it.
+
+**After an update.** `scribe update` runs the new binary's `scribe init` in
+each project it converges. That init writes and loads the job again only when
+the job installed for this store differs, byte for byte, from what the new
+binary writes from the record, and only while a provider's summaries are on.
+It installs no job where there is none and never fails init: a load that
+fails is one notice with its step, and `scribe status` then reports
+`timer_missing`. An update that replaced the binary and converged no project
+runs no init, so it says in one line that `scribe summaries on` writes the
+job again if `scribe status` reports `timer_missing`.
+
+A worker may be in a run when the job is loaded again. On macOS launchd ends
+the old job with the stop signal, the one the worker's watchdog sends itself,
+so the provider's call is stopped first and the worker ends by the signal
+(above). The call was counted, nothing of it is stored, a later worker
+removes its working folder (§4), and the chat is taken again. On Linux the
+worker in its run finishes, and the new unit holds from the next start. This
+is why a job that is the same is never loaded again.
+
+**Not yet proven.** No test loads a job with the real launchd or systemd: the
+tests check the written files and what the stand-in is asked. One real load,
+run and removal on each platform belongs to hosted CI, in a change of its own
+after this one. Until then it is unproven that the files are accepted, that
+the worker is started with the home folder it was written with and the stop
+signal at its default, and what launchd does to a worker when its job is
+loaded again.
 
 ## 3. One run
 
@@ -179,10 +274,14 @@ signal then a kill, and a sweep. Scribe adds no process code of its own.
 
 **`scribe work`** is one worker. It prints what it did: the windows it wrote
 and those that failed, the calls it counted and the day's count, the chats
-still waiting, and a code when it ended before it ran out of work. It exits 0
-whatever it found, as the check does, so a timer does not report a worker that
-stopped for a reason it names. No code means that no chat it could summarise
-now is left. A due chat with no transcript, or none with a message yet, is not
+still waiting, what its hourly reading of typed messages came to (§2), and a
+code when it ended before it ran out of work. It exits 0 whatever it found, as
+the check does, so a timer does not report a worker that stopped for a reason
+it names. One end is not such an exit: a worker that its own stop signal ends
+(§2), because the switch changed or the 30 minutes passed while a call was
+waiting, says why in one line on stderr, prints no report and ends by the
+signal, which a shell shows as status 143. No code means that no chat it could
+summarise now is left. A due chat with no transcript, or none with a message yet, is not
 one of those: the pass makes it wait
 ([pass](../0-scribe/2_design.md#53-a-pass)), the worker goes on to
 the chats behind it, and it is counted among the chats still waiting.
@@ -197,6 +296,15 @@ the chats behind it, and it is counted among the chats still waiting.
 | `summaries_changed` | the switch changed since it began |
 | `signin_expired` | the provider refused the sign-in, or is paused because it refused it before (§4) |
 | a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
+
+**The last end.** A worker that found summaries on keeps how it ended: its
+code, or none, the time since when workers have ended so, and the switch's
+counter. An end with an error keeps the error's code. A worker whose end is
+the one already kept writes nothing, so the timer's idle workers write once
+and not 288 times a day. A worker that its own signal ends keeps none: the
+end before it stays, and the next worker keeps its own. `scribe status` shows
+the kept end (§7), and takes one from before summaries were last turned on as
+none.
 
 A window whose call fails backs off as under Orbit, with the codes the pass
 already records (`model_timeout`, `model_malformed`, `model_failed`), and the
@@ -433,9 +541,11 @@ terminal it prints the notice and waits, and only `y` or `yes` turns summaries
 on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
 the flag by which a caller states that the user has read the notice and agreed.
 An agent passes it only when the user's own turn says to turn summaries on.
-Until the timer of step 4 exists, the notice says that chats are summarised
-when `scribe work` is run, and it leaves out the weekly profile, which that
-build does not send. `scribe summaries off` asks nothing. Both take
+Its notice says what this build does: in place of the sentence on the weekly
+profile, which this build does not send, it says "A timer that Scribe installs
+for your account starts `scribe work` every five minutes." After a yes it says
+where the timer stands and what it recorded for it (§2). `scribe summaries
+off` asks nothing. Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
 Where the store holds a summary of one of the provider's chats, `scribe
@@ -496,7 +606,13 @@ program? It does not depend on the worker, so it notices one that never starts.
   user's activity, or three runs in a row failed. It names the cause and the
   command that fixes it.
 - **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
-  waiting chats, calls used today and the next step. It starts nothing.
+  waiting chats, calls used today and the next step. It starts nothing. For
+  the worker it shows where the switch stands and since when, the timer's
+  job, a worker that is running, the last end with its code and time, and
+  the day's calls against the limit. One word sums it up: `working`, `off`,
+  `on` where nothing has been summarised yet, `never_ran`, `paused`, `stuck`,
+  `no_timer`, `failing` or `stopped`. With summaries off it says `off`,
+  whatever worked before.
 - **`scribe status --check`** makes one small confined run instead, when
   asked. It sends one invented sentence and reports four parts in order: the
   sign-in, the sandbox, the provider's program and the answer. Each is in
@@ -514,6 +630,33 @@ or a provider that is not set up, never cause a warning.
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 `timer_missing`, `worker_stuck`, `daily_limit`, `profile_paused` and
 `answer_refused`.
+
+**The worker's own state** is a problem only while its summaries are on, and
+is found by reading:
+
+- `worker_stuck`: a worker holds the lock for longer than its 30 minutes.
+  The lock file names its holder's process and when it took the lock; the
+  check reads that line without taking the lock and counts it only while a
+  process has that id. The step names the process.
+- `timer_missing`: no job is installed for this store; or the one installed
+  is not, byte for byte, what this scribe writes from the record, so it runs
+  another program, or another version or other folders wrote it; or the job
+  is installed and, 35 minutes after summaries were turned on, no worker has
+  ended a run and none is running. The last is all that reading can tell of
+  a job the service manager never started. Where Scribe may manage no job,
+  or the account's job is another store's, there is no `timer_missing`: the
+  step is to run `scribe work` by hand.
+- **The last end.** An end whose code says that a later worker would meet
+  the same is the problem, under its own code: `daily_limit` while the day's
+  count is at the limit, a sign-in code of the check, `sandbox_unavailable`,
+  `provider_missing`, `call_not_started` and `redact_env_unset`. A code
+  Scribe does not know is `worker_failed`. An end by a limit of the worker's
+  own, by a changed switch or with no code is none. The brief names such an
+  end once chats have waited through two hours of the user's activity.
+- **Waiting chats.** With summaries on, chats that wait through more than two
+  hours of the user's activity are a problem also where no pass of the
+  provider ever succeeded: the wait then counts from when summaries were
+  turned on.
 
 | Part of the check | Codes |
 |---|---|
