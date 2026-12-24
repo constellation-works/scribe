@@ -1357,7 +1357,10 @@ so. The text shows `never set`. `pause_ended` is true when `summaries on`
 ended the pause after a refused sign-in
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
 is a change even where the switch was on already, so it is audited and a
-notice says it. A store that cannot be read gives its error.
+notice says it. A refused sign-in whose file was replaced or removed since
+ended no pause: `pause_ended` is false, no notice says it, and nothing is
+audited for it, though the stale record is removed. A store that cannot be
+read gives its error.
 
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
