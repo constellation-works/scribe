@@ -74,8 +74,8 @@ pub trait Host {
     /// Have every redactor of `ctx` mask Scribe's own sign-in for the
     /// provider, when the machine has a usable one. Called once, when the
     /// worker begins: after it took the sign-in file's identity and before
-    /// it prepares a window, so that every request and everything it
-    /// stores is masked with the value.
+    /// it reads a transcript or prepares a window, so that every request
+    /// and everything it stores is masked with the value.
     fn mask_sign_in(&self, ctx: &Context);
 
     /// Make one confined call and return its answer.
@@ -458,8 +458,13 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         }
         return Ok(report);
     }
+    // The worker takes its sign-in once, here, before anything it reads:
+    // first the file as it lies, which a refusal names, then the value,
+    // which every redactor of this worker masks from here on.
+    let sign_in = ctx.store().claude_sign_in_file();
+    host.mask_sign_in(ctx);
     report.caught_up = look(ctx, began)?;
-    let done = worked(ctx, host, began, switch, report);
+    let done = worked(ctx, host, began, switch, sign_in, report);
     // The end is kept for `scribe status`: its code and when ends began to
     // have it, nothing else. An end like the one kept writes nothing, so a
     // worker that finds nothing to do every five minutes writes once.
@@ -512,11 +517,13 @@ fn look(ctx: &Context, began: OffsetDateTime) -> Result<Option<Looked>, CommandE
 }
 
 /// The steps of a worker that holds the lock and found summaries on.
+/// `sign_in` is the sign-in file as it lay when the worker took it.
 fn worked(
     ctx: &Context,
     host: &dyn Host,
     began: OffsetDateTime,
     switch: SummarySwitch,
+    sign_in: Option<String>,
     report: Report,
 ) -> Result<Report, CommandError> {
     let mut worker = Worker {
@@ -524,12 +531,9 @@ fn worked(
         host,
         began,
         switch,
-        sign_in: ctx.store().claude_sign_in_file(),
+        sign_in,
         report,
     };
-    // Before the first request is prepared: the redactor of everything this
-    // worker sends and stores knows the sign-in's value from here on.
-    host.mask_sign_in(ctx);
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;
     // Whether a step since the last selection settled a chat, made one
