@@ -1,6 +1,6 @@
 //! The Seatbelt profile of one run, on macOS.
 
-use cw_sandbox::seatbelt::{Profile, literal, probe_once, subpath};
+use cw_sandbox::seatbelt::{Profile, ReadBoundary, literal, probe_once, subpath};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -50,9 +50,17 @@ pub(super) fn readable(cell: &Cell<'_>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The profile of one run. It has `(deny default)` and allow clauses only,
-/// so no clause can undo a deny, and every path in it is written by the
-/// crate's own `literal` or `subpath`, which resolve and escape it.
+/// The profile of one run: `(deny default)`, the allows, and last the
+/// crate's read boundary around what is hidden. Every path in it is written
+/// by the crate, which resolves and escapes it.
+///
+/// The start allows a look at any path, its size, owner and times, so the
+/// allows alone would leave what is hidden visible though not readable.
+/// The boundary closes each hidden tree to every read, a look included,
+/// and opens again only what the run may read where that lies inside one,
+/// with a look at the directories on the way: a provider installed under
+/// the home folder. It comes last and nothing follows it, so its denies
+/// decide on every macOS.
 pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavailable> {
     let refuse = |error: cw_sandbox::Error| Unavailable(error.to_string());
     let mut system = String::new();
@@ -82,6 +90,29 @@ pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavail
     profile.raw("(allow network-outbound (remote ip \"*:*\"))\n");
     let resolver = literal(Path::new(RESOLVER)).map_err(refuse)?;
     profile.raw(&format!("(allow network-outbound {resolver})\n"));
+    // What the run may read and a hidden tree holds: the boundary opens
+    // these again. Without them it only closes.
+    let inside = |path: &&Path| cell.hidden.iter().any(|hidden| path.starts_with(hidden));
+    let trees: Vec<PathBuf> = SYSTEM
+        .iter()
+        .map(Path::new)
+        .chain(bundle(cell.program))
+        .filter(inside)
+        .map(Path::to_path_buf)
+        .collect();
+    let files: Vec<PathBuf> = Some(cell.program)
+        .filter(|_| bundle(cell.program).is_none())
+        .filter(inside)
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    profile
+        .read_boundary(ReadBoundary {
+            denied_subpaths: cell.hidden,
+            readable_subpaths: &trees,
+            readable_files: &files,
+        })
+        .map_err(refuse)?;
     profile.confine(cell.program, args).map_err(refuse)
 }
 

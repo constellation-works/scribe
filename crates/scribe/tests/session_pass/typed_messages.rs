@@ -410,6 +410,7 @@ fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
 
     assert_eq!(out.status.code(), Some(1));
     let done: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(done["chats"], 1);
     assert_eq!(done["saved"], json!([{"session": other, "messages": 1}]));
     assert_eq!(done["no_transcript"], 1);
     assert_eq!(

@@ -20,7 +20,6 @@ use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use self::Error as GroupError;
-use crate::app::tag::ConfigReads;
 use crate::composition::{Context, execute};
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
@@ -458,12 +457,6 @@ pub(crate) fn locate<E: PortError>(
         .into_iter()
         .find(|(found, _)| found == session)
         .map(|(_, path)| path))
-}
-
-/// The redactor for the provider's config.
-pub(crate) fn redactor<E>(ctx: &Ctx<'_, E>) -> Result<crate::Redactor, GroupError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction.redactor(&config).map_err(GroupError::Port)
 }
 
 /// The typed turns in an already checked transcript

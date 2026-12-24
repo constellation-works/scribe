@@ -44,8 +44,7 @@ Examples:
   scribe memory show profile
   scribe memory show 2099-12-01-hackathon-deadline
   scribe memory ack 2099-12-01-hackathon-deadline --session <id> --author opus
-  scribe memory refresh
-  scribe memory prepare --json";
+  scribe memory refresh";
 
 /// Verbs on the `memory` noun.
 #[derive(Debug, Subcommand)]

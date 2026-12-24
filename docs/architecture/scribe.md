@@ -43,13 +43,16 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session`).
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summaries` and `work` to `work`).
 
 | Command | App |
 |---|---|
 | `entry` | `entry` (`supersede` -> `proposal`, `tag` -> `tag`) |
 | `group` | `group` |
-| `session`, `status` | `session` |
+| `session` | `session` |
+| `status` | `session` (`status --check` -> `work`) |
+| `summaries` | `work` |
+| `work` | `work` (`work::run`) |
 | `transcript` | `transcript` |
 | `mark` | `mark` |
 | `proposal` | `proposal` |

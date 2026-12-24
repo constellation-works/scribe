@@ -11,7 +11,7 @@ use time::Date;
 use super::Error;
 use super::verb::MemoryVerbs;
 use crate::WriteRefusal;
-use crate::app::tag::ConfigReads;
+use crate::app::tag::{ConfigReads, config_and_redactor};
 use crate::runtime::{Ctx, PortError};
 use crate::store::Stem;
 
@@ -62,8 +62,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<Prepared
     if routine && ctx.store.read().sessions().summaries_set()? {
         return Ok(PreparedRefresh::nothing_new());
     }
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
+    let (config, redactor) = config_and_redactor(ctx, Error::Port)?;
     let inputs = ctx.store.profile_inputs(ctx.clock.now(), &redactor)?;
     if inputs.nothing_new() {
         return Ok(PreparedRefresh::nothing_new());
@@ -186,8 +185,7 @@ pub fn apply<E: PortError>(
     request: &ApplyRefreshRequest,
     routine: bool,
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
+    let (config, redactor) = config_and_redactor(ctx, Error::Port)?;
     let now = ctx.clock.now();
     let guard = super::rule::Guard::new(
         ctx.locale.user_names(&config, None),
