@@ -40,6 +40,7 @@ pub use codex::{CodexInput, CodexStop, refused};
 pub use group_add::{GroupAddInput, MAX_SESSIONS};
 pub use reply::{HookPortError, HookReply, PROVENANCE_FAILED, chain, quote};
 pub use scribe_tools::payload::PromptPayload;
+pub use session_end::SessionEndInput;
 pub use session_start::SessionStartInput;
 pub use stdin::{Event, HookEvent, Stdin};
 pub use stop::StopInput;
@@ -64,7 +65,7 @@ pub enum Command<'i, E> {
     /// Claude Code's `Stop`.
     Stop(StopInput<'i>),
     /// `SessionEnd`: the session that ended.
-    SessionEnd(SessionId),
+    SessionEnd(SessionEndInput<'i>),
     /// A Codex lifecycle event other than `SessionStart`. A verified
     /// `UserPromptSubmit` turn's `#scribe` markers are echoed in its reply.
     Codex(CodexInput<'i, E, ReadPast<'i, E>>),
@@ -131,7 +132,7 @@ pub(crate) fn run<E: HookPortError>(
             user_prompt_submit::run(ctx, &input, read_past)?
         }
         Command::Stop(input) => stop::run(ctx, input)?,
-        Command::SessionEnd(session) => session_end::run(ctx, &session)?,
+        Command::SessionEnd(input) => session_end::run(ctx, &input)?,
         Command::Codex(input) => codex::run(ctx, input)?,
         Command::Antigravity(input) => antigravity::run(ctx, input)?,
     };

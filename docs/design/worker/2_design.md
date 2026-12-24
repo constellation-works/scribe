@@ -38,6 +38,13 @@ today's exclusions (pasted blocks, code). If the transcript is not written yet,
 the next hook saves it. They are ordinary recorded messages, so the profile and
 `scribe message` see them. Group-only messages stay as they are.
 
+The hooks that save are those of a prompt, of a turn's end and of a chat's end,
+so a chat closed before its turn ended keeps its last message. The hook at a
+chat's end makes the same save as the one at a turn's end. A prompt that is a
+`/scribe` line makes it too, unless the line switches the chat off. Claude Code
+gives a plugin's `SessionEnd` hook 1.5 seconds when a chat ends; a save cut off
+there writes nothing and is left to catch-up.
+
 **A saved place per chat.** Recorded Claude chats on the owner's Mac have a
 median size of 16 MB and reach 80 MB, so a hook must not read a whole file each
 time. The store keeps, for each chat, how far its transcript has been read,
@@ -55,6 +62,10 @@ one place for each chat:
 - a prompt reads at most 32 MB and the end of a turn at most 256 MB, saves its
   place, and leaves the rest to the next hook;
 - the worker, or `scribe session catch-up`, finishes in one go.
+
+These limits are the save's. The same hooks can read more: the end of a turn
+parses the whole transcript for its cataloging, a chat in an open group is read
+without a limit, and a record longer than the limit is read whole.
 
 A full read of an 80 MB chat takes about 0.3 s, so nearly every chat is caught
 up by its first hook. A longer one saves new messages when the turn ends, not
@@ -87,7 +98,11 @@ summary still adds those messages; without summaries they stay out.
 
 **A failed save** is written to the audit log and left to the next hook. It never
 stops the prompt. A save's audit target is `messages:<id>`: the health check
-takes `session:<id>` from a hook as a summary that became due.
+takes `session:<id>` from a hook as a summary that became due. The line holds a
+code and no text of the chat: `transcript_changed` when every attempt found the
+transcript or its saved place changed, `provenance_failed` when the transcript
+is refused (a hook that already reports that refusal adds no second line), a
+store code, or `message_save_failed`.
 
 This needs a database migration, and an older Scribe refuses a newer store. By
 our release rules that is a breaking change, so it ships in one.

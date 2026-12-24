@@ -109,8 +109,8 @@ Examples:
   scribe hook session-start < <payload.json>";
 
 const SESSION_END_EXAMPLES: &str = "\
-Reads the SessionEnd payload (session_id) on stdin. Prints nothing. Calls
-no model; the pass itself runs from scribe session pass.
+Reads the SessionEnd payload (session_id, transcript_path) on stdin. Prints
+nothing. Calls no model; the pass itself runs from scribe session pass.
 
 Examples:
   scribe hook session-end < <payload.json>";
@@ -139,8 +139,8 @@ pub(crate) enum HookCommand {
     Stop(HookArgs),
     /// Handle the SessionEnd hook JSON from stdin
     ///
-    /// Marks the final session pass due for a session that is on, from the SessionEnd hook's JSON
-    /// on stdin.
+    /// Marks the final session pass due for a session that is on and saves its typed messages not
+    /// stored yet, from the SessionEnd hook's JSON on stdin.
     #[command(after_help = SESSION_END_EXAMPLES)]
     SessionEnd(HookArgs),
 }

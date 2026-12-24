@@ -1254,6 +1254,9 @@ any other argument is refused with `unknown_scribe_command` and the usage.
 Each change of the switch, a link or a catalog is one audit line (`target`
 `session:<id>`), and a refusal is one failure line with its code; a no-op or a
 status writes none ([4_decisions.md](./4_decisions.md#one-audit-line-per-hook-outcome-none-for-a-no-op)).
+Unless the line switches the chat off, the hook then saves the typed messages of
+a recorded chat that are not stored yet, which has a `messages:<id>` line of its
+own ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
 A status reports the switch, whether a pass is due, and the record's status,
 pass count and last write. The reply wording is in
 [specs/output-contract.md](./specs/output-contract.md#hook-replies).
@@ -1287,8 +1290,10 @@ already due. The last pass is the
 record's `updated`, else `since`; the minutes rule is checked before the
 transcript is read, and the turns rule counts Daniel's turns after
 `scribed_through` in the conversation [§5.3](#53-a-pass) builds.
-`session-end` sets `due` and `final` only for a session that is on. Both
-write only when the state changes, and neither calls a model. The
+`session-end` sets `due` and `final` only for a session that is on, and then
+saves its typed messages that are not stored yet
+([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
+Both write only when there is something to change, and neither calls a model. The
 `scribe-session-pass` routine and the Orbit job are S5's (the Orbit plugin
 tree); until then `scribe session pass` runs by hand or from cron.
 Historical S5 session-pass tool, superseded: [the session-pass tool as built in S5](./references/as-built-history.md#the-session-pass-tool-as-built-in-s5).
@@ -6646,7 +6651,7 @@ with phase 4):
   profile job is the reader these messages serve.
 - **When.**
   - **Since schema 32,** a hook stores a typed turn as the user sends it, or at
-    the turn's end, without a model
+    the turn's or the chat's end, without a model
     ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
     A pass then adds the turn's position and what a hook never saw.
   - **From phase 6,** when the session row and its `scribed_through` are in

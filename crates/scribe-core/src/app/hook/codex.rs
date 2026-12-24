@@ -19,7 +19,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
-use super::session_end;
+use super::session_end::{self, SessionEndInput};
 use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
@@ -295,7 +295,20 @@ where
     }
     if event == "SessionEnd" {
         let session = decoded(&mut end_payload, event)?;
-        return session_end::run(ctx, &session);
+        let mut out = session_end::run(
+            ctx,
+            &SessionEndInput {
+                session: &session,
+                transcript_path: None,
+            },
+        )?;
+        out.outcomes.extend(typed::whole(
+            ctx,
+            Provider::Codex,
+            &session,
+            group::codex_messages(&session, &rollout.typed),
+        ));
+        return Ok(out);
     }
     let Some(turn_id) = value["turn_id"].as_str().filter(|text| !text.is_empty()) else {
         return Ok(refused(

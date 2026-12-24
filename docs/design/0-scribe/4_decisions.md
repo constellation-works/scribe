@@ -1458,6 +1458,11 @@ referent. Neither has evidence to cite.
 
 ## One audit line per hook outcome, none for a no-op
 
+**Further refined by ORB-41245:** A save of typed messages that wrote or
+failed is one outcome of its own (`target` `messages:<id>`), so a `/scribe`
+line that changes no switch, and a `SessionEnd`, can write one. A save that
+found nothing to store writes none.
+
 **Further refined by ORB-27172:** The log holds the outcomes a hook reports,
 not every row a hook writes, and a prompt with no `#scribe` line can add one.
 A `/scribe` switch is marker-free: `on`, `off`, a link (`/scribe on --from`,
