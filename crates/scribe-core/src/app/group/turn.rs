@@ -94,12 +94,7 @@ pub fn claude<E: PortError>(
     else {
         return Ok(None);
     };
-    save(
-        ctx,
-        provider,
-        session,
-        &entry::claude_group_turns(&bytes, session),
-    )
+    save(ctx, session, &entry::claude_group_turns(&bytes, session))
 }
 
 fn checked<T, E>(
