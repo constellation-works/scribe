@@ -424,6 +424,13 @@ setup says so instead of failing later.
 
 The token is never an argument, and never appears in output, logs, audit lines,
 exports or the brief. Scribe's redactor knows its value and masks it anywhere.
+Everything that saves text masks it so: the worker, the hooks that save a typed
+message, the pass of Orbit's plugin, in the request it prepares and in the
+record it writes, and every command that adds or changes a record by hand.
+Each reads the file once, through the one reader described next, and keeps the
+value for that command alone. Where there is no file, nothing is read. A file
+that gives no sign-in neither stops nor delays any of them: they save with the
+masks they have, and `scribe status` names the file, its code and the step.
 
 The Claude Code file is `<root>/sign-in/claude-code`: one line, mode 600, in a
 folder of mode 700, both the user's own. Scribe reads it only then. A link,
