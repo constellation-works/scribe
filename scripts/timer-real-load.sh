@@ -223,6 +223,11 @@ nothing_waits() {
   no_worker && [[ "$(scribe status --json | field waiting)" == 0 ]]
 }
 
+# Whether a call was counted since the day's count was the one given.
+called_since() {
+  [[ "$(scribe status --json | field worker.calls_today)" != "$1" ]]
+}
+
 # Wait until the command holds, at most so many seconds.
 wait_for() {
   local limit=$1
@@ -392,7 +397,8 @@ systemd_keeps() {
     seen "systemd still lists in memory: $units"
   fi
   if [[ -e "$STAMP" ]]; then
-    seen "systemd keeps the timer's stamp file: $STAMP"
+    seen "systemd keeps the timer's stamp file: $STAMP," \
+      "$(stat -c '%s bytes, modified %y' "$STAMP")"
   fi
 }
 
@@ -423,7 +429,10 @@ cleanup() {
   fi
   rm -f "${JOB_FILES[@]}"
   if [[ "$KIND" == systemd ]]; then
-    rm -f "$STAMP"
+    if [[ -e "$STAMP" ]]; then
+      rm -f "$STAMP"
+      seen "this script removed the stamp file that systemd keeps: $STAMP"
+    fi
     systemctl --user daemon-reload
     systemctl --user reset-failed 'scribe-work*' 2>/dev/null
   fi
@@ -721,11 +730,23 @@ fi
 
 heading "E: summaries on once more, and the summaries a worker of the job writes"
 provider_answers_after 1
+if [[ "$KIND" == systemd && -e "$STAMP" ]]; then
+  # systemd kept the timer's stamp through the off: the time the timer last
+  # ran out. Let a fifth minute pass with the job removed, so that the timer
+  # has missed one when it is loaded again.
+  past=$((300 - $(date +%s) % 300 + 5))
+  echo "waiting ${past}s for a fifth minute to pass with the job removed"
+  sleep "$past"
+  seen "a fifth minute passed with the job removed and the stamp kept," \
+    "at $(date -u +%H:%M:%S)"
+fi
 switched="$(scribe summaries on --yes --json)" || fail "summaries on failed: $switched"
 [[ "$(field timer.state <<<"$switched")" == loaded ]] || fail "the job was not loaded"
-sleep 3
-if [[ -n "$(worker)" ]]; then
-  seen "a worker started by itself at the load, at $(date -u +%H:%M:%S)"
+counted="$(scribe status --json | field worker.calls_today)"
+if wait_for 20 called_since "$counted"; then
+  seen "a worker made a call by itself within 20s of the load, at $(date -u +%H:%M:%S)"
+else
+  seen "no worker made a call by itself within 20s of the load, at $(date -u +%H:%M:%S)"
 fi
 for attempt in 1 2 3 4 5 6; do
   if nothing_waits; then
