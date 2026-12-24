@@ -628,3 +628,164 @@ fn the_switch_is_written_before_the_service_manager_is_asked() {
         assert_eq!(seen(name), stands, "asked to {name}");
     }
 }
+
+/// Run `scribe init` for Claude Code in a project of the fixture, as
+/// `scribe update` runs it with the new binary, and return its report and
+/// its stderr. It never fails for what it finds about the timer.
+fn init_as_update_runs_it(setup: &Setup) -> (Value, String) {
+    let project = setup.fx.elsewhere("project");
+    setup.fx.create_private_dir_all(&project);
+    let path = setup.fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let target = project.to_str().unwrap();
+    let out = setup
+        .fx
+        .cmd(&[
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            target,
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    (
+        serde_json::from_slice(&out.stdout).unwrap(),
+        text(&out.stderr),
+    )
+}
+
+/// Make the installed job another version's: one more line in its first
+/// file, which still names this store.
+fn job_of_another_version(home: &std::path::Path) {
+    let file = job_files(home).remove(0);
+    let line = if cfg!(target_os = "macos") {
+        "<!-- another version -->\n"
+    } else {
+        "# another version\n"
+    };
+    let mut job = std::fs::read_to_string(&file).unwrap();
+    job.push_str(line);
+    std::fs::write(&file, job).unwrap();
+}
+
+/// `scribe update` runs the new binary's `scribe init`, which is where the
+/// timer's job follows the new version (§2). It writes and loads the job
+/// again only when the one installed differs from what the record says: a
+/// load ends a worker that is in a run. A job that is the same is not
+/// touched, and where there is no job none is installed.
+#[test]
+fn init_loads_the_job_again_only_when_it_is_another_versions() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let files = job_files(&home);
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let job = std::fs::read_to_string(&files[0]).unwrap();
+    let asked = setup.fx.asked();
+
+    // The same job, byte for byte: nothing is asked and nothing is said.
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert_eq!(setup.fx.asked(), asked);
+
+    // Another version's job: written from the record and loaded again,
+    // once.
+    job_of_another_version(&home);
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report["timer"], support::timer_loaded(), "{report}");
+    assert_eq!(
+        told.matches("the timer of `scribe work`").count(),
+        1,
+        "{told}"
+    );
+    assert!(told.contains("written and loaded again"), "{told}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+    let mut asked_now = asked;
+    asked_now.extend(load_requests(&home, true));
+    assert_eq!(setup.fx.asked(), asked_now);
+    let (report, _) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(setup.fx.asked(), asked_now);
+
+    // No job: init installs none, though summaries are on.
+    for file in &files {
+        std::fs::remove_file(file).unwrap();
+    }
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert!(files.iter().all(|file| !file.exists()), "{files:?}");
+    assert_eq!(setup.fx.asked(), asked_now);
+
+    // Summaries off, and a job that was left: not loaded again.
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    job_of_another_version(&home);
+    let left = std::fs::read_to_string(&files[0]).unwrap();
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE summary_switches SET state = 'off'",
+    );
+    let asked_now = setup.fx.asked();
+    let (report, _) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), left);
+    assert_eq!(setup.fx.asked(), asked_now);
+}
+
+/// A load that fails does not fail init: it says so in one line with the
+/// step that brings the timer back, leaves no job file, and `scribe
+/// status` then reports that the timer is missing.
+#[test]
+fn an_init_that_cannot_load_the_job_again_says_so_and_does_not_fail() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    job_of_another_version(&home);
+    setup.fx.refuse(loading_word(), 5);
+
+    let (report, told) = init_as_update_runs_it(&setup);
+
+    assert_eq!(report["timer"]["state"], "not_loaded", "{report}");
+    assert_eq!(report["timer"]["code"], "timer_not_loaded", "{report}");
+    let notices: Vec<_> = told
+        .lines()
+        .filter(|line| line.contains("the timer of `scribe work`"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{told}");
+    assert!(
+        notices[0].contains("could not be loaded again, so no timer runs")
+            && notices[0].contains("the stand-in refuses")
+            && notices[0].contains("run `scribe summaries on` again"),
+        "{told}"
+    );
+    assert!(job_files(&home).iter().all(|file| !file.exists()));
+    let status: Value =
+        serde_json::from_slice(&switched(&setup, &["status", "--json"]).stdout).unwrap();
+    assert_eq!(status["problem"], "timer_missing", "{status}");
+}
+
+/// The job of another store is not this store's to load again, whatever
+/// it holds.
+#[test]
+fn init_leaves_the_job_of_another_store_alone() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let file = job_files(&home).remove(0);
+    let other = setup.fx.elsewhere("other-root");
+    setup.fx.create_private_dir_all(&other);
+    let job = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace(setup.fx.root().to_str().unwrap(), other.to_str().unwrap());
+    std::fs::write(&file, &job).unwrap();
+    let asked = setup.fx.asked();
+
+    let (report, _) = init_as_update_runs_it(&setup);
+
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), job);
+    assert_eq!(setup.fx.asked(), asked);
+}

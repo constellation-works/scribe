@@ -454,6 +454,30 @@ pub(crate) fn run<E: PortError>(
     })
 }
 
+/// After a scribe was replaced by another version: write and load the
+/// timer's job again where the one installed for this store is not what
+/// this scribe writes from the store's record, and say what became of it
+/// (§2). `None` when nothing was done, which is every case but that one:
+/// no provider's summaries are on, no job is installed, the job is the
+/// same byte for byte, or the store could not be read. It installs no job
+/// where there is none and is never an error: the command that asks has
+/// done its own work already.
+#[must_use]
+pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
+    let store = ctx.store();
+    let sessions = store.read();
+    let sessions = sessions.sessions();
+    let on = Provider::ALL.into_iter().any(|provider| {
+        sessions
+            .summaries(provider)
+            .is_ok_and(|switch| switch.position == scribe_store::Summaries::On)
+    });
+    if !on {
+        return None;
+    }
+    timer::refresh(ctx, &sessions.worker_paths().ok()?)
+}
+
 /// The session `id` (an id or unique prefix) resolves to, or `None` when it
 /// does not: the audit subject's target, which [`Command::subject`] names
 /// before the command runs.

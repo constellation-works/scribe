@@ -240,6 +240,26 @@ fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
     })
 }
 
+/// Write and load the job again when the one installed for the store of
+/// `ctx` is not, byte for byte, what this scribe writes from `paths`, and
+/// say what became of it. `None` when nothing was done: the job is as this
+/// scribe writes it, there is none, it is another store's, or this scribe
+/// may manage none here. A job is never installed where there is none.
+///
+/// The load replaces the job that runs, so a worker in a run is ended by
+/// it (§2): this is done only for a job that differs.
+pub(crate) fn refresh(ctx: &Context, paths: &[(String, String)]) -> Option<TimerState> {
+    let root = ctx.store().root();
+    if stands(ctx, root, paths) != Stands::Differs || !ours(ctx, root) {
+        return None;
+    }
+    let job = Job::of(root, paths).ok()?;
+    match planned(ctx, &job) {
+        Ok(planned @ Planned::Install { .. }) => Some(planned.carry_out(ctx).into()),
+        Ok(Planned::Leave(_)) | Err(_) => None,
+    }
+}
+
 /// Remove the job, when the one installed names the store of `ctx`, and
 /// say what became of it. Nothing here can fail the command that asked:
 /// its switch is written already, and what could not be done is in the

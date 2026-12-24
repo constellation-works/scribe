@@ -46,6 +46,13 @@ const ROOT_BY_REFERENCE: &str = concat!(
 );
 
 /// The receipt `init` leaves for each provider, under the project.
+/// What `update` says after it replaced the binary and ran no `init` of
+/// the new one, while a timer's job of this store is installed: only the
+/// new binary can tell whether its job is still the same.
+const TIMER_STEP: &str = "No project was converged, so the timer of `scribe work` is still the \
+    job the earlier version wrote. If `scribe status` reports timer_missing, run \
+    `scribe summaries on` to write and load it again.";
+
 const RECEIPTS: [(Provider, &str); 2] = [
     (Provider::ClaudeCode, ".claude/scribe-init.json"),
     (Provider::Codex, ".codex/scribe-init.json"),
@@ -175,6 +182,14 @@ impl Owner {
 pub(super) struct Place<'p> {
     pub(super) target: &'p Path,
     pub(super) root: &'p Path,
+}
+
+/// What the new binary's `init` did in one project.
+struct Converged {
+    /// Whether `init` changed a file of the project.
+    changed: bool,
+    /// The step left about the timer, when its job could not be loaded.
+    timer: Option<String>,
 }
 
 struct Found {
@@ -332,14 +347,25 @@ pub(super) fn update(
         report.changed = true;
         report.next.push(String::from(PLUGIN_STEP));
     }
+    // The first `init` of the new binary brings the timer's job up to it
+    // (worker design §2). With no project no child of it runs.
+    let replaced = matches!(
+        report.binary,
+        BinaryStatus::Replaced | BinaryStatus::Upgraded
+    );
+    let installed = || crate::app::session::TimerState::read(ctx).state == "installed";
+    if replaced && projects.is_empty() && installed() {
+        report.next.push(String::from(TIMER_STEP));
+    }
     for project in &mut projects {
-        let changed = converge(children, &executable.invoked, project, &root)?;
-        project.status = if changed {
+        let converged = converge(children, &executable.invoked, project, &root)?;
+        project.status = if converged.changed {
             ProjectStatus::Updated
         } else {
             ProjectStatus::Unchanged
         };
-        report.changed |= changed;
+        report.changed |= converged.changed;
+        report.next.extend(converged.timer);
     }
     report
         .next
@@ -909,15 +935,15 @@ fn npm_upgrade(
 }
 
 /// Run the new binary's `init` for `project`, and report whether it changed
-/// a file. Its own refusals (a user edit, a missing runtime) end `update`
-/// with init's message and the command to rerun, against `root`, the scribe
-/// root the child was given.
+/// a file and what it could not do about the timer. Its own refusals (a
+/// user edit, a missing runtime) end `update` with init's message and the
+/// command to rerun, against `root`, the scribe root the child was given.
 fn converge(
     children: &dyn Children,
     executable: &Path,
     project: &Project,
     root: &Path,
-) -> Result<bool, CommandError> {
+) -> Result<Converged, CommandError> {
     let provider = project.provider;
     let root_word = shell_word(root);
     let command = match (
@@ -962,7 +988,7 @@ fn converge(
                 project.provider
             )),
         })?;
-    report
+    let changed = report
         .get("changed")
         .and_then(serde_json::Value::as_bool)
         .ok_or_else(|| match &command {
@@ -971,7 +997,31 @@ fn converge(
                 "{} init for the target project printed no `changed` in its report",
                 project.provider
             )),
-        })
+        })?;
+    Ok(Converged {
+        changed,
+        timer: timer_step(&report),
+    })
+}
+
+/// The step an `init` report leaves about the timer: none unless the new
+/// binary tried to load its job again and could not, which its report
+/// says with a code. The words are the new binary's own, on one line.
+fn timer_step(report: &serde_json::Value) -> Option<String> {
+    let timer = report.get("timer")?;
+    timer.get("code")?.as_str()?;
+    let said = |name| {
+        timer
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    let line = format!(
+        "The timer of `scribe work` could not be loaded again, so no timer runs: {}; {}",
+        said("detail"),
+        said("fix")
+    );
+    Some(line.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// The commands that install `release` over `executable` by hand, for when
