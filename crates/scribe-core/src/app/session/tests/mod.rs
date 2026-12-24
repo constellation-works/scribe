@@ -9,5 +9,6 @@ mod control;
 mod message;
 mod pass;
 mod session;
+mod timer;
 mod voice;
 mod writer;

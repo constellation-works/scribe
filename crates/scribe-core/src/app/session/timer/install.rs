@@ -8,16 +8,19 @@
 use std::path::{Path, PathBuf};
 
 use super::manage::{self, SERVICE, TIMER};
-use super::{Found, Job, LABEL, Manager, Timer, Unwritable, launchd, systemd};
+use super::{Found, Job, LABEL, Manager, Timer, TimerState, Unwritable, launchd, systemd};
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
+
+/// A job file is the owner's alone.
+const FILE_MODE: u32 = 0o600;
 
 /// The most bytes of a job file that are read back.
 const FILE_LIMIT: u64 = 64 * 1024;
 
 /// Which service manager's files and requests a job uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::app::work) enum Kind {
+pub(in crate::app::session) enum Kind {
     /// A launchd agent.
     Launchd,
     /// A systemd user service and timer.
@@ -112,7 +115,21 @@ impl Kind {
 
 /// What a command will do about the job once its own write is done.
 #[derive(Debug)]
-pub(in crate::app::work) enum Plan {
+pub struct Plan(Planned);
+
+impl Plan {
+    /// Write the files and load the job, and say what became of it. A load
+    /// that fails leaves no file behind: the job would otherwise start at
+    /// the next login, after the command said that none runs.
+    #[must_use]
+    pub fn carry_out(self, ctx: &Context) -> TimerState {
+        self.0.carry_out(ctx).into()
+    }
+}
+
+/// What a [`Plan`] holds.
+#[derive(Debug)]
+enum Planned {
     /// Write these files and have this manager load them.
     Install {
         /// The manager.
@@ -125,11 +142,8 @@ pub(in crate::app::work) enum Plan {
     Leave(Timer),
 }
 
-impl Plan {
-    /// Write the files and load the job. A load that fails leaves no
-    /// file behind: the job would otherwise start at the next login,
-    /// after the command said that none runs.
-    pub(in crate::app::work) fn carry_out(self, ctx: &Context) -> Timer {
+impl Planned {
+    fn carry_out(self, ctx: &Context) -> Timer {
         let (manager, files, kind) = match self {
             Self::Leave(timer) => return timer,
             Self::Install {
@@ -161,23 +175,27 @@ enum Named {
     Other(PathBuf),
 }
 
-/// What `summaries on` or `update` will do about the job for `job`,
-/// found by reading alone.
+/// What `summaries on` will do about the job of `ctx`'s store, found by
+/// reading alone.
 ///
 /// # Errors
 ///
 /// [`CommandError::Usage`] when this scribe sits in its build folder
 /// without a stand-in, or when a path of `job` cannot be written into a
 /// job file: the command then changes nothing.
-pub(in crate::app::work) fn plan(ctx: &Context, job: &Job) -> Result<Plan, CommandError> {
+pub(crate) fn plan(ctx: &Context) -> Result<Plan, CommandError> {
+    planned(ctx, &Job::now(ctx)?).map(Plan)
+}
+
+fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
     let (Some(kind), Some(home)) = (Kind::here(), ctx.home()) else {
-        return Ok(Plan::Leave(Timer::Unavailable(String::from(
+        return Ok(Planned::Leave(Timer::Unavailable(String::from(
             "Scribe installs a timer only on macOS and Linux, and where HOME names a folder",
         ))));
     };
     let manager = match super::find(ctx)? {
         Found::Manager(manager) => manager,
-        Found::Unavailable(why) => return Ok(Plan::Leave(Timer::Unavailable(why))),
+        Found::Unavailable(why) => return Ok(Planned::Leave(Timer::Unavailable(why))),
         Found::Refused(why) => return Err(CommandError::Usage(why)),
     };
     let texts = kind.texts(job).map_err(|Unwritable(why)| {
@@ -185,19 +203,24 @@ pub(in crate::app::work) fn plan(ctx: &Context, job: &Job) -> Result<Plan, Comma
     })?;
     let paths = kind.files(home);
     if let Named::Other(root) = named(ctx, kind, &paths[0], &job.root) {
-        return Ok(Plan::Leave(Timer::OtherStore(root)));
+        return Ok(Planned::Leave(Timer::OtherStore(root)));
     }
-    Ok(Plan::Install {
+    Ok(Planned::Install {
         manager,
         files: paths.into_iter().zip(texts).collect(),
         kind,
     })
 }
 
-/// Remove the job, when the one installed names the store at `root`.
-/// Nothing here can fail the command that asked: its switch is written
-/// already, and what could not be done is in the answer.
-pub(in crate::app::work) fn remove(ctx: &Context, root: &Path) -> Timer {
+/// Remove the job, when the one installed names the store of `ctx`, and
+/// say what became of it. Nothing here can fail the command that asked:
+/// its switch is written already, and what could not be done is in the
+/// answer.
+pub(crate) fn remove(ctx: &Context) -> TimerState {
+    removed(ctx, ctx.store().root()).into()
+}
+
+fn removed(ctx: &Context, root: &Path) -> Timer {
     let (Some(kind), Some(home)) = (Kind::here(), ctx.home()) else {
         return Timer::Gone;
     };
@@ -228,7 +251,7 @@ pub(in crate::app::work) fn remove(ctx: &Context, root: &Path) -> Timer {
 }
 
 /// Whether the job installed for this user names the store at `root`.
-pub(in crate::app::work) fn ours(ctx: &Context, root: &Path) -> bool {
+pub(in crate::app::session) fn ours(ctx: &Context, root: &Path) -> bool {
     let (Some(kind), Some(home)) = (Kind::here(), ctx.home()) else {
         return false;
     };
@@ -254,35 +277,20 @@ fn named(ctx: &Context, kind: Kind, path: &Path, root: &Path) -> Named {
     }
 }
 
-/// Write each file, making the folders above it that are missing.
+/// Write each file for the owner alone, making the folders above it that
+/// are missing. A link where a file belongs is refused.
 fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
-    for (path, text) in files {
-        let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        if let Some(folder) = path.parent() {
-            make_folders(folder).map_err(|error| failed(&error))?;
-        }
-        cw_fs::write_atomic(path, text.as_bytes()).map_err(|error| failed(&error))?;
-    }
-    Ok(())
-}
-
-/// Make `folder` and every folder above it that is missing.
-fn make_folders(folder: &Path) -> Result<(), cw_fs::Error> {
-    let missing: Vec<&Path> = folder
-        .ancestors()
-        .take_while(|folder| scribe_tools::fs::metadata(folder).is_err())
-        .collect();
-    missing
-        .into_iter()
-        .rev()
-        .try_for_each(cw_fs::create_private_dir)
+    files.iter().try_for_each(|(path, text)| {
+        scribe_tools::fs::write_file(path, text.as_bytes(), FILE_MODE)
+            .map_err(|error| format!("{} could not be written: {error}", path.display()))
+    })
 }
 
 /// Delete the job's files. One that is gone already is fine, and one that
 /// cannot be deleted is found by the next `scribe status`.
 fn delete(paths: &[PathBuf]) {
     for path in paths {
-        let _ = cw_fs::remove(path);
+        let _ = scribe_tools::fs::remove_file(path);
     }
 }
 

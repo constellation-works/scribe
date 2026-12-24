@@ -2,8 +2,8 @@
 //! tested here (STD-04 R23); on macOS `plutil` reads it back as well.
 
 use super::job;
-use crate::app::work::timer::launchd::file;
-use crate::app::work::timer::{Job, Unwritable};
+use crate::app::session::timer::launchd::file;
+use crate::app::session::timer::{Job, Unwritable};
 
 /// Paths that would add a key, an argument or a program if they were
 /// written as they are.

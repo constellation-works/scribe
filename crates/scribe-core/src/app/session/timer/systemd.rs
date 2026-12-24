@@ -17,7 +17,7 @@ const TASKS_MAX: u32 = 256;
 const RUNTIME_MAX_SECS: u32 = 35 * 60;
 
 /// The service's file for `job`.
-pub(in crate::app::work) fn service(job: &Job) -> Result<String, Unwritable> {
+pub(in crate::app::session) fn service(job: &Job) -> Result<String, Unwritable> {
     Ok(format!(
         "[Unit]\n\
          Description=Scribe summarises recorded chats\n\
@@ -37,7 +37,7 @@ pub(in crate::app::work) fn service(job: &Job) -> Result<String, Unwritable> {
 
 /// The store root that a service's file names: the word after `--root`.
 /// `None` for a file this code did not write.
-pub(in crate::app::work) fn root(file: &str) -> Option<String> {
+pub(in crate::app::session) fn root(file: &str) -> Option<String> {
     let line = file.lines().find(|line| line.starts_with("ExecStart="))?;
     let (_, rest) = line.split_once("\" --root \"")?;
     let root = rest.strip_suffix("\" work")?;
@@ -46,7 +46,7 @@ pub(in crate::app::work) fn root(file: &str) -> Option<String> {
 
 /// The timer's file. It names nothing of the user's, so it is the same
 /// for every job.
-pub(in crate::app::work) fn timer() -> &'static str {
+pub(in crate::app::session) fn timer() -> &'static str {
     "[Unit]\n\
      Description=Start Scribe's worker every five minutes\n\
      \n\

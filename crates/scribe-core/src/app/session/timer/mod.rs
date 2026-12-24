@@ -1,4 +1,4 @@
-//! The job that starts the worker: a launchd agent on macOS, a systemd user
+//! The job that starts the worker (`scribe work`): a launchd agent on macOS, a systemd user
 //! timer on Linux (docs/design/worker/2_design.md §2).
 //!
 //! This file decides which program loads and removes that job. A scribe
@@ -27,7 +27,8 @@ use std::path::{Path, PathBuf};
 use crate::composition::{self, Context};
 use crate::runtime::error::CommandError;
 
-pub(super) use install::{plan, remove};
+pub use install::Plan as TimerPlan;
+pub(crate) use install::{plan, remove};
 
 /// Where the platform keeps the program that manages a user's jobs.
 #[cfg(target_os = "macos")]

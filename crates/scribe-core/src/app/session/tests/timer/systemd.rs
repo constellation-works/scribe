@@ -2,8 +2,8 @@
 //! is tested here (STD-04 R23).
 
 use super::job;
-use crate::app::work::timer::Unwritable;
-use crate::app::work::timer::systemd::{service, timer};
+use crate::app::session::timer::Unwritable;
+use crate::app::session::timer::systemd::{service, timer};
 
 #[test]
 fn the_service_runs_this_scribe_once_within_the_three_limits() {

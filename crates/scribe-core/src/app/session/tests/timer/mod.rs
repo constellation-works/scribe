@@ -13,7 +13,7 @@ mod systemd;
 
 use std::path::{Path, PathBuf};
 
-use crate::app::work::timer::{Found, Job, Manager, built_in_place, choose};
+use crate::app::session::timer::{Found, Job, Manager, built_in_place, choose};
 
 /// A job whose three paths each hold `hostile`.
 fn job(hostile: &str) -> Job {

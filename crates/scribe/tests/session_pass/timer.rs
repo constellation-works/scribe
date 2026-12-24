@@ -317,3 +317,32 @@ fn a_root_no_job_file_can_carry_changes_nothing() {
     );
     assert!(setup.fx.asked().is_empty());
 }
+
+#[test]
+fn a_link_where_the_job_file_belongs_is_never_written_through() {
+    let setup = Setup::new();
+    let file = job_files(&setup.fx.home()).remove(0);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let target = setup.fx.elsewhere("another-file");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, "kept").unwrap();
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+
+    let (code, said, told) = timer_switch(&setup, true);
+    assert_eq!(code, Some(1), "{told}");
+    assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+    assert!(
+        said["timer"]["detail"].as_str().unwrap().contains("link"),
+        "{said}"
+    );
+    // What the link points at is as it was, and the service manager was
+    // asked to load nothing.
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+    let asked = setup.fx.asked();
+    assert!(
+        asked
+            .iter()
+            .all(|request| !request.contains(loading_word())),
+        "{asked:?}"
+    );
+}

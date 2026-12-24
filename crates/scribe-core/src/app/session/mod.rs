@@ -19,6 +19,7 @@ pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
+mod timer;
 pub(crate) mod typed;
 mod verb;
 mod view;
@@ -60,6 +61,8 @@ pub(crate) use rule::control::{
     Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
 pub use show::Shown;
+pub use timer::{TimerPlan, TimerState};
+pub(crate) use timer::{plan as timer_plan, remove as timer_remove};
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};
 pub use writer::Writer;

@@ -13,7 +13,7 @@ const PROCESSES: u32 = 2048;
 
 /// The agent's file for `job`. Every value is escaped as XML text, so no
 /// path can add a key, an argument or a program.
-pub(in crate::app::work) fn file(job: &Job) -> Result<String, Unwritable> {
+pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
     let arguments = [text(&job.program)?, "--root", text(&job.root)?, "work"];
     let arguments: String = arguments
         .iter()
@@ -68,7 +68,7 @@ pub(in crate::app::work) fn file(job: &Job) -> Result<String, Unwritable> {
 
 /// The store root that an agent's file names: the argument after `--root`.
 /// `None` for a file this code did not write.
-pub(in crate::app::work) fn root(file: &str) -> Option<String> {
+pub(in crate::app::session) fn root(file: &str) -> Option<String> {
     let (_, rest) = file.split_once("<string>--root</string>")?;
     let (_, rest) = rest.split_once("<string>")?;
     let (root, _) = rest.split_once("</string>")?;

@@ -23,7 +23,6 @@ mod prompt;
 mod run;
 #[cfg(test)]
 mod tests;
-mod timer;
 mod watch;
 
 use serde::Serialize;
@@ -39,9 +38,9 @@ use crate::runtime::error::CommandError;
 use crate::session::Summaries;
 use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
 
+pub use crate::app::session::TimerState;
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
-pub use timer::TimerState;
 
 /// The request the check sends. Invented text: it holds nothing of the
 /// user's.
@@ -374,7 +373,7 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
     // What may be done about the job is settled by reading, before the
     // switch is written: a scribe that may not load one changes nothing.
     let plan = if on {
-        Some(timer::plan(ctx, &timer::Job::now(ctx)?)?)
+        Some(crate::app::session::timer_plan(ctx)?)
     } else {
         None
     };
@@ -402,9 +401,9 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
     // The switch stands. The job follows it, and what could not be done
     // about the job is part of the answer, never a reason to hide it.
     let timer = match plan {
-        Some(plan) => plan.carry_out(ctx).into(),
+        Some(plan) => plan.carry_out(ctx),
         None if any_on => TimerState::read(ctx),
-        None => timer::remove(ctx, ctx.store().root()).into(),
+        None => crate::app::session::timer_remove(ctx),
     };
     Ok(Switched {
         provider: provider.as_str(),
