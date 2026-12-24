@@ -17,15 +17,14 @@
 //! `#scribe` markers only when `continuationActive` is false, so the
 //! continuation it asks for never asks for another.
 
-use scribe_tools::marker;
-use scribe_tools::marker::control::{command_text, parse as parse_control};
+use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
 
 use super::ReadPast;
-use super::codex::has_marks;
+use super::codex::{applies, needs_scribe};
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
@@ -116,17 +115,6 @@ fn silent(event: &'static str, outcomes: Vec<HookOutcome>) -> HookReply {
         block: None,
         outcomes,
     }
-}
-
-/// Whether `text` holds a `/scribe` control or a settling line, which the
-/// prompt hook applies.
-fn applies(text: &str) -> bool {
-    parse_control(&command_text(text)).is_some() || !marker::lines(text).is_empty()
-}
-
-/// Whether a prompt needs the transcript to be verified at all.
-fn needs_scribe(text: &str) -> bool {
-    applies(text) || has_marks(text)
 }
 
 /// Ingest an Antigravity `PreInvocation` or `Stop` hook.
