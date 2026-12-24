@@ -22,8 +22,8 @@ use bwrap as platform;
 use seatbelt as platform;
 
 /// What is said where the home folder is not known.
-const NO_HOME: &str = "HOME is not set, so the home folder cannot be hidden from a run; set HOME \
-                       to the user's home folder";
+const NO_HOME: &str = "HOME is unset, empty or relative, so the home folder cannot be hidden \
+                       from a run; set HOME to the user's home folder";
 
 /// The program and the folder of one confined run.
 pub(super) struct Cell<'a> {
@@ -40,8 +40,9 @@ pub(super) struct Cell<'a> {
 /// Why this machine cannot confine a run, in a sentence.
 pub(super) struct Unavailable(pub(super) String);
 
-/// What a run must not see. Without `HOME` the home folder is not known and
-/// is not guessed, so there is nothing to confine a run with.
+/// What a run must not see. With `HOME` unset, empty or relative the home
+/// folder is not known and is not guessed, so there is nothing to confine a
+/// run with.
 pub(super) fn hidden(ctx: &Context) -> Result<Vec<PathBuf>, Unavailable> {
     ctx.hidden_from_runs()
         .ok_or_else(|| Unavailable(String::from(NO_HOME)))

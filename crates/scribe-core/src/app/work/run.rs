@@ -67,6 +67,13 @@ pub trait Host {
     /// What is not in order.
     fn ready(&self, ctx: &Context) -> Result<(), Failed>;
 
+    /// Have every redactor of `ctx` mask Scribe's own sign-in for the
+    /// provider, when the machine has a usable one. Called once, when the
+    /// worker begins: after it took the sign-in file's identity and before
+    /// it prepares a window, so that every request and everything it
+    /// stores is masked with the value.
+    fn mask_sign_in(&self, ctx: &Context);
+
     /// Make one confined call and return its answer.
     ///
     /// # Errors
@@ -437,6 +444,9 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         sign_in: ctx.store().claude_sign_in_file(),
         report,
     };
+    // Before the first request is prepared: the redactor of everything this
+    // worker sends and stores knows the sign-in's value from here on.
+    host.mask_sign_in(ctx);
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;
     // Whether a step since the last selection settled a chat, made one

@@ -125,3 +125,45 @@ fn antigravity_root_override_replaces_resolved_roots_including_when_unset() {
         "ANTIGRAVITY_CONVERSATION_ID"
     );
 }
+
+/// The one guard that keeps a worker's sign-in out of a context's debug
+/// output (STD-04 R25): no command prints a context, so nothing at the
+/// public boundary would show its loss. The redactor built from the same
+/// context masks the value wherever it stands.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test stages an invented sign-in in a temporary directory"
+)]
+fn a_context_that_masks_a_sign_in_never_shows_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let token = "an-invented-sign-in-of-no-known-form-0123456789";
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap().join("root");
+    let file = root.join("sign-in/claude-code");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    for folder in [root.as_path(), file.parent().unwrap()] {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::fs::write(&file, format!("{token}\n")).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let ctx = crate::composition::Context::at(root, None);
+    let Ok(crate::store::SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() else {
+        panic!("the staged sign-in is not ready");
+    };
+    ctx.mask_also("CLAUDE_CODE_OAUTH_TOKEN", &sign_in);
+
+    for shown in [format!("{ctx:?}"), format!("{:?}", ctx.clone())] {
+        assert!(!shown.contains(token), "{shown}");
+        assert!(shown.contains("OwnSignIn(set)"), "{shown}");
+    }
+    let masked = ctx
+        .redactor(&crate::Config::default())
+        .unwrap()
+        .mask(&format!("key{token} and t%3D{token}&next"));
+    assert_eq!(
+        masked,
+        "key[redacted:CLAUDE_CODE_OAUTH_TOKEN] and t%3D[redacted:CLAUDE_CODE_OAUTH_TOKEN]&next"
+    );
+}

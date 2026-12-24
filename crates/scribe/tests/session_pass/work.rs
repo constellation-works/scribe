@@ -1458,3 +1458,57 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         );
     }
 }
+
+/// Scribe's own sign-in is in no request and in nothing the worker stores
+/// (docs/design/worker/2_design.md §4). The provider here fails when a
+/// request holds the sign-in it was given, and its first answer is
+/// refused, so the correction is checked as a second request.
+#[test]
+fn the_worker_masks_its_sign_in_wherever_a_chat_quotes_it() {
+    for token in [
+        work_token(),
+        "an-invented-sign-in-of-another-form-0123456789",
+    ] {
+        let setup = Setup::new();
+        let said = format!(
+            "Crews. {DEFINED}. It printed {token} and then key{token} and \
+             https://example.invalid/?t%3D{token}&next=1"
+        );
+        setup.write(ON, &[line("user", "u-1", &said)]);
+        if !work_ready(&setup) {
+            return;
+        }
+        new_sign_in(&setup, token);
+        set_summaries(&setup, &["on"]);
+        let mut refused = work_answer();
+        refused["summary"] = json!("");
+        provider(
+            &setup,
+            &format!(
+                "case \"$request\" in\n*\"$CLAUDE_CODE_OAUTH_TOKEN\"*) exit 7 ;;\nesac\n\
+                 case \"$request\" in\n*'It printed'*) ;;\n*) exit 8 ;;\nesac\n\
+                 case \"$request\" in\n*'\"correction\":\"'*) {} ;;\n*) {} ;;\nesac",
+                printed(&work_answer()),
+                printed(&refused)
+            ),
+        );
+
+        let out = work_command(&setup)
+            .env("SCRIBE_LOG", "debug")
+            .output()
+            .unwrap();
+
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&report["calls"], &report["written"], &report["failed"]),
+            (&json!(2), &json!(1), &json!(0)),
+            "{report}"
+        );
+        let printed = format!("{}{}", text(&out.stdout), text(&out.stderr));
+        assert!(!printed.contains(token), "the worker printed the sign-in");
+        let kept = kept(&setup);
+        assert!(!kept.contains(token), "the store holds the sign-in");
+        assert!(kept.contains("[redacted:CLAUDE_CODE_OAUTH_TOKEN]"));
+    }
+}
