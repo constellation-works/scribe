@@ -52,6 +52,7 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
         schema: r#"{"type":"object"}"#,
         deadline: Duration::from_secs(1),
         cap: 1024,
+        worker: None,
     };
     let started = Instant::now();
 

@@ -114,7 +114,7 @@ impl Host for Machine<'_> {
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
         let (program, _) = self.tools(ctx)?;
-        call::rehearse(ctx, program)
+        call::rehearse(ctx, program, self.now())
     }
 
     fn mask_sign_in(&self, ctx: &Context) {
@@ -132,6 +132,7 @@ impl Host for Machine<'_> {
             schema: ask.schema,
             deadline: call::DEADLINE,
             cap: call::ANSWER_CAP,
+            worker: Some(self.now()),
         };
         self.calling.began(ask.changes);
         let answer = call::call(ctx, &request);
@@ -415,6 +416,7 @@ fn check(ctx: &Context) -> Check {
                 schema: CHECK_SCHEMA,
                 deadline: call::DEADLINE,
                 cap: call::ANSWER_CAP,
+                worker: None,
             };
             match call::call(ctx, &request) {
                 Ok(_) => Part {

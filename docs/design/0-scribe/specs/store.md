@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-11-26
 ---
 
@@ -140,6 +140,7 @@ user's file could pass for one of Daniel's records.
 ├── pre-sqlite-<yyyy-mm-dd>/             0700, the files the phase 6–7 move took in (`sessions/`, `entries/`, the JSON documents, `audit.jsonl`, `.codex-<id>.lock`); imported into the archive tables and removed by the next write (phase 8)
 ├── locks/codex-<id>.lock                0600, the Codex ingestion lock of a session (phase 6)
 ├── locks/worker.lock                    0600, the lock one `scribe work` holds from start to end; never deleted
+├── runs/<folder>.json                   0600, one record for each working folder a `scribe work` made outside the store and has not yet removed
 ├── proposals.json                       0600, optional until the move (formats 1–26); after it an empty format stamp
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
@@ -619,6 +620,13 @@ steps (ORB-28143).
   operating system releases it when the worker's process ends, and the
   provider a worker starts does not inherit it
   ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
+  A worker's working folders lie outside the store. `runs/<folder>.json`
+  records one from before it is used until it is removed: its physical path,
+  device and inode, and when it was made. The holder of the worker's lock
+  removes a recorded folder that an earlier worker left once it is older than
+  the worker's limit, and only when the path still holds that directory, owned
+  by this user; anything else at the path is left and only the record goes
+  ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
 - **`scribe export <dir>`** writes every session to a missing or empty
   directory, created `0700`, reading the store only (no lock, no write):
   `--as markdown` (the default) as `sessions/<yyyy>/<mm>/<id>.md` record

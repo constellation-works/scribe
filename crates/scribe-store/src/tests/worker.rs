@@ -1,11 +1,42 @@
 //! The worker's lock at the store's own boundary. Two real workers that
 //! meet, and one that is killed, are tested through `scribe work`; here is
 //! what the lock itself promises (STD-04 R23).
+//!
+//! So is what the lock's holder may remove. `scribe work` shows that a
+//! later worker removes the folder a stopped or killed one left. That it
+//! removes nothing else cannot be staged there, where no test can put
+//! another thing at a worker's folder while the worker is gone. Here the
+//! closure of [`Store::with_recorded_workdir`] is that moment: inside it
+//! the folder and its record both exist, as after a worker that ended
+//! before its run returned. It is the only guard of what lies at a path
+//! outside the store (STD-04 R25).
 
 use std::os::unix::fs::MetadataExt as _;
+use std::path::{Path, PathBuf};
+use time::{Duration, OffsetDateTime};
 
+use crate::driver::file::{Seen, Workdir};
 use crate::testing::private_tempdir;
-use crate::{Store, WorkerTurn};
+use crate::{Store, WorkerLock, WorkerTurn};
+
+/// A time a test's working folders are made at.
+const MADE: OffsetDateTime = time::macros::datetime!(2026-12-24 03:00 UTC);
+
+/// The worker's lock on `store`.
+fn lock(store: &Store) -> WorkerLock {
+    match store.lock_worker().unwrap() {
+        WorkerTurn::Ours(lock) => lock,
+        WorkerTurn::Taken { holder } => panic!("the lock is taken: {holder:?}"),
+    }
+}
+
+/// The records of working folders under `root`.
+fn records(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root.join("runs")) else {
+        return Vec::new();
+    };
+    entries.map(|entry| entry.unwrap().path()).collect()
+}
 
 /// Whether a second worker, on a thread of its own as another process would
 /// be, gets the lock.
@@ -51,4 +82,141 @@ fn a_second_worker_gets_no_lock_until_the_first_ends() {
     let kept = std::fs::metadata(&lock_file).unwrap();
     assert_eq!(kept.ino(), created.ino(), "the lock file was replaced");
     assert_eq!(kept.mode() & 0o777, 0o600);
+}
+
+/// A folder that is on record is left while it is younger than the limit
+/// its holder names, and then removed with everything in it. A link inside
+/// it is removed, never what the link points at.
+#[test]
+fn a_left_folder_goes_only_once_it_is_older_than_the_limit() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    let lock = lock(&store);
+    let outside = dir.path().join("outside");
+    std::fs::write(&outside, "kept").unwrap();
+
+    store
+        .with_recorded_workdir(MADE, |work| {
+            assert_eq!(std::fs::metadata(work).unwrap().mode() & 0o7777, 0o700);
+            std::fs::create_dir(work.join("deep")).unwrap();
+            std::fs::write(work.join("deep/written"), "a provider's words").unwrap();
+            std::os::unix::fs::symlink(&outside, work.join("deep/link")).unwrap();
+            assert_eq!(records(dir.path()).len(), 1);
+
+            // Made at the limit or after it: left.
+            assert_eq!(lock.remove_left_workdirs(MADE).unwrap(), 0);
+            assert!(work.join("deep/written").exists());
+            assert_eq!(records(dir.path()).len(), 1);
+
+            assert_eq!(
+                lock.remove_left_workdirs(MADE + Duration::seconds(1))
+                    .unwrap(),
+                1
+            );
+            assert!(!work.exists());
+        })
+        .unwrap();
+
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "kept");
+    assert_eq!(records(dir.path()), Vec::<PathBuf>::new());
+}
+
+/// A run that returns removes its folder and its record itself, and a
+/// store that never recorded a folder gets no folder of records from a
+/// worker that looks for leftovers.
+#[test]
+fn a_run_that_returns_leaves_no_folder_and_no_record() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    let lock = lock(&store);
+    assert_eq!(lock.remove_left_workdirs(MADE).unwrap(), 0);
+    assert!(!dir.path().join("runs").exists());
+
+    let work = store
+        .with_recorded_workdir(MADE, Path::to_path_buf)
+        .unwrap();
+
+    assert!(!work.exists());
+    assert_eq!(records(dir.path()), Vec::<PathBuf>::new());
+}
+
+/// What lies at a recorded path is removed only when it is the folder that
+/// was made. A link put there is not followed, and another folder put there
+/// is not touched; the record goes, since it proves nothing any more.
+#[test]
+fn a_link_or_another_folder_at_the_recorded_path_is_never_removed() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    let lock = lock(&store);
+    let later = MADE + Duration::hours(1);
+    let target = dir.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("kept"), "kept").unwrap();
+    let aside = dir.path().join("aside");
+
+    // A link where the folder was.
+    store
+        .with_recorded_workdir(MADE, |work| {
+            std::fs::rename(work, &aside).unwrap();
+            std::os::unix::fs::symlink(&target, work).unwrap();
+
+            assert_eq!(lock.remove_left_workdirs(later).unwrap(), 0);
+
+            assert!(std::fs::symlink_metadata(work).unwrap().is_symlink());
+            assert_eq!(
+                std::fs::read_to_string(target.join("kept")).unwrap(),
+                "kept"
+            );
+            assert_eq!(records(dir.path()), Vec::<PathBuf>::new());
+            std::fs::remove_file(work).unwrap();
+        })
+        .unwrap();
+    std::fs::remove_dir(&aside).unwrap();
+
+    // Another folder of the same user where the folder was.
+    store
+        .with_recorded_workdir(MADE, |work| {
+            std::fs::rename(work, &aside).unwrap();
+            std::fs::create_dir(work).unwrap();
+            std::fs::write(work.join("kept"), "kept").unwrap();
+
+            assert_eq!(lock.remove_left_workdirs(later).unwrap(), 0);
+
+            assert_eq!(std::fs::read_to_string(work.join("kept")).unwrap(), "kept");
+            assert_eq!(records(dir.path()), Vec::<PathBuf>::new());
+        })
+        .unwrap();
+}
+
+/// The folder that was made is told from anything else by what it is, who
+/// owns it and where it lies. No test can make a folder of another user, so
+/// that row is checked on the rule itself.
+#[test]
+fn only_the_same_folder_of_the_same_owner_counts_as_the_one_made() {
+    let made = Workdir {
+        path: PathBuf::from("/nonexistent/scribe-run-invented"),
+        device: 7,
+        inode: 11,
+    };
+    let same = Seen {
+        directory: true,
+        owner: 501,
+        device: 7,
+        inode: 11,
+    };
+    assert!(same.is(&made, 501));
+    for (case, seen) in [
+        (
+            "a link or a file",
+            Seen {
+                directory: false,
+                ..same
+            },
+        ),
+        ("another owner", Seen { owner: 0, ..same }),
+        ("another device", Seen { device: 8, ..same }),
+        ("another inode", Seen { inode: 12, ..same }),
+    ] {
+        assert!(!seen.is(&made, 501), "{case}");
+    }
 }

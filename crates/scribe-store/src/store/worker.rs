@@ -4,8 +4,17 @@
 //! releases it when the worker's process ends for any reason, so the next
 //! worker never guesses whether the last one is dead. The file is opened
 //! close-on-exec, so the provider a worker starts does not hold it.
+//!
+//! A worker also puts each working folder it makes on record under the
+//! root (§4), because a worker that is stopped or killed cannot remove its
+//! own. The holder of the lock removes what earlier workers left, and only
+//! what the record proves to be theirs (STD-03 R29).
 
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 use super::Store;
 use crate::driver::file;
@@ -20,10 +29,106 @@ const WORKER_LOCK: &str = "worker.lock";
 /// What the lock file says its holder is doing.
 const LABEL: &str = "scribe work";
 
+/// The folder under the root that holds one record for each working folder
+/// a worker has made and not yet removed.
+const RUNS_DIR: &str = "runs";
+
+/// What a record's file name ends with.
+const RUN_RECORD: &str = ".json";
+
+/// The most bytes of a record that are read: far above a path's length.
+const RUN_RECORD_CAP: cw_fs::Cap = cw_fs::Cap::bytes(16 * 1024);
+
 /// The worker's lock, held until it is dropped or the process ends.
 #[derive(Debug)]
 pub struct WorkerLock {
     _lock: cw_fs::Lock,
+    /// The store's [`RUNS_DIR`].
+    runs: PathBuf,
+}
+
+impl WorkerLock {
+    /// Remove the working folders that earlier workers of this store put on
+    /// record before `before` and did not remove, and say how many went.
+    /// The lock proves that no worker of this store is using one; `before`
+    /// leaves time for a provider that outlived a killed worker.
+    ///
+    /// A folder is removed only when what is at its recorded path is still
+    /// the directory that was made: not a link, owned by this user, with
+    /// the same device and inode. Anything else is left as it is and only
+    /// its record goes. A record that cannot be read is left too.
+    ///
+    /// # Errors
+    ///
+    /// The store's errors when the folder of records is not this user's
+    /// private directory, or cannot be listed.
+    #[cfg(unix)]
+    pub fn remove_left_workdirs(&self, before: OffsetDateTime) -> Result<usize> {
+        if !cw_fs::inspect_dir(&self.runs)? {
+            return Ok(0);
+        }
+        let owner = file::owner(&self.runs)?;
+        let mut removed = 0;
+        for name in cw_fs::list(&self.runs)? {
+            if !name.ends_with(RUN_RECORD) {
+                continue;
+            }
+            let record = self.runs.join(&name);
+            let Some(run) = RunRecord::read(&record) else {
+                continue;
+            };
+            if run.made >= before {
+                continue;
+            }
+            match file::remove_left_workdir(&run.workdir(), owner) {
+                file::Left::Removed => removed += 1,
+                file::Left::Gone | file::Left::NotOurs => {}
+                // Still there: the next worker tries again.
+                file::Left::Kept => continue,
+            }
+            let _ = cw_fs::remove(&record);
+        }
+        Ok(removed)
+    }
+
+    /// Nothing is recorded off Unix, so nothing is left to remove.
+    ///
+    /// # Errors
+    ///
+    /// Never.
+    #[cfg(not(unix))]
+    pub fn remove_left_workdirs(&self, _before: OffsetDateTime) -> Result<usize> {
+        let _ = &self.runs;
+        Ok(0)
+    }
+}
+
+/// One working folder a worker made, as its record under [`RUNS_DIR`]
+/// holds it.
+#[derive(Debug, Serialize, Deserialize)]
+struct RunRecord {
+    /// The folder's physical path.
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    /// When the worker made it, by the worker's clock.
+    #[serde(with = "time::serde::rfc3339")]
+    made: OffsetDateTime,
+}
+
+impl RunRecord {
+    fn read(record: &Path) -> Option<Self> {
+        let bytes = cw_fs::read(record, RUN_RECORD_CAP).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn workdir(&self) -> file::Workdir {
+        file::Workdir {
+            path: self.path.clone(),
+            device: self.device,
+            inode: self.inode,
+        }
+    }
 }
 
 /// What taking the worker's lock found.
@@ -40,6 +145,34 @@ pub enum WorkerTurn {
 }
 
 impl Store {
+    /// Run `work` as [`crate::with_private_workdir`] does, with the folder
+    /// on record under the root from before `work` runs until the folder
+    /// is removed: a worker's own run. `made` is the worker's time. Should
+    /// the worker end before `work` returns, the record lets a later worker
+    /// remove the folder ([`WorkerLock::remove_left_workdirs`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of creating the folder or of writing its record,
+    /// before `work` is called.
+    pub fn with_recorded_workdir<T>(
+        &self,
+        made: OffsetDateTime,
+        work: impl FnOnce(&Path) -> T,
+    ) -> io::Result<T> {
+        let (dir, workdir) = file::private_workdir()?;
+        let record = self
+            .record_run(&workdir, made)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        let done = work(&workdir.path);
+        // A folder that could not be removed stays on record for the next
+        // worker.
+        if dir.close().is_ok() {
+            let _ = cw_fs::remove(&record);
+        }
+        Ok(done)
+    }
+
     /// Take the worker's lock without waiting.
     ///
     /// # Errors
@@ -56,7 +189,10 @@ impl Store {
             cw_fs::create_private_dir(&dir)?;
         }
         match cw_fs::Lock::acquire(&dir.join(WORKER_LOCK), LABEL, Duration::ZERO) {
-            Ok(lock) => Ok(WorkerTurn::Ours(WorkerLock { _lock: lock })),
+            Ok(lock) => Ok(WorkerTurn::Ours(WorkerLock {
+                _lock: lock,
+                runs: root.join(RUNS_DIR),
+            })),
             Err(cw_fs::Error::Locked { holder, .. }) => Ok(WorkerTurn::Taken {
                 holder: holder.map(|holder| holder.to_string()),
             }),
@@ -70,5 +206,27 @@ impl Store {
                 | cw_fs::Error::Reentrant { .. }),
             ) => Err(error.into()),
         }
+    }
+
+    /// Put `workdir` on record and return the record's path.
+    fn record_run(&self, workdir: &file::Workdir, made: OffsetDateTime) -> Result<PathBuf> {
+        let runs = self.root().join(RUNS_DIR);
+        if !cw_fs::inspect_dir(&runs)? {
+            cw_fs::create_private_dir(&runs)?;
+        }
+        let name = workdir.path.file_name().unwrap_or_default();
+        let mut name = name.to_os_string();
+        name.push(RUN_RECORD);
+        let record = runs.join(name);
+        let run = RunRecord {
+            path: workdir.path.clone(),
+            device: workdir.device,
+            inode: workdir.inode,
+            made,
+        };
+        let line = serde_json::to_vec(&run)
+            .map_err(|error| crate::error::Error::io("record", &record, io::Error::other(error)))?;
+        cw_fs::create_new(&record, &line)?;
+        Ok(record)
     }
 }

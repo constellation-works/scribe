@@ -144,11 +144,86 @@ fn alive(marker: &str) -> bool {
     !text(&found.stdout).trim().is_empty()
 }
 
+/// Wait until the provider marked `marker` runs: the call is under way, in
+/// its working folder.
+fn wait_for_provider(marker: &str) {
+    let started = std::time::Instant::now();
+    while !alive(marker) {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "no provider marked {marker} started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// End the processes marked `marker`, which a killed worker left behind.
 fn end_marked(marker: &str) {
     let _ = std::process::Command::new("pkill")
         .args(["-9", "-f", marker])
         .status();
+}
+
+/// The working folders in the temporary folder the workers of `setup` use.
+fn working_folders(setup: &Setup) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<_> = std::fs::read_dir(setup.fx.elsewhere("tmp"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with("scribe-run-")
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The store's records of working folders that were not removed.
+fn working_folder_records(setup: &Setup) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(setup.fx.root().join("runs")) else {
+        return Vec::new();
+    };
+    entries.map(|entry| entry.unwrap().path()).collect()
+}
+
+/// Make every working folder on record as old as one made last year: older
+/// than a worker's 30-minute limit, which no test can wait for.
+fn age_working_folders(setup: &Setup) {
+    for record in working_folder_records(setup) {
+        let mut run: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        run["made"] = json!("2025-12-24T00:00:00Z");
+        std::fs::write(&record, run.to_string()).unwrap();
+    }
+}
+
+/// The one working folder a stopped or killed worker left: on record, and
+/// its owner's alone.
+fn left_working_folder(setup: &Setup) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let left = working_folders(setup);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(working_folder_records(setup).len(), 1);
+    let mode = std::fs::symlink_metadata(&left[0])
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o7777, 0o700, "{mode:o}");
+    left[0].clone()
+}
+
+/// A later worker removes the folder `left` and its record, and not before
+/// the folder is older than a worker's limit: until then a provider that
+/// outlived its worker may still be in it.
+fn a_later_worker_removes(setup: &Setup, left: &std::path::Path) {
+    assert!(left.is_dir(), "the next worker removed a young folder");
+    age_working_folders(setup);
+    work(setup);
+    assert!(!left.exists(), "the folder outlived the next worker");
+    assert_eq!(working_folders(setup), Vec::<std::path::PathBuf>::new());
+    assert_eq!(
+        working_folder_records(setup),
+        Vec::<std::path::PathBuf>::new()
+    );
 }
 
 #[test]
@@ -288,6 +363,7 @@ fn two_workers_never_run_together() {
 
 /// A worker killed outright during a call holds nothing afterwards: the
 /// next one starts, runs the same window, and the lost call stays counted.
+/// The working folder it could not remove is removed by a later worker.
 #[test]
 fn a_killed_worker_loses_only_its_call() {
     let setup = Setup::new();
@@ -303,11 +379,13 @@ fn a_killed_worker_loses_only_its_call() {
         .spawn()
         .unwrap();
     wait_for_calls(&setup, 1);
+    wait_for_provider(&marker);
 
     worker.kill().unwrap();
     worker.wait().unwrap();
     // Its provider may run on without it; that process is not the test's.
     end_marked(&marker);
+    let left = left_working_folder(&setup);
 
     assert!(setup.record(ON).is_none());
     assert_eq!(setup.control()["retry_after"], Value::Null);
@@ -324,12 +402,15 @@ fn a_killed_worker_loses_only_its_call() {
         "{next}"
     );
     assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1");
+    a_later_worker_removes(&setup, &left);
 }
 
 /// Turning summaries off stops a call in progress: the worker says why,
 /// stops its provider and ends by the stop signal, which reaches no parent
 /// and no shell. The call stays counted, nothing is stored for it, and
-/// after an on the next worker runs the same window.
+/// after an on the next worker runs the same window. The working folder is
+/// its owner's alone though the worker began with no umask at all, and a
+/// later worker removes it.
 #[test]
 fn summaries_off_stops_a_call_in_progress() {
     let setup = Setup::new();
@@ -343,7 +424,7 @@ fn summaries_off_stops_a_call_in_progress() {
     let inner = work_command(&setup);
     let mut shell = std::process::Command::new("/bin/sh");
     shell
-        .args(["-c", "\"$@\"; echo \"after:$?\"", "sh"])
+        .args(["-c", "umask 000; \"$@\"; echo \"after:$?\"", "sh"])
         .arg(inner.get_program())
         .args(inner.get_args())
         .env_clear()
@@ -356,6 +437,7 @@ fn summaries_off_stops_a_call_in_progress() {
         .stderr(std::process::Stdio::piped());
     let shell = shell.spawn().unwrap();
     wait_for_calls(&setup, 1);
+    wait_for_provider(&marker);
     let started = std::time::Instant::now();
 
     set_summaries(&setup, &["off"]);
@@ -379,6 +461,7 @@ fn summaries_off_stops_a_call_in_progress() {
     assert_eq!(calls_counted(&setup), 1);
     assert!(setup.record(ON).is_none());
     assert_eq!(setup.control()["retry_after"], Value::Null);
+    let left = left_working_folder(&setup);
 
     set_summaries(&setup, &["on"]);
     provider(&setup, &printed(&work_answer()));
@@ -388,6 +471,7 @@ fn summaries_off_stops_a_call_in_progress() {
         (&json!(1), &json!(2)),
         "{next}"
     );
+    a_later_worker_removes(&setup, &left);
 }
 
 /// A refused answer gets one correction. A corrected answer is stored; a
