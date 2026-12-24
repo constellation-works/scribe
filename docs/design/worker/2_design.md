@@ -393,8 +393,16 @@ when `scribe work` is run, and it leaves out the weekly profile, which that
 build does not send. `scribe summaries off` asks nothing. Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
-A chat goes only to the provider that wrote it. When a linked chat came from
-another provider, its title and summary are left out of the request.
+A chat goes only to the provider that wrote it. Beside the chat's own window, a
+request reuses what other chats left in the store, and the worker takes each of
+these only from chats of its own provider: the topics and terms offered for
+reuse, the entries and waiting candidates listed to be left out, the open `now`
+items, and the title and summary of a linked chat. A `now` item that a chat of
+another provider also stated is left out whole. All but the linked chat is the
+binding Orbit's plugin has under `session_provider_only`
+([decision](../0-scribe/4_decisions.md#session-windows-stay-with-their-transcripts-provider));
+the worker always has it, whatever the plugin is set to, and it alone also
+leaves out the linked chat.
 
 **The weekly profile** is one run over all recorded chats. It sends the current
 profile, approved preferences, the titles and summaries of up to 40 chats, and

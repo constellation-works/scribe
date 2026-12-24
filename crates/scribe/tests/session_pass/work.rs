@@ -912,6 +912,17 @@ fn nothing_kept_or_said_of_a_refusal_depends_on_the_token() {
 /// Record a Codex chat in the same store, due for its summary, and return
 /// its id.
 fn codex_chat(setup: &Setup) -> &'static str {
+    let home = setup.fx.home();
+    codex_chat_saying(
+        setup,
+        home.to_str().unwrap(),
+        &[("c-1", "Which widgets do we ship?")],
+    )
+}
+
+/// A Codex chat in `cwd` in which the user typed `said`, each under its
+/// message id, with one answer after the first.
+fn codex_chat_saying(setup: &Setup, cwd: &str, said: &[(&str, &str)]) -> &'static str {
     const CODEX_CHAT: &str = "11111111-2222-4333-8444-555555555555";
     let dir = setup.fx.home().join(".codex/sessions/2026/11/12");
     setup.fx.create_private_dir_all(&dir);
@@ -929,24 +940,25 @@ fn codex_chat(setup: &Setup) -> &'static str {
             },
         })
     };
-    let rows = [
-        json!({
-            "type": "session_meta",
-            "payload": {
-                "id": CODEX_CHAT, "source": "vscode", "thread_source": "user",
-                "cwd": setup.fx.home(),
-            },
-        }),
-        typed("c-1", "Which widgets do we ship?"),
-        json!({
-            "type": "response_item", "timestamp": "2026-11-12T00:00:01Z",
-            "payload": {
-                "type": "message", "id": "c-2", "role": "assistant",
-                "content": [{"type": "output_text", "text": "The compact ones."}],
-            },
-        }),
-        typed("c-3", "/scribe on"),
-    ];
+    let mut rows = vec![json!({
+        "type": "session_meta",
+        "payload": {
+            "id": CODEX_CHAT, "source": "vscode", "thread_source": "user", "cwd": cwd,
+        },
+    })];
+    for (turn, (id, text)) in said.iter().enumerate() {
+        rows.push(typed(id, text));
+        if turn == 0 {
+            rows.push(json!({
+                "type": "response_item", "timestamp": "2026-11-12T00:00:01Z",
+                "payload": {
+                    "type": "message", "id": "c-2", "role": "assistant",
+                    "content": [{"type": "output_text", "text": "The compact ones."}],
+                },
+            }));
+        }
+    }
+    rows.push(typed("c-3", "/scribe on"));
     let lines: String = rows.iter().map(|row| format!("{row}\n")).collect();
     std::fs::write(&path, lines).unwrap();
     make_private(&path);
@@ -1066,6 +1078,232 @@ fn a_pause_leaves_typed_messages_and_the_other_provider_alone() {
         assert!(
             said.lines().all(|line| !line.starts_with("Scribe")),
             "{args:?}: {said}"
+        );
+    }
+}
+
+/// An opt-in tag whose ideas a pass writes itself, as entries.
+const WORK_IDEA_TAG: &str = r#"[tags.idea]
+action = true
+description = "a future consideration worth revisiting"
+[tags.idea.capture]
+from = "user"
+route = "write"
+triggers = ["what if we"]
+criteria = "The user proposes something that could be built, changed or tried."
+not = "A direction to act now; a preference; a question of fact."
+"#;
+
+/// The seven places of a window's request that the store fills from other
+/// chats, each as the made-up word a chat puts there: its record's title,
+/// summary, topic and term, an idea a pass wrote as an entry, a preference
+/// waiting as a candidate, and an open `now` item.
+const PLACES: [&str; 7] = ["title", "summary", "topic", "term", "idea", "pref", "now"];
+
+/// What a chat whose made-up words start with `own` typed: a term, an idea
+/// the pass writes, a preference and a dated plan. Each shares words with
+/// the `ON` chat's last turn, so the exclusions rank it.
+fn mixed_turns(own: &str) -> [String; 4] {
+    [
+        format!("By {own}term I mean a widget storage that is rebuilt every night."),
+        format!("What if we kept the widget storage on a {own}idea disk?"),
+        format!("I prefer a {own}pref layout for the widget storage."),
+        format!("I will move the widget storage to the {own}now rack on 2027-06-01."),
+    ]
+}
+
+/// The summary of such a chat, with every one of its words in its place.
+/// `ids` are the messages of [`mixed_turns`].
+fn mixed_answer(own: &str, ids: [&str; 4]) -> Value {
+    let [term, idea, pref, plan] = mixed_turns(own);
+    json!({
+        "title": format!("The {own}title storage"),
+        "summary": format!("The user planned the {own}summary storage."),
+        "goals": "Plan the widget storage.", "next": [], "related": [],
+        "topics": [format!("{own}topic")],
+        "terms": [{"term": format!("{own}term"), "said": term, "message": ids[0]}],
+        "open": {
+            "heading": "Widget storage", "text": "The user planned the widget storage.",
+            "topics": [], "related": [],
+        },
+        "new": [],
+        "candidates": [
+            {"quote": idea, "message": ids[1], "tag": "idea", "outcome": "open",
+             "context": context_of(&idea), "subject": "widget storage"},
+            {"quote": pref, "message": ids[2], "tag": "preferences",
+             "context": context_of(&pref), "subject": "widget storage"},
+        ],
+        "memory": [{
+            "kind": "now", "title": format!("Move storage to the {own}now rack"),
+            "text": "The user plans to move the widget storage.", "quote": plan,
+            "message": ids[3], "date": "2027-06-01", "now_kind": "plan", "update": null,
+            "completes": null, "owner": "user",
+        }],
+        "signal": 2,
+    })
+}
+
+/// A provider that answers with the `ON` chat's summary under a title that
+/// says which of `words` its whole request held: a 1 or a 0 for each, in
+/// order. A run is confined, so this is the only way out for what it saw.
+fn telling_provider(setup: &Setup, words: &[String]) {
+    let mut body = work_answer();
+    body["title"] = json!("Saw SEEN");
+    let (before, after) = printed(&body)
+        .split_once("SEEN")
+        .map(|(before, after)| (before.to_owned(), after.to_owned()))
+        .unwrap();
+    let mut lines = String::from("seen=\n");
+    for word in words {
+        lines.push_str(&format!(
+            "case \"$request\" in *'{word}'*) seen=\"${{seen}}1\" ;; *) seen=\"${{seen}}0\" ;; esac\n"
+        ));
+    }
+    provider(setup, &format!("{lines}{before}'\"$seen\"'{after}"));
+}
+
+/// A chat goes only to the provider that wrote it. In a store that also
+/// holds another provider's chat, with a record, an entry, a waiting
+/// candidate and an open `now` item of its own, and with the summarised
+/// chat linked to it, the request the worker sends holds none of that
+/// chat's words anywhere, while a second chat of the worker's own provider
+/// still fills every one of those places. So for a Codex chat, and for the
+/// same store with everything of that chat recorded as Antigravity's.
+#[test]
+fn a_request_holds_no_words_of_another_providers_chat() {
+    const TURNS: [&str; 4] = ["m-1", "m-2", "m-3", "m-4"];
+    for other in ["codex", "antigravity"] {
+        let setup = Setup::new();
+        setup.config(WORK_IDEA_TAG);
+        // The chat to summarise ends on an idea, so a write tag fires in
+        // its window and the entries already written are listed to be
+        // left out.
+        setup.append(
+            ON,
+            &[line(
+                "user",
+                "u-2",
+                "What if we kept the widget storage small?",
+            )],
+        );
+        if !work_ready(&setup) {
+            return;
+        }
+        // A second Claude Code chat and a Codex chat in the same project,
+        // each summarised by Orbit's plugin while the switch was never set.
+        let lines: Vec<Value> = mixed_turns("owl")
+            .iter()
+            .zip(TURNS)
+            .map(|(said, id)| line("user", id, said))
+            .collect();
+        setup.write(CHILD, &lines);
+        setup.scribe_in(CHILD, "/scribe on");
+        let turns = mixed_turns("zebra");
+        let said: Vec<(&str, &str)> = TURNS
+            .into_iter()
+            .zip(turns.iter().map(String::as_str))
+            .collect();
+        let chat = codex_chat_saying(&setup, "/nonexistent/work/scribe", &said);
+        let config = json!({
+            "root": setup.fx.root(), "codex_home": setup.fx.home().join(".codex"),
+            "transcripts": setup.fx.home().join(".claude/projects"),
+        });
+        for (session, own) in [(CHILD, "owl"), (chat, "zebra")] {
+            let passed = pass::run(
+                |step, input| pass::plugin_step(&setup.fx, &[], step, input, &config),
+                json!({"sessions": [session]}),
+                |_, _| Ok(mixed_answer(own, TURNS)),
+            )
+            .unwrap();
+            let pass = &passed["passes"][0];
+            assert_eq!(pass["result"], "written", "{passed}");
+            assert_eq!(pass["memory_written"], 1, "{passed}");
+        }
+        if other != "codex" {
+            support::sql(
+                &setup.fx.root(),
+                &format!(
+                    "UPDATE sessions SET provider = '{other}', sw_provider = '{other}'
+                         WHERE provider_session = '{chat}';
+                     UPDATE entries SET provider = '{other}' WHERE provider = 'codex';
+                     UPDATE claims SET c_provider = '{other}' WHERE c_provider = 'codex';"
+                ),
+            );
+        }
+        // Every place is filled by both chats before the worker runs, and
+        // the other chat's are the other provider's.
+        let entries = entries_json(&setup, &[]);
+        let waiting = proposals(&setup);
+        let now = memory_json(&setup, &["show"]).to_string();
+        for (own, provider) in [("owl", "claude-code"), ("zebra", other)] {
+            let entry = entries["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry.to_string().contains(&format!("{own}idea")))
+                .unwrap_or_else(|| panic!("{own}: {entries}"));
+            assert_eq!(entry["provider"], provider, "{entry}");
+            let candidate = waiting["proposals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|proposal| proposal.to_string().contains(&format!("{own}pref")))
+                .unwrap_or_else(|| panic!("{own}: {waiting}"));
+            assert_eq!(candidate["candidate"]["provider"], provider, "{candidate}");
+            assert!(now.contains(&format!("{own}now")), "{now}");
+        }
+        assert_eq!(
+            setup.record(chat).expect("the other record")["provider"],
+            other
+        );
+        assert_eq!(
+            support::control(&setup.fx.root())["sessions"][chat]["provider"],
+            other
+        );
+        for linked in [CHILD, chat] {
+            let reason = setup.scribe_in(ON, &format!("/scribe link {linked} --type continues"));
+            assert!(reason.contains("linked"), "{reason}");
+        }
+
+        // The other chat is due again, and is not the worker's to take.
+        support::set_switch(&setup.fx.root(), chat, "due", "1");
+        let passed = |setup: &Setup| {
+            let record = setup.record(chat).expect("the other record");
+            (record["passes"].clone(), record["updated"].clone())
+        };
+        let before = passed(&setup);
+
+        set_summaries(&setup, &["on"]);
+        let words: Vec<String> = ["owl", "zebra"]
+            .iter()
+            .flat_map(|own| PLACES.map(|place| format!("{own}{place}")))
+            .collect();
+        telling_provider(&setup, &words);
+        let report = work(&setup);
+
+        // One window, the worker's own chat's. The other provider's due
+        // chat is neither taken nor counted as waiting, and stays due.
+        assert_eq!(
+            report,
+            json!({
+                "provider": "claude-code", "status": "done", "code": null, "detail": null,
+                "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
+                "waiting": 0,
+            }),
+            "{other}"
+        );
+        assert_eq!(passed(&setup), before, "{other}");
+        assert_eq!(
+            support::control(&setup.fx.root())["sessions"][chat]["due"],
+            true,
+            "{other}"
+        );
+        // The seven places in order, first the worker's own provider's
+        // chat, then the other provider's.
+        assert_eq!(
+            setup.record(ON).expect("the ON record")["title"],
+            "Saw 11111110000000",
+            "{other}"
         );
     }
 }
