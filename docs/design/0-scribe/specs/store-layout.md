@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built; all ten slices complete): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 created_date: 2026-12-05
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-05
 ---
 
@@ -223,8 +223,9 @@ The later message catalog step lives in
 `schema/message.rs` (`migrate_v26`); the anchor generation step appends
 `schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`, and `V33`, which drops it), and the saved
 places `schema/place.rs` (`V32`), and the summary switches and refused
-sign-ins `schema/summary.rs` (`V34`, `V35`). The [store schema](./store.md#tables-version-36)
-lists the current tables and their owners.
+sign-ins `schema/summary.rs` (`V34`, `V35`, `V36`).
+The [store schema](./store.md#tables-version-36) lists the current tables
+and their owners.
 
 ## Slices
 

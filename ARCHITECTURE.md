@@ -2,7 +2,7 @@
 type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-18
 ---
 
@@ -56,7 +56,7 @@ Automated checks keep these crate boundaries and lints from eroding over time.
 |---|---|
 | Filesystem | `std::fs` I/O types and functions |
 | Environment | `std::env` reads and directory discovery, `cw_app::env::Env::capture` |
-| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run` (two callers: `app/update/child.rs` and `app/work/call.rs`), `std::process::exit` |
+| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run` (three callers: `app/update/child.rs`, `app/work/call.rs` and `app/session/timer/manage.rs`), `std::process::exit` |
 | Channels and sockets | `std::sync::mpsc::channel`, `std::net::{TcpStream, TcpListener, UdpSocket}` |
 | Database and streams | `rusqlite::Connection::open*`, `std::io::{stdout,stderr}`, `IsTerminal::is_terminal` |
 

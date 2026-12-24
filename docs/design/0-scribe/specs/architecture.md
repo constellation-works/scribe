@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-18
 ---
 
@@ -254,13 +254,15 @@ sees it.
   values of configured `[redact] env` variables. An app's `exec` lends a flow
   the `Ctx` built from it.
 - `Ctx` is the borrowed view a flow receives: `store`, `clock`, `transcripts`,
-  `redaction`, `locale`. It has no `config` field. The port traits (`Clock`,
-  `Transcripts`, `Redaction`, `Locale`, `AuditNotes`) are in `runtime/mod.rs`,
-  so test fakes implement them.
+  `redaction`, `locale`, `machine`. It has no `config` field. The port traits
+  (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`) are
+  in `runtime/mod.rs`, so test fakes implement them.
 - `composition/host/` implements `runtime`'s ports on `Context`: the clock,
-  the provider transcripts on this host, the redactor, and the user's known
+  the provider transcripts on this host, the redactor, the user's known
   names and the machine's UTC offset that the session pass's memory checks
-  read once per pass (2_design.md §15.5), so `runtime` never
+  read once per pass (2_design.md §15.5), and the machine the timer's job is
+  looked for on (the home folder and the `SCRIBE_SERVICE_MANAGER` stand-in),
+  so `runtime` never
   imports `composition` (STD-02 R42). Transcript discovery and reads
   are `scribe-tools/src/transcript/`, beside the parsing they feed.
 - `runtime` holds four subjects and no others: the context, id resolution,
@@ -274,8 +276,9 @@ sees it.
 - `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`,
   `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`,
-  `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE` and
-  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` individually for
+  `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE`,
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` and
+  `SCRIBE_SERVICE_MANAGER` individually for
   host context, configuration and logging. The release-key override and its
   acknowledgement are among them: `Context::resolve` carries both into the
   update context, and the override is honored only when the acknowledgement
@@ -326,7 +329,11 @@ Scribe's own sign-in, not the user's:
   to show that the sign-in, the sandbox and the provider work together. It
   writes nothing to the store.
 
-`scribe summaries on` and `off` start nothing. Orbit's jobs are the other model
+`scribe summaries on` and `off` start no model: they set the provider's
+switch in the store and ask the service manager, through
+`app/session/timer/manage.rs`, to load or remove the timer's job (the real
+`launchctl` or `systemctl`, or the stand-in `SCRIBE_SERVICE_MANAGER` names).
+Orbit's jobs are the other model
 callers, and a provider's summary switch divides its work between the two. While
 a provider's switch was never set, the Orbit session pass and catalog jobs
 prepare its windows. Once it is set, they prepare none for that provider. The
