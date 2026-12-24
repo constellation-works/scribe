@@ -78,6 +78,43 @@ fn a_typed_message_is_saved_by_the_next_hook_without_a_summary() {
     assert_eq!(place_rows(&setup), place);
 }
 
+/// `Stop`'s path check accepts a transcript reached through a symlinked
+/// project directory inside the transcripts root, but the typed save's
+/// checked read refuses it: Stop drops the marker hand-off and must say so,
+/// with the one `provenance_failed` line the save already wrote.
+#[cfg(unix)]
+#[test]
+fn stop_tells_the_user_when_the_typed_save_refuses_a_linked_transcript() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.append(ON, &[line("user", "u-2", "Use tabs here #scribe")]);
+    let linked_project = setup.project.parent().unwrap().join("-work-scribe-link");
+    std::os::unix::fs::symlink(&setup.project, &linked_project).unwrap();
+    let mut payload = setup.payload("Stop");
+    payload["transcript_path"] = json!(linked_project.join(format!("{ON}.jsonl")));
+    let before = audit_log(&setup).len();
+
+    let out = setup.hook("stop", &payload);
+    let shown = support::text(&out.stdout);
+    assert!(
+        shown.contains("scribe: could not check for #scribe markers — "),
+        "{shown}"
+    );
+    assert!(shown.contains("not a regular file"), "{shown}");
+    assert!(!shown.contains("entry add"), "{shown}");
+    let lines = audit_log(&setup);
+    let refusals: Vec<_> = lines[before..]
+        .iter()
+        .filter(|line| line["error_code"] == "provenance_failed")
+        .collect();
+    assert_eq!(refusals.len(), 1, "{lines:?}");
+    assert_eq!(refusals[0]["target"], json!(format!("messages:{ON}")));
+    assert!(
+        !refusals[0].to_string().contains("Use tabs here"),
+        "{refusals:?}"
+    );
+}
+
 /// A chat closed before its turn ended meets no `Stop`, and a `/scribe` line
 /// ends the prompt hook before a prompt's save: both save all the same.
 #[test]

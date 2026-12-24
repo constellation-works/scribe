@@ -48,6 +48,16 @@ pub(super) enum ReadOutcome {
     Changed,
 }
 
+/// What [`claude`] did: its audit outcome, and the reason when the save
+/// refused the transcript. A hook that reports that refusal to the user
+/// (Stop) needs the reason; the outcome alone is what the audit log records.
+pub(crate) struct ClaudeSave {
+    /// The save's audit outcome; none when it wrote nothing.
+    pub outcome: Option<HookOutcome>,
+    /// Why the transcript was refused, when it was.
+    pub refusal: Option<String>,
+}
+
 /// Save the typed messages of the Claude transcript at `path` after the saved
 /// place, reading at most `limit` bytes, when `session` is recorded. A save
 /// that fails is one outcome with its code.
@@ -56,13 +66,14 @@ pub(crate) fn claude<E: PortError>(
     session: &SessionId,
     path: &Path,
     limit: u64,
-) -> Option<HookOutcome> {
-    match read_on(ctx, session, path, Some(limit)) {
+) -> ClaudeSave {
+    let (outcome, refusal) = match read_on(ctx, session, path, Some(limit)) {
         Ok(ReadOutcome::Saved(saved)) => settled::<E>(session, Ok(saved)),
         #[cfg(unix)]
-        Ok(ReadOutcome::Changed) => Some(outcome(session, Some(TRANSCRIPT_CHANGED))),
+        Ok(ReadOutcome::Changed) => (Some(outcome(session, Some(TRANSCRIPT_CHANGED))), None),
         Err(error) => settled(session, Err(error)),
-    }
+    };
+    ClaudeSave { outcome, refusal }
 }
 
 /// Save the ones of `typed`, a whole transcript's typed messages, that are
@@ -73,7 +84,7 @@ pub(crate) fn whole<E: PortError>(
     session: &SessionId,
     typed: Vec<NewMessage>,
 ) -> Option<HookOutcome> {
-    settled(session, save_missing(ctx, provider, session, typed))
+    settled(session, save_missing(ctx, provider, session, typed)).0
 }
 
 /// Whether `outcome` is [`claude`] refusing the transcript, which a hook that
@@ -91,14 +102,18 @@ fn outcome(session: &SessionId, error_code: Option<&'static str>) -> HookOutcome
     }
 }
 
-/// The audit outcome of a save that wrote or failed; none when it wrote nothing.
-fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option<HookOutcome> {
-    let error_code = match saved {
-        Ok(0) => return None,
-        Ok(_) => None,
+/// The audit outcome of a save that wrote or failed; none when it wrote
+/// nothing. A refusal also gives its reason, for the hook that reports it.
+fn settled<E>(
+    session: &SessionId,
+    saved: Result<usize, ReadError<E>>,
+) -> (Option<HookOutcome>, Option<String>) {
+    let (error_code, refusal) = match saved {
+        Ok(0) => return (None, None),
+        Ok(_) => (None, None),
         Err(ReadError::TranscriptRefused { reason, .. }) => {
             tracing::warn!(%session, %reason, "not saving typed messages");
-            Some(PROVENANCE_FAILED)
+            (Some(PROVENANCE_FAILED), Some(reason))
         }
         Err(error) => {
             let code = match &error {
@@ -111,10 +126,10 @@ fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option
                 | ReadError::Usage(_) => SAVE_FAILED,
             };
             tracing::warn!(%session, code, "typed messages wait for the next hook");
-            Some(code)
+            (Some(code), None)
         }
     };
-    Some(outcome(session, error_code))
+    (Some(outcome(session, error_code)), refusal)
 }
 
 /// Save the typed messages after the saved place, reading at most `limit`

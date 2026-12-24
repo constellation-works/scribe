@@ -68,7 +68,7 @@ pub fn run<E: PortError>(
         Vec::new()
     };
     if let Some(path) = transcript_path.filter(|_| on) {
-        outcomes.extend(typed::claude(ctx, session, path, typed::STOP_BYTES));
+        outcomes.extend(typed::claude(ctx, session, path, typed::STOP_BYTES).outcome);
     }
     Ok(HookReply {
         event: EVENT,
