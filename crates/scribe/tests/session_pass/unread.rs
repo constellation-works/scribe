@@ -30,6 +30,14 @@ fn plugin_run(setup: &Setup) -> Value {
     .unwrap()
 }
 
+/// Write the `ON` chat's transcript again as `said`, the user's own and
+/// private, as the provider keeps it: a pass refuses one that others can
+/// write.
+fn put_back(setup: &Setup, said: &[u8]) {
+    std::fs::write(setup.transcript(ON), said).unwrap();
+    make_private(&setup.transcript(ON));
+}
+
 /// A time a switch holds.
 fn switch_time(at: &Value) -> time::OffsetDateTime {
     let format = time::format_description::well_known::Rfc3339;
@@ -133,7 +141,7 @@ fn a_chat_met_before_its_first_message_is_summarised_five_minutes_later() {
         );
 
         // The first message comes.
-        std::fs::write(setup.transcript(ON), &said).unwrap();
+        put_back(&setup, &said);
         let held = plugin_pass(&setup, "prepare", json!({}));
         assert_eq!(
             (&held["done"], &held["cursor"]["remaining"]),
@@ -234,7 +242,7 @@ fn a_chat_named_by_hand_gets_no_wait_and_ignores_one() {
 
     plugin_pass(&setup, "prepare", json!({}));
     assert!(setup.control()["retry_after"].is_string());
-    std::fs::write(setup.transcript(ON), &said).unwrap();
+    put_back(&setup, &said);
     let named = setup.pass_session(ON);
     let report: Value = serde_json::from_slice(&named.stdout).unwrap();
     assert_eq!(report["passes"][0]["result"], "written", "{report}");
