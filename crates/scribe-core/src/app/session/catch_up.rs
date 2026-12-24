@@ -139,7 +139,11 @@ pub(super) fn unfinished<E: PortError>(
     Ok(0)
 }
 
-/// Whether `session` has no usable saved place, or a message missing after it.
+/// Whether `session` was never read, or has a typed message that is not saved:
+/// after its saved place, or anywhere when the transcript no longer fits that
+/// place. A changed file time is enough for that, because an edit of the same
+/// size may sit where the place's samples do not look. Every read is at most
+/// [`STATUS_BYTES`].
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -152,7 +156,12 @@ fn is_unfinished<E: PortError>(
     use crate::store::ClaudeSeen;
 
     let mut place = store.messages().place(session, typed::READER)?;
+    // Only a chat read before may start again from the beginning, and only
+    // with its first read: later, the file changed under this walk.
+    let mut may_restart = place.is_some();
     let settled = store.messages().settled_ids(session)?;
+    // The ids met in earlier reads, so a record written again is no new turn.
+    let mut seen = BTreeMap::new();
     loop {
         let Ok(Some(ClaudeRead::Window(Some(rest)))) = ctx.transcripts.claude_window(
             Provider::ClaudeCode,
@@ -163,15 +172,20 @@ fn is_unfinished<E: PortError>(
         ) else {
             return Ok(false);
         };
-        if !rest.resumed {
+        if !std::mem::take(&mut may_restart) && !rest.resumed {
             return Ok(true);
         }
-        let turns = ClaudeGroupTurns::parse(&rest.bytes, session)
-            .resolve(|_| Ok::<_, crate::Error>(ClaudeSeen::default()))?
-            .turns;
-        if turns.iter().any(|turn| !settled.contains(&turn.message)) {
+        let read = ClaudeGroupTurns::parse(&rest.bytes, session).resolve(|id| {
+            Ok::<_, crate::Error>(seen.get(id).copied().unwrap_or_else(ClaudeSeen::default))
+        })?;
+        if read
+            .turns
+            .iter()
+            .any(|turn| !settled.contains(&turn.message))
+        {
             return Ok(true);
         }
+        seen.extend(read.seen);
         place = Some(rest.position);
     }
 }

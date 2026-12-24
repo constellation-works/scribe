@@ -172,9 +172,7 @@ fn publish_release(fx: &Fixture, version: &str, binary: &[u8], digest: Option<&s
 /// A copy of the built binary at `path`, so an update replaces the copy;
 /// with `receipt`, the install receipt `install.sh` writes beside it.
 fn install_copy(path: &Path, receipt: bool) -> PathBuf {
-    private_dir_all(path.parent().unwrap());
-    std::fs::copy(BIN, path).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::copy_executable(Path::new(BIN), path, 0o755);
     if receipt {
         let digest = sha256(&std::fs::read(path).unwrap());
         std::fs::write(
@@ -1272,15 +1270,15 @@ fn an_npm_that_skips_the_postinstall_preserves_an_explicit_root() {
     );
 
     let _ = std::fs::remove_file(&argv_log);
-    std::fs::write(
+    support::write_executable(
         &canonical_exe,
         format!(
             "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
             argv_log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&canonical_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+        0o755,
+    );
     let follow_up_out = Command::new("/bin/sh")
         .args(["-c", &expected_follow_up])
         .env_clear()
@@ -1491,15 +1489,15 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
 
     let rerun = first_code_span(&stderr);
     let argv_log = fx.elsewhere("rerun-argv.bin");
-    std::fs::write(
+    support::write_executable(
         &exe,
         format!(
             "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
             argv_log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+        0o755,
+    );
 
     for shell in ["/bin/sh", "/bin/dash"]
         .into_iter()
@@ -1584,4 +1582,127 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
         !stderr.contains("--target /") && !stderr.contains("--target '"),
         "control-character target path was rendered into a runnable command: {stderr}"
     );
+}
+
+/// Linux refuses `execve` with `ETXTBSY` (OS error 26, `ExecutableFileBusy`)
+/// while any open file description with write access refers to the inode. In a
+/// multithreaded test binary, another thread's `fork`/`posix_spawn` inherits
+/// every writable descriptor open in the test process until that child calls
+/// `execve`. This regression test proves both halves deterministically with no
+/// synthetic load:
+/// 1. A child holding an inherited writable descriptor makes `execve` fail
+///    with `ExecutableFileBusy`, and releasing it lets `execve` succeed.
+/// 2. `support::copy_executable` (used by `install_copy`, `write_executable`,
+///    and `Fixture::fake_program`) never opens the target executable for
+///    writing in the parent test process's `/proc/self/fd` table.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_programs_are_never_open_for_writing_in_the_test_process() {
+    use std::io::{ErrorKind, Write};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let fx = Fixture::new();
+
+    // 1. Kernel rule: an inherited writable descriptor in another child causes
+    //    `execve` on the same inode to fail with ETXTBSY (OS error 26).
+    let probe = fx.elsewhere("bin/probe");
+    support::write_executable(&probe, b"#!/bin/sh\nexit 0\n", 0o700);
+    let baseline = Command::new(&probe).output().expect("exec idle probe");
+    assert!(baseline.status.success());
+
+    let writer = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&probe)
+        .expect("open probe for write");
+    let holder = Command::new("/bin/sh")
+        .args(["-c", "read ignored"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(writer))
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn child holding writable descriptor");
+    let mut holder = support::ChildGuard::new(holder);
+
+    let busy = Command::new(&probe)
+        .output()
+        .expect_err("execve must fail with ETXTBSY while child holds writable fd");
+    assert_eq!(busy.kind(), ErrorKind::ExecutableFileBusy, "{busy:?}");
+    assert_eq!(busy.raw_os_error(), Some(26), "{busy:?}");
+
+    drop(holder.child().stdin.take());
+    let _ = holder.finish();
+    let recovered = Command::new(&probe)
+        .output()
+        .expect("exec probe after child closed writable fd");
+    assert!(recovered.status.success());
+
+    // 2. Regression invariant: while `copy_executable` is mid-copy (blocked on
+    //    a FIFO after writing the first bytes to `target`), the parent test
+    //    process must hold zero descriptors pointing to `target`.
+    let fifo = fx.elsewhere("source.fifo");
+    let mkfifo = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("spawn mkfifo");
+    assert!(mkfifo.success(), "mkfifo failed: {mkfifo}");
+
+    let target = fx.elsewhere("copied/program");
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let fifo_for_feeder = fifo.clone();
+    let feeder = std::thread::spawn(move || {
+        let mut pipe = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&fifo_for_feeder)
+            .expect("open fifo for write");
+        pipe.write_all(b"#!/bin/sh\n").expect("write shebang");
+        pipe.flush().expect("flush shebang");
+        let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        pipe.write_all(b"exit 0\n").expect("write exit");
+    });
+
+    let fifo_for_copier = fifo.clone();
+    let target_for_copier = target.clone();
+    let copier = std::thread::spawn(move || {
+        support::copy_executable(&fifo_for_copier, &target_for_copier, 0o755);
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let wrote_bytes = loop {
+        if std::fs::metadata(&target).is_ok_and(|meta| meta.len() >= 10) {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+
+    let held_in_parent = if wrote_bytes {
+        let canonical = std::fs::canonicalize(&target).expect("canonicalize target");
+        std::fs::read_dir("/proc/self/fd")
+            .expect("read /proc/self/fd")
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .any(|link| link == canonical)
+    } else {
+        false
+    };
+
+    let _ = release_tx.send(());
+    feeder.join().expect("join feeder thread");
+    copier.join().expect("join copier thread");
+
+    assert!(
+        wrote_bytes,
+        "copier did not write initial bytes before deadline"
+    );
+    assert!(
+        !held_in_parent,
+        "test process held a writable descriptor on {} during copy_executable; a concurrent fork would inherit it and cause ETXTBSY",
+        target.display()
+    );
+
+    let executed = Command::new(&target).output().expect("exec copied program");
+    assert!(executed.status.success());
 }

@@ -186,8 +186,6 @@ pub(super) fn write_fixture_entries(fx: &Fixture, prompt: &str) {
 /// A fake `claude` in the fixture: records each call's argv and environment
 /// under the `HOME` scribe gives it, then runs `body`.
 pub(super) fn fake_claude(fx: &Fixture, body: &str) -> std::ffi::OsString {
-    let bin = fx.elsewhere("bin");
-    std::fs::create_dir_all(&bin).unwrap();
     let script = format!(
         "#!/bin/sh\n\
          n=$(ls \"$HOME\" | grep -c '^claude-argv')\n\
@@ -196,16 +194,19 @@ pub(super) fn fake_claude(fx: &Fixture, body: &str) -> std::ffi::OsString {
          cat > \"$HOME/claude-stdin-$n\"\n\
          {body}\n"
     );
-    let path = bin.join("claude");
-    std::fs::write(&path, script).unwrap();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        fx.fake_program("claude", &script)
     }
-    let mut var = bin.into_os_string();
-    var.push(":/usr/bin:/bin");
-    var
+    #[cfg(not(unix))]
+    {
+        let bin = fx.elsewhere("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), script).unwrap();
+        let mut var = bin.into_os_string();
+        var.push(":/usr/bin:/bin");
+        var
+    }
 }
 
 /// The argv of each call the fake `claude` received, oldest first.

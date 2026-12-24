@@ -147,13 +147,7 @@ impl Fixture {
     /// home and the data root, and return a `PATH` that finds it first.
     #[cfg(unix)]
     pub fn fake_program(&self, name: &str, script: &str) -> std::ffi::OsString {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = self.elsewhere("bin");
-        private_dir_all(&bin);
-        let path = bin.join(name);
-        std::fs::write(&path, script).expect("write fake program");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .expect("make fake program executable");
+        write_executable(&self.elsewhere("bin").join(name), script.as_bytes(), 0o700);
         self.program_path()
     }
 
@@ -447,6 +441,52 @@ pub fn private_dir_all(path: &Path) {
     for dir in created {
         make_private(dir);
     }
+}
+
+/// Copy `from` to `to` with permissions `mode` inside a single-threaded `cp`
+/// child process so the multi-threaded test process never holds a writable
+/// descriptor on `to`'s inode. Otherwise another test thread's `fork` or
+/// `posix_spawn` can inherit that descriptor until the child's `execve`,
+/// causing Linux to fail `execve(to)` with `ETXTBSY` ("Text file busy").
+#[cfg(unix)]
+pub fn copy_executable(from: &Path, to: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(parent) = to.parent() {
+        private_dir_all(parent);
+    }
+    match std::fs::remove_file(to) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => panic!("remove existing test executable {}: {err}", to.display()),
+    }
+    let status = Command::new("cp")
+        .arg("--")
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("spawn cp for test executable");
+    assert!(
+        status.success(),
+        "cp {} {} failed: {status}",
+        from.display(),
+        to.display()
+    );
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode))
+        .expect("set test executable permissions");
+}
+
+/// Write `bytes` to `path` with permissions `mode` through [`copy_executable`],
+/// staging the bytes in an unexecuted temp file first so the multi-threaded
+/// test process never opens `path` for writing.
+#[cfg(unix)]
+pub fn write_executable(path: &Path, bytes: &[u8], mode: u32) {
+    use std::io::Write;
+    let parent = path.parent().expect("test executable path has a parent");
+    private_dir_all(parent);
+    let mut staged = tempfile::NamedTempFile::new_in(parent).expect("create staged test program");
+    staged.write_all(bytes).expect("write staged test program");
+    let staged_path = staged.into_temp_path();
+    copy_executable(&staged_path, path, mode);
 }
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with

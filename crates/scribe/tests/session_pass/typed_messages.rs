@@ -358,6 +358,44 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
     assert_eq!(catch_up(&setup)["chats"], 0);
 }
 
+/// A changed file time makes `status` check the whole chat again, over more
+/// than one of its reads.
+#[test]
+fn a_changed_file_time_alone_does_not_make_a_read_chat_unfinished() {
+    let filler = |uuid: &str| line("assistant", uuid, &"x".repeat(100 * 1024));
+    let mut agent = line("user", "agent", "an agent's turn");
+    agent["source"] = json!("agent");
+    let setup = Setup::new();
+    setup.write(
+        ON,
+        &[
+            line("user", "u-1", "The first request."),
+            agent,
+            filler("a-1"),
+            filler("a-2"),
+            filler("a-3"),
+            // Written again, without the sign of who sent it.
+            line("user", "agent", "an agent's turn"),
+            line("user", "u-2", "The last request."),
+            line("assistant", "a-4", &"Noted. ".repeat(100)),
+        ],
+    );
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2"]);
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 0);
+
+    // Edited in place to the same size, away from the file's start and end.
+    let path = setup.transcript(ON);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let edited = text.replace("\"u-2\"", "\"u-3\"");
+    assert!(edited != text && edited.len() == text.len());
+    std::fs::write(&path, edited).unwrap();
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 1);
+}
+
 #[test]
 fn catch_up_leaves_forgotten_and_stored_messages_alone() {
     let setup = Setup::new();
