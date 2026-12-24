@@ -89,10 +89,21 @@ impl Kind {
             Self::Launchd => {
                 let file = files[0].to_string_lossy();
                 let [loaded, unload, load] = manage::launchd_load(uid(), &file);
-                if manage::ask(ctx, manager, &loaded).is_ok() {
-                    manage::ask(ctx, manager, &unload).map_err(Failed::early)?;
-                }
-                manage::ask(ctx, manager, &load).map_err(Failed::early)
+                // An unloading that launchd refuses does not end the load:
+                // the job may be one that is ending already, unloaded by
+                // another command, and then launchd takes the new one
+                // within the wait.
+                let unloaded = if manage::ask(ctx, manager, &loaded).is_ok() {
+                    manage::ask(ctx, manager, &unload)
+                } else {
+                    Ok(())
+                };
+                manage::ask_launchd_to_load(ctx, manager, &load).map_err(|detail| {
+                    Failed::early(match unloaded {
+                        Ok(()) => detail,
+                        Err(unload) => format!("{unload}; {detail}"),
+                    })
+                })
             }
             Self::Systemd => {
                 manage::ask(ctx, manager, &manage::systemd_reload()).map_err(Failed::early)?;

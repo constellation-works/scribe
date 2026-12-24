@@ -13,9 +13,12 @@
 #   A  `summaries on` has the job loaded, and the service manager starts the
 #      worker at the next fifth minute with HOME, the recorded paths and the
 #      stop signal not ignored.
-#   B  `summaries on` again while a worker is in a call, three times.
+#   B  `summaries on` again while a worker is in a call: ten times with
+#      launchd, which once refused the job right after it had answered the
+#      unloading, and three times with systemd.
 #   C  `scribe init` that finds another version's job while a worker is in a
-#      call.
+#      call, and then `summaries off` and at once `summaries on` while a
+#      worker is in a call.
 #   D  `summaries off` while a worker is in a call.
 #   E  `summaries on` once more: a worker that the job starts writes the
 #      summaries, and `summaries off` leaves nothing.
@@ -681,7 +684,15 @@ echo "$status"
 [[ "$(field worker.timer.state <<<"$status")" == installed ]] ||
   fail "status does not show the job as installed"
 
-for round in 1 2 3; do
+# launchd answers an unloading before the old job is gone and refuses the
+# new one until then. One run in thirteen loads showed it, so the load is
+# repeated often enough to meet it again.
+if [[ "$KIND" == launchd ]]; then
+  ROUNDS=10
+else
+  ROUNDS=3
+fi
+for ((round = 1; round <= ROUNDS; round++)); do
   heading "B$round: summaries on again while a worker is in a call"
   worker_in_a_call
   was="$(worker)"
@@ -725,6 +736,29 @@ fi
 loaded || fail "the job is not loaded after init"
 seen "the job's file is this scribe's again and the job is loaded"
 after_a_load "$was" "$running" "$counted"
+
+heading "C2: summaries off and at once on again while a worker is in a call"
+worker_in_a_call
+was="$(worker)"
+running="$(providers)"
+code=0
+scribe summaries off --json >"$TOP/off" 2>"$TOP/told" || code=$?
+# No command and no wait between the two: the job that off unloaded may
+# still be ending when on offers the new one.
+again_code=0
+again="$(scribe summaries on --yes --json 2>>"$TOP/told")" || again_code=$?
+cat "$TOP/off"
+echo "$again"
+cat "$TOP/told"
+seen "summaries off exits $code, and summaries on right behind it exits $again_code," \
+  "timer: $(field timer <<<"$again")"
+what_became_of "$was" "$running" 30
+((code == 0)) || fail "summaries off failed before the on"
+((again_code == 0)) || fail "summaries on failed right after summaries off"
+[[ "$(field timer.state <<<"$again")" == loaded ]] ||
+  fail "the job was not loaded right after summaries off"
+loaded || fail "the job is not loaded after summaries off and on"
+seen "the job is loaded afterwards"
 
 heading "D: summaries off while a worker is in a call"
 worker_in_a_call
