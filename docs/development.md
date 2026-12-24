@@ -85,6 +85,10 @@ The [npm package](../npm/README.md) has its own checks that need Node and npm an
 
 The `smoke npm install` workflow runs the first two checks on pull requests that change the package, and verifies a published version on request. See [Releasing](../RELEASING.md#publish-to-npm) for publication.
 
+## The timer's job with a real service manager
+
+No test of `make ci` loads the timer's job: each asks a stand-in for the service manager. `scripts/timer-real-load.sh target/release/scribe` loads it with the real launchd or systemd, as an installed scribe on a throwaway store with a shell script in the provider's place, and removes everything again. It refuses to start anywhere but a GitHub-hosted runner's own account (`scripts/tests/check-timer-real-load.sh`, part of `make structure`), so do not try it on your machine. The `timer real load` workflow runs it on Linux and macOS for pull requests that change the timer's files, and on request. [The worker's design](design/worker/2_design.md) says what the runs showed.
+
 ## Documented command checks
 
 Every line starting with `scribe ` in the root [README](../README.md), [guide](guide.md), and [guide pages](guide/README.md) is parsed by `every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), alongside `--help` examples. Keep every documented command line a real, parseable command.
