@@ -340,7 +340,8 @@ every other field is unchanged.
 
 Database version 25 adds `failures` (the switch's consecutive pass
 failures, `0` without a switch), `retry_after` (the automatic retry time
-while `failures` is above zero, else `null`), and `last_error` and
+while `failures` is above zero, else `null`, also for a session that only
+waits for a transcript with a message), and `last_error` and
 `last_failed` (the stable code and time of the latest failed pass while
 `failures` is above zero, else `null`), after `due`. The `session show`
 table detail prints `failures  <n>, last <code> at <time>` and `retry after
@@ -1118,7 +1119,8 @@ stderr. A
 pass is `{"session", "result", "error_code", "passes", "dropped_terms",
 "gave_up", "windows", "warnings", "error"}`: `result` is `written`, `unchanged`
 (nothing new; `due` cleared without a model call), `waiting` (no transcript
-or message yet; still due) or `failed` (the previous record kept with retry
+or message yet; still due, and left out of automatic selections for as long
+again as it has been switched on, between 5 minutes and 24 hours) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to
@@ -1201,9 +1203,15 @@ empty, `remaining` counts them, and stderr names the retry wait:
 `<n> due session pass(es) waiting for retry backoff: <id> <code> after <n>
 failure(s), retry at <time>; ...` (at most five named, earliest retry first;
 `and <n> more` for the rest). When other passes were reported or windows are
-ready, the same list follows as a `deferred by retry backoff: ...` notice. Automatic
+ready, the same list follows as a `deferred by retry backoff: ...` notice. A
+session that waits for a transcript with a message has not failed and is not
+in that list. When all remaining sessions wait so, stderr says `<n> due
+session pass(es) waiting for a transcript with a message`; when only some do,
+`<n> due session pass(es) waiting, <m> of them for a transcript with a
+message`, followed by `; retry backoff: ...` and the list when any failed.
+Automatic
 retries wait 5, 10, 20, 40, then at most 60 minutes; `--session <id>` ignores
-backoff. When any pass failed, the report is printed as usual and,
+backoff and that wait. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
 session pass(es) failed: <id> <code>: <reason>, ...; automatic retries use
 backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now` (or that message in the JSON error object
@@ -1358,13 +1366,15 @@ notice says it. A store that cannot be read gives its error.
 nothing was read), `"never_set"` (nobody has set them, so Orbit's plugin,
 where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
-`window_limit`, `start_limit`, `worker_deadline`, `daily_limit`,
+`window_limit`, `start_limit`, `step_limit`, `worker_deadline`, `daily_limit`,
 `summaries_changed`, `signin_expired`, `call_stopped`, or a code of
 `status --check`. `signin_expired` is also how a worker ends, with no window
 and no call, while the provider is paused for a sign-in it refused before;
 `detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
 `failed` how they ended, `calls` this worker's calls and `calls_today` every
-worker's in the UTC day, `waiting` the chats left. `detail` is Scribe's own
+worker's in the UTC day, `waiting` the chats left: those it did not reach,
+those that back off, and those with no transcript or message to read. A
+problem found before the provider starts counts no call. `detail` is Scribe's own
 sentence, never the provider's words. Each window is audited as `session
 pass`, as under Orbit. A worker stopped during a call, at its deadline or
 because summaries were turned off, prints one line on stderr and ends by the

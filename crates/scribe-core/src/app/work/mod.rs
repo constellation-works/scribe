@@ -106,7 +106,8 @@ impl Host for Machine<'_> {
     }
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
-        self.tools(ctx).map(|_| ())
+        let (program, _) = self.tools(ctx)?;
+        call::rehearse(ctx, program)
     }
 
     fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {

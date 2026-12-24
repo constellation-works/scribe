@@ -1008,14 +1008,17 @@ impl<E: PortError> Job<'_, E> {
     }
 
     /// Nothing to send the model. At session end the record (if any) is
-    /// marked final and the pass settled. Otherwise, when `wait` (no
-    /// transcript or message yet) the pass stays due for the next run;
-    /// else (nothing new since the last pass) it is settled unchanged.
+    /// marked final and the pass settled. Otherwise an unread session (no
+    /// transcript or message yet) stays due, and waits before its next
+    /// automatic look when an automatic selection took it
+    /// ([`control::wait_until`]); one with nothing new since the last pass
+    /// is settled unchanged.
     fn nothing_new(
         &mut self,
         previous: Option<&SessionRecord>,
-        wait: bool,
+        found: Nothing,
     ) -> Result<PassPayload, PassError> {
+        let wait = matches!(found, Nothing::Unread { .. });
         let settle_write = super::PassWrite::Settle(self.switch.final_pass);
         let cannot_settle = "cannot write the session pass";
         let ending = match &self.catalog {
@@ -1036,6 +1039,20 @@ impl<E: PortError> Job<'_, E> {
             return self.settle_final(previous, write, failure);
         }
         if wait {
+            // Without a wait it would keep its place at the front of every
+            // automatic selection, in front of the sessions that can be
+            // read. A session named by hand, as a catalog's is, has no
+            // queue.
+            if matches!(found, Nothing::Unread { queued: true }) {
+                let until = control::wait_until(self.switch, self.ctx.clock.now());
+                let expected = previous.map(|record| record.updated);
+                self.settle(
+                    None,
+                    expected,
+                    super::PassWrite::Wait(until),
+                    "cannot make the session wait",
+                )?;
+            }
             return Ok(self.payload("waiting", previous));
         }
         if self.catalog.is_none() {
@@ -1083,6 +1100,16 @@ impl<E: PortError> Job<'_, E> {
         self.provider_bound = provider_bound || self.own_run();
         self
     }
+}
+
+/// Why a pass has nothing to send the model.
+#[derive(Clone, Copy)]
+enum Nothing {
+    /// Nothing new since the last pass.
+    Unchanged,
+    /// No transcript, or none with a message yet. `queued` when an
+    /// automatic selection took the session.
+    Unread { queued: bool },
 }
 
 /// One session's memory across its windows (2_design.md §15.5): the slots

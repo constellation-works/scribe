@@ -300,6 +300,9 @@ pub enum PassWrite {
     CatalogLive,
     /// The last window of an ended catalog: settle as final and switch off.
     CatalogFinal,
+    /// Nothing to read yet: stay due, and wait until this time before the
+    /// next automatic attempt.
+    Wait(time::OffsetDateTime),
 }
 
 /// What `PassVerbs::write_pass_window` (scribe-core) wrote under the store lock.
@@ -520,6 +523,9 @@ fn write_pass_candidates(
                             &Switch::Off,
                             time::OffsetDateTime::UNIX_EPOCH,
                         );
+                    }
+                    PassWrite::Wait(until) => {
+                        control::wait(state, session, until);
                     }
                     PassWrite::Checkpoint
                     | PassWrite::CatchUpCheckpoint

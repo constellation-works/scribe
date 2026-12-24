@@ -59,7 +59,8 @@ pub trait Host {
     fn daily_limit(&self) -> u32;
 
     /// Whether a call can be made on this machine: the sign-in, the
-    /// sandbox and the provider's program. Asked before a call is counted.
+    /// sandbox, the provider's program, and a working folder the
+    /// confinement accepts. Asked before a call is counted.
     ///
     /// # Errors
     ///
@@ -437,9 +438,19 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         report,
     };
     let mut cursor: Option<Value> = None;
-    // Windows started since the last selection of chats.
-    let mut started = 0_usize;
-    for _ in 0..STEPS {
+    let mut steps = 0_usize;
+    // Whether a step since the last selection settled a chat, made one
+    // wait or made a call for a window.
+    let mut moved = false;
+    loop {
+        // A step that moves takes its chat out of the next selection, so
+        // the steps end by themselves; this bounds a store that gives the
+        // same chats again and again.
+        if steps == STEPS {
+            worker.report.code = Some("step_limit");
+            break;
+        }
+        steps += 1;
         if let Some((code, detail)) = worker.overdue() {
             worker.report.code = Some(code);
             worker.report.detail = detail;
@@ -455,16 +466,22 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         let prepared = worker.prepare(cursor.as_ref())?;
         worker.report.waiting = waiting(&prepared["cursor"]);
         if prepared["done"] == true {
-            // One selection takes a few chats. While more wait and the
-            // last selection got a window started, select again.
-            if worker.report.waiting > 0 && started > 0 {
+            // One selection takes a few chats. Select again while the last
+            // one moved: a chat that was summarised, settled, backed off
+            // or made to wait is not taken again, so the next selection
+            // takes those behind it. A selection that moved nothing is the
+            // end: no chat that could be summarised now is left.
+            if moved {
                 cursor = None;
-                started = 0;
+                moved = false;
                 continue;
             }
             break;
         }
         if prepared["needs_model"] != true {
+            moved |= prepared["settled"]
+                .as_array()
+                .is_some_and(|settled| !settled.is_empty());
             cursor = Some(prepared["cursor"].clone());
             continue;
         }
@@ -479,9 +496,15 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
             worker.report.detail = detail;
             break;
         }
-        worker.report.windows += 1;
-        started += 1;
-        match worker.window(&prepared)? {
+        // A window counts once a call was made for it: a stop before the
+        // first call starts none.
+        let calls = worker.report.calls;
+        let flow = worker.window(&prepared)?;
+        if worker.report.calls > calls {
+            worker.report.windows += 1;
+            moved = true;
+        }
+        match flow {
             Flow::Next(next) => {
                 worker.report.waiting = waiting(&next);
                 cursor = Some(next);

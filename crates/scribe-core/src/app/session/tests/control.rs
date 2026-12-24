@@ -369,3 +369,70 @@ fn a_link_for_a_session_without_a_record_waits_on_its_switch() {
     assert!(done.added && !done.switched_on && done.write_record);
     assert!(fresh.get(&child).is_none());
 }
+
+/// A wait is not a failure, and takes nothing from one: the count of
+/// failures stays, a later time that a failure set is not shortened, and an
+/// ended chat's final pass stays owed. The public tests show the lengths; a
+/// later time on the switch and a chat ended meanwhile cannot be staged
+/// there, since an automatic selection takes no chat that still waits (R23).
+#[test]
+fn a_wait_counts_no_failure_and_shortens_no_later_retry() {
+    let session_id = id("s-1");
+    let mut state = ControlState::default();
+    assert!(!control::wait(&mut state, &session_id, T0));
+    assert!(state.sessions.is_empty(), "a wait switches nothing on");
+    control::switch(&mut state, &session_id, &Switch::On, T0);
+    let later = T0 + Duration::hours(1);
+
+    assert!(control::wait(&mut state, &session_id, later));
+    let waiting = state.get(&session_id).unwrap().clone();
+    assert_eq!(
+        (
+            waiting.retry_after,
+            waiting.consecutive_failures,
+            waiting.due
+        ),
+        (Some(later), 0, true)
+    );
+    assert!(control::waits(&waiting, T0));
+    assert!(!control::waits(&waiting, later), "the wait is over");
+    // The same time again, or an earlier one, changes nothing.
+    assert!(!control::wait(&mut state, &session_id, later));
+    assert!(!control::wait(&mut state, &session_id, T0));
+    assert_eq!(state.get(&session_id), Some(&waiting));
+
+    // After a failure the count stays, and the switch does not read as a
+    // wait.
+    control::settle(&mut state, &session_id, false);
+    control::fail(&mut state, &session_id, T0);
+    control::fail(&mut state, &session_id, T0);
+    let failed = state.get(&session_id).unwrap().clone();
+    assert_eq!(failed.retry_after, Some(T0 + Duration::minutes(10)));
+    assert!(!control::wait(
+        &mut state,
+        &session_id,
+        T0 + Duration::minutes(5)
+    ));
+    assert_eq!(state.get(&session_id), Some(&failed));
+    assert!(control::wait(&mut state, &session_id, later));
+    let both = state.get(&session_id).unwrap();
+    assert_eq!(
+        (both.retry_after, both.consecutive_failures),
+        (Some(later), 2)
+    );
+    assert!(!control::waits(both, T0));
+
+    // A chat that ended keeps its final pass owed.
+    assert!(control::mark_final(&mut state, &session_id));
+    control::wait(&mut state, &session_id, later + Duration::hours(1));
+    let ended = state.get(&session_id).unwrap();
+    assert!(ended.due && ended.final_pass);
+
+    // Off: no wait is written.
+    control::switch(&mut state, &session_id, &Switch::Off, T0);
+    assert!(!control::wait(
+        &mut state,
+        &session_id,
+        later + Duration::hours(2)
+    ));
+}

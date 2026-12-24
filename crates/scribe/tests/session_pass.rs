@@ -393,6 +393,8 @@ include!("session_pass/switch_and_pass.rs");
 
 include!("session_pass/summaries_switch.rs");
 
+include!("session_pass/unread.rs");
+
 include!("session_pass/work.rs");
 
 include!("session_pass/links_and_rebuild.rs");
