@@ -340,7 +340,9 @@ struct Job<'a, E> {
     /// entries and candidates recorded through this session's provider (and
     /// CLI entries naming only its sessions), and the reused topics, terms
     /// and open `now` items only its sessions', so no other provider's
-    /// words reach this window's model.
+    /// words reach this window's model. Always set for a window of
+    /// Scribe's own worker, which also leaves out a linked session of
+    /// another provider.
     provider_bound: bool,
     /// Whose turn this window was prepared in, which every write of this
     /// job requires to stand. `None` for a pass by hand, which calls no
@@ -405,7 +407,13 @@ impl<E: PortError> Job<'_, E> {
                 links.push(link.clone());
             }
         }
-        let linked = pass::linked_context(&links, known.records);
+        // Scribe's own worker sends a chat only to the provider that wrote
+        // it, so a linked chat of another provider gives it nothing.
+        let linked = pass::linked_context(
+            &links,
+            known.records,
+            self.own_run().then_some(self.provider),
+        );
         // Bound, the reused topics and terms come only from this provider's
         // records: terms are the user's own phrases.
         let (mut topics, mut terms) =
@@ -598,6 +606,12 @@ impl<E: PortError> Job<'_, E> {
             record.cataloged_by.clone_from(&self.switch.cataloged_by);
         }
         record
+    }
+
+    /// Whether this window is Scribe's own worker's, and not the plugin's
+    /// or one by hand: only the worker's turn carries the switch's counter.
+    fn own_run(&self) -> bool {
+        self.summaries.is_some_and(|gate| gate.changes.is_some())
     }
 
     /// What every write of this job requires to stand as it did at prepare.
@@ -1063,8 +1077,10 @@ impl<E: PortError> Job<'_, E> {
     ) -> Self {
         self.segments = previous.map(|record| record.log.len());
         self.catalog_project = catalog.and_then(|catalog| catalog.project.clone());
-        self.provider_bound = provider_bound;
         self.summaries = summaries;
+        // A run of Scribe's own worker is always bound: its request goes
+        // to one provider, whatever the selection says.
+        self.provider_bound = provider_bound || self.own_run();
         self
     }
 }
