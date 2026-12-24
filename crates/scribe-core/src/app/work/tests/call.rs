@@ -59,8 +59,12 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
     let outcome = call(&ctx, &request);
 
     match outcome {
-        // No sandbox on this machine: nothing ran, so there is no limit to see.
-        Err(Failed::Unconfined(..)) => {}
+        // No sandbox on this machine: nothing ran, so there is no limit to
+        // see. On hosted CI that is a failure: the test must run there.
+        Err(Failed::Unconfined(..)) => assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "this machine cannot confine a run, and on hosted CI this test must run"
+        ),
         Err(failed) => {
             assert_eq!(failed.code(), "call_timed_out", "{}", failed.detail());
             assert!(

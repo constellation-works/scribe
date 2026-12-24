@@ -175,7 +175,12 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
 
     let said = String::from_utf8_lossy(&worker.stderr);
     if said.contains(UNCONFINED) {
-        // No sandbox on this machine: no call ran, so there was none to stop.
+        // No sandbox on this machine: no call ran, so there was none to
+        // stop. On hosted CI that is a failure: the test must run there.
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "this machine cannot confine a run, and on hosted CI the watchdog's test must run"
+        );
         return;
     }
     assert_eq!(
