@@ -2,7 +2,7 @@
 title: Worker — Design
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -253,7 +253,15 @@ macOS 27, where a clause that names an operation wins over a general one, and
 before, where the last clause wins. The provider's program is named by its
 real path, behind every link, and is readable with its application bundle and
 no more of the folder it sits in. The working folder is created for the run,
-outside the home folder and the store, and removed after it.
+outside the home folder and the store, for its owner alone whatever the umask
+is, and removed after it. A worker that is stopped or killed cannot remove its
+own, so each folder is on record under the store's root while it exists. A
+later worker removes a recorded folder once it is older than the 30-minute
+limit, and only when what lies at its path is still the folder that was made.
+`scribe summaries off` that leaves no provider's summaries on waits a few
+seconds for a worker that is ending and removes the recorded folders itself,
+whatever their age, because no later worker would. Where it cannot, it turns
+summaries off all the same and says that a folder is left.
 
 `cw-sandbox` writes each allow as the caller gives it, so the worker checks
 four things itself before it writes one, and starts nothing when a check

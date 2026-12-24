@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-20
+updated_date: 2026-12-24
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -40,6 +40,8 @@ Each Makefile target covers one slice of CI:
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
 
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
+
+The tests of one of Scribe's own confined provider runs need a machine that can confine: Bubblewrap with unprivileged user namespaces on Linux, `sandbox-exec` on macOS. Where the machine cannot, each such test prints `SKIPPED` and passes locally. With `CI=true` it fails instead, so a hosted run cannot pass without having confined a run (STD-04 R10).
 
 `make fmt-check` also checks Python and shell scripts (STD-12 R3): `ruff format --check` with [ruff.toml](../ruff.toml) and `shfmt -d` with [.editorconfig](../.editorconfig). CI uses `uvx ruff@0.17.6` and `shfmt` 3.15.0. `make fmt` rewrites the files. Set `RUFF` or `SHFMT` to use another command.
 

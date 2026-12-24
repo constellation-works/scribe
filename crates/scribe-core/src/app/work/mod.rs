@@ -29,6 +29,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use time::OffsetDateTime;
 
 use crate::Provider;
@@ -36,7 +37,7 @@ use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::session::{Summaries, WorkerSetup};
-use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, WorkerTurn};
 
 pub use crate::app::session::TimerState;
 pub use call::Failed;
@@ -52,6 +53,11 @@ const CHECK_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
     r#""required":["answer"],"additionalProperties":false}"#
 );
+
+/// How long the removal after `summaries off` waits for a worker that the
+/// switch ends: its watcher looks every two seconds, and stopping its
+/// provider takes up to three more.
+const OFF_WAIT: Duration = Duration::from_secs(10);
 
 /// The provider's program, by the name it has on `PATH`.
 const CLAUDE: &str = "claude";
@@ -145,7 +151,7 @@ impl Host for Machine<'_> {
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
         let (program, _) = self.tools(ctx)?;
-        call::rehearse(ctx, program)
+        call::rehearse(ctx, program, self.now())
     }
 
     fn mask_sign_in(&self, ctx: &Context) {
@@ -163,6 +169,7 @@ impl Host for Machine<'_> {
             schema: ask.schema,
             deadline: call::DEADLINE,
             cap: call::ANSWER_CAP,
+            worker: Some(self.now()),
         };
         self.calling.began(ask.changes);
         let answer = call::call(ctx, &request);
@@ -310,14 +317,44 @@ pub enum Outcome {
     Switched(Switched),
 }
 
+/// What a switch does about the timer's job once its own write is
+/// committed (§2).
+enum Follow {
+    /// On: write the job's files and have them loaded.
+    Install(crate::app::session::TimerPlan),
+    /// Off, and no provider's summaries are on: remove the job.
+    Remove,
+    /// Off, while another provider's summaries are on: the job stays.
+    Leave,
+}
+
+impl Follow {
+    /// Do it, and say what became of the job. Nothing here can undo the
+    /// switch: what could not be done is in the answer.
+    fn carry_out(self, ctx: &Context) -> TimerState {
+        match self {
+            Self::Install(plan) => plan.carry_out(ctx),
+            Self::Remove => crate::app::session::timer_remove(ctx),
+            Self::Leave => TimerState::read(ctx),
+        }
+    }
+}
+
+/// What a command did inside its own write.
+enum Done {
+    Checked(Box<Check>),
+    /// The switch as it is written, and what follows it.
+    Set(Box<Switched>, Follow),
+}
+
 /// The check writes nothing, so it has no line. A switch names its provider
 /// when it changed or ended a pause, and writes no line when it did
 /// neither.
-impl Audited for Outcome {
+impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Checked(_) => vec![Line::success(None)],
-            Self::Switched(switched) => Line::written(
+            Self::Set(switched, _) => Line::written(
                 Some(switched.provider.to_owned()),
                 switched.changed || switched.pause_ended,
             ),
@@ -327,17 +364,33 @@ impl Audited for Outcome {
 
 /// Dispatch the command through the kit with its declared audit policy.
 ///
+/// A switch is one write, and the command's audit line with it. The
+/// timer's job comes after that write is committed, never inside it: the
+/// service manager may take its time or fail, and summaries are on or off
+/// whatever it does. Off is therefore set before the job is touched, and a
+/// worker sees it from then on.
+///
 /// # Errors
 ///
 /// The store's errors when its root cannot be read. What the check finds
 /// wrong is in the [`Check`], not an error.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
-    execute(ctx, audit, |_handle| {
+    let done = execute(ctx, audit, |_handle| {
         Ok(match command {
-            Command::Check => Outcome::Checked(Box::new(check(ctx))),
-            Command::Summaries { provider, on } => Outcome::Switched(switch(ctx, provider, on)?),
+            Command::Check => Done::Checked(Box::new(check(ctx))),
+            Command::Summaries { provider, on } => {
+                let (switched, follow) = switch(ctx, provider, on)?;
+                Done::Set(Box::new(switched), follow)
+            }
         })
+    })?;
+    Ok(match done {
+        Done::Checked(check) => Outcome::Checked(check),
+        Done::Set(mut switched, follow) => {
+            switched.timer = follow.carry_out(ctx);
+            Outcome::Switched(*switched)
+        }
     })
 }
 
@@ -420,7 +473,7 @@ pub const fn available(provider: Provider) -> bool {
 /// off, which also ends Orbit's turn for it. Turning it on, also where it
 /// is on already, ends the pause after a refused sign-in (§4): it is the
 /// user's own word to try again. Turning it off leaves a pause as it is.
-fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, CommandError> {
+fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<(Switched, Follow), CommandError> {
     if on && !available(provider) {
         return Err(CommandError::Usage(format!(
             "summaries are not available for {provider} yet; nothing changed"
@@ -461,19 +514,19 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
         }
         Ok((before, after, pause_ended, any_on))
     })?;
-    // The switch stands. The job follows it, and what could not be done
-    // about the job is part of the answer, never a reason to hide it.
-    let (timer, recorded, timer_lacks) = match found {
-        Some((setup, lacks, plan)) => (plan.carry_out(ctx), Some(setup), lacks),
-        None if any_on => (TimerState::read(ctx), None, Vec::new()),
-        None => (crate::app::session::timer_remove(ctx), None, Vec::new()),
+    // The job follows the switch, once this write is committed.
+    let (follow, recorded, timer_lacks) = match found {
+        Some((setup, lacks, plan)) => (Follow::Install(plan), Some(setup), lacks),
+        None if any_on => (Follow::Leave, None, Vec::new()),
+        None => (Follow::Remove, None, Vec::new()),
     };
-    Ok(Switched {
+    let switched = Switched {
         provider: provider.as_str(),
         summaries: shown(after.position),
         changed: before != after,
         pause_ended,
-        timer,
+        // As its files say now; what follows the write replaces it.
+        timer: TimerState::read(ctx),
         recorded: recorded.map(|setup| Recorded {
             launcher: setup.launcher,
             paths: setup
@@ -483,7 +536,52 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
                 .collect(),
         }),
         timer_lacks,
-    })
+    };
+    Ok((switched, follow))
+}
+
+/// After `summaries off`: remove what a worker's run left in the temporary
+/// folder, once no provider's summaries are on, and say whether a folder
+/// is left. No later worker comes to do it then, and it is the moment at
+/// which the user expects nothing to be left (§4).
+///
+/// Call it once the command that set the switch has returned: a worker in
+/// a call sees the switch only then. That worker is ending, so its lock is
+/// waited for a few seconds; with no folder on record nothing is waited
+/// for. The free lock proves that no worker of this store runs, so a
+/// folder goes whatever its age.
+///
+/// A folder is left when the lock was not free in time or a folder could
+/// not be removed. Nothing here is an error: the switch is set.
+#[must_use]
+pub fn folder_left_after_off(ctx: &Context) -> bool {
+    folder_left_within(ctx, OFF_WAIT)
+}
+
+/// [`folder_left_after_off`], with how long the lock is waited for.
+fn folder_left_within(ctx: &Context, wait: Duration) -> bool {
+    let store = ctx.store();
+    match store.workdirs_recorded() {
+        Ok(false) => return false,
+        Ok(true) => {}
+        Err(_) => return true,
+    }
+    let on = Provider::ALL.into_iter().try_fold(false, |on, provider| {
+        let switch = store.read().sessions().summaries(provider)?;
+        Ok::<_, StoreError>(on || switch.position == Summaries::On)
+    });
+    match on {
+        // A worker may be in a run, and the next one removes what is left.
+        Ok(true) => return false,
+        Ok(false) => {}
+        Err(_) => return true,
+    }
+    match store.lock_worker_within(wait) {
+        Ok(WorkerTurn::Ours(lock)) => lock
+            .remove_left_workdirs(None)
+            .map_or(true, |swept| swept.left > 0),
+        Ok(WorkerTurn::Taken { .. }) | Err(_) => true,
+    }
 }
 
 /// What `summaries on` records for the worker's runs, read from this
@@ -591,6 +689,7 @@ fn check(ctx: &Context) -> Check {
                 schema: CHECK_SCHEMA,
                 deadline: call::DEADLINE,
                 cap: call::ANSWER_CAP,
+                worker: None,
             };
             match call::call(ctx, &request) {
                 Ok(_) => Part {

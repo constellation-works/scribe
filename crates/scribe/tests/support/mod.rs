@@ -480,12 +480,30 @@ pub fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("utf-8 output")
 }
 
-/// Make `path` owner-only (`0700` for a directory, `0600` for a file), as
-/// the binary itself creates store state (STD-05 R8).
 /// Whether this machine can confine one of Scribe's own provider runs,
 /// tried the way an operator would: the platform's wrapper around `true`.
+/// A test that needs a confined run asks this and, where the answer is no,
+/// says that it was skipped.
+///
+/// # Panics
+///
+/// On hosted CI (`CI=true`, as the Makefile reads it) when the machine
+/// cannot confine: there a test of a confined run must run, so it fails
+/// instead of passing without having run.
 #[cfg(unix)]
 pub fn confines() -> bool {
+    let confines = confines_here();
+    assert!(
+        confines || std::env::var("CI").as_deref() != Ok("true"),
+        "this machine cannot confine a run, and on hosted CI (CI=true) the tests of a confined \
+         run must run: on Linux they need /usr/bin/bwrap and unprivileged user namespaces, on \
+         macOS /usr/bin/sandbox-exec"
+    );
+    confines
+}
+
+#[cfg(unix)]
+fn confines_here() -> bool {
     let tried = if cfg!(target_os = "macos") {
         std::process::Command::new("/usr/bin/sandbox-exec")
             .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
@@ -498,6 +516,8 @@ pub fn confines() -> bool {
     tried.is_ok_and(|out| out.status.success())
 }
 
+/// Make `path` owner-only (`0700` for a directory, `0600` for a file), as
+/// the binary itself creates store state (STD-05 R8).
 pub fn make_private(path: &Path) {
     #[cfg(unix)]
     {

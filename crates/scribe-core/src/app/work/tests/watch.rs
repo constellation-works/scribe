@@ -22,7 +22,7 @@ use crate::app::work::call::{Failed, Request, call};
 use crate::app::work::run::DEADLINE;
 use crate::app::work::watch::{Calling, Watch};
 use crate::composition::Context;
-use crate::store::{SignInFile, Store};
+use crate::store::{SignInFile, Store, WorkerTurn};
 
 /// Names the staged folder to the test that runs as the worker.
 const AS_WORKER: &str = "SCRIBE_TEST_WATCHED_WORKER";
@@ -119,6 +119,7 @@ fn a_worker_whose_deadline_passes_during_a_call() {
         schema: r#"{"type":"object"}"#,
         deadline: std::time::Duration::from_secs(60),
         cap: 1024,
+        worker: Some(OffsetDateTime::now_utc()),
     };
     let (_done, ended) = std::sync::mpsc::sync_channel::<()>(1);
     let outcome = std::thread::scope(|scope| {
@@ -141,7 +142,9 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
     let dir = std::fs::canonicalize(dir.path()).unwrap();
     let root = dir.join("root");
     std::fs::create_dir_all(root.join("sign-in")).unwrap();
-    for folder in [&dir, &root, &root.join("sign-in")] {
+    let tmp = dir.join("tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    for folder in [&dir, &root, &root.join("sign-in"), &tmp] {
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     write(
@@ -164,12 +167,20 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
             "--nocapture",
         ])
         .env(AS_WORKER, &dir)
+        // Its working folder is made here, so the test's folder takes it
+        // along when it goes.
+        .env("TMPDIR", &tmp)
         .output()
         .unwrap();
 
     let said = String::from_utf8_lossy(&worker.stderr);
     if said.contains(UNCONFINED) {
-        // No sandbox on this machine: no call ran, so there was none to stop.
+        // No sandbox on this machine: no call ran, so there was none to
+        // stop. On hosted CI that is a failure: the test must run there.
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "this machine cannot confine a run, and on hosted CI the watchdog's test must run"
+        );
         return;
     }
     assert_eq!(
@@ -183,6 +194,26 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
         "{said}"
     );
     assert!(!alive(&marker), "the provider outlived the worker");
+    // Ended by its signal, the worker could not remove its working folder.
+    // It is its owner's alone and on record, and the next holder of the
+    // worker's lock removes it once it is older than the limit it names.
+    let left: Vec<_> = std::fs::read_dir(&tmp)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    let mode = std::fs::metadata(&left[0]).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o700, "{mode:o}");
+    let WorkerTurn::Ours(lock) = Store::open(&root).lock_worker().unwrap() else {
+        panic!("the ended worker still holds its lock");
+    };
+    let now = OffsetDateTime::now_utc();
+    let young = lock.remove_left_workdirs(Some(now - DEADLINE)).unwrap();
+    assert_eq!((young.removed, young.left), (0, 1));
+    assert!(left[0].is_dir());
+    let old = lock.remove_left_workdirs(Some(now)).unwrap();
+    assert_eq!((old.removed, old.left), (1, 0));
+    assert!(!left[0].exists());
     // It fired by time, three seconds on, and not at once or at the call's
     // own limit.
     let took = started.elapsed();

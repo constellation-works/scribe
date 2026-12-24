@@ -571,3 +571,60 @@ fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
     assert_eq!(report["written"], 1, "{report}");
     assert_eq!(recorded(), (36, 0));
 }
+
+/// The switch is written before the service manager is asked for anything:
+/// a stand-in that reads `scribe status` while it is asked to load the job
+/// finds summaries on, and while it is asked to take the job away finds
+/// them off. A service manager that takes its time or fails therefore
+/// never holds a switch back, and a worker sees an off from then on.
+#[test]
+fn the_switch_is_written_before_the_service_manager_is_asked() {
+    let setup = Setup::new();
+    let dir = setup.fx.elsewhere("watching-manager");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Asked to load or to take away, it notes where the switch stands,
+    // as another process reads it.
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$*\" in\n\
+         *bootstrap*|*enable*) seen=load ;;\n\
+         *bootout*|*disable*) seen=unload ;;\n\
+         *print*) [ -f '{dir}/loaded' ] || exit 113; exit 0 ;;\n\
+         *) exit 0 ;;\n\
+         esac\n\
+         : > '{dir}/loaded'\n\
+         HOME='{home}' SCRIBE_ROOT='{root}' SCRIBE_SERVICE_MANAGER='{standin}' \
+         '{bin}' status --json > \"{dir}/$seen\" 2>&1\n\
+         exit 0\n",
+        dir = dir.display(),
+        home = setup.fx.home().display(),
+        root = setup.fx.root().display(),
+        standin = setup.fx.service_manager().display(),
+        bin = support::BIN,
+    );
+    let manager = dir.join("manager");
+    std::fs::write(&manager, script).unwrap();
+    std::fs::set_permissions(
+        &manager,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
+    let seen = |name: &str| -> Value {
+        let found: Value = serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap();
+        found["worker"]["summaries"].clone()
+    };
+
+    for (args, name, stands) in [
+        (&["summaries", "on", "--yes"][..], "load", "on"),
+        (&["summaries", "off"][..], "unload", "off"),
+    ] {
+        let out = setup
+            .fx
+            .cmd(args)
+            .env("SCRIBE_SERVICE_MANAGER", &manager)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert_eq!(seen(name), stands, "asked to {name}");
+    }
+}

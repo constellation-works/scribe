@@ -185,6 +185,59 @@ impl Host for Fake<'_> {
     }
 }
 
+/// A host that notes what the worker asks of it, in order, and can turn
+/// summaries off at one reading of the clock.
+struct Noting<'a> {
+    fake: &'a Fake<'a>,
+    setup: &'a Setup,
+    /// One letter for each thing asked: `n` the clock, `r` whether a call
+    /// can be made, `c` a call.
+    asked: RefCell<String>,
+    /// The reading of the clock, counted from 0, at which summaries are
+    /// turned off.
+    off_at: Option<usize>,
+}
+
+impl<'a> Noting<'a> {
+    fn new(fake: &'a Fake<'a>, setup: &'a Setup, off_at: Option<usize>) -> Self {
+        Self {
+            fake,
+            setup,
+            asked: RefCell::default(),
+            off_at,
+        }
+    }
+}
+
+impl Host for Noting<'_> {
+    fn now(&self) -> OffsetDateTime {
+        let reading = self.asked.borrow().matches('n').count();
+        self.asked.borrow_mut().push('n');
+        if self.off_at == Some(reading) {
+            self.setup.summaries(false);
+        }
+        self.fake.now()
+    }
+
+    fn daily_limit(&self) -> u32 {
+        self.fake.daily_limit()
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.asked.borrow_mut().push('r');
+        self.fake.ready(ctx)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        self.fake.mask_sign_in(ctx);
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+        self.asked.borrow_mut().push('c');
+        self.fake.call(ctx, ask)
+    }
+}
+
 #[test]
 fn a_worker_starts_at_most_ten_windows() {
     let setup = Setup::new(12);
@@ -299,6 +352,46 @@ fn a_worker_past_thirty_minutes_neither_calls_nor_stores() {
         (0, Some("worker_deadline")),
         "{none:?}"
     );
+}
+
+/// The first guard of `summaries off` (§9): the worker reads the switch
+/// again just before each call. Every other test changes the switch while a
+/// call waits or before the worker begins, where `prepare`, the watcher or
+/// `apply` refuses it, so none would notice the loss of this guard. Here
+/// summaries are turned off after the window was prepared and before the
+/// worker asks whether a call can be made: at the worker's last reading of
+/// the clock before that question, which a first worker on the same chats
+/// shows.
+#[test]
+fn summaries_turned_off_after_a_window_was_prepared_send_no_call() {
+    let plain = Setup::new(1);
+    let fake = Fake::new();
+    let noting = Noting::new(&fake, &plain, None);
+    let report = run_with(&plain.ctx, &noting).unwrap();
+    assert_eq!((report.calls, report.written), (1, 1), "{report:?}");
+    let asked = noting.asked.borrow().clone();
+    let before_ready = asked.split('r').next().unwrap();
+    assert!(
+        !before_ready.is_empty() && before_ready.chars().all(|asked| asked == 'n'),
+        "{asked}"
+    );
+    let last_reading = before_ready.len() - 1;
+
+    let setup = Setup::new(1);
+    let fake = Fake::new();
+    let noting = Noting::new(&fake, &setup, Some(last_reading));
+
+    let report = run_with(&setup.ctx, &noting).unwrap();
+
+    assert_eq!(
+        (report.calls, report.calls_today, report.code),
+        (0, 0, Some("summaries_changed")),
+        "{report:?}"
+    );
+    // Nothing was sent, and the worker did not even ask whether it could.
+    assert!(fake.sent.borrow().is_empty());
+    assert_eq!(*noting.asked.borrow(), "n".repeat(last_reading + 1));
+    assert_eq!((setup.summarised(1), setup.backing_off()), (0, 0));
 }
 
 /// A worker whose clock jumps past the deadline right after it began.

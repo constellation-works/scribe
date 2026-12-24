@@ -13,6 +13,7 @@ use cw_supervise::{Cap, Captured, End, Run};
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 use super::confine::{self, Cell};
 use crate::composition::{APP, Context, WORKER_RUN};
@@ -119,6 +120,11 @@ pub(super) struct Request<'a> {
     pub(super) deadline: Duration,
     /// The most bytes of answer.
     pub(super) cap: usize,
+    /// For a worker's call, the worker's time now: the working folder goes
+    /// on record under the store's root, so that a later worker removes it
+    /// if this one ends before the call returns. `None` for
+    /// `scribe status --check`, which writes nothing under the root.
+    pub(super) worker: Option<OffsetDateTime>,
 }
 
 /// Why a call gave no answer.
@@ -250,8 +256,13 @@ impl From<confine::Unavailable> for Failed {
 /// wherever the provider repeated it.
 pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Value, Failed> {
     confine::probe().map_err(Failed::from)?;
-    crate::store::with_private_workdir(|work| run(ctx, request, work))
-        .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
+    let ran = match request.worker {
+        Some(now) => ctx
+            .store()
+            .with_recorded_workdir(now, |work| run(ctx, request, work)),
+        None => crate::store::with_private_workdir(|work| run(ctx, request, work)),
+    };
+    ran.map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
 
 /// The confined command of a run in `work`, with every check the
@@ -277,14 +288,15 @@ fn confined(
     confine::command(ctx, &cell, &flags).map_err(Failed::from)
 }
 
-/// Set a run up as [`call`] does and start nothing: the working folder is
-/// made and removed again, and the confinement is checked and written. A
-/// worker asks this before it counts a call, so that a problem of the
-/// machine, such as a `TMPDIR` inside the home folder, uses up none of the
-/// day's calls.
-pub(super) fn rehearse(ctx: &Context, program: &Path) -> Result<(), Failed> {
+/// Set a run up as a worker's [`call`] does and start nothing: the working
+/// folder is made, put on record at the worker's time `now` and removed
+/// again, and the confinement is checked and written. A worker asks this
+/// before it counts a call, so that a problem of the machine, such as a
+/// `TMPDIR` inside the home folder, uses up none of the day's calls.
+pub(super) fn rehearse(ctx: &Context, program: &Path, now: OffsetDateTime) -> Result<(), Failed> {
     confine::probe().map_err(Failed::from)?;
-    crate::store::with_private_workdir(|work| confined(ctx, program, work, "{}").map(|_| ()))
+    ctx.store()
+        .with_recorded_workdir(now, |work| confined(ctx, program, work, "{}").map(|_| ()))
         .map_err(|error| Failed::NotStarted(format!("no working folder: {error}")))?
 }
 
