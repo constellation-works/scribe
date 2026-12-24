@@ -79,6 +79,12 @@ kind = "waiver"
 scope = "legacy archive and schema migration paths stay active pre-release until archive export completes or the first release tag"
 
 [[adopt.deviation]]
+rule = "STD-03@3 §R22"
+decision = "docs/design/worker/4_decisions.md#on-macos-the-timers-job-is-limited-from-outside-only-in-part-std-033-r22"
+kind = "waiver"
+scope = "the launchd agent that starts scribe work on macOS: no memory ceiling, a process ceiling that counts all of the user's processes, and no time limit from outside the worker"
+
+[[adopt.deviation]]
 rule = "STD-04@2 §R10"
 decision = "docs/design/0-scribe/4_decisions.md#missing-gate-tools-warn-locally-and-fail-in-ci"
 kind = "waiver"

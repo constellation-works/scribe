@@ -56,6 +56,30 @@ not = "A direction to act now; a preference; a question of fact; "#,
 "#,
 );
 
+/// The variable that names a stand-in for the service manager.
+pub const SERVICE_MANAGER: &str = "SCRIBE_SERVICE_MANAGER";
+
+/// The stand-in for `launchctl` and `systemctl`.
+const SERVICE_MANAGER_SCRIPT: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\n' "$*" >> "$dir/asked"
+env | cut -d= -f1 | sort | tr '\n' ' ' >> "$dir/environment"
+echo >> "$dir/environment"
+if [ -f "$dir/refuse" ]; then
+    while read -r word code; do
+        case "$*" in
+            *"$word"*) echo "the stand-in refuses $word" >&2; exit "$code" ;;
+        esac
+    done < "$dir/refuse"
+fi
+case "$1" in
+    print) [ -f "$dir/loaded" ] || exit 113 ;;
+    bootstrap) : > "$dir/loaded" ;;
+    bootout) rm -f "$dir/loaded" ;;
+esac
+exit 0
+"#;
+
 /// A temporary home and data root, deleted on drop.
 pub struct Fixture {
     dir: tempfile::TempDir,
@@ -133,14 +157,50 @@ impl Fixture {
         }
     }
 
-    /// A command with a hermetic environment.
+    /// A command with a hermetic environment. It names the fixture's
+    /// stand-in for the service manager: a scribe in its build folder runs
+    /// no other, and refuses without one.
     pub fn cmd(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
         cmd.args(args)
             .env_clear()
             .env("HOME", self.home())
-            .env("SCRIBE_ROOT", self.root());
+            .env("SCRIBE_ROOT", self.root())
+            .env(SERVICE_MANAGER, self.service_manager());
         cmd
+    }
+
+    /// The fixture's stand-in for `launchctl` or `systemctl`, written on
+    /// first use. It appends each request to `asked` beside it and the
+    /// names of its environment to `environment`. It keeps whether a
+    /// launchd agent is loaded, as `print` must answer. A line `<word>
+    /// <code>` in `refuse` beside it makes a request that holds the word
+    /// fail with that code.
+    pub fn service_manager(&self) -> PathBuf {
+        let program = self.elsewhere("service-manager").join("manager");
+        if !program.exists() {
+            write_executable(&program, SERVICE_MANAGER_SCRIPT.as_bytes(), 0o700);
+        }
+        program
+    }
+
+    /// What the stand-in was asked, one request a line, in order.
+    pub fn asked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.elsewhere("service-manager").join("asked"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Make every later request that holds `word` fail with `code`.
+    pub fn refuse(&self, word: &str, code: u8) {
+        self.service_manager();
+        std::fs::write(
+            self.elsewhere("service-manager").join("refuse"),
+            format!("{word} {code}\n"),
+        )
+        .unwrap();
     }
 
     /// Write an executable script `bin/<name>` in the fixture, outside the
@@ -192,6 +252,42 @@ impl Drop for ChildGuard {
             let _ = child.wait();
         }
     }
+}
+
+/// The timer's job in a command's JSON once the service manager loaded it.
+pub fn timer_loaded() -> serde_json::Value {
+    serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
+}
+
+/// The whole JSON of `summaries on` in `fx` once the service manager loaded
+/// the job: what it recorded is the fixture's home folder and the stand-in
+/// for the provider in the fixture's `bin`, where there is one.
+pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
+    let launcher = fx.elsewhere("bin").join("claude");
+    serde_json::json!({
+        "provider": "claude-code", "summaries": "on", "changed": changed,
+        "pause_ended": pause_ended, "timer": timer_loaded(),
+        "recorded": {
+            "launcher": launcher.is_file().then_some(launcher),
+            "paths": [{"name": "HOME", "path": fx.home()}],
+        },
+        "timer_lacks": [],
+        "timer_stops_at_logout": stops_at_logout(),
+    })
+}
+
+/// Whether a user timer of the account that runs the tests stops at
+/// logout: on Linux, where systemd keeps no lingering file for it. This is
+/// the machine's own state, read the way systemd keeps it.
+pub fn stops_at_logout() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let name = Command::new("/usr/bin/id").arg("-un").output().unwrap();
+    let name = String::from_utf8(name.stdout).unwrap();
+    !Path::new("/var/lib/systemd/linger")
+        .join(name.trim())
+        .exists()
 }
 
 /// The context paragraph a test claim stating `said`

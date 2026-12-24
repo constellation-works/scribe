@@ -63,13 +63,14 @@ disallowed-methods = [
     { path = "cw_app::env::Env::capture", reason = "capture the process environment once in scribe_core::composition::Env::from_process and pass it down" },
 
     # std::process — Scribe starts a child only through cw-supervise (STD-03 R11-R15)
-    { path = "std::process::Command::output", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
-    { path = "std::process::Command::status", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
-    { path = "std::process::Command::spawn", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs or app/work/call.rs" },
-    # cw-supervise runs a child. Two callers: app/update/child.rs for scribe update
-    # (docs/design/0-scribe/4_decisions.md) and app/work/call.rs for Scribe's own
-    # provider runs (docs/design/worker/2_design.md §3).
-    { path = "cw_supervise::run::Run::run", reason = "Scribe runs a child only through app/update/child.rs and app/work/call.rs" },
+    { path = "std::process::Command::output", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs, app/work/call.rs or app/session/timer/manage.rs" },
+    { path = "std::process::Command::status", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs, app/work/call.rs or app/session/timer/manage.rs" },
+    { path = "std::process::Command::spawn", reason = "start a child only through cw_supervise::run::Run in app/update/child.rs, app/work/call.rs or app/session/timer/manage.rs" },
+    # cw-supervise runs a child. Three callers: app/update/child.rs for scribe update
+    # (docs/design/0-scribe/4_decisions.md), app/work/call.rs for Scribe's own
+    # provider runs (docs/design/worker/2_design.md §3) and app/session/timer/manage.rs
+    # for the service manager that holds the timer's job (§2).
+    { path = "cw_supervise::run::Run::run", reason = "Scribe runs a child only through app/update/child.rs, app/work/call.rs and app/session/timer/manage.rs" },
     { path = "std::process::exit", reason = "return an error or ExitCode and let main exit through normal command error handling" },
 
     # std::sync::mpsc — unbounded channels lack backpressure (STD-03)

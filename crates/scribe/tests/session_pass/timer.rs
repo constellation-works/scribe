@@ -1,0 +1,977 @@
+// The job that starts the worker (docs/design/worker/2_design.md §2): what
+// `summaries on` writes and asks of the service manager, and what `off`
+// takes away. Every command here names the fixture's stand-in; none can
+// reach `launchctl` or `systemctl`.
+
+/// The label of the user's one job.
+fn timer_label() -> &'static str {
+    "works.constellation.scribe.work"
+}
+
+/// The job's files under `home`, first the one that names the store.
+fn job_files(home: &std::path::Path) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        vec![home.join(format!("Library/LaunchAgents/{}.plist", timer_label()))]
+    } else {
+        let units = home.join(".config/systemd/user");
+        vec![
+            units.join("scribe-work.service"),
+            units.join("scribe-work.timer"),
+        ]
+    }
+}
+
+/// What the service manager is asked to load a job. `loaded` is whether a
+/// job of this name ran before, which launchd is asked and systemd is not.
+fn load_requests(home: &std::path::Path, loaded: bool) -> Vec<String> {
+    use std::os::unix::fs::MetadataExt;
+    if !cfg!(target_os = "macos") {
+        return [
+            "daemon-reload",
+            "enable scribe-work.timer",
+            "restart scribe-work.timer",
+        ]
+        .map(|request| format!("--user {request}"))
+        .to_vec();
+    }
+    let uid = std::fs::metadata(home).unwrap().uid();
+    let mut requests = vec![format!("print gui/{uid}/{}", timer_label())];
+    if loaded {
+        requests.push(format!("bootout gui/{uid}/{}", timer_label()));
+    }
+    let file = job_files(home).remove(0);
+    requests.push(format!("bootstrap gui/{uid} {}", file.display()));
+    requests
+}
+
+/// What the service manager is asked to take a loaded job away.
+fn unload_requests(home: &std::path::Path) -> Vec<String> {
+    use std::os::unix::fs::MetadataExt;
+    if !cfg!(target_os = "macos") {
+        return vec![
+            String::from("--user disable --now scribe-work.timer"),
+            String::from("--user daemon-reload"),
+        ];
+    }
+    let uid = std::fs::metadata(home).unwrap().uid();
+    vec![
+        format!("print gui/{uid}/{}", timer_label()),
+        format!("bootout gui/{uid}/{}", timer_label()),
+    ]
+}
+
+/// Run a `summaries` command with `--json` and return its exit code, what
+/// it printed and its stderr.
+fn timer_switch(setup: &Setup, on: bool) -> (Option<i32>, Value, String) {
+    let args: &[&str] = if on {
+        &["summaries", "on", "--yes", "--json"]
+    } else {
+        &["summaries", "off", "--json"]
+    };
+    let out = switched(setup, args);
+    let printed = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    (out.status.code(), printed, text(&out.stderr))
+}
+
+/// Where Claude Code's switch stands, as a worker finds it: `never_set`,
+/// `off`, or `on` for a worker that goes to work.
+fn stands(setup: &Setup) -> String {
+    let worker = switched(setup, &["work", "--json"]);
+    let report: Value = serde_json::from_slice(&worker.stdout).unwrap();
+    match report["status"].as_str().unwrap() {
+        position @ ("never_set" | "off") => position.to_owned(),
+        _ => String::from("on"),
+    }
+}
+
+/// The word a failing request holds on this platform: the one that loads.
+fn loading_word() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "bootstrap"
+    } else {
+        "enable"
+    }
+}
+
+#[test]
+fn summaries_on_installs_one_job_and_off_removes_it() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let files = job_files(&home);
+
+    let (code, said, _) = timer_switch(&setup, true);
+    assert_eq!(code, Some(0));
+    assert_eq!(said["timer"], support::timer_loaded());
+    assert_eq!(setup.fx.asked(), load_requests(&home, false));
+    // The job runs this scribe, on this store, as the worker, by full
+    // paths.
+    let job = std::fs::read_to_string(&files[0]).unwrap();
+    for part in [
+        support::BIN,
+        setup.fx.root().to_str().unwrap(),
+        "--root",
+        "work",
+    ] {
+        assert!(job.contains(part), "{part}: {job}");
+    }
+    assert!(files.iter().all(|file| file.is_file()), "{files:?}");
+
+    // On again reads the file anew: still one job, loaded again.
+    let (code, said, _) = timer_switch(&setup, true);
+    assert_eq!((code, &said["timer"]), (Some(0), &support::timer_loaded()));
+    let mut asked = load_requests(&home, false);
+    asked.extend(load_requests(&home, true));
+    assert_eq!(setup.fx.asked(), asked);
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+
+    // Off unloads it and leaves no file; off again asks nothing.
+    let (code, said, told) = timer_switch(&setup, false);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(said["timer"]["state"], "none", "{said}");
+    asked.extend(unload_requests(&home));
+    assert_eq!(setup.fx.asked(), asked);
+    assert!(files.iter().all(|file| !file.exists()), "{files:?}");
+    let (code, said, _) = timer_switch(&setup, false);
+    assert_eq!((code, &said["timer"]["state"]), (Some(0), &json!("none")));
+    assert_eq!(setup.fx.asked(), asked);
+
+    // The service manager gets none of this command's environment but
+    // what it needs to reach the user's session.
+    let environment =
+        std::fs::read_to_string(setup.fx.elsewhere("service-manager").join("environment")).unwrap();
+    for name in environment.split_whitespace() {
+        assert!(
+            ["HOME", "PATH", "PWD", "SHLVL", "OLDPWD", "_"].contains(&name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    setup.fx.refuse(loading_word(), 5);
+
+    let (code, said, told) = timer_switch(&setup, true);
+    // The switch is set and printed; the failure is the error after it.
+    assert_eq!(code, Some(1), "{told}");
+    assert_eq!(said["summaries"], "on");
+    let timer = &said["timer"];
+    assert_eq!(
+        (&timer["state"], &timer["code"]),
+        (&json!("not_loaded"), &json!("timer_not_loaded")),
+        "{timer}"
+    );
+    let detail = timer["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(loading_word()) && detail.contains("the stand-in refuses"),
+        "{detail}"
+    );
+    assert!(
+        timer["fix"]
+            .as_str()
+            .unwrap()
+            .contains("scribe summaries on"),
+        "{timer}"
+    );
+    let error: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
+    assert_eq!(error["code"], "timer_not_loaded", "{told}");
+    let message = error["error"].as_str().unwrap();
+    assert!(
+        message.contains("summaries are on, but no timer runs") && message.contains("scribe work"),
+        "{message}"
+    );
+    // No file is left to start a job at the next login.
+    assert!(job_files(&home).iter().all(|file| !file.exists()));
+    assert_eq!(stands(&setup), "on");
+
+    // Once the service manager agrees, on again installs it.
+    std::fs::remove_file(setup.fx.elsewhere("service-manager").join("refuse")).unwrap();
+    let (code, said, _) = timer_switch(&setup, true);
+    assert_eq!((code, &said["timer"]), (Some(0), &support::timer_loaded()));
+    assert!(job_files(&home).iter().all(|file| file.is_file()));
+}
+
+#[test]
+fn a_built_scribe_without_a_stand_in_loads_nothing_and_still_turns_summaries_off() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let bare = |args: &[&str]| {
+        let mut command = setup.fx.cmd(args);
+        command.env_remove(support::SERVICE_MANAGER);
+        setup.fx.check(&mut command, Capture)
+    };
+    let stands = || stands(&setup);
+
+    // On without a stand-in is refused before anything is written.
+    let refused = bare(&["summaries", "on", "--yes"]);
+    assert_eq!(refused.status.code(), Some(2));
+    let told = text(&refused.stderr);
+    assert!(told.contains("SCRIBE_SERVICE_MANAGER"), "{told}");
+    assert_eq!(stands(), "never_set");
+    assert!(job_files(&home).iter().all(|file| !file.exists()));
+    // So is one that names no file by a full path.
+    let mut unusable = setup.fx.cmd(&["summaries", "on", "--yes"]);
+    unusable.env(support::SERVICE_MANAGER, "manager");
+    let refused = setup.fx.check(&mut unusable, Capture);
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(stands(), "never_set");
+    assert!(setup.fx.asked().is_empty());
+
+    // Off is never refused. With a job in place and no stand-in, the
+    // switch is set, the files go, and the command says what it could not
+    // do.
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let asked = setup.fx.asked();
+    let off = bare(&["summaries", "off", "--json"]);
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stderr));
+    let said: Value = serde_json::from_slice(&off.stdout).unwrap();
+    assert_eq!(said["summaries"], "off");
+    assert_eq!(said["timer"]["code"], "timer_not_unloaded", "{said}");
+    assert!(
+        text(&off.stderr).contains("was not unloaded"),
+        "{}",
+        text(&off.stderr)
+    );
+    assert_eq!(stands(), "off");
+    assert!(job_files(&home).iter().all(|file| !file.exists()));
+    assert_eq!(setup.fx.asked(), asked);
+}
+
+#[test]
+fn the_job_of_another_store_that_still_exists_is_left_alone() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let other = setup.fx.elsewhere("other-root");
+    let in_other = |args: &[&str]| {
+        let mut command = setup.fx.cmd(args);
+        command.env("SCRIBE_ROOT", &other).env("PATH", &setup.path);
+        let out = setup.fx.check(&mut command, Capture);
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (out.status.code(), printed, text(&out.stderr))
+    };
+
+    // The other store gets the user's one job first.
+    let (code, said, told) = in_other(&["summaries", "on", "--yes", "--json"]);
+    assert_eq!(
+        (code, &said["timer"]),
+        (Some(0), &support::timer_loaded()),
+        "{told}"
+    );
+    let job = std::fs::read_to_string(&job_files(&home)[0]).unwrap();
+    assert!(job.contains(other.to_str().unwrap()), "{job}");
+    let asked = setup.fx.asked();
+
+    // This store's switch is set, and it is told that it gets no timer.
+    let (code, said, told) = timer_switch(&setup, true);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(said["summaries"], "on");
+    let timer = &said["timer"];
+    assert_eq!(timer["code"], "timer_other_store", "{timer}");
+    assert!(
+        timer["detail"]
+            .as_str()
+            .unwrap()
+            .contains(other.to_str().unwrap()),
+        "{timer}"
+    );
+    assert!(
+        told.contains("no timer starts `scribe work` for this store"),
+        "{told}"
+    );
+    // Neither on nor off here touches the other store's job.
+    let (code, said, _) = timer_switch(&setup, false);
+    assert_eq!((code, &said["timer"]["state"]), (Some(0), &json!("none")));
+    assert_eq!(std::fs::read_to_string(&job_files(&home)[0]).unwrap(), job);
+    assert_eq!(setup.fx.asked(), asked);
+
+    // A job whose store is gone holds nobody's place.
+    std::fs::remove_dir_all(&other).unwrap();
+    let (code, said, _) = timer_switch(&setup, true);
+    assert_eq!((code, &said["timer"]), (Some(0), &support::timer_loaded()));
+    let job = std::fs::read_to_string(&job_files(&home)[0]).unwrap();
+    assert!(job.contains(setup.fx.root().to_str().unwrap()), "{job}");
+}
+
+#[test]
+fn a_root_no_job_file_can_carry_changes_nothing() {
+    let setup = Setup::new();
+    // A line break could add a line to a unit or a key to an agent's file.
+    let hostile = setup.fx.elsewhere("a\nExecStartPre=sh");
+    let mut command = setup.fx.cmd(&["summaries", "on", "--yes"]);
+    command
+        .env("SCRIBE_ROOT", &hostile)
+        .env("PATH", &setup.path);
+    let refused = setup.fx.check(&mut command, Capture);
+    assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
+    assert!(
+        text(&refused.stderr).contains("no timer can be written"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(
+        job_files(&setup.fx.home())
+            .iter()
+            .all(|file| !file.exists())
+    );
+    assert!(setup.fx.asked().is_empty());
+}
+
+#[test]
+fn a_link_where_the_job_file_belongs_is_never_written_through() {
+    let setup = Setup::new();
+    let file = job_files(&setup.fx.home()).remove(0);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let target = setup.fx.elsewhere("another-file");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, "kept").unwrap();
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+
+    let (code, said, told) = timer_switch(&setup, true);
+    assert_eq!(code, Some(1), "{told}");
+    assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+    assert!(
+        said["timer"]["detail"].as_str().unwrap().contains("link"),
+        "{said}"
+    );
+    // What the link points at is as it was, and the service manager was
+    // asked to load nothing.
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+    let asked = setup.fx.asked();
+    assert!(
+        asked
+            .iter()
+            .all(|request| !request.contains(loading_word())),
+        "{asked:?}"
+    );
+}
+
+/// `summaries on --json` with `PATH` and `env`, as its exit code, what it
+/// printed and its stderr.
+fn on_from_a_shell(setup: &Setup, env: &[(&str, &str)]) -> (Option<i32>, Value, String) {
+    let mut command = setup.fx.cmd(&["summaries", "on", "--yes", "--json"]);
+    command.env("PATH", &setup.path).envs(env.iter().copied());
+    let out = setup.fx.check(&mut command, Capture);
+    let printed = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    (out.status.code(), printed, text(&out.stderr))
+}
+
+/// `summaries on` records the provider's launcher by its full path and the
+/// folders and trust store its shell names, says each by name and path, and
+/// writes those into the job with the home folder. The job gets nothing
+/// else of the shell: no proxy, no locale, no folder of the user's on its
+/// `PATH`, and never a variable that `[redact] env` names, whose lack in
+/// the timer's worker it tells with the three ways out, the one without a
+/// price first. Running it again records anew, and a path no job can carry
+/// changes nothing.
+#[test]
+fn summaries_on_records_what_the_job_needs_and_the_job_has_that_alone() {
+    let setup = Setup::new();
+    provider(&setup, "exit 1");
+    setup.config("[redact]\nenv = [\"SSL_CERT_DIR\", \"SCRIBE_TEST_SECRET\"]\n");
+    let path_of = |path: PathBuf| path.to_str().unwrap().to_owned();
+    let home = path_of(setup.fx.home());
+    let launcher = path_of(setup.fx.elsewhere("bin").join("claude"));
+    let state = path_of(setup.fx.elsewhere("claude state"));
+    let trust = path_of(setup.fx.elsewhere("ca.pem"));
+    let secret = ("SCRIBE_TEST_SECRET", "invented-secret-value-123456");
+
+    let (code, said, told) = on_from_a_shell(
+        &setup,
+        &[
+            ("CLAUDE_CONFIG_DIR", &state),
+            ("SSL_CERT_FILE", &trust),
+            ("SSL_CERT_DIR", "/invented/masked-folder"),
+            ("CODEX_HOME", ""),
+            (
+                "HTTPS_PROXY",
+                "http://user:invented-password@proxy.invalid:8080",
+            ),
+            ("NO_PROXY", "localhost"),
+            ("LANG", "C"),
+            secret,
+        ],
+    );
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        said["recorded"],
+        json!({
+            "launcher": launcher,
+            "paths": [
+                {"name": "CLAUDE_CONFIG_DIR", "path": state},
+                {"name": "HOME", "path": home},
+                {"name": "SSL_CERT_FILE", "path": trust},
+            ],
+        })
+    );
+    assert_eq!(
+        said["timer_lacks"],
+        json!(["SSL_CERT_DIR", "SCRIBE_TEST_SECRET"])
+    );
+    for part in [
+        format!("`claude` at {launcher}"),
+        format!("CLAUDE_CONFIG_DIR={state}"),
+        format!("HOME={home}"),
+        format!("SSL_CERT_FILE={trust}"),
+        String::from("[redact] env names SSL_CERT_DIR, SCRIBE_TEST_SECRET"),
+        String::from("redact_env_unset"),
+    ] {
+        assert!(told.contains(&part), "{part}: {told}");
+    }
+    let ways = [
+        "from a shell that has",
+        "service manager (",
+        "no longer masks",
+    ]
+    .map(|way| told.find(way).unwrap_or_else(|| panic!("{way}: {told}")));
+    assert!(ways.is_sorted(), "{told}");
+
+    let job_file = job_files(&setup.fx.home()).remove(0);
+    let job = std::fs::read_to_string(&job_file).unwrap();
+    for part in [&home, &state, &trust, "/usr/bin:/bin"] {
+        assert!(job.contains(part), "{part}: {job}");
+    }
+    let bin = path_of(setup.fx.elsewhere("bin"));
+    for absent in [
+        bin.as_str(),
+        "masked-folder",
+        "SSL_CERT_DIR",
+        "invented-secret",
+        "SCRIBE_TEST_SECRET",
+        "invented-password",
+        "proxy.invalid",
+        "PROXY",
+        "LANG",
+        "CODEX_HOME",
+    ] {
+        assert!(!job.contains(absent), "{absent}: {job}");
+    }
+    for absent in ["masked-folder", "invented-secret", "invented-password"] {
+        assert!(!told.contains(absent) && !said.to_string().contains(absent));
+    }
+
+    // A path that is not a full one would mean another file to the job:
+    // nothing is recorded, written or asked.
+    let asked = setup.fx.asked();
+    let (code, _, told) = on_from_a_shell(&setup, &[("SSL_CERT_FILE", "certs/ca.pem"), secret]);
+    assert_eq!(code, Some(2), "{told}");
+    assert!(
+        told.contains("no timer can be written") && told.contains("SSL_CERT_FILE"),
+        "{told}"
+    );
+    assert_eq!(std::fs::read_to_string(&job_file).unwrap(), job);
+    assert_eq!(setup.fx.asked(), asked);
+
+    // From a shell that names none of them: recorded anew, and the job
+    // follows.
+    let (code, said, told) = on_from_a_shell(&setup, &[secret]);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        said["recorded"]["paths"],
+        json!([{"name": "HOME", "path": home}])
+    );
+    let job = std::fs::read_to_string(&job_file).unwrap();
+    assert!(
+        job.contains(&home) && !job.contains(&state) && !job.contains(&trust),
+        "{job}"
+    );
+}
+
+/// `scribe work --json` as the job starts it: the system's folders on
+/// `PATH` and no folder of the user's.
+fn work_from_the_job(setup: &Setup) -> Value {
+    let mut command = work_command(setup);
+    let out = command.env("PATH", "/usr/bin:/bin").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// A worker that the job starts has no folder of the user's on its `PATH`.
+/// It runs the launcher that `summaries on` recorded. Once that is gone it
+/// ends with `provider_missing` before a call is counted and says how to
+/// record anew, and the chat stays due. `scribe status` then gives that
+/// step and not the check, which looks on the shell's `PATH` and would
+/// find every part in order; the step mends it.
+#[test]
+fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    provider(&setup, &printed(&work_answer()));
+    set_summaries(&setup, &["on"]);
+    let launcher = setup.fx.elsewhere("bin").join("claude");
+    let moved = setup.fx.elsewhere("moved");
+    std::fs::create_dir(&moved).unwrap();
+
+    // Claude Code is installed in another place.
+    std::fs::rename(&launcher, moved.join("claude")).unwrap();
+    let report = work_from_the_job(&setup);
+    assert_eq!(report["code"], "provider_missing", "{report}");
+    let detail = report["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(launcher.to_str().unwrap()) && detail.contains("`scribe summaries on`"),
+        "{detail}"
+    );
+    assert_eq!((&report["calls"], calls_counted(&setup)), (&json!(0), 0));
+
+    let found = status(&setup);
+    assert_eq!(found["problem"], "provider_missing", "{found}");
+    let steps = found["next"].as_array().unwrap();
+    assert!(
+        steps[0]
+            .as_str()
+            .unwrap()
+            .ends_with(": scribe summaries on"),
+        "{found}"
+    );
+    assert!(
+        steps
+            .iter()
+            .all(|step| !step.as_str().unwrap().contains("--check")),
+        "{found}"
+    );
+    let mut path = moved.into_os_string();
+    path.push(":/usr/bin:/bin");
+    let on = setup
+        .fx
+        .cmd(&["summaries", "on", "--yes"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(on.status.success(), "{}", text(&on.stderr));
+    let report = work_from_the_job(&setup);
+    assert_eq!(
+        (&report["written"], &report["code"]),
+        (&json!(1), &Value::Null),
+        "{report}"
+    );
+    assert_eq!(said(&setup)["title"], "Defining crew levels");
+    assert_eq!(status(&setup)["problem"], Value::Null);
+}
+
+/// A store written before anything was recorded for the worker, version
+/// 35, with summaries on. A worker's first write upgrades it and records
+/// nothing: the worker goes on finding the provider on `PATH`, as it did,
+/// so one that the job starts finds none.
+#[test]
+fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    provider(&setup, &printed(&work_answer()));
+    set_summaries(&setup, &["on"]);
+    support::sql(
+        &setup.fx.root(),
+        "DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         DROP TABLE summary_looks; PRAGMA user_version = 35;",
+    );
+    let recorded = || -> (i64, i64) {
+        let conn = rusqlite::Connection::open_with_flags(
+            setup.fx.root().join("scribe.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let version = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        let rows = conn
+            .query_row(
+                "SELECT (SELECT count(*) FROM summary_setups)
+                      + (SELECT count(*) FROM summary_setup_paths)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (version, rows)
+    };
+
+    let report = work_from_the_job(&setup);
+    assert_eq!(report["code"], "provider_missing", "{report}");
+    assert!(
+        report["detail"].as_str().unwrap().contains("on PATH"),
+        "{report}"
+    );
+    assert_eq!(recorded(), (36, 0));
+
+    let report = work(&setup);
+    assert_eq!(report["written"], 1, "{report}");
+    assert_eq!(recorded(), (36, 0));
+}
+
+/// The switch is written before the service manager is asked for anything:
+/// a stand-in that reads `scribe status` while it is asked to load the job
+/// finds summaries on, and while it is asked to take the job away finds
+/// them off. A service manager that takes its time or fails therefore
+/// never holds a switch back, and a worker sees an off from then on.
+#[test]
+fn the_switch_is_written_before_the_service_manager_is_asked() {
+    let setup = Setup::new();
+    let dir = setup.fx.elsewhere("watching-manager");
+    std::fs::create_dir_all(&dir).unwrap();
+    // Asked to load or to take away, it notes where the switch stands,
+    // as another process reads it.
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$*\" in\n\
+         *bootstrap*|*enable*) seen=load ;;\n\
+         *bootout*|*disable*) seen=unload ;;\n\
+         *print*) [ -f '{dir}/loaded' ] || exit 113; exit 0 ;;\n\
+         *) exit 0 ;;\n\
+         esac\n\
+         : > '{dir}/loaded'\n\
+         HOME='{home}' SCRIBE_ROOT='{root}' SCRIBE_SERVICE_MANAGER='{standin}' \
+         '{bin}' status --json > \"{dir}/$seen\" 2>&1\n\
+         exit 0\n",
+        dir = dir.display(),
+        home = setup.fx.home().display(),
+        root = setup.fx.root().display(),
+        standin = setup.fx.service_manager().display(),
+        bin = support::BIN,
+    );
+    let manager = dir.join("manager");
+    std::fs::write(&manager, script).unwrap();
+    std::fs::set_permissions(
+        &manager,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
+    let seen = |name: &str| -> Value {
+        let found: Value = serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap();
+        found["worker"]["summaries"].clone()
+    };
+
+    for (args, name, stands) in [
+        (&["summaries", "on", "--yes"][..], "load", "on"),
+        (&["summaries", "off"][..], "unload", "off"),
+    ] {
+        let out = setup
+            .fx
+            .cmd(args)
+            .env("SCRIBE_SERVICE_MANAGER", &manager)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert_eq!(seen(name), stands, "asked to {name}");
+    }
+}
+
+/// Run `scribe init` for Claude Code in a project of the fixture, as
+/// `scribe update` runs it with the new binary, and return its report and
+/// its stderr. It never fails for what it finds about the timer.
+fn init_as_update_runs_it(setup: &Setup) -> (Value, String) {
+    let project = setup.fx.elsewhere("project");
+    setup.fx.create_private_dir_all(&project);
+    let path = setup.fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let target = project.to_str().unwrap();
+    let out = setup
+        .fx
+        .cmd(&[
+            "--provider",
+            "claude-code",
+            "--json",
+            "init",
+            "--target",
+            target,
+        ])
+        .env("PATH", &path)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    (
+        serde_json::from_slice(&out.stdout).unwrap(),
+        text(&out.stderr),
+    )
+}
+
+/// Make the installed job another version's: one more line in its first
+/// file, which still names this store.
+fn job_of_another_version(home: &std::path::Path) {
+    let file = job_files(home).remove(0);
+    let line = if cfg!(target_os = "macos") {
+        "<!-- another version -->\n"
+    } else {
+        "# another version\n"
+    };
+    let mut job = std::fs::read_to_string(&file).unwrap();
+    job.push_str(line);
+    std::fs::write(&file, job).unwrap();
+}
+
+/// `scribe update` runs the new binary's `scribe init`, which is where the
+/// timer's job follows the new version (§2). It writes and loads the job
+/// again only when the one installed differs from what the record says: a
+/// load ends a worker that is in a run. A job that is the same is not
+/// touched, and where there is no job none is installed.
+#[test]
+fn init_loads_the_job_again_only_when_it_is_another_versions() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let files = job_files(&home);
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let job = std::fs::read_to_string(&files[0]).unwrap();
+    let asked = setup.fx.asked();
+
+    // The same job, byte for byte: nothing is asked and nothing is said.
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert_eq!(setup.fx.asked(), asked);
+
+    // Another version's job: written from the record and loaded again,
+    // once.
+    job_of_another_version(&home);
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report["timer"], support::timer_loaded(), "{report}");
+    assert_eq!(
+        told.matches("the timer of `scribe work`").count(),
+        1,
+        "{told}"
+    );
+    assert!(told.contains("written and loaded again"), "{told}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+    let mut asked_now = asked;
+    asked_now.extend(load_requests(&home, true));
+    assert_eq!(setup.fx.asked(), asked_now);
+    let (report, _) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(setup.fx.asked(), asked_now);
+
+    // No job: init installs none, though summaries are on.
+    for file in &files {
+        std::fs::remove_file(file).unwrap();
+    }
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert!(files.iter().all(|file| !file.exists()), "{files:?}");
+    assert_eq!(setup.fx.asked(), asked_now);
+
+    // Summaries off, and a job that was left: not loaded again.
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    job_of_another_version(&home);
+    let left = std::fs::read_to_string(&files[0]).unwrap();
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE summary_switches SET state = 'off'",
+    );
+    let asked_now = setup.fx.asked();
+    let (report, _) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), left);
+    assert_eq!(setup.fx.asked(), asked_now);
+}
+
+/// `scribe <args>` started as `program` for the store spelled `root`, with
+/// the fixture's stand-in.
+fn started_as(
+    setup: &Setup,
+    program: &std::path::Path,
+    root: &std::path::Path,
+    args: &[&str],
+) -> Output {
+    std::process::Command::new(program)
+        .args(args)
+        .env_clear()
+        .env("HOME", setup.fx.home())
+        .env("SCRIBE_ROOT", root)
+        .env(support::SERVICE_MANAGER, setup.fx.service_manager())
+        .env("PATH", &setup.path)
+        .output()
+        .unwrap()
+}
+
+/// The timer's job in `scribe status`, started as `program` for `root`.
+fn timer_in_status(setup: &Setup, program: &std::path::Path, root: &std::path::Path) -> Value {
+    let out = started_as(setup, program, root, &["status", "--json"]);
+    let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+    status["worker"]["timer"].clone()
+}
+
+/// A scribe found through a link is the same scribe, and a root spelled
+/// with a step that stays (`/./`) the same store (§2). The job that
+/// `summaries on` wrote under those names is this scribe's own when a hook
+/// or an init starts the same file by its real path: status finds it
+/// installed and init asks the service manager for nothing, so no worker
+/// is ended. The file keeps the names it was written with. A name that
+/// leads to another file, or to nothing, is another program's job, and so
+/// is one that is no full path, though it leads to this scribe from the
+/// folder the command runs in.
+#[test]
+fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let files = job_files(&home);
+    let real = std::fs::canonicalize(support::BIN).unwrap();
+    let links = setup.fx.elsewhere("links");
+    std::fs::create_dir(&links).unwrap();
+    let link = links.join("scribe");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // The store refuses a root reached through a link of the user's or
+    // by a step up, so its other spelling has a step that stays.
+    let linked_root = PathBuf::from(format!("{}/./root", setup.fx.elsewhere("").display()));
+
+    let on = started_as(
+        &setup,
+        &link,
+        &linked_root,
+        &["summaries", "on", "--yes", "--json"],
+    );
+    assert_eq!(on.status.code(), Some(0), "{}", text(&on.stderr));
+    let job = std::fs::read_to_string(&files[0]).unwrap();
+    let asked = setup.fx.asked();
+    // macOS names a program as it was started, Linux by its real path.
+    let named = if cfg!(target_os = "macos") {
+        &link
+    } else {
+        &real
+    };
+    assert!(job.contains(named.to_str().unwrap()), "{job}");
+    assert!(job.contains(linked_root.to_str().unwrap()), "{job}");
+
+    // By the real path and the root's own name: the same job.
+    let root = setup.fx.root();
+    for (program, store) in [(&real, &root), (&link, &linked_root), (&real, &linked_root)] {
+        let timer = timer_in_status(&setup, program, store);
+        assert_eq!(timer["state"], "installed", "{timer}");
+        assert_eq!(timer["code"], Value::Null, "{timer}");
+    }
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert_eq!(setup.fx.asked(), asked, "init asked the service manager");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+
+    // On again by the real path loads the job as it is spelled.
+    let again = started_as(
+        &setup,
+        &real,
+        &root,
+        &["summaries", "on", "--yes", "--json"],
+    );
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+
+    // A name that leads to another file, and one that leads to nothing.
+    let other = links.join("other");
+    std::os::unix::fs::symlink("/bin/sh", &other).unwrap();
+    let gone = links.join("gone");
+    std::os::unix::fs::symlink(links.join("nothing"), &gone).unwrap();
+    for elsewhere in [&other, &gone] {
+        let changed = job.replace(named.to_str().unwrap(), elsewhere.to_str().unwrap());
+        assert_ne!(changed, job);
+        std::fs::write(&files[0], changed).unwrap();
+        let timer = timer_in_status(&setup, &real, &root);
+        assert_eq!(timer["state"], "differs", "{timer}");
+        assert_eq!(timer["code"], "timer_missing", "{timer}");
+    }
+
+    // A name that is no full path, read from the folder it would lead to
+    // this scribe from.
+    let changed = job.replace(named.to_str().unwrap(), "scribe");
+    assert_ne!(changed, job);
+    std::fs::write(&files[0], changed).unwrap();
+    let out = std::process::Command::new(&real)
+        .args(["status", "--json"])
+        .current_dir(&links)
+        .env_clear()
+        .env("HOME", &home)
+        .env("SCRIBE_ROOT", &root)
+        .env(support::SERVICE_MANAGER, setup.fx.service_manager())
+        .env("PATH", &setup.path)
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let timer = &status["worker"]["timer"];
+    assert_eq!(timer["state"], "differs", "{timer}");
+
+    // Off by the real path removes the job that the link wrote.
+    std::fs::write(&files[0], &job).unwrap();
+    let off = started_as(&setup, &real, &root, &["summaries", "off", "--json"]);
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stderr));
+    assert!(files.iter().all(|file| !file.exists()), "{files:?}");
+}
+
+/// A load that fails does not fail init: it says so in one line with the
+/// step that brings the timer back, leaves no job file, and `scribe
+/// status` then reports that the timer is missing.
+#[test]
+fn an_init_that_cannot_load_the_job_again_says_so_and_does_not_fail() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    job_of_another_version(&home);
+    setup.fx.refuse(loading_word(), 5);
+
+    let (report, told) = init_as_update_runs_it(&setup);
+
+    assert_eq!(report["timer"]["state"], "not_loaded", "{report}");
+    assert_eq!(report["timer"]["code"], "timer_not_loaded", "{report}");
+    let notices: Vec<_> = told
+        .lines()
+        .filter(|line| line.contains("the timer of `scribe work`"))
+        .collect();
+    assert_eq!(notices.len(), 1, "{told}");
+    assert!(
+        notices[0].contains("could not be loaded again, so no timer runs")
+            && notices[0].contains("the stand-in refuses")
+            && notices[0].contains("run `scribe summaries on` again"),
+        "{told}"
+    );
+    assert!(job_files(&home).iter().all(|file| !file.exists()));
+    let status: Value =
+        serde_json::from_slice(&switched(&setup, &["status", "--json"]).stdout).unwrap();
+    assert_eq!(status["problem"], "timer_missing", "{status}");
+}
+
+/// The job of another store is not this store's to load again, whatever
+/// it holds.
+#[test]
+fn init_leaves_the_job_of_another_store_alone() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let file = job_files(&home).remove(0);
+    let other = setup.fx.elsewhere("other-root");
+    setup.fx.create_private_dir_all(&other);
+    let job = std::fs::read_to_string(&file)
+        .unwrap()
+        .replace(setup.fx.root().to_str().unwrap(), other.to_str().unwrap());
+    std::fs::write(&file, &job).unwrap();
+    let asked = setup.fx.asked();
+
+    let (report, _) = init_as_update_runs_it(&setup);
+
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), job);
+    assert_eq!(setup.fx.asked(), asked);
+}
+
+/// On Linux an account that does not linger loses its timer at logout, and
+/// `summaries on` says so (§2). Whether this account lingers is the
+/// machine's own state, read here the way systemd keeps it. On macOS the
+/// notice never comes. Without a loaded job nothing is said of logout.
+#[test]
+fn summaries_on_says_when_the_timer_stops_at_logout() {
+    let expected = support::stops_at_logout();
+    let setup = Setup::new();
+
+    let (code, said, told) = timer_switch(&setup, true);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(said["timer_stops_at_logout"], expected, "{said}");
+    assert_eq!(
+        told.contains("the timer stops when your last session on this machine ends"),
+        expected,
+        "{told}"
+    );
+
+    let (_, said, told) = timer_switch(&setup, false);
+    assert_eq!(said["timer_stops_at_logout"], false, "{said}");
+    assert!(!told.contains("last session"), "{told}");
+    setup.fx.refuse(loading_word(), 5);
+    let (_, said, told) = timer_switch(&setup, true);
+    assert_eq!(said["timer_stops_at_logout"], false, "{said}");
+    assert!(!told.contains("last session"), "{told}");
+}

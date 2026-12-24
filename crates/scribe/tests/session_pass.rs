@@ -397,6 +397,10 @@ include!("session_pass/unread.rs");
 
 include!("session_pass/work.rs");
 
+include!("session_pass/timer.rs");
+
+include!("session_pass/worker_health.rs");
+
 include!("session_pass/links_and_rebuild.rs");
 
 include!("session_pass/candidate_lifecycle.rs");

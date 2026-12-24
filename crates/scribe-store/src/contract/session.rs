@@ -773,6 +773,36 @@ pub struct SignInRefusal {
     pub file: String,
 }
 
+/// What `scribe summaries on` found on this machine for the worker's runs
+/// (docs/design/worker/2_design.md §2). The timer's job is written from
+/// its paths, and every run starts the launcher it names. Paths are text:
+/// a job file can carry nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerSetup {
+    /// The full path of the provider's launcher as it was found, or `None`
+    /// where none was. A run resolves its links again, since the program
+    /// behind it moves.
+    pub launcher: Option<String>,
+    /// Each folder or file a run is told of by an environment variable:
+    /// the variable's name and the path, sorted by name. They are the
+    /// user's, the same for every provider.
+    pub paths: Vec<(String, String)>,
+    /// When it was recorded.
+    pub recorded: OffsetDateTime,
+}
+
+/// How a provider's worker last ended (§7), kept while ends go on having
+/// the same code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerEnd {
+    /// The end's code, or `None` for an end without one.
+    pub code: Option<String>,
+    /// The first of the ends in a row that had this code.
+    pub since: OffsetDateTime,
+    /// The summary switch's counter at that end.
+    pub changes: u32,
+}
+
 /// What `#scribe forget s-<n>` did (`ProposalVerbs::settle` in scribe-core).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionForget {

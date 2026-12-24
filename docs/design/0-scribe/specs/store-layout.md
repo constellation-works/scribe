@@ -223,7 +223,7 @@ The later message catalog step lives in
 `schema/message.rs` (`migrate_v26`); the anchor generation step appends
 `schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`, and `V33`, which drops it), and the saved
 places `schema/place.rs` (`V32`), and the summary switches and refused
-sign-ins `schema/summary.rs` (`V34`, `V35`). The [store schema](./store.md#tables-version-35)
+sign-ins `schema/summary.rs` (`V34`, `V35`). The [store schema](./store.md#tables-version-36)
 lists the current tables and their owners.
 
 ## Slices

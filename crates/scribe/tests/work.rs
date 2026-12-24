@@ -780,6 +780,33 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
     }
     let found = check();
     assert_eq!(found["sign_in"]["code"], Value::Null, "{found}");
+
+    // A root whose path holds a line break: what was found and the fix
+    // name the path, and each still is one line under its own name.
+    let broken = fx.elsewhere("two\nlines");
+    let dir = broken.join("sign-in");
+    private_dir_all(&dir);
+    std::fs::write(dir.join("claude-code"), format!("{TOKEN}\n")).unwrap();
+    std::fs::set_permissions(
+        dir.join("claude-code"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let mut command = fx.cmd(&["status", "--check"]);
+    let out = command
+        .env("SCRIBE_ROOT", &broken)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    let printed = text(&out.stdout);
+    assert!(printed.contains("signin_permissions") && printed.contains("two lines"));
+    for line in printed.lines() {
+        let name = line.split_whitespace().next().unwrap_or_default();
+        assert!(
+            ["sign-in:", "sandbox:", "provider:", "answer:", "fix:"].contains(&name),
+            "{line:?} in {printed}"
+        );
+    }
 }
 
 #[test]
