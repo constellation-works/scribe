@@ -230,7 +230,9 @@ pub(crate) fn finish_parse_error(err: &clap::Error, args: &[OsString], terminal:
     if raw_args_request_json(args, env_format) {
         write_json_error(&usage_message(err, &rendered), "usage_error");
     } else {
-        let _ = stderr_lock().write_all(rendered.as_bytes());
+        // Through the sink, one line per line of clap's text, so a control
+        // character clap repeats from the command line is escaped.
+        Sink::stdio(Terminal::detect(terminal, APP, None)).notice_lines(rendered.lines());
     }
     ExitCode::from(code)
 }
