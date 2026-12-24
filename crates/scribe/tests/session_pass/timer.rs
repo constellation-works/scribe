@@ -791,12 +791,14 @@ fn timer_in_status(setup: &Setup, program: &std::path::Path, root: &std::path::P
 }
 
 /// A scribe found through a link is the same scribe, and a root spelled
-/// through a linked folder the same store (§2). The job that `summaries
-/// on` wrote under those names is this scribe's own when a hook or an
-/// init starts the same file by its real path: status finds it installed
-/// and init asks the service manager for nothing, so no worker is ended.
-/// The file keeps the names it was written with. A name that leads to
-/// another file, or to nothing, is another program's job.
+/// with a step that stays (`/./`) the same store (§2). The job that
+/// `summaries on` wrote under those names is this scribe's own when a hook
+/// or an init starts the same file by its real path: status finds it
+/// installed and init asks the service manager for nothing, so no worker
+/// is ended. The file keeps the names it was written with. A name that
+/// leads to another file, or to nothing, is another program's job, and so
+/// is one that is no full path, though it leads to this scribe from the
+/// folder the command runs in.
 #[test]
 fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
     let setup = Setup::new();
@@ -865,6 +867,25 @@ fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
         assert_eq!(timer["state"], "differs", "{timer}");
         assert_eq!(timer["code"], "timer_missing", "{timer}");
     }
+
+    // A name that is no full path, read from the folder it would lead to
+    // this scribe from.
+    let changed = job.replace(named.to_str().unwrap(), "scribe");
+    assert_ne!(changed, job);
+    std::fs::write(&files[0], changed).unwrap();
+    let out = std::process::Command::new(&real)
+        .args(["status", "--json"])
+        .current_dir(&links)
+        .env_clear()
+        .env("HOME", &home)
+        .env("SCRIBE_ROOT", &root)
+        .env(support::SERVICE_MANAGER, setup.fx.service_manager())
+        .env("PATH", &setup.path)
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let timer = &status["worker"]["timer"];
+    assert_eq!(timer["state"], "differs", "{timer}");
 
     // Off by the real path removes the job that the link wrote.
     std::fs::write(&files[0], &job).unwrap();
