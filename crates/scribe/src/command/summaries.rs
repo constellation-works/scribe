@@ -46,6 +46,12 @@ may still go out, and text already sent cannot be recalled";
 
 const ON_NOTICE: &str = "summaries are on: recorded chats are summarised when `scribe work` runs";
 
+/// What `summaries off` says when it could not remove what a run left in
+/// the temporary folder.
+const FOLDER_LEFT: &str = "\
+the working folder of a run is left in the temporary folder: a worker was still running, or \
+the folder could not be removed. `scribe work` removes it once it is 30 minutes old";
+
 /// What a no says on a store where nobody has set the switch.
 const NEVER_SET_NOTICE: &str = "\
 summaries were never set: Scribe summarises nothing itself, and Orbit's plugin, where it is \
@@ -105,8 +111,30 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     let Outcome::Switched(switched) = exec(ctx, Command::Summaries { provider, on })? else {
         unreachable!("a switch returns its own outcome")
     };
+    // After the switch's own write has returned: a worker in a call sees
+    // the switch only now, and ends.
+    let folder_left = !on && work::folder_left_after_off(ctx);
+    Ok(Output::Written {
+        changed: switched.changed || switched.pause_ended,
+        notices: notices(on, earlier, folder_left, &switched),
+        record: Record::Summaries(Box::new(switched)),
+    })
+}
+
+/// What a switch says after it was set: where it stands, and what the
+/// command found on the way. `folder_left` is whether an off could not
+/// remove the working folder of a run.
+pub(super) fn notices(
+    on: bool,
+    earlier: bool,
+    folder_left: bool,
+    switched: &work::Switched,
+) -> Vec<String> {
     let said = if on { ON_NOTICE } else { OFF_NOTICE };
     let mut notices = vec![String::from(said)];
+    if folder_left {
+        notices.push(String::from(FOLDER_LEFT));
+    }
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
@@ -115,11 +143,7 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     } else if !switched.changed {
         notices.insert(0, String::from("nothing changed"));
     }
-    Ok(Output::Written {
-        changed: switched.changed || switched.pause_ended,
-        record: Record::Summaries(Box::new(switched)),
-        notices,
-    })
+    notices
 }
 
 /// Whether the store holds a summary of one of this provider's chats.

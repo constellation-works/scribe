@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -146,7 +146,7 @@ Add `--check` to try Scribe's own summary run once. It sends one invented senten
 scribe status --check
 ```
 
-Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well.
+Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not.
 
 ```sh
 scribe summaries on

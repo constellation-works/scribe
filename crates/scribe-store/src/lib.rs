@@ -128,8 +128,8 @@ pub use repository::session::{
     SignInRefusal, Summaries, SummarySwitch,
 };
 pub use store::{
-    ExportCounts, ExportFormat, HookRun, SIGN_IN_DIR, SignIn, SignInFile, Snapshot, Store, Tx,
-    WorkerLock, WorkerTurn,
+    ExportCounts, ExportFormat, HookRun, SIGN_IN_DIR, SignIn, SignInFile, Snapshot, Store, Swept,
+    Tx, WorkerLock, WorkerTurn,
 };
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
