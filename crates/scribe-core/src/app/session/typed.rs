@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use crate::app::entry::ClaudeGroupTurns;
-use crate::app::tag::ConfigReads;
+use crate::app::tag::config_and_redactor;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError, Unreadable};
@@ -29,6 +29,18 @@ pub(crate) const STOP_BYTES: u64 = 256 * 1024 * 1024;
 /// The code of a save that failed outside the store and is left to the next hook.
 const SAVE_FAILED: &str = "message_save_failed";
 
+/// What [`read_on`] did for one chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReadOutcome {
+    /// Read to the requested limit (or the end when unlimited) and saved this
+    /// many missing typed messages.
+    Saved(usize),
+    /// Every attempt found the transcript or its saved place changed before the
+    /// write could commit.
+    #[cfg(unix)]
+    Changed,
+}
+
 /// Save the typed messages of the Claude transcript at `path` after the saved
 /// place, reading at most `limit` bytes, when `session` is recorded.
 pub(crate) fn claude<E: PortError>(
@@ -37,7 +49,15 @@ pub(crate) fn claude<E: PortError>(
     path: &Path,
     limit: u64,
 ) -> Option<HookOutcome> {
-    settled(session, read_on(ctx, session, path, Some(limit)))
+    settled(
+        session,
+        match read_on(ctx, session, path, Some(limit)) {
+            Ok(ReadOutcome::Saved(saved)) => Ok(saved),
+            #[cfg(unix)]
+            Ok(ReadOutcome::Changed) => return None,
+            Err(error) => Err(error),
+        },
+    )
 }
 
 /// Save the ones of `typed`, a whole transcript's typed messages, that are
@@ -83,21 +103,22 @@ fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option
 }
 
 /// Save the typed messages after the saved place, reading at most `limit`
-/// bytes: how many were missing.
+/// bytes: how many were missing, or [`ReadOutcome::Changed`] when every attempt
+/// saw the transcript or its saved place move before the write committed.
 #[cfg(unix)]
 pub(super) fn read_on<E: PortError>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
     path: &Path,
     limit: Option<u64>,
-) -> Result<usize, ReadError<E>> {
+) -> Result<ReadOutcome, ReadError<E>> {
     use crate::runtime::ClaudeRead;
 
     // A concurrent hook may commit between the read and the write. Read again
     // from its place without holding a lock over the file.
     for _ in 0..3 {
         if !recorded(ctx.store, Provider::ClaudeCode, session)? {
-            return Ok(0);
+            return Ok(ReadOutcome::Saved(0));
         }
         let before = ctx.store.read().messages().place(session, READER)?;
         let window = match ctx.transcripts.claude_window(
@@ -107,22 +128,23 @@ pub(super) fn read_on<E: PortError>(
             before.as_ref(),
             limit,
         ) {
-            Ok(None | Some(ClaudeRead::Window(None))) => return Ok(0),
+            Ok(None | Some(ClaudeRead::Window(None))) => return Ok(ReadOutcome::Saved(0)),
             Ok(Some(ClaudeRead::Retry)) => continue,
             Ok(Some(ClaudeRead::Window(Some(window)))) => window,
             Err(error) => return Err(unreadable(session, path, error)),
         };
         let batch = ClaudeGroupTurns::parse(&window.bytes, session);
         let redactor = if batch.has_user_messages() {
-            redactor(ctx)?
+            config_and_redactor(ctx, ReadError::Port)?.1
         } else {
             Redactor::default()
         };
         let saved = ctx.store.write(|tx| {
+            if !recorded(ctx.store, Provider::ClaudeCode, session)? {
+                return Ok(Some(0));
+            }
             let messages = tx.messages();
-            if messages.place(session, READER)? != before
-                || !recorded(ctx.store, Provider::ClaudeCode, session)?
-            {
+            if messages.place(session, READER)? != before {
                 return Ok(None);
             }
             let resolved = messages.with_seen(session, |seen| {
@@ -147,11 +169,11 @@ pub(super) fn read_on<E: PortError>(
             Ok::<_, crate::Error>(Some(saved))
         })?;
         if let Some(saved) = saved {
-            return Ok(saved);
+            return Ok(ReadOutcome::Saved(saved));
         }
     }
     tracing::debug!(%session, "the transcript or its saved place changed during every attempt");
-    Ok(0)
+    Ok(ReadOutcome::Changed)
 }
 
 #[cfg(not(unix))]
@@ -160,21 +182,22 @@ pub(super) fn read_on<E: PortError>(
     session: &SessionId,
     path: &Path,
     _limit: Option<u64>,
-) -> Result<usize, ReadError<E>> {
+) -> Result<ReadOutcome, ReadError<E>> {
     if !recorded(ctx.store, Provider::ClaudeCode, session)? {
-        return Ok(0);
+        return Ok(ReadOutcome::Saved(0));
     }
     match ctx
         .transcripts
         .read_checked(Provider::ClaudeCode, path, session)
     {
-        Ok(None) => Ok(0),
+        Ok(None) => Ok(ReadOutcome::Saved(0)),
         Ok(Some(bytes)) => save_missing(
             ctx,
             Provider::ClaudeCode,
             session,
             crate::app::entry::claude_group_turns(&bytes, session),
-        ),
+        )
+        .map(ReadOutcome::Saved),
         Err(error) => Err(unreadable(session, path, error)),
     }
 }
@@ -205,7 +228,7 @@ fn save_missing<E: PortError>(
     if waiting.is_empty() {
         return Ok(0);
     }
-    let redactor = redactor(ctx)?;
+    let (_, redactor) = config_and_redactor(ctx, ReadError::Port)?;
     Ok(ctx.store.write(|tx| {
         if !recorded(ctx.store, provider, session)? {
             return Ok(0);
@@ -236,9 +259,4 @@ fn recorded(store: &Store, provider: Provider, session: &SessionId) -> crate::Re
         .control()?
         .get(session)
         .is_some_and(|control| control.on && control.provider == provider))
-}
-
-fn redactor<E: PortError>(ctx: &Ctx<'_, E>) -> Result<Redactor, ReadError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction.redactor(&config).map_err(ReadError::Port)
 }

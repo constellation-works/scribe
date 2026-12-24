@@ -195,9 +195,9 @@ dependencies = [
 
 [[package]]
 name = "cw-app"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6e950480538ee265743d43163a804f0f881c6d37f5eb7b2e66d99a3c5ecd48b"
+checksum = "8193196aaf8751cae0f317f00a72b4aa27b0343cd1314320fd5cc7664e56f6bd"
 dependencies = [
  "cw-base",
  "cw-fs",
@@ -221,9 +221,9 @@ dependencies = [
 
 [[package]]
 name = "cw-cli"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2391c08df1f14d54be5167fd17a21768d9fa87b254489a748a3a969430588bfd"
+checksum = "fb6f627da9444f3faf814de9fcd9abdda99b3052f5160d3c5da161ff842890ce"
 dependencies = [
  "clap",
  "clap_complete",
@@ -252,9 +252,9 @@ dependencies = [
 
 [[package]]
 name = "cw-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d44b6afc148776beb797800d9c35fd485213e44ae11481535ae5a47b69b6a50f"
+checksum = "6ce040e2f2430889d244dbfaaa2d863d8d9adfca385af8413728d8c81c15eb4f"
 dependencies = [
  "cw-base",
  "cw-fs",
@@ -267,9 +267,9 @@ dependencies = [
 
 [[package]]
 name = "cw-sqlite"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c24227da9155229032c601a4a7a023da1d3d591f42e1797d128f5e967fccf433"
+checksum = "7cb43a5d0a7195702b423a42a9a459130e73eec315b6012a0e3019d0a8765481"
 dependencies = [
  "cw-base",
  "cw-fs",

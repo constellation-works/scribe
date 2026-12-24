@@ -213,7 +213,7 @@ pub(super) fn call(ctx: &Context, request: &Request<'_>) -> Result<Value, Failed
 }
 
 fn run(ctx: &Context, request: &Request<'_>, work: &Path) -> Result<Value, Failed> {
-    let hidden = ctx.hidden_from_runs();
+    let hidden = confine::hidden(ctx).map_err(|unavailable| Failed::Unconfined(unavailable.0))?;
     let cell = Cell {
         program: request.program,
         work,
