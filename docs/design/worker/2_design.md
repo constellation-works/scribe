@@ -23,9 +23,9 @@ section 3 for Claude Code; section 4's confinement, sign-in file and pause;
 section 5; `scribe summaries on` and `off` of section 6; section 7 without
 `profile_paused`; and section 9's switch. Not built: `scribe init`'s question
 and `--summaries`, the weekly profile run and `scribe summaries profile`
-(section 6), a run of Scribe's own for Codex and Antigravity, and in section 4
-`--forget-sign-in`, the hidden prompt for the token, the refusal of an API
-key and the notice before a token ends.
+(section 6), a run of Scribe's own for Codex and Antigravity, and section 4's
+setup steps: the prompt for the token, `--forget-sign-in`, and what setup
+says about a key and about a token's end.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
