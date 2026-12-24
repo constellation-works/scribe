@@ -19,6 +19,17 @@ pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
         .iter()
         .map(|argument| format!("        <string>{}</string>\n", escaped(argument)))
         .collect();
+    let environment: String = job
+        .environment()?
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "        <key>{}</key>\n        <string>{}</string>\n",
+                escaped(name),
+                escaped(value)
+            )
+        })
+        .collect();
     let minutes: String = (0..60)
         .step_by(5)
         .map(|minute| {
@@ -39,8 +50,7 @@ pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
          \x20   </array>\n\
          \x20   <key>EnvironmentVariables</key>\n\
          \x20   <dict>\n\
-         \x20       <key>PATH</key>\n\
-         \x20       <string>{path}</string>\n\
+         {environment}\
          \x20   </dict>\n\
          \x20   <key>StartCalendarInterval</key>\n\
          \x20   <array>\n\
@@ -61,8 +71,7 @@ pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
          \x20   <key>RunAtLoad</key>\n\
          \x20   <false/>\n\
          </dict>\n\
-         </plist>\n",
-        path = escaped(&job.path()?),
+         </plist>\n"
     ))
 }
 

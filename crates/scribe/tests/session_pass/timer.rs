@@ -346,3 +346,228 @@ fn a_link_where_the_job_file_belongs_is_never_written_through() {
         "{asked:?}"
     );
 }
+
+/// `summaries on --json` with `PATH` and `env`, as its exit code, what it
+/// printed and its stderr.
+fn on_from_a_shell(setup: &Setup, env: &[(&str, &str)]) -> (Option<i32>, Value, String) {
+    let mut command = setup.fx.cmd(&["summaries", "on", "--yes", "--json"]);
+    command.env("PATH", &setup.path).envs(env.iter().copied());
+    let out = setup.fx.check(&mut command, Capture);
+    let printed = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    (out.status.code(), printed, text(&out.stderr))
+}
+
+/// `summaries on` records the provider's launcher by its full path and the
+/// folders and trust store its shell names, says each by name and path, and
+/// writes those into the job with the home folder. The job gets nothing
+/// else of the shell: no proxy, no locale, no folder of the user's on its
+/// `PATH`, and never a variable that `[redact] env` names, whose lack in
+/// the timer's worker it tells with the three ways out, the one without a
+/// price first. Running it again records anew, and a path no job can carry
+/// changes nothing.
+#[test]
+fn summaries_on_records_what_the_job_needs_and_the_job_has_that_alone() {
+    let setup = Setup::new();
+    provider(&setup, "exit 1");
+    setup.config("[redact]\nenv = [\"SSL_CERT_DIR\", \"SCRIBE_TEST_SECRET\"]\n");
+    let path_of = |path: PathBuf| path.to_str().unwrap().to_owned();
+    let home = path_of(setup.fx.home());
+    let launcher = path_of(setup.fx.elsewhere("bin").join("claude"));
+    let state = path_of(setup.fx.elsewhere("claude state"));
+    let trust = path_of(setup.fx.elsewhere("ca.pem"));
+    let secret = ("SCRIBE_TEST_SECRET", "invented-secret-value-123456");
+
+    let (code, said, told) = on_from_a_shell(
+        &setup,
+        &[
+            ("CLAUDE_CONFIG_DIR", &state),
+            ("SSL_CERT_FILE", &trust),
+            ("SSL_CERT_DIR", "/invented/masked-folder"),
+            ("CODEX_HOME", ""),
+            (
+                "HTTPS_PROXY",
+                "http://user:invented-password@proxy.invalid:8080",
+            ),
+            ("NO_PROXY", "localhost"),
+            ("LANG", "C"),
+            secret,
+        ],
+    );
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        said["recorded"],
+        json!({
+            "launcher": launcher,
+            "paths": [
+                {"name": "CLAUDE_CONFIG_DIR", "path": state},
+                {"name": "HOME", "path": home},
+                {"name": "SSL_CERT_FILE", "path": trust},
+            ],
+        })
+    );
+    assert_eq!(
+        said["timer_lacks"],
+        json!(["SSL_CERT_DIR", "SCRIBE_TEST_SECRET"])
+    );
+    for part in [
+        format!("`claude` at {launcher}"),
+        format!("CLAUDE_CONFIG_DIR={state}"),
+        format!("HOME={home}"),
+        format!("SSL_CERT_FILE={trust}"),
+        String::from("[redact] env names SSL_CERT_DIR, SCRIBE_TEST_SECRET"),
+        String::from("redact_env_unset"),
+    ] {
+        assert!(told.contains(&part), "{part}: {told}");
+    }
+    let ways = [
+        "from a shell that has",
+        "service manager (",
+        "no longer masks",
+    ]
+    .map(|way| told.find(way).unwrap_or_else(|| panic!("{way}: {told}")));
+    assert!(ways.is_sorted(), "{told}");
+
+    let job_file = job_files(&setup.fx.home()).remove(0);
+    let job = std::fs::read_to_string(&job_file).unwrap();
+    for part in [&home, &state, &trust, "/usr/bin:/bin"] {
+        assert!(job.contains(part), "{part}: {job}");
+    }
+    let bin = path_of(setup.fx.elsewhere("bin"));
+    for absent in [
+        bin.as_str(),
+        "masked-folder",
+        "SSL_CERT_DIR",
+        "invented-secret",
+        "SCRIBE_TEST_SECRET",
+        "invented-password",
+        "proxy.invalid",
+        "PROXY",
+        "LANG",
+        "CODEX_HOME",
+    ] {
+        assert!(!job.contains(absent), "{absent}: {job}");
+    }
+    for absent in ["masked-folder", "invented-secret", "invented-password"] {
+        assert!(!told.contains(absent) && !said.to_string().contains(absent));
+    }
+
+    // A path that is not a full one would mean another file to the job:
+    // nothing is recorded, written or asked.
+    let asked = setup.fx.asked();
+    let (code, _, told) = on_from_a_shell(&setup, &[("SSL_CERT_FILE", "certs/ca.pem"), secret]);
+    assert_eq!(code, Some(2), "{told}");
+    assert!(
+        told.contains("no timer can be written") && told.contains("SSL_CERT_FILE"),
+        "{told}"
+    );
+    assert_eq!(std::fs::read_to_string(&job_file).unwrap(), job);
+    assert_eq!(setup.fx.asked(), asked);
+
+    // From a shell that names none of them: recorded anew, and the job
+    // follows.
+    let (code, said, told) = on_from_a_shell(&setup, &[secret]);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        said["recorded"]["paths"],
+        json!([{"name": "HOME", "path": home}])
+    );
+    let job = std::fs::read_to_string(&job_file).unwrap();
+    assert!(
+        job.contains(&home) && !job.contains(&state) && !job.contains(&trust),
+        "{job}"
+    );
+}
+
+/// `scribe work --json` as the job starts it: the system's folders on
+/// `PATH` and no folder of the user's.
+fn work_from_the_job(setup: &Setup) -> Value {
+    let mut command = work_command(setup);
+    let out = command.env("PATH", "/usr/bin:/bin").output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// A worker that the job starts has no folder of the user's on its `PATH`.
+/// It runs the launcher that `summaries on` recorded. Once that is gone it
+/// ends with `provider_missing` before a call is counted and says how to
+/// record anew, and the chat stays due.
+#[test]
+fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    provider(&setup, &printed(&work_answer()));
+    set_summaries(&setup, &["on"]);
+    let launcher = setup.fx.elsewhere("bin").join("claude");
+    let aside = setup.fx.elsewhere("claude-aside");
+
+    std::fs::rename(&launcher, &aside).unwrap();
+    let report = work_from_the_job(&setup);
+    assert_eq!(report["code"], "provider_missing", "{report}");
+    let detail = report["detail"].as_str().unwrap();
+    assert!(
+        detail.contains(launcher.to_str().unwrap()) && detail.contains("`scribe summaries on`"),
+        "{detail}"
+    );
+    assert_eq!((&report["calls"], calls_counted(&setup)), (&json!(0), 0));
+
+    std::fs::rename(&aside, &launcher).unwrap();
+    let report = work_from_the_job(&setup);
+    assert_eq!(
+        (&report["written"], &report["code"]),
+        (&json!(1), &Value::Null),
+        "{report}"
+    );
+    assert_eq!(said(&setup)["title"], "Defining crew levels");
+}
+
+/// A store written before anything was recorded for the worker, version
+/// 35, with summaries on. A worker's first write upgrades it and records
+/// nothing: the worker goes on finding the provider on `PATH`, as it did,
+/// so one that the job starts finds none.
+#[test]
+fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    provider(&setup, &printed(&work_answer()));
+    set_summaries(&setup, &["on"]);
+    support::sql(
+        &setup.fx.root(),
+        "DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         PRAGMA user_version = 35;",
+    );
+    let recorded = || -> (i64, i64) {
+        let conn = rusqlite::Connection::open_with_flags(
+            setup.fx.root().join("scribe.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let version = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        let rows = conn
+            .query_row(
+                "SELECT (SELECT count(*) FROM summary_setups)
+                      + (SELECT count(*) FROM summary_setup_paths)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (version, rows)
+    };
+
+    let report = work_from_the_job(&setup);
+    assert_eq!(report["code"], "provider_missing", "{report}");
+    assert!(
+        report["detail"].as_str().unwrap().contains("on PATH"),
+        "{report}"
+    );
+    assert_eq!(recorded(), (36, 0));
+
+    let report = work(&setup);
+    assert_eq!(report["written"], 1, "{report}");
+    assert_eq!(recorded(), (36, 0));
+}

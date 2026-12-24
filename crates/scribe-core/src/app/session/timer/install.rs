@@ -176,18 +176,24 @@ enum Named {
 }
 
 /// What `summaries on` will do about the job of `ctx`'s store, found by
-/// reading alone.
+/// reading alone. The job is written from `paths`, which the command is
+/// about to record, and this scribe's own path.
 ///
 /// # Errors
 ///
 /// [`CommandError::Usage`] when this scribe sits in its build folder
-/// without a stand-in, or when a path of `job` cannot be written into a
+/// without a stand-in, or when a path of the job cannot be written into a
 /// job file: the command then changes nothing.
-pub(crate) fn plan(ctx: &Context) -> Result<Plan, CommandError> {
-    planned(ctx, &Job::now(ctx)?).map(Plan)
+pub(crate) fn plan(ctx: &Context, paths: &[(String, String)]) -> Result<Plan, CommandError> {
+    planned(ctx, &Job::of(ctx, paths)?).map(Plan)
 }
 
 fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
+    // Before anything else: what is recorded must fit a job file on every
+    // machine, also where no job is written now.
+    let unwritable =
+        |Unwritable(why)| CommandError::Usage(format!("no timer can be written: {why}"));
+    job.environment().map_err(unwritable)?;
     let (Some(kind), Some(home)) = (Kind::here(), ctx.home()) else {
         return Ok(Planned::Leave(Timer::Unavailable(String::from(
             "Scribe installs a timer only on macOS and Linux, and where HOME names a folder",
@@ -198,9 +204,7 @@ fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
         Found::Unavailable(why) => return Ok(Planned::Leave(Timer::Unavailable(why))),
         Found::Refused(why) => return Err(CommandError::Usage(why)),
     };
-    let texts = kind.texts(job).map_err(|Unwritable(why)| {
-        CommandError::Usage(format!("no timer can be written: {why}"))
-    })?;
+    let texts = kind.texts(job).map_err(unwritable)?;
     let paths = kind.files(home);
     if let Named::Other(root) = named(ctx, kind, &paths[0], &job.root) {
         return Ok(Planned::Leave(Timer::OtherStore(root)));

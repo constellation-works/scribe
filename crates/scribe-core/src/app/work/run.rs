@@ -436,6 +436,32 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         }
         return Ok(report);
     }
+    let done = worked(ctx, host, began, switch, report);
+    // The end is kept for `scribe status`: its code and when ends began to
+    // have it, nothing else. An end like the one kept writes nothing, so a
+    // worker that finds nothing to do every five minutes writes once.
+    let code = match &done {
+        Ok(report) => report.code,
+        Err(error) => Some(error.code()),
+    };
+    let at = host.now();
+    let kept = ctx.store().write(|tx| {
+        tx.sessions()
+            .keep_worker_end(PROVIDER, code, at, switch.changes)
+    });
+    let report = done?;
+    kept?;
+    Ok(report)
+}
+
+/// The steps of a worker that holds the lock and found summaries on.
+fn worked(
+    ctx: &Context,
+    host: &dyn Host,
+    began: OffsetDateTime,
+    switch: SummarySwitch,
+    report: Report,
+) -> Result<Report, CommandError> {
     let mut worker = Worker {
         ctx,
         host,

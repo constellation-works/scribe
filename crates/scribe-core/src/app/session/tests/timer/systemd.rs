@@ -6,7 +6,7 @@ use crate::app::session::timer::Unwritable;
 use crate::app::session::timer::systemd::{service, timer};
 
 #[test]
-fn the_service_runs_this_scribe_once_within_the_three_limits() {
+fn the_service_runs_this_scribe_once_with_the_recorded_paths_within_the_three_limits() {
     assert_eq!(
         service(&job("plain")).unwrap(),
         "[Unit]\n\
@@ -15,7 +15,9 @@ fn the_service_runs_this_scribe_once_within_the_three_limits() {
          [Service]\n\
          Type=exec\n\
          ExecStart=\"/opt/plain/bin/scribe\" --root \"/home/plain/.scribe\" work\n\
-         Environment=\"PATH=/home/plain/.local/bin:/usr/bin:/bin\"\n\
+         Environment=\"PATH=/usr/bin:/bin\"\n\
+         Environment=\"HOME=/home/plain\"\n\
+         Environment=\"SSL_CERT_FILE=/etc/plain/ca.pem\"\n\
          MemoryMax=2G\n\
          TasksMax=256\n\
          RuntimeMaxSec=2100\n"
@@ -40,7 +42,7 @@ fn a_space_stays_inside_its_word_and_a_specifier_names_nothing() {
     let service = service(&job("a b %h %n;c")).unwrap();
     // One line each, and every `%` doubled, so systemd puts none of its
     // own values in.
-    assert_eq!(service.lines().count(), 10, "{service}");
+    assert_eq!(service.lines().count(), 12, "{service}");
     assert!(
         service.contains(
             "\nExecStart=\"/opt/a b %%h %%n;c/bin/scribe\" --root \"/home/a b %%h %%n;c/.scribe\" work\n"
@@ -48,7 +50,10 @@ fn a_space_stays_inside_its_word_and_a_specifier_names_nothing() {
         "{service}"
     );
     assert!(
-        service.contains("\nEnvironment=\"PATH=/home/a b %%h %%n;c/.local/bin:/usr/bin:/bin\"\n"),
+        service.contains(
+            "\nEnvironment=\"HOME=/home/a b %%h %%n;c\"\n\
+             Environment=\"SSL_CERT_FILE=/etc/a b %%h %%n;c/ca.pem\"\n"
+        ),
         "{service}"
     );
 }

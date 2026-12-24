@@ -18,6 +18,16 @@ const RUNTIME_MAX_SECS: u32 = 35 * 60;
 
 /// The service's file for `job`.
 pub(in crate::app::session) fn service(job: &Job) -> Result<String, Unwritable> {
+    let environment = job
+        .environment()?
+        .iter()
+        .map(|(name, value)| {
+            Ok(format!(
+                "Environment={}\n",
+                word(&format!("{name}={value}"))?
+            ))
+        })
+        .collect::<Result<String, Unwritable>>()?;
     Ok(format!(
         "[Unit]\n\
          Description=Scribe summarises recorded chats\n\
@@ -25,13 +35,12 @@ pub(in crate::app::session) fn service(job: &Job) -> Result<String, Unwritable> 
          [Service]\n\
          Type=exec\n\
          ExecStart={program} --root {root} work\n\
-         Environment={path}\n\
+         {environment}\
          MemoryMax={MEMORY_MAX}\n\
          TasksMax={TASKS_MAX}\n\
          RuntimeMaxSec={RUNTIME_MAX_SECS}\n",
         program = word(text(&job.program)?)?,
         root = word(text(&job.root)?)?,
-        path = word(&format!("PATH={}", job.path()?))?,
     ))
 }
 

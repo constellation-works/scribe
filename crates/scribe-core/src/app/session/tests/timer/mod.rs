@@ -15,13 +15,51 @@ use std::path::{Path, PathBuf};
 
 use crate::app::session::timer::{Found, Job, Manager, built_in_place, choose};
 
-/// A job whose three paths each hold `hostile`.
+/// A job whose four paths each hold `hostile`: this scribe, the store and
+/// two recorded paths, the home folder among them.
 fn job(hostile: &str) -> Job {
     Job {
         program: PathBuf::from(format!("/opt/{hostile}/bin/scribe")),
         root: PathBuf::from(format!("/home/{hostile}/.scribe")),
-        launcher: Some(PathBuf::from(format!("/home/{hostile}/.local/bin"))),
+        paths: vec![
+            (String::from("HOME"), format!("/home/{hostile}")),
+            (
+                String::from("SSL_CERT_FILE"),
+                format!("/etc/{hostile}/ca.pem"),
+            ),
+        ],
     }
+}
+
+/// A recorded name that is not a plain variable's, or is `PATH`, writes
+/// nothing in either format: a name is written as it is, so only capitals,
+/// digits and `_` are let through.
+#[test]
+fn a_recorded_name_that_is_not_a_plain_variable_writes_nothing() {
+    for name in [
+        "", "PATH", "lower", "A=B", "A B", "1A", "A\nB", "A<B", "A%h",
+    ] {
+        let mut job = job("plain");
+        job.paths[1].0 = String::from(name);
+        assert!(job.environment().is_err(), "{name:?}");
+        assert!(
+            crate::app::session::timer::launchd::file(&job).is_err(),
+            "{name:?}"
+        );
+        assert!(
+            crate::app::session::timer::systemd::service(&job).is_err(),
+            "{name:?}"
+        );
+    }
+    let plain = job("plain");
+    assert_eq!(
+        plain.environment().unwrap(),
+        [
+            ("PATH", "/usr/bin:/bin"),
+            ("HOME", "/home/plain"),
+            ("SSL_CERT_FILE", "/etc/plain/ca.pem")
+        ]
+    );
 }
 
 /// A file that exists, standing for the platform's own program.

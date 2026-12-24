@@ -1,15 +1,17 @@
-//! The summary switch of each provider, the worker's calls of each day, and
-//! a provider's refusal of Scribe's sign-in
-//! (docs/design/worker/2_design.md §3, §4, §9). A provider without a switch
-//! row was never set, and a switch that was set never returns to that.
+//! The summary switch of each provider, the worker's calls of each day, a
+//! provider's refusal of Scribe's sign-in, what was recorded for its runs
+//! and how its worker last ended
+//! (docs/design/worker/2_design.md §2, §3, §4, §7, §9). A provider without
+//! a switch row was never set, and a switch that was set never returns to
+//! that.
 
 use time::{Date, OffsetDateTime};
 
 use super::Sessions;
-use crate::driver::sqlite::schema::{REFUSALS_VERSION, SUMMARIES_VERSION};
+use crate::driver::sqlite::schema::{REFUSALS_VERSION, SUMMARIES_VERSION, WORKER_VERSION};
 use crate::driver::sqlite::{Conn, OptionalExtension, db_error};
 use crate::repository::{Access, ReadWrite};
-use crate::session::{SignInRefusal, Summaries, SummarySwitch};
+use crate::session::{SignInRefusal, Summaries, SummarySwitch, WorkerEnd, WorkerSetup};
 use crate::{Provider, Result};
 
 impl<A: Access> Sessions<'_, A> {
@@ -90,9 +92,159 @@ impl<A: Access> Sessions<'_, A> {
         })?;
         Ok(refusal)
     }
+
+    /// When `provider`'s switch was last set to another position, or `None`
+    /// while it was never set.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn summaries_since(&self, provider: Provider) -> Result<Option<OffsetDateTime>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(None);
+        }
+        let (since, _) = context.read_with(|conn, version, path| {
+            if version < SUMMARIES_VERSION {
+                return Ok(None);
+            }
+            changed(conn, path, provider)
+        })?;
+        Ok(since)
+    }
+
+    /// The paths recorded for the worker's runs, sorted by name: what the
+    /// timer's job is written from. None when nothing was recorded.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn worker_paths(&self) -> Result<Vec<(String, String)>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(Vec::new());
+        }
+        let (paths, _) = context.read_with(|conn, version, path| {
+            if version < WORKER_VERSION {
+                return Ok(Vec::new());
+            }
+            paths(conn, path)
+        })?;
+        Ok(paths)
+    }
+
+    /// What was recorded for `provider`'s runs, or `None` when nothing was:
+    /// its summaries were never turned on in a store at this version.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn worker_setup(&self, provider: Provider) -> Result<Option<WorkerSetup>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(None);
+        }
+        let (setup, _) = context.read_with(|conn, version, path| {
+            if version < WORKER_VERSION {
+                return Ok(None);
+            }
+            setup(conn, path, provider)
+        })?;
+        Ok(setup)
+    }
+
+    /// How `provider`'s worker last ended, or `None` when no end is kept.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn worker_end(&self, provider: Provider) -> Result<Option<WorkerEnd>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(None);
+        }
+        let (end, _) = context.read_with(|conn, version, path| {
+            if version < WORKER_VERSION {
+                return Ok(None);
+            }
+            end(conn, path, provider)
+        })?;
+        Ok(end)
+    }
 }
 
 impl Sessions<'_, ReadWrite> {
+    /// Record `setup` for `provider`'s runs: its launcher in place of the
+    /// one recorded for it, and its paths in place of all recorded paths.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn record_worker_setup(&self, provider: Provider, setup: &WorkerSetup) -> Result<()> {
+        self.context.step("write to", |conn, path| {
+            let failed = |error| db_error("write a worker's setup to", path, error);
+            conn.execute(
+                "INSERT INTO summary_setups (provider, launcher, recorded) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (provider) DO UPDATE
+                 SET launcher = excluded.launcher, recorded = excluded.recorded",
+                (provider.as_str(), &setup.launcher, stamp(setup.recorded)),
+            )
+            .map_err(failed)?;
+            conn.execute("DELETE FROM summary_setup_paths", [])
+                .map_err(failed)?;
+            for (name, value) in &setup.paths {
+                conn.execute(
+                    "INSERT INTO summary_setup_paths (name, path) VALUES (?1, ?2)",
+                    (name, value),
+                )
+                .map_err(failed)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What was recorded for `provider`'s runs, read inside the write under
+    /// way.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn worker_setup_now(&self, provider: Provider) -> Result<Option<WorkerSetup>> {
+        self.context
+            .step("write to", |conn, path| setup(conn, path, provider))
+    }
+
+    /// Keep how `provider`'s worker ended at `at`, with the switch's counter
+    /// at `changes`, and say whether anything was written. An end with the
+    /// code and the counter already kept writes nothing, so a worker that
+    /// finds nothing to do every five minutes writes once.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn keep_worker_end(
+        &self,
+        provider: Provider,
+        code: Option<&str>,
+        at: OffsetDateTime,
+        changes: u32,
+    ) -> Result<bool> {
+        self.context.step("write to", |conn, path| {
+            let kept = end(conn, path, provider)?;
+            if kept.is_some_and(|kept| kept.code.as_deref() == code && kept.changes == changes) {
+                return Ok(false);
+            }
+            conn.execute(
+                "INSERT INTO summary_ends (provider, code, since, changes) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (provider) DO UPDATE
+                 SET code = excluded.code, since = excluded.since, changes = excluded.changes",
+                (provider.as_str(), code, stamp(at), changes),
+            )
+            .map_err(|error| db_error("write a worker's end to", path, error))?;
+            Ok(true)
+        })
+    }
+
     /// Set `provider`'s switch on or off and return it. Setting it to where
     /// it stands changes nothing; any other set adds one to its counter.
     ///
@@ -287,6 +439,78 @@ fn refusal(
         let at = OffsetDateTime::parse(&refused, &time::format_description::well_known::Rfc3339)
             .map_err(|error| crate::Error::corrupt(path, format!("summary_refusals: {error}")))?;
         Ok(SignInRefusal { at, file })
+    })
+    .transpose()
+}
+
+fn parsed(path: &std::path::Path, table: &str, text: &str) -> Result<OffsetDateTime> {
+    OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .map_err(|error| crate::Error::corrupt(path, format!("{table}: {error}")))
+}
+
+fn changed(
+    conn: &Conn,
+    path: &std::path::Path,
+    provider: Provider,
+) -> Result<Option<OffsetDateTime>> {
+    let at: Option<String> = conn
+        .query_row(
+            "SELECT changed FROM summary_switches WHERE provider = ?1",
+            [provider.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| db_error("read a summary switch from", path, error))?;
+    at.map(|at| parsed(path, "summary_switches", &at))
+        .transpose()
+}
+
+fn setup(conn: &Conn, path: &std::path::Path, provider: Provider) -> Result<Option<WorkerSetup>> {
+    let failed = |error| db_error("read a worker's setup from", path, error);
+    let row: Option<(Option<String>, String)> = conn
+        .query_row(
+            "SELECT launcher, recorded FROM summary_setups WHERE provider = ?1",
+            [provider.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(failed)?;
+    let Some((launcher, recorded)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(WorkerSetup {
+        launcher,
+        paths: paths(conn, path)?,
+        recorded: parsed(path, "summary_setups", &recorded)?,
+    }))
+}
+
+fn paths(conn: &Conn, path: &std::path::Path) -> Result<Vec<(String, String)>> {
+    let failed = |error| db_error("read a worker's setup from", path, error);
+    let mut statement = conn
+        .prepare("SELECT name, path FROM summary_setup_paths ORDER BY name")
+        .map_err(failed)?;
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .and_then(Iterator::collect)
+        .map_err(failed)
+}
+
+fn end(conn: &Conn, path: &std::path::Path, provider: Provider) -> Result<Option<WorkerEnd>> {
+    let row: Option<(Option<String>, String, u32)> = conn
+        .query_row(
+            "SELECT code, since, changes FROM summary_ends WHERE provider = ?1",
+            [provider.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|error| db_error("read a worker's end from", path, error))?;
+    row.map(|(code, since, changes)| {
+        Ok(WorkerEnd {
+            code,
+            since: parsed(path, "summary_ends", &since)?,
+            changes,
+        })
     })
     .transpose()
 }

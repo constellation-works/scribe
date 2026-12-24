@@ -259,6 +259,22 @@ pub fn timer_loaded() -> serde_json::Value {
     serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
 }
 
+/// The whole JSON of `summaries on` in `fx` once the service manager loaded
+/// the job: what it recorded is the fixture's home folder and the stand-in
+/// for the provider in the fixture's `bin`, where there is one.
+pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
+    let launcher = fx.elsewhere("bin").join("claude");
+    serde_json::json!({
+        "provider": "claude-code", "summaries": "on", "changed": changed,
+        "pause_ended": pause_ended, "timer": timer_loaded(),
+        "recorded": {
+            "launcher": launcher.is_file().then_some(launcher),
+            "paths": [{"name": "HOME", "path": fx.home()}],
+        },
+        "timer_lacks": [],
+    })
+}
+
 /// The context paragraph a test claim stating `said`
 /// carries: `said`, then [`CONTEXT_TAIL`].
 pub fn context_of(said: &str) -> String {

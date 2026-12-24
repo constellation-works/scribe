@@ -125,7 +125,7 @@ pub use repository::memory::{
 pub use repository::memory::{bare, not_found};
 pub use repository::session::{
     LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionResolver, SessionRow,
-    SignInRefusal, Summaries, SummarySwitch,
+    SignInRefusal, Summaries, SummarySwitch, WorkerEnd, WorkerSetup,
 };
 pub use store::{
     ExportCounts, ExportFormat, HookRun, SIGN_IN_DIR, SignIn, SignInFile, Snapshot, Store, Tx,

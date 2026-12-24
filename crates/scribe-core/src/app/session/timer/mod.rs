@@ -49,11 +49,9 @@ pub(super) const LABEL: &str = "works.constellation.scribe.work";
 /// What a user without a timer does instead.
 const BY_HAND: &str = "run `scribe work` yourself, or from a scheduler of your own";
 
-/// The provider's program, by the name its launcher has on `PATH`.
-const LAUNCHER: &str = "claude";
-
-/// Where a background job looks for programs besides the launcher's own
-/// folder: the system's, which every confined run needs anyway.
+/// Where a background job looks for programs: the system's folders. A run
+/// starts the provider's launcher by its recorded path, so the job needs
+/// no folder of the user's on its `PATH`.
 const SYSTEM_PATH: &str = "/usr/bin:/bin";
 
 /// The program that loads and removes the job.
@@ -87,48 +85,60 @@ pub(super) enum Found {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Unwritable(pub(super) String);
 
-/// What the job runs: this scribe, on one store, with the folder of the
-/// provider's launcher on its `PATH`. A background job starts with a
-/// shorter `PATH` than a shell, so setup records where the launcher is;
-/// each run still resolves the program behind it again (§2).
+/// What the job runs: this scribe, on one store, with the folders and
+/// files that were recorded for the provider's runs in its environment. A
+/// background job starts with almost none of what a shell sets, so
+/// `scribe summaries on` records in the store what a run needs, and the
+/// job's files are written from that record and this scribe's own path
+/// alone: never from the environment of whoever runs a command (§2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Job {
     /// The full path of this scribe.
     pub(super) program: PathBuf,
     /// The store's root.
     pub(super) root: PathBuf,
-    /// The folder of the provider's launcher, when one was found.
-    pub(super) launcher: Option<PathBuf>,
+    /// Each recorded variable's name and path, sorted by name.
+    pub(super) paths: Vec<(String, String)>,
 }
 
 impl Job {
-    /// The job for the store of `ctx`, run by this scribe.
+    /// The job for the store of `ctx`, run by this scribe, with the
+    /// recorded `paths`.
     ///
     /// # Errors
     ///
     /// When the path of the running program cannot be read.
-    pub(super) fn now(ctx: &Context) -> Result<Self, CommandError> {
+    pub(super) fn of(ctx: &Context, paths: &[(String, String)]) -> Result<Self, CommandError> {
         Ok(Self {
             program: composition::current_exe()?,
             root: ctx.store().root().to_path_buf(),
-            launcher: ctx
-                .find_program(LAUNCHER)
-                .and_then(|launcher| launcher.parent().map(Path::to_path_buf)),
+            paths: paths.to_vec(),
         })
     }
 
-    /// The `PATH` the job runs with.
-    fn path(&self) -> Result<String, Unwritable> {
-        let Some(launcher) = &self.launcher else {
-            return Ok(String::from(SYSTEM_PATH));
-        };
-        let launcher = text(launcher)?;
-        if launcher.contains(':') {
-            return Err(Unwritable(format!(
-                "{launcher} holds a colon, which no PATH can carry"
-            )));
+    /// The job's environment: the system's `PATH`, then each recorded
+    /// name with its path. A name that is not a plain variable's, or a
+    /// path no job file can carry, writes nothing.
+    pub(super) fn environment(&self) -> Result<Vec<(&str, &str)>, Unwritable> {
+        let mut all = vec![("PATH", SYSTEM_PATH)];
+        for (name, path) in &self.paths {
+            let plain = name.chars().enumerate().all(|(at, character)| {
+                character == '_'
+                    || character.is_ascii_uppercase()
+                    || (at > 0 && character.is_ascii_digit())
+            });
+            if name.is_empty() || !plain || name == "PATH" {
+                return Err(Unwritable(format!(
+                    "{} is not the name of a variable a job may set",
+                    name.escape_default()
+                )));
+            }
+            let path = text(Path::new(path)).map_err(|Unwritable(why)| {
+                Unwritable(format!("{name} is set to a path no job can carry: {why}"))
+            })?;
+            all.push((name, path));
         }
-        Ok(format!("{launcher}:{SYSTEM_PATH}"))
+        Ok(all)
     }
 }
 

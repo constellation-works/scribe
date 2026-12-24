@@ -757,13 +757,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
     // one call, and the pause is back.
     let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
     assert_eq!(code, Some(0));
-    assert_eq!(
-        said,
-        json!({
-            "provider": "claude-code", "summaries": "on", "changed": true,
-            "pause_ended": true, "timer": support::timer_loaded(),
-        })
-    );
+    assert_eq!(said, support::switched_on(&setup.fx, true, true));
     assert!(!refusal_on_record(&setup));
     assert_eq!(status(&setup)["problem"], Value::Null);
     let again = work(&setup);
@@ -783,13 +777,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
     assert_eq!(status(&setup)["problem"], "signin_expired");
     let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
     assert_eq!(code, Some(0));
-    assert_eq!(
-        said,
-        json!({
-            "provider": "claude-code", "summaries": "on", "changed": false,
-            "pause_ended": true, "timer": support::timer_loaded(),
-        })
-    );
+    assert_eq!(said, support::switched_on(&setup.fx, false, true));
     assert_eq!(
         switch_audit(&setup)[lines..],
         [(
@@ -891,15 +879,7 @@ fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
         let out = switched(&setup, &["summaries", "on", "--yes", "--json"]);
         assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
         let said: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(
-            said,
-            json!({
-                "provider": "claude-code", "summaries": "on",
-                "changed": !on, "pause_ended": kept,
-                "timer": support::timer_loaded(),
-            }),
-            "{case}"
-        );
+        assert_eq!(said, support::switched_on(&setup.fx, !on, kept), "{case}");
         let told = text(&out.stderr);
         assert_eq!(
             told.contains("nothing changed"),
@@ -1003,10 +983,15 @@ fn refusal_told(token: &str) -> Option<Vec<String>> {
     assert!(!everything.contains(&token[..16]), "{everything}");
     // To the minute, as it is shown.
     let minute = format!("{} {}Z", &refused[..10], &refused[11..16]);
-    let root = root.to_str().unwrap().to_owned();
+    // The fixture's own folder: the root, the home folder and the stand-in
+    // for the provider lie in it.
+    let fixture = root.parent().unwrap().to_str().unwrap().to_owned();
     Some(
         told.into_iter()
-            .map(|said| said.replace(&root, "<root>").replace(&minute, "<when>"))
+            .map(|said| {
+                said.replace(&fixture, "<fixture>")
+                    .replace(&minute, "<when>")
+            })
             .collect(),
     )
 }

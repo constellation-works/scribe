@@ -28,14 +28,14 @@ mod watch;
 use serde::Serialize;
 use serde_json::Value;
 use std::cell::OnceCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::Provider;
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
-use crate::session::Summaries;
+use crate::session::{Summaries, WorkerSetup};
 use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
 
 pub use crate::app::session::TimerState;
@@ -58,6 +58,37 @@ const CLAUDE: &str = "claude";
 
 /// What is found when no provider program is on `PATH`.
 const NO_PROGRAM: &str = "no `claude` program is on PATH";
+
+/// The variables whose value `summaries on` records for the timer's job,
+/// besides the home folder: where the providers keep their chats, and the
+/// trust store the host configured. Each names a folder or a file. A
+/// proxy's address, which may carry a password, is never recorded.
+const RECORDED: &[&str] = &[
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_DIR",
+    "SSL_CERT_FILE",
+];
+
+/// The variable a job is told the home folder by.
+const HOME: &str = "HOME";
+
+/// Why there is no provider's program to run.
+struct Missing {
+    /// What was found, in a sentence.
+    detail: String,
+    /// The step that helps.
+    fix: &'static str,
+}
+
+impl Missing {
+    /// The detail and the fix, in one line.
+    fn whole(&self) -> String {
+        format!("{}; {}", self.detail, self.fix)
+    }
+}
 
 /// The provider's program and the sign-in, or the code and detail of what
 /// is not in order.
@@ -91,9 +122,8 @@ impl Machine<'_> {
                 };
                 confine::ready(ctx)
                     .map_err(|unavailable| ("sandbox_unavailable", unavailable.whole()))?;
-                let program = ctx
-                    .provider_program(CLAUDE)
-                    .ok_or_else(|| ("provider_missing", String::from(NO_PROGRAM)))?;
+                let program =
+                    program(ctx).map_err(|missing| ("provider_missing", missing.whole()))?;
                 Ok((program, token))
             })
             .as_ref()
@@ -203,6 +233,32 @@ pub struct Switched {
     /// The job that starts the worker, after this command
     /// (docs/design/worker/2_design.md §2).
     pub timer: TimerState,
+    /// What `summaries on` found here and recorded for the worker's runs,
+    /// or `None` for a command that recorded nothing.
+    pub recorded: Option<Recorded>,
+    /// The names in `[redact] env` after `summaries on`. The timer's
+    /// worker has none of them and stores nothing while one is missing.
+    pub timer_lacks: Vec<String>,
+}
+
+/// What `summaries on` recorded for the worker's runs: paths and names
+/// only (§2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Recorded {
+    /// The full path of the provider's launcher, or `None` when none is on
+    /// `PATH` here.
+    pub launcher: Option<String>,
+    /// Each variable the timer's job sets, and the path it names.
+    pub paths: Vec<RecordedPath>,
+}
+
+/// One variable the timer's job sets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RecordedPath {
+    /// The variable's name.
+    pub name: String,
+    /// The folder or file it names.
+    pub path: String,
 }
 
 /// One part of the check: in order when `code` is `None`.
@@ -370,19 +426,26 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
             "summaries are not available for {provider} yet; nothing changed"
         )));
     }
+    let core = ctx.core();
+    let now = core.clock.now();
     // What may be done about the job is settled by reading, before the
     // switch is written: a scribe that may not load one changes nothing.
-    let plan = if on {
-        Some(crate::app::session::timer_plan(ctx)?)
+    // Off reads none of this: nothing may stand in its way.
+    let found = if on {
+        let (setup, lacks) = found(ctx, now)?;
+        let plan = crate::app::session::timer_plan(ctx, &setup.paths)?;
+        Some((setup, lacks, plan))
     } else {
         None
     };
-    let core = ctx.core();
-    let now = core.clock.now();
+    let setup = found.as_ref().map(|(setup, ..)| setup);
     let (before, after, pause_ended, any_on) = core.store.write(|tx| -> crate::Result<_> {
         let sessions = tx.sessions();
         let before = sessions.summaries_now(provider)?;
         let after = sessions.set_summaries(provider, on, now)?;
+        if let Some(setup) = setup {
+            sessions.record_worker_setup(provider, setup)?;
+        }
         // A refusal is removed either way, but it ends a pause only while
         // the file it refused is still in place: a file replaced or removed
         // since ended the pause already (§4).
@@ -400,10 +463,10 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
     })?;
     // The switch stands. The job follows it, and what could not be done
     // about the job is part of the answer, never a reason to hide it.
-    let timer = match plan {
-        Some(plan) => plan.carry_out(ctx),
-        None if any_on => TimerState::read(ctx),
-        None => crate::app::session::timer_remove(ctx),
+    let (timer, recorded, timer_lacks) = match found {
+        Some((setup, lacks, plan)) => (plan.carry_out(ctx), Some(setup), lacks),
+        None if any_on => (TimerState::read(ctx), None, Vec::new()),
+        None => (crate::app::session::timer_remove(ctx), None, Vec::new()),
     };
     Ok(Switched {
         provider: provider.as_str(),
@@ -411,7 +474,93 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
         changed: before != after,
         pause_ended,
         timer,
+        recorded: recorded.map(|setup| Recorded {
+            launcher: setup.launcher,
+            paths: setup
+                .paths
+                .into_iter()
+                .map(|(name, path)| RecordedPath { name, path })
+                .collect(),
+        }),
+        timer_lacks,
     })
+}
+
+/// What `summaries on` records for the worker's runs, read from this
+/// command's own environment, and the names in `[redact] env`. A variable
+/// whose value Scribe masks is never recorded, whatever it names.
+///
+/// # Errors
+///
+/// [`CommandError::Usage`] for a path that is not UTF-8, which no record
+/// and no job file can carry, and the errors of reading the config.
+fn found(ctx: &Context, now: OffsetDateTime) -> Result<(WorkerSetup, Vec<String>), CommandError> {
+    let config = crate::config::load(ctx.store().read().tags().config_text()?)?;
+    let masked = config.secret_names();
+    let text = |name: &str, path: &Path| {
+        path.to_str().map(String::from).ok_or_else(|| {
+            CommandError::Usage(format!(
+                "{name} names a path that is not UTF-8, which Scribe cannot record: {}; \
+                 nothing changed",
+                path.display()
+            ))
+        })
+    };
+    let mut paths = Vec::new();
+    if let Some(home) = ctx.home() {
+        paths.push((String::from(HOME), text(HOME, home)?));
+    }
+    for (name, value) in ctx.child_env(RECORDED) {
+        let name = name.to_string_lossy().into_owned();
+        if !value.is_empty() {
+            let path = text(&name, Path::new(&value))?;
+            paths.push((name, path));
+        }
+    }
+    paths.retain(|(name, _)| !masked.contains(name));
+    paths.sort();
+    // A launcher found through a relative folder of `PATH` would name
+    // another file from the job's working folder: it is not recorded.
+    let launcher = ctx
+        .find_program(CLAUDE)
+        .filter(|found| found.is_absolute())
+        .map(|found| text("the `claude` on PATH", &found))
+        .transpose()?;
+    let setup = WorkerSetup {
+        launcher,
+        paths,
+        recorded: now,
+    };
+    Ok((setup, config.redact_env))
+}
+
+/// The provider's program for a worker's run, with every link resolved:
+/// behind the launcher that `summaries on` recorded, and on a store where
+/// none is recorded the `claude` on `PATH`. A background job has a `PATH`
+/// without the user's folders, so a worker of the timer finds the program
+/// by the record alone.
+fn program(ctx: &Context) -> Result<PathBuf, Missing> {
+    let again = "run `scribe summaries on` again where `claude` is on PATH";
+    let recorded = ctx
+        .store()
+        .read()
+        .sessions()
+        .worker_setup(Provider::ClaudeCode)
+        .map_err(|error| Missing {
+            detail: format!("the recorded launcher could not be read: {error}"),
+            fix: again,
+        })?
+        .and_then(|setup| setup.launcher);
+    match recorded {
+        Some(launcher) => ctx.physical(Path::new(&launcher)).ok_or_else(|| Missing {
+            detail: format!("the recorded launcher {launcher} is gone"),
+            fix: again,
+        }),
+        None => ctx.provider_program(CLAUDE).ok_or_else(|| Missing {
+            detail: String::from(NO_PROGRAM),
+            fix: "install Claude Code, then run `scribe summaries on` again",
+        }),
+    }
 }
 
 fn check(ctx: &Context) -> Check {
@@ -420,6 +569,10 @@ fn check(ctx: &Context) -> Check {
         Ok(()) => Part::default(),
         Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.found, unavailable.fix),
     };
+    // The `claude` on this shell's `PATH`: the check reads the sign-in file
+    // and nothing else of the store, so not the launcher that
+    // `summaries on` recorded. What a worker of the timer found is in its
+    // last end, which `scribe status` shows.
     let program = ctx.provider_program(CLAUDE);
     let provider = match &program {
         Some(_) => Part::default(),

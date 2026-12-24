@@ -36,7 +36,7 @@ fn strings(file: &str) -> Vec<String> {
 }
 
 /// What the file must hold for `job`, in order: the label, the four
-/// arguments, the `PATH`, the process type.
+/// arguments, the `PATH`, the two recorded paths, the process type.
 fn expected(job: &Job) -> Vec<String> {
     vec![
         String::from("works.constellation.scribe.work"),
@@ -44,10 +44,9 @@ fn expected(job: &Job) -> Vec<String> {
         String::from("--root"),
         job.root.to_str().unwrap().to_owned(),
         String::from("work"),
-        format!(
-            "{}:/usr/bin:/bin",
-            job.launcher.as_ref().unwrap().to_str().unwrap()
-        ),
+        String::from("/usr/bin:/bin"),
+        job.paths[0].1.clone(),
+        job.paths[1].1.clone(),
         String::from("Background"),
     ]
 }
@@ -103,18 +102,34 @@ fn a_path_no_file_can_carry_writes_nothing() {
     newline.root = "/home/a\nb/.scribe".into();
     let mut relative = job("plain");
     relative.program = "bin/scribe".into();
-    let mut colon = job("plain");
-    colon.launcher = Some("/home/a:b/bin".into());
-    for unwritable in [newline, relative, colon] {
+    let mut recorded = job("plain");
+    recorded.paths[1].1 = String::from("certs/ca.pem");
+    for unwritable in [newline, relative, recorded] {
         assert!(
             matches!(file(&unwritable), Err(Unwritable(_))),
             "{unwritable:?}"
         );
     }
-    // Without a launcher the job looks in the system's folders only.
+    // With nothing recorded the job sets the system's `PATH` and no more.
     let mut none = job("plain");
-    none.launcher = None;
-    assert_eq!(strings(&file(&none).unwrap())[5], "/usr/bin:/bin");
+    none.paths.clear();
+    let file = file(&none).unwrap();
+    assert_eq!(strings(&file)[5..], ["/usr/bin:/bin", "Background"]);
+}
+
+/// The agent hands the recorded home folder to the worker, under `HOME`.
+#[test]
+fn the_agent_hands_the_recorded_home_folder_to_the_worker() {
+    let file = file(&job("plain")).unwrap();
+    assert!(
+        file.contains(
+            "    <key>EnvironmentVariables</key>\n    <dict>\n        <key>PATH</key>\n        \
+             <string>/usr/bin:/bin</string>\n        <key>HOME</key>\n        \
+             <string>/home/plain</string>\n        <key>SSL_CERT_FILE</key>\n        \
+             <string>/etc/plain/ca.pem</string>\n    </dict>\n"
+        ),
+        "{file}"
+    );
 }
 
 /// Apple's own reader gives back the paths that went in.
@@ -146,8 +161,19 @@ fn plutil_reads_back_the_paths_that_went_in() {
         assert_eq!(read("ProgramArguments.3"), "work", "{hostile}");
         assert_eq!(read("ProgramArguments"), "4", "{hostile}");
         assert_eq!(read("EnvironmentVariables.PATH"), expected[5], "{hostile}");
-        // Of a dictionary plutil prints the keys: this one has only `PATH`.
-        assert_eq!(read("EnvironmentVariables"), "PATH", "{hostile}");
+        assert_eq!(read("EnvironmentVariables.HOME"), expected[6], "{hostile}");
+        assert_eq!(
+            read("EnvironmentVariables.SSL_CERT_FILE"),
+            expected[7],
+            "{hostile}"
+        );
+        // Of a dictionary plutil prints the keys: this one has these three.
+        let mut keys: Vec<String> = read("EnvironmentVariables")
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        keys.sort();
+        assert_eq!(keys, ["HOME", "PATH", "SSL_CERT_FILE"], "{hostile}");
         assert_eq!(read("Label"), expected[0], "{hostile}");
     }
 }

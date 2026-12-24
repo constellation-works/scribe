@@ -122,6 +122,12 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     if !on && timer.code.is_some() && !timer.failed {
         notices.push(format!("the timer's job was not unloaded: {}", why(timer)));
     }
+    if let Some(recorded) = &switched.recorded {
+        notices.push(recorded_notice(recorded));
+    }
+    if timer.state == "loaded" && !switched.timer_lacks.is_empty() {
+        notices.push(lacks_notice(&switched.timer_lacks));
+    }
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
@@ -144,6 +150,48 @@ fn why(timer: &work::TimerState) -> String {
         (Some(text), None) | (None, Some(text)) => text.to_owned(),
         (None, None) => String::new(),
     }
+}
+
+/// What `summaries on` recorded for the worker's runs: the command may be
+/// run from a shell with other settings than the user's usual one, so it
+/// names each path it took.
+fn recorded_notice(recorded: &work::Recorded) -> String {
+    let launcher = recorded.launcher.as_deref().map_or_else(
+        || {
+            String::from(
+                "no `claude` program is on PATH by a full path here, so a worker ends with \
+                 provider_missing",
+            )
+        },
+        |launcher| format!("`claude` at {launcher}"),
+    );
+    let paths: String = recorded
+        .paths
+        .iter()
+        .map(|found| format!("; {}={}", found.name, found.path))
+        .collect();
+    format!(
+        "recorded for the worker's runs: {launcher}{paths}. The timer's job has these and no \
+         other setting of this shell; run `scribe summaries on` again to record them anew"
+    )
+}
+
+/// What the timer's worker will lack of `[redact] env`, and the three ways
+/// out, the one without a price first.
+fn lacks_notice(names: &[String]) -> String {
+    let give = if cfg!(target_os = "macos") {
+        "launchctl setenv <NAME> <value>"
+    } else {
+        "systemctl --user set-environment <NAME>=<value>"
+    };
+    format!(
+        "[redact] env names {}, which the timer's worker does not have: it stores nothing and \
+         ends with redact_env_unset. Run `scribe work` yourself from a shell that has every \
+         name; or give them to the service manager (`{give}`), where every program of your \
+         session can read them; or take them out of [redact] env, and Scribe no longer masks \
+         their values",
+        names.join(", ")
+    )
 }
 
 /// Whether the store holds a summary of one of this provider's chats.
@@ -204,6 +252,8 @@ pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
             changed: false,
             pause_ended: false,
             timer: work::TimerState::read(ctx),
+            recorded: None,
+            timer_lacks: Vec::new(),
         })),
         notices: vec![String::from("nothing changed"), String::from(stands)],
     })
