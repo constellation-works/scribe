@@ -752,7 +752,9 @@ the message lists up to ten candidates, sorted, and how many more; for a `messag
 `migrate_blocked`, `export_target_exists` (phases 6–7 also had
 `export_needs_migrate`, removed in phase 8), `session_forgotten` (a record write to a forgotten session, or switching it
 on), `handoff_shape` and `handoff_too_long` (a `handoff` entry whose body
-violates the six fixed headings in order or exceeds 3,000 characters),
+violates the six fixed headings in order or exceeds 3,000 characters; the
+`error` text of a refused handoff names every fault known by then and `code` is
+the first one's),
 `handoff_session` (a `handoff` entry with an invalid or multiple distinct
 `session:` references, or an `entry update` that adds, removes or replaces
 a handoff's `session:` reference),

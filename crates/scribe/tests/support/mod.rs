@@ -531,7 +531,8 @@ pub fn text(bytes: &[u8]) -> String {
 }
 
 /// Whether this machine can confine one of Scribe's own provider runs,
-/// tried the way an operator would: the platform's wrapper around `true`.
+/// asked of the built binary itself (`status --check --json` on a temporary
+/// home) so the tests and Scribe cannot disagree on any machine.
 /// A test that needs a confined run asks this and, where the answer is no,
 /// says that it was skipped.
 ///
@@ -539,31 +540,53 @@ pub fn text(bytes: &[u8]) -> String {
 ///
 /// On hosted CI (`CI=true`, as the Makefile reads it) when the machine
 /// cannot confine: there a test of a confined run must run, so it fails
-/// instead of passing without having run.
+/// instead of passing without having run. Also panics if `status --check`
+/// fails or reports an unexpected `sandbox.code`.
 #[cfg(unix)]
 pub fn confines() -> bool {
-    let confines = confines_here();
+    let fx = Fixture::new();
+    let mut command = fx.cmd(&["status", "--check", "--json"]);
+    command.env("PATH", "/usr/bin:/bin");
+    let confines = confines_with(&mut command);
+    assert_confines(confines, std::env::var("CI").as_deref() == Ok("true"));
+    confines
+}
+
+/// Ask `command` (a `scribe status --check --json` command) whether Scribe
+/// can confine a run by reading `sandbox.code`.
+#[cfg(unix)]
+pub fn confines_with(command: &mut Command) -> bool {
+    let out = command.output().expect("run scribe status --check --json");
     assert!(
-        confines || std::env::var("CI").as_deref() != Ok("true"),
+        out.status.success(),
+        "scribe status --check --json failed ({}): {}",
+        out.status,
+        text(&out.stderr)
+    );
+    let found: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("parse status --check --json output");
+    let code = found
+        .get("sandbox")
+        .and_then(|part| part.get("code"))
+        .expect("status --check --json reports sandbox.code");
+    if code.is_null() {
+        true
+    } else if code.as_str() == Some("sandbox_unavailable") {
+        false
+    } else {
+        panic!("unexpected sandbox.code from status --check --json: {code}");
+    }
+}
+
+/// Panic when hosted CI (`ci` is `true`) cannot confine a run.
+#[cfg(unix)]
+pub fn assert_confines(confines: bool, ci: bool) {
+    assert!(
+        confines || !ci,
         "this machine cannot confine a run, and on hosted CI (CI=true) the tests of a confined \
          run must run: on Linux they need /usr/bin/bwrap and unprivileged user namespaces, on \
          macOS /usr/bin/sandbox-exec"
     );
-    confines
-}
-
-#[cfg(unix)]
-fn confines_here() -> bool {
-    let tried = if cfg!(target_os = "macos") {
-        std::process::Command::new("/usr/bin/sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-            .output()
-    } else {
-        std::process::Command::new("/usr/bin/bwrap")
-            .args(["--ro-bind", "/", "/", "/usr/bin/true"])
-            .output()
-    };
-    tried.is_ok_and(|out| out.status.success())
 }
 
 /// Make `path` owner-only (`0700` for a directory, `0600` for a file), as

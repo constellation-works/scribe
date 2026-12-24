@@ -3,9 +3,14 @@
 
 use scribe_store::handoff::Mode as HandoffMode;
 
+use super::rule::{
+    FAULT_SEPARATOR, check_evidence, check_handoff, check_handoff_related, check_quote,
+    check_spoken_tag,
+};
 use super::verb::EntryVerbs;
 use super::verify as entry_verify;
 use super::written::{EntryWritten, written};
+use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::error::WriteError;
@@ -14,6 +19,9 @@ use crate::{
     AgentEntry, AnswerIn, AuthorName, Decision, EntryId, Label, OpenItem, Project, Provider,
     Related, TagName, Topic, WriteRefusal,
 };
+
+const RECORD_FLAGS_REFUSAL: &str =
+    "use decision flags only with --tag decision and open-item flags only with --tag open-item";
 
 /// `entry add`'s decision and open-item fields, as typed.
 #[derive(Debug, Default)]
@@ -43,6 +51,21 @@ pub struct RecordFields {
 }
 
 impl RecordFields {
+    /// Whether any decision or open-item flag was given.
+    fn any(&self) -> bool {
+        self.decided_by.is_some()
+            || self.rationale.is_some()
+            || self.reason_quote.is_some()
+            || self.supersedes.is_some()
+            || self.settles.is_some()
+            || self.asked_by.is_some()
+            || self.blocked.is_some()
+            || self.answer_in.is_some()
+            || self.why.is_some()
+            || !self.options.is_empty()
+            || self.recommended.is_some()
+    }
+
     /// The decision or open item these fields make under `tag`. A session
     /// given as a unique prefix in `--answer-in` is stored as the full id.
     fn into_records<E: PortError>(
@@ -109,10 +132,7 @@ impl RecordFields {
                 Ok((None, Some(item)))
             }
             _ if !decision_flags && !item_flags && !choice_flags => Ok((None, None)),
-            _ => Err(refusal(
-                WriteRefusal::RecordFields,
-                "use decision flags only with --tag decision and open-item flags only with --tag open-item",
-            )),
+            _ => Err(refusal(WriteRefusal::RecordFields, RECORD_FLAGS_REFUSAL)),
         }
     }
 }
@@ -152,11 +172,107 @@ pub struct AddInput {
     pub current_session: Option<String>,
 }
 
+/// What a new handoff's checks read, kept to name its other faults once one
+/// of them has refused it.
+struct NewHandoff<'a> {
+    tag: &'a TagName,
+    content: &'a str,
+    related: &'a [Related],
+    quote: Option<&'a str>,
+    evidence: Option<&'a str>,
+    spoken: bool,
+    mode: Option<HandoffMode>,
+    record_flags: bool,
+    provider: Provider,
+    current_session: Option<&'a str>,
+}
+
+impl NewHandoff<'_> {
+    /// `first`, naming every other fault of this handoff that is known now,
+    /// under `first`'s code. It runs only on a refusal, so it decides nothing.
+    /// Any other error, or a refusal under another tag, comes back as it is.
+    fn with_every_fault<E: PortError>(
+        &self,
+        ctx: &Ctx<'_, E>,
+        first: WriteError<E>,
+    ) -> WriteError<E> {
+        let WriteError::Core(crate::Error::AgentWrite { kind, mut message }) = first else {
+            return first;
+        };
+        for fault in self.faults(ctx) {
+            if !message.contains(&fault) {
+                message.push_str(FAULT_SEPARATOR);
+                message.push_str(&fault);
+            }
+        }
+        refusal(kind, &message)
+    }
+
+    /// The refusal of each check this handoff fails; none under another tag.
+    /// A check that cannot run adds nothing.
+    fn faults<E: PortError>(&self, ctx: &Ctx<'_, E>) -> Vec<String> {
+        let Ok(config) = ctx.store.read().tags().config() else {
+            return Vec::new();
+        };
+        let Some(def) = config
+            .tags
+            .resolve(self.tag.as_str())
+            .filter(|def| def.name.as_str() == crate::HANDOFF_TAG)
+        else {
+            return Vec::new();
+        };
+        let session = check_handoff_related(&def.name, self.related);
+        let session_named = session.is_ok();
+        let mut checks: Vec<Result<(), WriteError<E>>> = Vec::new();
+        if self.spoken {
+            checks.push(check_spoken_tag(def).map_err(WriteError::from));
+        }
+        if self.quote.is_some() {
+            checks.push(check_quote(def, self.quote).map_err(WriteError::from));
+        }
+        checks.push(check_evidence(def, self.evidence).map_err(WriteError::from));
+        checks.push(check_handoff(&def.name, self.content).map_err(WriteError::from));
+        checks.push(session.map_err(WriteError::from));
+        if self.record_flags {
+            checks.push(Err(refusal(
+                WriteRefusal::RecordFields,
+                RECORD_FLAGS_REFUSAL,
+            )));
+        }
+        match self.quote {
+            None => checks.push(entry_verify::self_refresh(
+                ctx,
+                self.provider,
+                self.related,
+                self.mode,
+                self.current_session,
+            )),
+            Some(quote) if session_named && !quote.trim().is_empty() => {
+                checks.push(entry_verify::quote(
+                    ctx,
+                    self.provider,
+                    self.related,
+                    quote,
+                    true,
+                ));
+            }
+            Some(_) => {}
+        }
+        checks
+            .into_iter()
+            .filter_map(|check| match check {
+                Err(WriteError::Core(crate::Error::AgentWrite { message, .. })) => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 /// `entry add`. The author and the arguments are checked first, so a bad
 /// tag or empty content is reported before an unset `[redact]` env name;
 /// then the related sessions are resolved, the entry and its records are
 /// checked, the quote is verified against the transcripts, and the entry is
-/// written.
+/// written. A refused handoff names every fault known by then.
 ///
 /// # Errors
 ///
@@ -169,14 +285,30 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
     let provider = input.provider;
     // A session given as a unique prefix is stored as the full id.
     let related = resolve::relateds(ctx, provider, &input.related)?;
-    let def = ctx.store.check_new_entry_full(
-        &input.tag,
-        &input.content,
-        input.quote.as_deref(),
-        input.evidence.as_deref(),
-        input.spoken,
-    )?;
-    crate::check_handoff_related(&def.name, &related)?;
+    let new_handoff = NewHandoff {
+        tag: &input.tag,
+        content: &input.content,
+        related: &related,
+        quote: input.quote.as_deref(),
+        evidence: input.evidence.as_deref(),
+        spoken: input.spoken,
+        mode: input.mode,
+        record_flags: input.record.any(),
+        provider,
+        current_session: input.current_session.as_deref(),
+    };
+    let every_fault = |first: WriteError<E>| new_handoff.with_every_fault(ctx, first);
+    let def = ctx
+        .store
+        .check_new_entry_full(
+            &input.tag,
+            &input.content,
+            input.quote.as_deref(),
+            input.evidence.as_deref(),
+            input.spoken,
+        )
+        .map_err(|error| every_fault(error.into()))?;
+    check_handoff_related(&def.name, &related).map_err(|error| every_fault(error.into()))?;
     let handoff = def.name.as_str() == crate::HANDOFF_TAG;
     let self_refresh_verified = if handoff && input.quote.is_none() {
         entry_verify::self_refresh(
@@ -185,12 +317,16 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
             &related,
             input.mode,
             input.current_session.as_deref(),
-        )?;
+        )
+        .map_err(every_fault)?;
         true
     } else {
         false
     };
-    let (decision, item) = input.record.into_records(ctx, provider, &def.name)?;
+    let (decision, item) = input
+        .record
+        .into_records(ctx, provider, &def.name)
+        .map_err(every_fault)?;
     let draft = AgentEntry {
         tag: input.tag,
         content: input.content,
