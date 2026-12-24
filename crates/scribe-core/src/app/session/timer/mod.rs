@@ -339,7 +339,7 @@ pub(super) fn lingers(dir: &Path, account: &str) -> bool {
     if account.is_empty() || account.contains('/') || account.starts_with('.') {
         return true;
     }
-    scribe_tools::fs::metadata(&dir.join(account)).is_ok()
+    scribe_tools::fs::metadata(dir.join(account)).is_ok()
 }
 
 /// What this scribe may use to manage the job on `machine`.

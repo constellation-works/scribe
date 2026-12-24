@@ -14,6 +14,17 @@ use crate::command::summaries::{
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
 
+/// Everything `summaries on` puts before a user who has never been asked,
+/// word for word: what is sent, where, how often at most, who pays, what
+/// starts it, and how to stop it.
+const ASKED: &str = "\
+Scribe can summarise the chats you record with /scribe on. It sends their
+text to Anthropic with a sign-in you create for Scribe, using a small model,
+up to 200 times a day. It counts toward your plan. A timer that Scribe
+installs for your account starts `scribe work` every five minutes. Turn it
+off any time with `scribe summaries off`.
+Summarise recorded chats? [y/N] ";
+
 /// What a no replies: where the switch stands, and what it says.
 fn no(ctx: &Context) -> (&'static str, Vec<String>) {
     let Ok(Output::Written {
@@ -135,17 +146,6 @@ fn the_question_comes_after_what_holds_for_earlier_summaries() {
         )
     );
 }
-
-/// Everything `summaries on` puts before a user who has never been asked,
-/// word for word: what is sent, where, how often at most, who pays, what
-/// starts it, and how to stop it.
-const ASKED: &str = "\
-Scribe can summarise the chats you record with /scribe on. It sends their
-text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to 200 times a day. It counts toward your plan. A timer that Scribe
-installs for your account starts `scribe work` every five minutes. Turn it
-off any time with `scribe summaries off`.
-Summarise recorded chats? [y/N] ";
 
 /// The user is asked the whole notice, and what it says of the worker is
 /// what the worker does. Only a yes writes: a no, an empty line and nobody
