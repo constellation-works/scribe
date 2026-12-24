@@ -342,6 +342,7 @@ folders() {
 # end, the folders on record.
 what_became_of() {
   local was=$1 running=$2 limit=$3 waited=0 left="" status
+  LEFT=""
   while ((waited < limit)) && alive "$was"; do
     sleep 1
     waited=$((waited + 1))
@@ -356,6 +357,7 @@ what_became_of() {
       left="$left $process"
     fi
   done
+  LEFT="$left"
   if [[ -n "$left" ]]; then
     seen "of the provider's processes ($running) these still run:$left"
   else
@@ -368,6 +370,25 @@ what_became_of() {
   if gone "$was"; then
     end_providers
   fi
+}
+
+# What a load did to the worker that was in a call, as section 2 of the
+# worker's design says it for each service manager: launchd ends the worker
+# and its provider, and the working folder stays on record; systemd leaves
+# both running. On both the call stays counted and no other is.
+after_a_load() {
+  local was=$1 running=$2 counted=$3 now
+  if [[ "$KIND" == launchd ]]; then
+    gone "$was" || fail "launchd left the worker running through the load"
+    [[ -z "$LEFT" ]] || fail "the provider outlived the worker that launchd ended:$LEFT"
+    compgen -G "$ROOT/runs/*" >/dev/null ||
+      fail "no working folder is on record after launchd ended its worker"
+  else
+    alive "$was" || fail "systemd ended the worker at the load"
+    [[ "$LEFT" == " ${running% }" ]] || fail "a process of the provider ended at the load"
+  fi
+  now="$(scribe status --json | field worker.calls_today)"
+  [[ "$now" == "$counted" ]] || fail "the day's count went from $counted to $now at the load"
 }
 
 # The ignored signals of a process, as a number.
@@ -665,6 +686,7 @@ for round in 1 2 3; do
   worker_in_a_call
   was="$(worker)"
   running="$(providers)"
+  counted="$(scribe status --json | field worker.calls_today)"
   code=0
   again="$(scribe summaries on --yes --json 2>"$TOP/told")" || code=$?
   echo "$again"
@@ -675,12 +697,14 @@ for round in 1 2 3; do
   [[ "$(field timer.state <<<"$again")" == loaded ]] || fail "the job was not loaded again"
   loaded || fail "the job is not loaded after summaries on again"
   seen "the job is loaded afterwards"
+  after_a_load "$was" "$running" "$counted"
 done
 
 heading "C: an init that finds another version's job while a worker is in a call"
 worker_in_a_call
 was="$(worker)"
 running="$(providers)"
+counted="$(scribe status --json | field worker.calls_today)"
 if [[ "$KIND" == launchd ]]; then
   echo "<!-- another version -->" >>"${JOB_FILES[0]}"
 else
@@ -700,6 +724,7 @@ if grep -q "another version" "${JOB_FILES[0]}"; then
 fi
 loaded || fail "the job is not loaded after init"
 seen "the job's file is this scribe's again and the job is loaded"
+after_a_load "$was" "$running" "$counted"
 
 heading "D: summaries off while a worker is in a call"
 worker_in_a_call
