@@ -113,8 +113,10 @@ worker and never ends this one.
 The agent is `works.constellation.scribe.work` in `~/Library/LaunchAgents`. The
 units are `scribe-work.service` and `scribe-work.timer` in
 `~/.config/systemd/user`. Both run this scribe by its full path as `work`, with
-`--root` and the store's root, at every fifth minute and not when they are
-loaded. systemd's limits are `MemoryMax=2G`, `TasksMax=256` and
+`--root` and the store's root, at every fifth minute. Neither runs because
+it is loaded, with one case on Linux: a timer that missed a fifth minute while
+its job was removed starts a worker at once when it is loaded again (below,
+what systemd keeps). systemd's limits are `MemoryMax=2G`, `TasksMax=256` and
 `RuntimeMaxSec=2100` with `Type=exec`; launchd's process limit is 2048.
 
 A hung worker would block launchd's next starts, so the worker has its own
