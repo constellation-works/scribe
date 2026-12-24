@@ -505,8 +505,11 @@ line that Scribe could not mask everywhere: shorter than 8 characters, or with a
 quote or a backslash, which a JSON text writes differently. What a provider
 writes is masked whole, and only then cut to the part a failure quotes; the user
 and password in a proxy's address are masked with the sign-in. The fix printed
-for `signin_permissions` is a `chmod` with the path as one quoted word, safe to
-paste for any path.
+for `signin_permissions` depends on the path. For a path that is valid UTF-8 and
+holds no character printed as an escape, it is `chmod --` with the mode and the
+path as one quoted word, safe to paste. Any other path gets no command: the step
+says which mode to set by hand, and why no command is printed: the name is not
+valid UTF-8, or it holds a character printed as an escape.
 
 `signin_expired` is read from the provider's own record, in two exact forms and
 no other. An error whose `api_error` is `no_credential` is what Claude Code
