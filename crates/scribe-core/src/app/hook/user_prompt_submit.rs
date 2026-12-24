@@ -359,12 +359,7 @@ fn capture_prompt<E: HookPortError>(
     let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
         group::claude_turns(ctx, provider, &session, transcript_path)?
             .into_iter()
-            .chain(typed::claude(
-                ctx,
-                &session,
-                transcript_path,
-                typed::PROMPT_BYTES,
-            ))
+            .chain(typed::claude(ctx, &session, transcript_path, typed::PROMPT_BYTES).outcome)
             .collect()
     } else {
         Vec::new()
@@ -576,7 +571,8 @@ fn save_after_line<E: HookPortError>(
         input.session,
         input.transcript_path,
         typed::PROMPT_BYTES,
-    );
+    )
+    .outcome;
     reply
         .outcomes
         .extend(saved.filter(|saved| !(reported && typed::is_refusal(saved))));

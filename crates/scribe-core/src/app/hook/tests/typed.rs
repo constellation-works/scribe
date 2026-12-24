@@ -489,6 +489,13 @@ fn a_refused_transcript_leaves_one_line_and_no_text() {
                         "{target:?}"
                     );
                 }
+                if matches!(hook, Hook::Stop) {
+                    let message = reply.message.as_deref().unwrap();
+                    assert!(
+                        message.starts_with("scribe: could not check for #scribe markers — "),
+                        "{mode:?}: {message}"
+                    );
+                }
                 if matches!(hook, Hook::Prompt | Hook::SessionEnd) {
                     assert_quiet(&reply, hook);
                     assert_eq!(
