@@ -295,7 +295,9 @@ signal, which a shell shows as status 143. No code means that no chat it could
 summarise now is left. A due chat with no transcript, or none with a message yet, is not
 one of those: the pass makes it wait
 ([pass](../0-scribe/2_design.md#53-a-pass)), the worker goes on to
-the chats behind it, and it is counted among the chats still waiting.
+the chats behind it, and it is counted among the chats still waiting. That
+holds for a chat that has ended as well: it stays due and waits, and is final
+only once its transcript was read.
 
 | Code | The worker ended because |
 |---|---|
@@ -306,6 +308,7 @@ the chats behind it, and it is counted among the chats still waiting.
 | `daily_limit` | the day's calls are used up |
 | `summaries_changed` | the switch changed since it began |
 | `signin_expired` | the provider refused the sign-in, or is paused because it refused it before (§4) |
+| `provider_failing` | the provider ended two calls in a row without an answer; the first chat backed off, the second did not |
 | a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
 
 **The last end.** A worker that found summaries on keeps how it ended: its
@@ -321,7 +324,15 @@ A window whose call fails backs off as under Orbit, with the codes the pass
 already records (`model_timeout`, `model_malformed`, `model_failed`), and the
 worker goes on to the next. A cause that every window would meet ends the
 worker instead, and no chat backs off for it: a refused sign-in, a missing
-sandbox, a switch that changed. Nothing the provider wrote is printed or
+sandbox, a switch that changed. A provider that ends a call without an
+answer may be busy, out of its plan or refusing a flag, and a worker cannot
+tell that from a failure of the one window. The first such call backs its
+chat off under `model_failed`. The second in a row ends the worker with
+`provider_failing`, and its chat does not back off. A call the provider
+answers starts the count again, whatever becomes of the answer; a call
+stopped at its time or size limit is its chat's own and changes nothing in
+the count. So an outage costs a worker two calls and one chat's back-off, not
+ten of each. Nothing the provider wrote is printed or
 stored by a worker; only the check shows it. A problem found before the
 provider starts uses up none of the day's count: a missing sign-in, and also
 a working folder that cannot be made or that the confinement refuses (§4),
@@ -341,7 +352,8 @@ private empty working folder and the network. The rest of the home folder,
 Scribe's store and the transcripts are hidden: a run can neither read nor
 list a path there, nor learn its size, owner and times. On macOS a run that
 already knows a path's exact name can still tell whether it exists; on Linux
-the path is not in its view. The environment is empty except for a short list.
+the path is not in its view. The environment is empty except for the list in
+the table below.
 The network is all or nothing: the sandbox cannot allow only the provider.
 On macOS "the network" is outbound connections to an address. A run binds and
 accepts nothing, and reaches no Unix socket by its path, such as an ssh agent's
@@ -357,9 +369,26 @@ that has a name and no file. Closing either needs a filter of connections by
 destination, which neither sandbox offers. And on macOS a run can look at a
 path outside the hidden trees, which is to learn its size, owner and times,
 though it can neither read nor list it: the profile's start allows that for
-every path, and the worker closes it for what it hides. Where the provider
+every path, and the worker closes it for what it hides. The one folder it can
+list there is `/` itself, whose names the start also allows, and it can ask
+the directory service who an account is. Where the provider
 is installed under the home folder, the run can also look at the folders on
-the way to it, the home folder among them, and still not list them.
+the way to it, the home folder among them, and still not list them. On Linux
+the folders on the way to the program and to the working folder are in the
+run's view as folders made for the bind: a run can list each, and finds in it
+the next name on the way and nothing else.
+
+**What a run can read,** besides its working folder, is this and no more. On
+macOS: `/usr`, `/bin`, `/sbin`, `/System`, `/Library/Apple`, `/private/etc`,
+`/private/var/db/dyld` and `/private/var/db/timezone`; the devices
+`/dev/null`, `/dev/urandom` and `/dev/random`; and the provider's program,
+with its application bundle where it is inside one. On Linux: `/usr`, `/bin`,
+`/sbin`, `/lib`, `/lib32` and `/lib64`; the files `/etc/resolv.conf`,
+`/etc/hosts`, `/etc/nsswitch.conf`, `/etc/passwd`, `/etc/group`,
+`/etc/localtime` and `/etc/ld.so.cache`; the certificate stores `/etc/ssl`,
+`/etc/ca-certificates` and `/etc/pki` where they exist; `/proc` and `/dev` as
+Bubblewrap makes them for the run; and the provider's program. So a run can
+read the machine's account names and its hosts file on both systems.
 
 The confinement starts from nothing and adds an allow-list. On Linux that is
 an empty Bubblewrap root, with no deny rule to get wrong. On macOS it is a
@@ -402,10 +431,15 @@ the last bind and the only writable one.
 | `PATH` | `/usr/bin:/bin:/usr/sbin:/sbin` |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1`: Claude Code sends the request and nothing else, no telemetry, error report or update check |
 | `SCRIBE_WORKER_RUN` | `1` (§5) |
-| The locale, proxy and certificate variables | The caller's, when set |
+| `LANG`, `LC_ALL`, `LC_CTYPE` | The caller's, when set |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, each also in lower case | The caller's, when set |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` | The caller's, when set |
 
-Nothing else of the caller's environment reaches a run: not an API key, not
-the user's own sign-in, not an agent socket.
+Those 14 names are all that is passed on. Nothing else of the caller's
+environment reaches a run: not an API key, not the user's own sign-in, not an
+agent socket. A certificate variable passes on a name and opens nothing: a
+file or folder it names outside what a run can read is still out of the run's
+reach, so a trust store kept there does not reach the provider.
 
 On macOS the keychain is out of reach as well: a run can neither ask the
 keychain service nor read a keychain file. Claude Code falls back on the
@@ -636,7 +670,11 @@ program? It does not depend on the worker, so it notices one that never starts.
   sign-in, the sandbox, the provider's program and the answer. Each is in
   order or has a code, what was found and, where Scribe knows one, the step
   that fixes it. No run is
-  made unless the first three are in order (`not_run`). It reads the sign-in
+  made unless the first three are in order (`not_run`). The sandbox part
+  holds everything that keeps this run from being confined: a machine that
+  cannot confine, a home folder that is not known, and the folder checks of
+  §4, which the check makes with the program it found and a working folder of
+  its own, starting nothing. It reads the sign-in
   file and nothing else of the store: the database is never opened, so the
   check works on a store of any schema and leaves the root byte for byte as
   it was. It succeeds whatever it finds: what it found is in the parts.
@@ -646,8 +684,12 @@ succeeded before. A user who never turned them on, and chats from Antigravity
 or a provider that is not set up, never cause a warning.
 
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
-`timer_missing`, `worker_stuck`, `daily_limit`, `profile_paused` and
-`answer_refused`.
+`timer_missing`, `worker_stuck`, `daily_limit`, `provider_failing`,
+`no_pass_ran`, `passes_failing` and `profile_paused`. `no_pass_ran` is chats
+that wait where no pass ran, and `passes_failing` passes that failed three
+times in a row. A refused answer has no code of its own among them: it fails
+its chat's pass under the pass's code, `session_answer_invalid`, and is told
+with `passes_failing`.
 
 **The worker's own state** is a problem only while its summaries are on, and
 is found by reading:
@@ -667,12 +709,16 @@ is found by reading:
 - **The last end.** An end whose code says that a later worker would meet
   the same is the problem, under its own code: `daily_limit` while the day's
   count is at the limit, a sign-in code of the check, `sandbox_unavailable`,
-  `provider_missing`, `call_not_started` and `redact_env_unset`. A code
+  `provider_missing`, `call_not_started`, `provider_failing` and
+  `redact_env_unset`. A code
   Scribe does not know is `worker_failed`. An end by a limit of the worker's
   own, by a changed switch or with no code is none. The step leads to what
   shows or mends the cause. For a sign-in code and `sandbox_unavailable` it
   is `scribe status --check`, which reads the same file and tries the same
-  confinement. For `provider_missing` it is `scribe summaries on` from a
+  confinement. For `provider_failing` it is the check as well, and the step
+  says that it makes one call: the check shows what the provider says, which
+  no worker prints or stores.
+  For `provider_missing` it is `scribe summaries on` from a
   shell that finds `claude`: a worker runs the recorded launcher, and the
   check, which looks on the shell's `PATH`, would find every part in order.
   For `call_not_started` and `worker_failed` it is `scribe work`, whose
@@ -718,8 +764,11 @@ answers when it is given no sign-in. An error whose `api_error_status` is 401
 and whose `api_error_type` is `authentication_error` is what it answers when the
 provider refuses the sign-in it was given, as an expired or withdrawn token is;
 the first real calls showed that form, with an invented token. Any other error,
-a refused permission or a busy provider among them, is a `call_failed`, with the
-provider's words in the check and without them in a worker. `call_stopped` is a call that was stopped with its
+a refused permission or a busy provider among them, has a name for each place
+it is met: in the check it is `call_failed`, with the provider's words; in a
+worker it fails the chat's window under the pass's stored code `model_failed`,
+without them, and the second in a row ends the worker with `provider_failing`
+(§3). `call_stopped` is a call that was stopped with its
 worker. A refused sign-in pauses the provider (§4): the worker that met it
 ends at once, and every later one ends with `signin_expired` before it counts
 a call, whether a timer or a hand started it. `scribe status` then shows

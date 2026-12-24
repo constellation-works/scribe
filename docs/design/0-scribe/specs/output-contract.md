@@ -1120,7 +1120,7 @@ stderr. A
 pass is `{"session", "result", "error_code", "passes", "dropped_terms",
 "gave_up", "windows", "warnings", "error"}`: `result` is `written`, `unchanged`
 (nothing new; `due` cleared without a model call), `waiting` (no transcript
-or message yet; still due, and left out of automatic selections for as long
+or message yet; still due, also where the session has ended, and left out of automatic selections for as long
 again as it has been switched on, between 5 minutes and 24 hours) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
@@ -1342,7 +1342,8 @@ store's record, or that is installed while no worker has ended a run 35
 minutes after summaries were turned on. An end is a problem under its own
 code when a later worker would meet the same: `daily_limit` while the day's
 count is at the limit, a sign-in code, `sandbox_unavailable`,
-`provider_missing`, `call_not_started`, `redact_env_unset`, and
+`provider_missing`, `call_not_started`, `provider_failing`,
+`redact_env_unset`, and
 `worker_failed` for a code Scribe does not know
 ([worker design §7](../../worker/2_design.md#7-failures-are-visible)). The
 text shows the switch, the timer, a running worker, the last end and the
@@ -1386,7 +1387,7 @@ read), and counts a never-read chat after the first read.
 `status --check` makes one small confined run instead and prints what it
 found ([worker design §7](../../worker/2_design.md#7-failures-are-visible)).
 JSON: `{"sign_in", "sandbox", "provider", "answer"}`, the four parts in the
-order they are checked, each `{"code", "detail", "fix"}`. A part in order has
+order they are printed, each `{"code", "detail", "fix"}`. A part in order has
 `code` null and `fix` null; its `detail` is null too, except for `answer`,
 whose `detail` says that the provider answered in the form asked for. A part
 that is not in order has its `code` (the table in the worker design), in
@@ -1395,7 +1396,10 @@ that is not in order has its `code` (the table in the worker design), in
 a `sandbox_unavailable` that the system or a readable tree causes, `not_run`,
 `call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
 `call_failed`. `detail` holds what was found only; the step is never part of
-it. `answer` is `not_run` unless the three parts before it are in order. The
+it. `answer` is `not_run` unless the three parts before it are in order.
+`sandbox` holds every reason this run cannot be confined, the folder for
+temporary files and a hidden folder a run could read among them; no such
+fault stands in `answer`. The
 text prints one line for each part, `<part> ok`, `<part> ok · <detail>` or
 `<part> <code> · <detail>`, with a `fix:` line under a part that has a step.
 The command exits 0 whatever it found.
@@ -1492,7 +1496,9 @@ nothing was read), `"never_set"` (nobody has set them, so Orbit's plugin,
 where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
 `window_limit`, `start_limit`, `step_limit`, `worker_deadline`, `daily_limit`,
-`summaries_changed`, `signin_expired`, `call_stopped`, or a code of
+`summaries_changed`, `signin_expired`, `call_stopped`, `provider_failing`
+(the provider ended two calls in a row without an answer; the first chat
+backed off, the second did not), or a code of
 `status --check`. `signin_expired` is also how a worker ends, with no window
 and no call, while the provider is paused for a sign-in it refused before;
 `detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
