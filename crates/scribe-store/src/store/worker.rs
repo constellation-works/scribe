@@ -10,9 +10,12 @@
 //! own. The holder of the lock removes what earlier workers left, and only
 //! what the record proves to be theirs (STD-03 R29).
 
+#[cfg(unix)]
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::time::Duration;
 use time::OffsetDateTime;
 
@@ -31,12 +34,15 @@ const LABEL: &str = "scribe work";
 
 /// The folder under the root that holds one record for each working folder
 /// a worker has made and not yet removed.
+#[cfg(unix)]
 const RUNS_DIR: &str = "runs";
 
 /// What a record's file name ends with.
+#[cfg(unix)]
 const RUN_RECORD: &str = ".json";
 
 /// The most bytes of a record that are read: far above a path's length.
+#[cfg(unix)]
 const RUN_RECORD_CAP: cw_fs::Cap = cw_fs::Cap::bytes(16 * 1024);
 
 /// What became of the working folders on record.
@@ -54,6 +60,7 @@ pub struct Swept {
 pub struct WorkerLock {
     _lock: cw_fs::Lock,
     /// The store's [`RUNS_DIR`].
+    #[cfg(unix)]
     runs: PathBuf,
 }
 
@@ -111,13 +118,13 @@ impl WorkerLock {
     /// Never.
     #[cfg(not(unix))]
     pub fn remove_left_workdirs(&self, _before: Option<OffsetDateTime>) -> Result<Swept> {
-        let _ = &self.runs;
         Ok(Swept::default())
     }
 }
 
 /// One working folder a worker made, as its record under [`RUNS_DIR`]
 /// holds it.
+#[cfg(unix)]
 #[derive(Debug, Serialize, Deserialize)]
 struct RunRecord {
     /// The folder's physical path.
@@ -129,6 +136,7 @@ struct RunRecord {
     made: OffsetDateTime,
 }
 
+#[cfg(unix)]
 impl RunRecord {
     fn read(record: &Path) -> Option<Self> {
         let bytes = cw_fs::read(record, RUN_RECORD_CAP).ok()?;
@@ -168,6 +176,7 @@ impl Store {
     ///
     /// Returns the error of creating the folder or of writing its record,
     /// before `work` is called.
+    #[cfg(unix)]
     pub fn with_recorded_workdir<T>(
         &self,
         made: OffsetDateTime,
@@ -184,6 +193,23 @@ impl Store {
             let _ = cw_fs::remove(&record);
         }
         Ok(done)
+    }
+
+    /// Nothing is recorded off Unix, so this runs `work` as
+    /// [`crate::with_private_workdir`] does without writing a record.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of creating or resolving the directory, before `work`
+    /// is called.
+    #[cfg(not(unix))]
+    pub fn with_recorded_workdir<T>(
+        &self,
+        _made: OffsetDateTime,
+        work: impl FnOnce(&Path) -> T,
+    ) -> io::Result<T> {
+        let _ = self;
+        file::with_private_workdir(work)
     }
 
     /// Take the worker's lock without waiting.
@@ -237,6 +263,7 @@ impl Store {
         match cw_fs::Lock::acquire(&dir.join(WORKER_LOCK), LABEL, wait) {
             Ok(lock) => Ok(WorkerTurn::Ours(WorkerLock {
                 _lock: lock,
+                #[cfg(unix)]
                 runs: root.join(RUNS_DIR),
             })),
             Err(cw_fs::Error::Locked { holder, .. }) => Ok(WorkerTurn::Taken {
@@ -255,6 +282,7 @@ impl Store {
     }
 
     /// Put `workdir` on record and return the record's path.
+    #[cfg(unix)]
     fn record_run(&self, workdir: &file::Workdir, made: OffsetDateTime) -> Result<PathBuf> {
         let runs = self.root().join(RUNS_DIR);
         if !cw_fs::inspect_dir(&runs)? {
