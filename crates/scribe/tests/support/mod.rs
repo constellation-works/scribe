@@ -66,9 +66,15 @@ printf '%s\n' "$*" >> "$dir/asked"
 env | cut -d= -f1 | sort | tr '\n' ' ' >> "$dir/environment"
 echo >> "$dir/environment"
 if [ -f "$dir/refuse" ]; then
-    while read -r word code; do
+    while read -r word code times; do
         case "$*" in
-            *"$word"*) echo "the stand-in refuses $word" >&2; exit "$code" ;;
+            *"$word"*)
+                if [ -n "$times" ]; then
+                    count=$(cat "$dir/refused-$word" 2>/dev/null || echo 0)
+                    [ "$count" -ge "$times" ] && continue
+                    echo $((count + 1)) > "$dir/refused-$word"
+                fi
+                echo "the stand-in refuses $word" >&2; exit "$code" ;;
         esac
     done < "$dir/refuse"
 fi
@@ -213,12 +219,23 @@ impl Fixture {
 
     /// Make every later request that holds `word` fail with `code`.
     pub fn refuse(&self, word: &str, code: u8) {
+        self.refuse_each(&[(word, code, None)]);
+    }
+
+    /// Make later requests fail, by `(word, code, times)`: one that holds
+    /// `word` fails with `code`, the first `times` of them only where a
+    /// number is given, as a service manager does that is not ready yet.
+    /// It replaces what was refused before.
+    pub fn refuse_each(&self, rules: &[(&str, u8, Option<u32>)]) {
         self.service_manager();
-        std::fs::write(
-            self.elsewhere("service-manager").join("refuse"),
-            format!("{word} {code}\n"),
-        )
-        .unwrap();
+        let dir = self.elsewhere("service-manager");
+        let mut lines = String::new();
+        for (word, code, times) in rules {
+            let _ = std::fs::remove_file(dir.join(format!("refused-{word}")));
+            let times = times.map(|times| times.to_string()).unwrap_or_default();
+            lines.push_str(format!("{word} {code} {times}\n").trim_start());
+        }
+        std::fs::write(dir.join("refuse"), lines).unwrap();
     }
 
     /// Write an executable script `bin/<name>` in the fixture, outside the

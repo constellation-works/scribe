@@ -1440,7 +1440,8 @@ when it was left in place, and otherwise what stands in the way with a code:
 `unavailable` (`timer_unavailable`, no service manager Scribe may use; exit
 0), `other_store` (`timer_other_store`; exit 0), `not_loaded`
 (`timer_not_loaded`; summaries are on, no job file that the command wrote
-is left, exit 1) and
+is left, exit 1; on macOS only after launchd was offered the job again for
+25 seconds, which `detail` then says) and
 `not_unloaded` (`timer_not_unloaded`; summaries are off, and exit 1 only
 when the service manager was asked and failed). `recorded` is what `summaries
 on` recorded for the worker, `{"launcher", "paths": [{"name", "path"}]}`, and

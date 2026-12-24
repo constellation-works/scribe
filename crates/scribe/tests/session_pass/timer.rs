@@ -168,13 +168,31 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
         detail.contains(loading_word()) && detail.contains("the stand-in refuses"),
         "{detail}"
     );
+    // The step says plainly which command loads the timer: after a wait
+    // that ran out there may be nothing to fix.
     assert!(
         timer["fix"]
             .as_str()
             .unwrap()
-            .contains("scribe summaries on"),
+            .starts_with("run `scribe summaries on` again, which loads the timer"),
         "{timer}"
     );
+    // launchd refuses a job while one of its name still ends, so it was
+    // offered the job again, for the time the answer names, before the
+    // last refusal became the answer.
+    if cfg!(target_os = "macos") {
+        let offers = setup
+            .fx
+            .asked()
+            .iter()
+            .filter(|request| request.starts_with("bootstrap "))
+            .count();
+        assert!(offers > 2, "launchd was offered the job {offers} times");
+        assert!(
+            detail.ends_with("; launchd was asked again for 25s"),
+            "{detail}"
+        );
+    }
     let error: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
     assert_eq!(error["code"], "timer_not_loaded", "{told}");
     let message = error["error"].as_str().unwrap();
@@ -191,6 +209,53 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
     let (code, said, _) = timer_switch(&setup, true);
     assert_eq!((code, &said["timer"]), (Some(0), &support::timer_loaded()));
     assert!(job_files(&home).iter().all(|file| file.is_file()));
+}
+
+/// launchd answers an unloading before the old job is gone, and refuses a
+/// job of the same name until then: seen on a hosted runner, where
+/// `summaries on` during a call lost the timer (docs/design/worker/2_design.md
+/// §2). The job is offered again until launchd takes it, whoever unloaded
+/// the old one: this command, or `summaries off` right before it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_job_that_launchd_refuses_while_the_old_one_ends_is_offered_again() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let offered_again = |case: &str, mut expected: Vec<String>| {
+        let before = setup.fx.asked().len();
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(
+            (code, &said["timer"]),
+            (Some(0), &support::timer_loaded()),
+            "{case}: {told}"
+        );
+        // The offer that was refused twice, and the third that was taken.
+        let offer = expected.pop().unwrap();
+        expected.extend([offer.clone(), offer.clone(), offer]);
+        assert_eq!(setup.fx.asked().split_off(before), expected, "{case}");
+        assert!(job_files(&home).iter().all(|file| file.is_file()), "{case}");
+    };
+
+    setup.fx.refuse_each(&[("bootstrap", 5, Some(2))]);
+    offered_again("this command unloaded the job", load_requests(&home, true));
+
+    assert_eq!(timer_switch(&setup, false).0, Some(0));
+    setup.fx.refuse_each(&[("bootstrap", 5, Some(2))]);
+    offered_again(
+        "summaries off unloaded it right before",
+        load_requests(&home, false),
+    );
+
+    // A job that is ending already may refuse its unloading as well. That
+    // does not end the load.
+    setup
+        .fx
+        .refuse_each(&[("bootout", 36, None), ("bootstrap", 5, Some(2))]);
+    offered_again(
+        "launchd refuses to unload a job that ends",
+        load_requests(&home, true),
+    );
 }
 
 #[test]

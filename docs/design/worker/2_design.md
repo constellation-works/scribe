@@ -193,8 +193,9 @@ holds no switch back, and a worker sees an off from then on.
 
 - **A load that fails** leaves summaries on and none of the job's files that
   the command wrote, and the command exits 1 with `timer_not_loaded`, what
-  the service manager said and the step: fix that and run `scribe summaries
-  on` again, and run `scribe work` by hand until then. `--json` carries the
+  the service manager said and the step: run `scribe summaries on` again,
+  which loads the timer, fix what the service manager said where it says the
+  same again, and run `scribe work` by hand until then. `--json` carries the
   timer's state. A link that lies where one of the job's files belongs is
   refused before a byte is written. The answer names it, and it stays as it
   is with what it leads to: it is the user's, and it may lead to another
@@ -271,6 +272,21 @@ and a stand-in for the provider. It shows, and fails when it does not:
   next fifth minute; then the service manager starts one, with the home
   folder and the paths of the record, `PATH=/usr/bin:/bin`, and the stop
   signal at its default.
+- **A load right after an unloading.** launchd answers an unloading before
+  the old job is gone, and until then refuses a job of the same name: with
+  `5: Input/output error`, as one real load on hosted macOS saw when
+  `summaries on` ran again during a call. So on macOS a job that launchd
+  refuses is offered again every quarter second, for at most 25 seconds.
+  launchd gives a job 20 seconds to end before it kills it, which the job's
+  file leaves so; the wait covers those and the removal. Nothing tells this
+  refusal from another, and the old job may have been unloaded by another
+  command, as `scribe summaries off` right before: so every refusal is
+  offered again, whoever unloaded the job, and an unloading that launchd
+  refuses does not end the load either. A load that launchd refuses for
+  good therefore takes those 25 seconds once and then fails as above, with
+  launchd's last answer and that it was asked for that long. A `launchctl`
+  that cannot run or does not answer is not asked again. systemd takes a
+  changed unit in one request and needs no wait.
 - **A load during a call.** On macOS launchd ends the worker within a second
   and no process of its provider is left. The call stays counted, no end is
   kept, and the working folder stays on record until a later worker or
@@ -278,8 +294,12 @@ and a stand-in for the provider. It shows, and fails when it does not:
   on through the load, with the same call and the same working folder. On
   both the load succeeds and the job is loaded afterwards, for `summaries
   on` and for an init that finds another version's job. That is what one run
-  saw, four loads on each platform; it does not show that such a load cannot
-  fail, and a load that fails is reported as above.
+  saw, four loads on each platform. A later run on macOS lost the timer at
+  such a load, before the wait above was built. The real load now repeats
+  the load during a call ten times on macOS and three times on Linux, and
+  then turns summaries off and at once on again during a call. It does not
+  show that such a load cannot fail, and a load that fails is reported as
+  above.
 - **Off during a call.** The worker and its provider end at once, the job is
   unloaded, its files and the working folder's record are gone, and the exit
   is 0.
