@@ -520,11 +520,16 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     assert_eq!(found["problem"], "provider_missing", "{found}");
     let steps = found["next"].as_array().unwrap();
     assert!(
-        steps[0].as_str().unwrap().ends_with(": scribe summaries on"),
+        steps[0]
+            .as_str()
+            .unwrap()
+            .ends_with(": scribe summaries on"),
         "{found}"
     );
     assert!(
-        steps.iter().all(|step| !step.as_str().unwrap().contains("--check")),
+        steps
+            .iter()
+            .all(|step| !step.as_str().unwrap().contains("--check")),
         "{found}"
     );
     let mut path = moved.into_os_string();
