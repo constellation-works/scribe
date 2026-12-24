@@ -7,7 +7,7 @@ use scribe_core::Provider;
 use scribe_core::app::work;
 use scribe_core::composition::Context;
 
-use crate::command::summaries::{is_yes, question, unchanged};
+use crate::command::summaries::{is_yes, notices, question, unchanged};
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
 
@@ -66,6 +66,38 @@ fn a_no_reports_a_switch_nobody_set_as_never_set() {
 
     std::fs::write(dir.path().join("root/scribe.db"), "not a database").unwrap();
     assert!(unchanged(&ctx).is_err());
+}
+
+/// An off that could not remove a run's working folder says so in one line
+/// after where the switch stands, and names what removes it. An off that
+/// left nothing says nothing of a folder.
+#[test]
+fn an_off_that_left_a_working_folder_says_so() {
+    let off = |folder_left| {
+        notices(
+            false,
+            false,
+            folder_left,
+            &work::Switched {
+                provider: "claude-code",
+                summaries: "off",
+                changed: true,
+                pause_ended: false,
+            },
+        )
+    };
+
+    let said = off(true);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].starts_with("summaries are off"), "{said:?}");
+    assert!(
+        said[1].contains("working folder of a run is left") && said[1].contains("`scribe work`"),
+        "{said:?}"
+    );
+    assert!(!said[1].contains('\n'));
+
+    let said = off(false);
+    assert_eq!(said.len(), 1, "{said:?}");
 }
 
 /// On a store that holds a summary, the limit on summaries written earlier

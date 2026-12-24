@@ -625,7 +625,10 @@ steps (ORB-28143).
   device and inode, and when it was made. The holder of the worker's lock
   removes a recorded folder that an earlier worker left once it is older than
   the worker's limit, and only when the path still holds that directory, owned
-  by this user; anything else at the path is left and only the record goes
+  by this user; anything else at the path is left and only the record goes.
+  `scribe summaries off` that leaves no provider's summaries on takes that lock,
+  waiting a few seconds for a worker that is ending, and removes every recorded
+  folder by the same rule, whatever its age
   ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
 - **`scribe export <dir>`** writes every session to a missing or empty
   directory, created `0700`, reading the store only (no lock, no write):

@@ -21,7 +21,7 @@ pub use export::{ExportCounts, ExportFormat, HookRun};
 pub use sign_in::{SIGN_IN_DIR, SignIn, SignInFile};
 pub use snapshot::Snapshot;
 pub use tx::Tx;
-pub use worker::{WorkerLock, WorkerTurn};
+pub use worker::{Swept, WorkerLock, WorkerTurn};
 
 /// A scribe store rooted at one data directory.
 #[derive(Clone, Debug)]

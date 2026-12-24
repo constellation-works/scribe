@@ -39,6 +39,16 @@ const RUN_RECORD: &str = ".json";
 /// The most bytes of a record that are read: far above a path's length.
 const RUN_RECORD_CAP: cw_fs::Cap = cw_fs::Cap::bytes(16 * 1024);
 
+/// What became of the working folders on record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Swept {
+    /// Folders removed.
+    pub removed: usize,
+    /// Records still there: of a folder too young to remove or one that
+    /// could not be removed, and records that could not be read.
+    pub left: usize,
+}
+
 /// The worker's lock, held until it is dropped or the process ends.
 #[derive(Debug)]
 pub struct WorkerLock {
@@ -49,9 +59,11 @@ pub struct WorkerLock {
 
 impl WorkerLock {
     /// Remove the working folders that earlier workers of this store put on
-    /// record before `before` and did not remove, and say how many went.
-    /// The lock proves that no worker of this store is using one; `before`
-    /// leaves time for a provider that outlived a killed worker.
+    /// record and did not remove, and say how many went and how many
+    /// records are left. The lock proves that no worker of this store is
+    /// using one. A worker passes `before`, which leaves a folder made
+    /// since then alone: time for a provider that outlived a killed worker.
+    /// `summaries off` passes `None`: nobody waits for such a run then.
     ///
     /// A folder is removed only when what is at its recorded path is still
     /// the directory that was made: not a link, owned by this user, with
@@ -63,32 +75,33 @@ impl WorkerLock {
     /// The store's errors when the folder of records is not this user's
     /// private directory, or cannot be listed.
     #[cfg(unix)]
-    pub fn remove_left_workdirs(&self, before: OffsetDateTime) -> Result<usize> {
+    pub fn remove_left_workdirs(&self, before: Option<OffsetDateTime>) -> Result<Swept> {
+        let mut swept = Swept::default();
         if !cw_fs::inspect_dir(&self.runs)? {
-            return Ok(0);
+            return Ok(swept);
         }
         let owner = file::owner(&self.runs)?;
-        let mut removed = 0;
-        for name in cw_fs::list(&self.runs)? {
-            if !name.ends_with(RUN_RECORD) {
-                continue;
+        for record in records(&self.runs)? {
+            let run = RunRecord::read(&record);
+            let due = run
+                .as_ref()
+                .filter(|run| before.is_none_or(|before| run.made < before));
+            let gone = due.is_some_and(|run| {
+                match file::remove_left_workdir(&run.workdir(), owner) {
+                    file::Left::Removed => {
+                        swept.removed += 1;
+                        true
+                    }
+                    file::Left::Gone | file::Left::NotOurs => true,
+                    // Still there: the next worker tries again.
+                    file::Left::Kept => false,
+                }
+            });
+            if !gone || cw_fs::remove(&record).is_err() {
+                swept.left += 1;
             }
-            let record = self.runs.join(&name);
-            let Some(run) = RunRecord::read(&record) else {
-                continue;
-            };
-            if run.made >= before {
-                continue;
-            }
-            match file::remove_left_workdir(&run.workdir(), owner) {
-                file::Left::Removed => removed += 1,
-                file::Left::Gone | file::Left::NotOurs => {}
-                // Still there: the next worker tries again.
-                file::Left::Kept => continue,
-            }
-            let _ = cw_fs::remove(&record);
         }
-        Ok(removed)
+        Ok(swept)
     }
 
     /// Nothing is recorded off Unix, so nothing is left to remove.
@@ -97,9 +110,9 @@ impl WorkerLock {
     ///
     /// Never.
     #[cfg(not(unix))]
-    pub fn remove_left_workdirs(&self, _before: OffsetDateTime) -> Result<usize> {
+    pub fn remove_left_workdirs(&self, _before: Option<OffsetDateTime>) -> Result<Swept> {
         let _ = &self.runs;
-        Ok(0)
+        Ok(Swept::default())
     }
 }
 
@@ -177,9 +190,42 @@ impl Store {
     ///
     /// # Errors
     ///
+    /// As [`Store::lock_worker_within`].
+    pub fn lock_worker(&self) -> Result<WorkerTurn> {
+        self.lock_worker_within(Duration::ZERO)
+    }
+
+    /// Whether a working folder is on record: a worker is in a run, or one
+    /// ended without removing its own.
+    ///
+    /// # Errors
+    ///
+    /// The store's errors when the folder of records is not this user's
+    /// private directory, or cannot be listed.
+    #[cfg(unix)]
+    pub fn workdirs_recorded(&self) -> Result<bool> {
+        let runs = self.root().join(RUNS_DIR);
+        Ok(cw_fs::inspect_dir(&runs)? && !records(&runs)?.is_empty())
+    }
+
+    /// Nothing is recorded off Unix.
+    ///
+    /// # Errors
+    ///
+    /// Never.
+    #[cfg(not(unix))]
+    pub fn workdirs_recorded(&self) -> Result<bool> {
+        Ok(false)
+    }
+
+    /// Take the worker's lock, waiting up to `wait` for a worker that
+    /// holds it to end.
+    ///
+    /// # Errors
+    ///
     /// The store's errors when the root or the lock file is not this
     /// user's private file, or cannot be opened.
-    pub fn lock_worker(&self) -> Result<WorkerTurn> {
+    pub fn lock_worker_within(&self, wait: Duration) -> Result<WorkerTurn> {
         let root = self.root();
         if !file::inspect_root(root)? {
             cw_fs::create_private_dir(root)?;
@@ -188,7 +234,7 @@ impl Store {
         if !cw_fs::inspect_dir(&dir)? {
             cw_fs::create_private_dir(&dir)?;
         }
-        match cw_fs::Lock::acquire(&dir.join(WORKER_LOCK), LABEL, Duration::ZERO) {
+        match cw_fs::Lock::acquire(&dir.join(WORKER_LOCK), LABEL, wait) {
             Ok(lock) => Ok(WorkerTurn::Ours(WorkerLock {
                 _lock: lock,
                 runs: root.join(RUNS_DIR),
@@ -229,4 +275,14 @@ impl Store {
         cw_fs::create_new(&record, &line)?;
         Ok(record)
     }
+}
+
+/// The records in `runs`, which is known to be this user's private folder.
+#[cfg(unix)]
+fn records(runs: &Path) -> Result<Vec<PathBuf>> {
+    Ok(cw_fs::list(runs)?
+        .into_iter()
+        .filter(|name| name.ends_with(RUN_RECORD))
+        .map(|name| runs.join(name))
+        .collect())
 }

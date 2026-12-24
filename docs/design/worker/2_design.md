@@ -257,6 +257,10 @@ is, and removed after it. A worker that is stopped or killed cannot remove its
 own, so each folder is on record under the store's root while it exists. A
 later worker removes a recorded folder once it is older than the 30-minute
 limit, and only when what lies at its path is still the folder that was made.
+`scribe summaries off` that leaves no provider's summaries on waits a few
+seconds for a worker that is ending and removes the recorded folders itself,
+whatever their age, because no later worker would. Where it cannot, it turns
+summaries off all the same and says that a folder is left.
 
 `cw-sandbox` writes each allow as the caller gives it, so the worker checks
 four things itself before it writes one, and starts nothing when a check

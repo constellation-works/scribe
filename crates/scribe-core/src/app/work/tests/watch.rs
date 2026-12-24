@@ -208,9 +208,11 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
         panic!("the ended worker still holds its lock");
     };
     let now = OffsetDateTime::now_utc();
-    assert_eq!(lock.remove_left_workdirs(now - DEADLINE).unwrap(), 0);
+    let young = lock.remove_left_workdirs(Some(now - DEADLINE)).unwrap();
+    assert_eq!((young.removed, young.left), (0, 1));
     assert!(left[0].is_dir());
-    assert_eq!(lock.remove_left_workdirs(now).unwrap(), 1);
+    let old = lock.remove_left_workdirs(Some(now)).unwrap();
+    assert_eq!((old.removed, old.left), (1, 0));
     assert!(!left[0].exists());
     // It fired by time, three seconds on, and not at once or at the call's
     // own limit.

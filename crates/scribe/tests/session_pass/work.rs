@@ -196,8 +196,8 @@ fn age_working_folders(setup: &Setup) {
     }
 }
 
-/// The one working folder a stopped or killed worker left: on record, and
-/// its owner's alone.
+/// The one working folder of a worker in a call, or of one that was
+/// killed: on record, and its owner's alone.
 fn left_working_folder(setup: &Setup) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let left = working_folders(setup);
@@ -409,8 +409,9 @@ fn a_killed_worker_loses_only_its_call() {
 /// stops its provider and ends by the stop signal, which reaches no parent
 /// and no shell. The call stays counted, nothing is stored for it, and
 /// after an on the next worker runs the same window. The working folder is
-/// its owner's alone though the worker began with no umask at all, and a
-/// later worker removes it.
+/// its owner's alone though the worker began with no umask at all. The
+/// off waits for the worker to end and removes the folder and its record
+/// itself: with summaries off no later worker would.
 #[test]
 fn summaries_off_stops_a_call_in_progress() {
     let setup = Setup::new();
@@ -438,10 +439,23 @@ fn summaries_off_stops_a_call_in_progress() {
     let shell = shell.spawn().unwrap();
     wait_for_calls(&setup, 1);
     wait_for_provider(&marker);
+    let left = left_working_folder(&setup);
     let started = std::time::Instant::now();
 
-    set_summaries(&setup, &["off"]);
+    let off = switched(&setup, &["summaries", "off"]);
 
+    assert!(off.status.success(), "{}", text(&off.stderr));
+    assert!(
+        !text(&off.stderr).contains("is left"),
+        "{}",
+        text(&off.stderr)
+    );
+    assert!(!left.exists(), "the folder outlived the off");
+    assert_eq!(working_folders(&setup), Vec::<std::path::PathBuf>::new());
+    assert_eq!(
+        working_folder_records(&setup),
+        Vec::<std::path::PathBuf>::new()
+    );
     let out = shell.wait_with_output().unwrap();
     assert!(
         started.elapsed() < std::time::Duration::from_secs(20),
@@ -461,7 +475,6 @@ fn summaries_off_stops_a_call_in_progress() {
     assert_eq!(calls_counted(&setup), 1);
     assert!(setup.record(ON).is_none());
     assert_eq!(setup.control()["retry_after"], Value::Null);
-    let left = left_working_folder(&setup);
 
     set_summaries(&setup, &["on"]);
     provider(&setup, &printed(&work_answer()));
@@ -471,7 +484,6 @@ fn summaries_off_stops_a_call_in_progress() {
         (&json!(1), &json!(2)),
         "{next}"
     );
-    a_later_worker_removes(&setup, &left);
 }
 
 /// A refused answer gets one correction. A corrected answer is stored; a

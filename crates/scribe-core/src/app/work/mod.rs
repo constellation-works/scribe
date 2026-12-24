@@ -29,6 +29,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::path::PathBuf;
+use std::time::Duration;
 use time::OffsetDateTime;
 
 use crate::Provider;
@@ -36,7 +37,7 @@ use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::session::Summaries;
-use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, WorkerTurn};
 
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
@@ -51,6 +52,11 @@ const CHECK_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
     r#""required":["answer"],"additionalProperties":false}"#
 );
+
+/// How long the removal after `summaries off` waits for a worker that the
+/// switch ends: its watcher looks every two seconds, and stopping its
+/// provider takes up to three more.
+const OFF_WAIT: Duration = Duration::from_secs(10);
 
 /// The provider's program, by the name it has on `PATH`.
 const CLAUDE: &str = "claude";
@@ -390,6 +396,50 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
         changed: before != after,
         pause_ended,
     })
+}
+
+/// After `summaries off`: remove what a worker's run left in the temporary
+/// folder, once no provider's summaries are on, and say whether a folder
+/// is left. No later worker comes to do it then, and it is the moment at
+/// which the user expects nothing to be left (§4).
+///
+/// Call it once the command that set the switch has returned: a worker in
+/// a call sees the switch only then. That worker is ending, so its lock is
+/// waited for a few seconds; with no folder on record nothing is waited
+/// for. The free lock proves that no worker of this store runs, so a
+/// folder goes whatever its age.
+///
+/// A folder is left when the lock was not free in time or a folder could
+/// not be removed. Nothing here is an error: the switch is set.
+#[must_use]
+pub fn folder_left_after_off(ctx: &Context) -> bool {
+    folder_left_within(ctx, OFF_WAIT)
+}
+
+/// [`folder_left_after_off`], with how long the lock is waited for.
+fn folder_left_within(ctx: &Context, wait: Duration) -> bool {
+    let store = ctx.store();
+    match store.workdirs_recorded() {
+        Ok(false) => return false,
+        Ok(true) => {}
+        Err(_) => return true,
+    }
+    let on = Provider::ALL.into_iter().try_fold(false, |on, provider| {
+        let switch = store.read().sessions().summaries(provider)?;
+        Ok::<_, StoreError>(on || switch.position == Summaries::On)
+    });
+    match on {
+        // A worker may be in a run, and the next one removes what is left.
+        Ok(true) => return false,
+        Ok(false) => {}
+        Err(_) => return true,
+    }
+    match store.lock_worker_within(wait) {
+        Ok(WorkerTurn::Ours(lock)) => lock
+            .remove_left_workdirs(None)
+            .map_or(true, |swept| swept.left > 0),
+        Ok(WorkerTurn::Taken { .. }) | Err(_) => true,
+    }
 }
 
 fn check(ctx: &Context) -> Check {
