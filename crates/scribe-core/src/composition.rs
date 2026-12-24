@@ -607,22 +607,6 @@ impl Context {
             .get_or_init(|| Some((name, sign_in.clone())));
     }
 
-    /// Scribe's own sign-in for this context's redactors, read once, by the
-    /// store's one reader with all its checks. A file that is missing or
-    /// that the reader refuses gives none, and the writer goes on with the
-    /// masks it has: saving a prompt must not wait for a repair of this
-    /// file. `scribe status` names such a file. Nothing of the file or of
-    /// the refusal is logged here.
-    fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
-        self.own_sign_in
-            .0
-            .get_or_init(|| match self.store.claude_sign_in() {
-                Ok(SignInFile::Ready(sign_in)) => Some((OWN_SIGN_IN, sign_in)),
-                Ok(_) | Err(_) => None,
-            })
-            .as_ref()
-    }
-
     /// The stand-in named for the service manager, when one is
     /// (`SCRIBE_SERVICE_MANAGER`).
     #[must_use]
@@ -801,6 +785,22 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Scribe's own sign-in for this context's redactors, read once, by the
+    /// store's one reader with all its checks. A file that is missing or
+    /// that the reader refuses gives none, and the writer goes on with the
+    /// masks it has: saving a prompt must not wait for a repair of this
+    /// file. `scribe status` names such a file. Nothing of the file or of
+    /// the refusal is logged here.
+    fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
+        self.own_sign_in
+            .0
+            .get_or_init(|| match self.store.claude_sign_in() {
+                Ok(SignInFile::Ready(sign_in)) => Some((OWN_SIGN_IN, sign_in)),
+                Ok(_) | Err(_) => None,
+            })
+            .as_ref()
     }
 
     /// Mark requests dispatched through the Orbit plugin.

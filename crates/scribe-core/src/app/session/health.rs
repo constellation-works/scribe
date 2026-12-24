@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use time::{Duration, OffsetDateTime};
 
-use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, usable_sign_in};
+use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
 use crate::runtime::{Ctx, PortError};
 use crate::session::Summaries;
@@ -613,15 +613,6 @@ fn paused<E: PortError>(
         since: refusal.at,
         fix: new_sign_in(&ctx.store.claude_sign_in_path()),
     }))
-}
-
-/// The step that replaces Scribe's Claude Code sign-in at `path`.
-#[must_use]
-pub fn new_sign_in(path: &Path) -> String {
-    format!(
-        "remove {} and save the token of `claude setup-token` there again",
-        path.display()
-    )
 }
 
 /// What a worker says of the provider it may not call: when the sign-in at

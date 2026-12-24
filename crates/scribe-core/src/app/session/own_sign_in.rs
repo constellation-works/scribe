@@ -3,6 +3,8 @@
 //! (docs/design/worker/2_design.md §4). The file itself is read by the
 //! store's one reader.
 
+use std::path::Path;
+
 use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, Store};
 
 /// The code of a sign-in file that does not exist. Nothing is wrong with a
@@ -21,6 +23,15 @@ pub struct SignInFault {
     pub fix: Option<String>,
 }
 
+/// The step that replaces Scribe's Claude Code sign-in at `path`.
+#[must_use]
+pub fn new_sign_in(path: &Path) -> String {
+    format!(
+        "remove {} and save the token of `claude setup-token` there again",
+        path.display()
+    )
+}
+
 /// The Claude Code sign-in of `store`, or why its file gives none.
 ///
 /// # Errors
@@ -28,7 +39,7 @@ pub struct SignInFault {
 /// What is wrong with the file, [`SIGN_IN_MISSING`] included.
 pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
     let path = store.claude_sign_in_path();
-    let again = super::new_sign_in(&path);
+    let again = new_sign_in(&path);
     let fault = |code, detail: String, fix| SignInFault { code, detail, fix };
     Err(match store.claude_sign_in() {
         Ok(SignInFile::Ready(token)) => return Ok(token),
