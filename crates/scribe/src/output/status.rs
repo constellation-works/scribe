@@ -29,6 +29,11 @@ const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
 /// What an unusable sign-in file means for everything that is saved.
 const NOT_MASKED: &str = "what Scribe saves is masked without the sign-in's value";
 
+/// The step for a provider that ends its calls without an answer. A worker
+/// neither prints nor stores what the provider says; the check shows it.
+const ASK_PROVIDER: &str = "See what the provider says, with one call of the check: \
+                            scribe status --check";
+
 /// The step that writes the timer's job and has it loaded.
 const INSTALL: &str = "Install the timer's job, which starts the worker every five minutes: \
                        scribe summaries on";
@@ -270,6 +275,7 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
         // runs another launcher, the one on the shell's `PATH`.
         Cause::Ended("call_not_started") => vec![String::from(WORK), String::from(CHECK)],
         Cause::Ended("worker_failed") => vec![String::from(WORK)],
+        Cause::Ended("provider_failing") => vec![String::from(ASK_PROVIDER)],
         // A sign-in file or a sandbox that is not in order: the check
         // reads the same file and tries the same confinement.
         Cause::Ended(_) => vec![String::from(CHECK)],

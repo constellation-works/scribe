@@ -62,6 +62,7 @@ const BLOCKING_ENDS: &[&str] = &[
     "sandbox_unavailable",
     "provider_missing",
     "call_not_started",
+    "provider_failing",
     "redact_env_unset",
 ];
 
