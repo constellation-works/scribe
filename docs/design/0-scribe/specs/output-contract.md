@@ -1400,6 +1400,22 @@ never set every text is Orbit's, as before the switch existed. Otherwise:
 A pass by hand that names no session leaves out a provider whose switch is
 set, which is why "nothing taken" says where the work went.
 
+Scribe has a run of its own for Claude Code only, so far. For any other
+provider `summaries on` is refused, and without `--provider` it would turn on
+Claude Code's summaries. With summaries off for such a provider no text names
+that command, or any other: each says what does not happen and ends `; Scribe
+cannot summarise <provider> chats yet`.
+
+| Text | Summaries off, for a provider without a run of Scribe's own |
+|---|---|
+| `session catalog` | `summaries are off for <provider>, so nothing writes its windows; Scribe cannot summarise <provider> chats yet` |
+| `/scribe catalog` in a chat | the same as `session catalog` |
+| `session pass` with windows ready | `summaries are off for <provider>, so nothing writes them; Scribe cannot summarise <provider> chats yet` |
+| `session pass` with nothing taken | `no session pass is due here; summaries are off for <provider>, so nothing passes its sessions; Scribe cannot summarise <provider> chats yet` |
+| `session_pass_failed` | `summaries are off for <provider>, so nothing retries them; Scribe cannot summarise <provider> chats yet` |
+| A failed catalog | `summaries are off for <provider>, so nothing resumes it; Scribe cannot summarise <provider> chats yet` |
+| `session_cataloged` | `summaries are off for <provider>, so nothing passes it; Scribe cannot summarise <provider> chats yet` |
+
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
 "status", "code", "detail", "windows", "written", "failed", "calls",

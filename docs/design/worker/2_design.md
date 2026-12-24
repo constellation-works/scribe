@@ -611,7 +611,12 @@ When the switch changes:
   `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
   and `scribe memory refresh` name Orbit's job, as before. With summaries on
   they name `scribe work`; with summaries off they say that nothing writes
-  them and name `scribe summaries on`. Once any provider's switch is set,
+  them and name `scribe summaries on`. For a provider that has no run of
+  Scribe's own yet, which is every provider but Claude Code, the off texts
+  name no command: `scribe summaries on` is refused for it, and without
+  `--provider` it would turn on Claude Code's summaries, which the user did
+  not ask for. They say that Scribe cannot summarise that provider's chats
+  yet. Once any provider's switch is set,
   `scribe memory refresh` names `scribe memory prepare` and `memory apply`
   only. None of them names an Orbit job that would answer that there is
   nothing to do.

@@ -3,7 +3,10 @@
 //! (docs/design/worker/2_design.md §9): never set, Orbit's plugin, as
 //! before the switch existed; on, Scribe's own worker; off, nobody. Once
 //! the switch is set, the plugin answers that there is nothing to do, so no
-//! text may send the user to one of its jobs.
+//! text may send the user to one of its jobs. Nor may a text name `scribe
+//! summaries on` for a provider Scribe has no run of its own for: there the
+//! command is refused, and without `--provider` it would turn on another
+//! provider's summaries.
 
 use crate::runtime::{Ctx, PortError};
 use crate::session::Summaries;
@@ -17,8 +20,11 @@ pub enum Writer {
     Orbit,
     /// Scribe's own worker: summaries are on.
     Worker,
-    /// Nobody: summaries are off.
+    /// Nobody: summaries are off, and `scribe summaries on` turns them on.
     Nobody,
+    /// Nobody, and nothing turns them on: summaries are off for this
+    /// provider, and Scribe has no run of its own for it yet.
+    NoRun(Provider),
 }
 
 impl Writer {
@@ -32,9 +38,17 @@ impl Writer {
             match ctx.store.read().sessions().summaries(provider)?.position {
                 Summaries::NeverSet => Self::Orbit,
                 Summaries::On => Self::Worker,
-                Summaries::Off => Self::Nobody,
+                Summaries::Off if Self::has_own_run(provider) => Self::Nobody,
+                Summaries::Off => Self::NoRun(provider),
             },
         )
+    }
+
+    /// Whether Scribe can summarise `provider`'s chats with a run of its
+    /// own. Only Claude Code's, so far.
+    #[must_use]
+    pub const fn has_own_run(provider: Provider) -> bool {
+        matches!(provider, Provider::ClaudeCode)
     }
 
     /// What `session catalog` says once the catalog switch is on. `job` is
@@ -52,6 +66,11 @@ impl Writer {
             Self::Nobody => format!(
                 "the catalog switch is on; summaries are off for {provider}, so nothing writes \
                  its windows; scribe summaries on turns them on"
+            ),
+            Self::NoRun(provider) => format!(
+                "the catalog switch is on; summaries are off for {provider}, so nothing writes \
+                 its windows; {}",
+                no_run(provider)
             ),
         }
     }
@@ -71,18 +90,30 @@ impl Writer {
             Self::Nobody => format!(
                 "summaries are off for {provider}, so its windows wait until `scribe summaries on`"
             ),
+            Self::NoRun(provider) => format!(
+                "summaries are off for {provider}, so nothing writes its windows; {}",
+                no_run(provider)
+            ),
         }
     }
 
     /// What follows "the switch stays due" when a catalog failed.
     #[must_use]
-    pub const fn catalog_retry(self) -> &'static str {
+    pub fn catalog_retry(self) -> String {
         match self {
-            Self::Orbit => {
-                "run 'orbit run job scribe-session-catalog' for the session again to resume"
+            Self::Orbit => String::from(
+                "run 'orbit run job scribe-session-catalog' for the session again to resume",
+            ),
+            Self::Worker => {
+                String::from("summaries are on, so Scribe's own worker ('scribe work') resumes it")
             }
-            Self::Worker => "summaries are on, so Scribe's own worker ('scribe work') resumes it",
-            Self::Nobody => "summaries are off, so nothing resumes it until 'scribe summaries on'",
+            Self::Nobody => {
+                String::from("summaries are off, so nothing resumes it until 'scribe summaries on'")
+            }
+            Self::NoRun(provider) => format!(
+                "summaries are off for {provider}, so nothing resumes it; {}",
+                no_run(provider)
+            ),
         }
     }
 
@@ -100,6 +131,11 @@ impl Writer {
             Self::Nobody => format!(
                 "no session pass is due here; summaries are off for {provider}, so nothing \
                  passes its sessions; scribe summaries on turns them on"
+            ),
+            Self::NoRun(provider) => format!(
+                "no session pass is due here; summaries are off for {provider}, so nothing \
+                 passes its sessions; {}",
+                no_run(provider)
             ),
         }
     }
@@ -127,36 +163,59 @@ impl Writer {
                 "session windows are ready; summaries are off for {provider}, so nothing \
                  writes them; scribe summaries on turns them on"
             ),
+            Self::NoRun(provider) => format!(
+                "session windows are ready; summaries are off for {provider}, so nothing \
+                 writes them; {}",
+                no_run(provider)
+            ),
         }
     }
 
     /// What follows the failed passes a report names: how they are tried
     /// again.
     #[must_use]
-    pub const fn pass_retry(self) -> &'static str {
+    pub fn pass_retry(self) -> String {
         match self {
-            Self::Orbit => {
-                "automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now"
-            }
-            Self::Worker => {
-                "summaries are on, so Scribe's own worker ('scribe work') retries them, with backoff"
-            }
-            Self::Nobody => {
-                "summaries are off, so nothing retries them until 'scribe summaries on'"
-            }
+            Self::Orbit => String::from(
+                "automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
+            ),
+            Self::Worker => String::from(
+                "summaries are on, so Scribe's own worker ('scribe work') retries them, with backoff",
+            ),
+            Self::Nobody => String::from(
+                "summaries are off, so nothing retries them until 'scribe summaries on'",
+            ),
+            Self::NoRun(provider) => format!(
+                "summaries are off for {provider}, so nothing retries them; {}",
+                no_run(provider)
+            ),
         }
     }
 
     /// What follows "already has a record or was switched on" when a
     /// catalog is refused for a chat that is recorded already.
     #[must_use]
-    pub const fn recorded(self) -> &'static str {
+    pub fn recorded(self) -> String {
         match self {
-            Self::Orbit => "use 'orbit run job scribe-session-pass' with this session",
-            Self::Worker => {
-                "summaries are on, so Scribe's own worker ('scribe work') passes it when it is due"
+            Self::Orbit => {
+                String::from("use 'orbit run job scribe-session-pass' with this session")
             }
-            Self::Nobody => "summaries are off, so nothing passes it until 'scribe summaries on'",
+            Self::Worker => String::from(
+                "summaries are on, so Scribe's own worker ('scribe work') passes it when it is due",
+            ),
+            Self::Nobody => {
+                String::from("summaries are off, so nothing passes it until 'scribe summaries on'")
+            }
+            Self::NoRun(provider) => format!(
+                "summaries are off for {provider}, so nothing passes it; {}",
+                no_run(provider)
+            ),
         }
     }
+}
+
+/// What is said of a provider whose summaries are off and that Scribe
+/// cannot summarise: no command follows, because none helps.
+fn no_run(provider: Provider) -> String {
+    format!("Scribe cannot summarise {provider} chats yet")
 }

@@ -185,7 +185,7 @@ pub enum CommandError {
     /// The text is the next step, which names whoever writes the provider's
     /// windows.
     #[error("session {0} already has a record or was switched on; {1}")]
-    SessionCataloged(crate::SessionId, &'static str),
+    SessionCataloged(crate::SessionId, String),
     /// No Claude Code transcript has this id.
     #[error("no transcript {id} under {}", dir.display())]
     TranscriptNotFound {

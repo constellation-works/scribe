@@ -208,7 +208,8 @@ pub struct Part {
     pub code: Option<&'static str>,
     /// What was found, in a sentence. Never the sign-in itself.
     pub detail: Option<String>,
-    /// The command or step that fixes it.
+    /// The command or step that fixes it, where Scribe knows one
+    /// (docs/design/worker/2_design.md §7).
     pub fix: Option<String>,
 }
 
@@ -351,7 +352,7 @@ pub(super) const fn shown(position: Summaries) -> &'static str {
 /// Whether Scribe can summarise `provider`'s chats with a run of its own.
 #[must_use]
 pub const fn available(provider: Provider) -> bool {
-    matches!(provider, Provider::ClaudeCode)
+    crate::app::session::Writer::has_own_run(provider)
 }
 
 /// Set `provider`'s summary switch. Only Claude Code can be turned on: no
