@@ -4,7 +4,7 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-20
 ---
 
@@ -21,10 +21,10 @@ last_validated: 2026-12-20
 
 ## What it owns
 
-An **app** is a folder under `app/` that owns one user-facing subject (`entry`, `group`, `session`, …). A **port** is a trait in `runtime/` that abstracts an external effect (clock, transcripts, redaction, locale, audit notes). **Composition** (`composition.rs`) wires real host inputs onto those ports.
+An **app** is a folder under `app/` that owns one user-facing subject (`entry`, `group`, `session`, …). A **port** is a trait in `runtime/` that abstracts an external effect (clock, transcripts, redaction, locale, audit notes, machine). **Composition** (`composition.rs`) wires real host inputs onto those ports.
 
 - **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s, which stays private to its module.
-- **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and audit declarations.
+- **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
 
@@ -50,7 +50,7 @@ app/<app>/
   rule.rs, rule/         the app's pure rules (crate-private; reached through mod.rs or a root facade)
   verb.rs                the app's private store verbs (*Verbs)
 runtime/
-  mod.rs                 Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)
+  mod.rs                 Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes, Machine)
   resolve.rs             id and session resolution
   error.rs               CommandError, read and write error mapping
   audit.rs               command audit declarations, ordered effects and instruction notes
@@ -95,7 +95,8 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 
 | App | Lower apps it calls |
 |---|---|
-| `tag`, `mark`, `init`, `update`, `store` | None |
+| `tag`, `mark`, `store` | None |
+| `init`, `update` | `session` |
 | `memory`, `entry` | `tag` |
 | `proposal` | `entry`, `tag` |
 | `session` | `entry`, `memory`, `proposal`, `tag` |
@@ -112,7 +113,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 `runtime` is `pub(crate)` so the binary never names it. `composition/host/` implements `runtime`'s ports on `Context` (STD-02 R42), so `runtime` never imports `composition` outside its tests.
 
-`composition.rs` is the sole environment reader. `Env::from_process()` first reads the selected configuration and log values individually — `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE`, and `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE` — then captures one separate full `cw_app::Env` snapshot for the terminal decision (help width and `Console::detect`). The individual reads include the release-key override and its acknowledgement, which `Context::resolve` carries into the update context (the override is honored only when the acknowledgement is `1`); the later snapshot is for the binary's terminal decision, is not consulted by the core, and may include values already read individually.
+`composition.rs` is the sole environment reader. `Env::from_process()` first reads the selected configuration and log values individually — `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`, and `SCRIBE_SERVICE_MANAGER` — then captures one separate full `cw_app::Env` snapshot for the terminal decision (help width and `Console::detect`). The individual reads include the release-key override and its acknowledgement, which `Context::resolve` carries into the update context (the override is honored only when the acknowledgement is `1`); the later snapshot is for the binary's terminal decision, is not consulted by the core, and may include values already read individually.
 
 - **Redaction:** `Context::redactor` reads default and configured `[redact] env` names live and fails closed if a configured name is unset.
 - **Root resolution:** `Context::resolve` picks `--root` > `SCRIBE_ROOT` > `$HOME/.scribe` and opens `Store` with no config I/O; `Context::at` wraps a plugin-supplied root and optional transcripts. Config loads on demand through the store.
@@ -124,6 +125,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Scaffold and updater locks | `app/init/install.rs`, `app/update/flow.rs` | Use `cw-fs` for project scaffold writes, init locking, and the updater installation lock. |
 | Supervised child runs | `app/update/child.rs` | Spawns `curl`, `npm` and the new binary's `init`, each through `cw-supervise`. |
 | Confined provider runs | `app/work/call.rs`, `app/work/confine/` | Spawns the provider for Scribe's own runs: confined by `cw-sandbox` (Seatbelt on macOS, Bubblewrap on Linux), supervised by `cw-supervise`, with Scribe's own sign-in as one variable. No run starts where the sandbox cannot be applied. |
+| Timer service-manager requests | `app/session/timer/manage.rs` | Spawns `launchctl` or `systemctl` (or the stand-in `SCRIBE_SERVICE_MANAGER` names) through `cw-supervise` to load and unload the job that starts `scribe work`; each request is one fixed argument list under a deadline. |
 | Orbit activities | `session`, `memory`, `scribe-tools` | Session pass, catalog, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close is a CLI command; its optional `--if-evidence` flag checks the evidence digest only when supplied. |
 
 ## Dependencies
@@ -136,7 +138,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Guard | Rule | Why |
 |---|---|---|
 | Composition isolation | `composition.rs` imports no app. | Keeps host wiring below all subject apps so apps can depend on `Context`. |
-| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs` and `app/work/call.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
+| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`, `app/work/call.rs` and `app/session/timer/manage.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
 | Sockets and subprocesses | `clippy.toml` bans `std::net` sockets and the `std::process::Command` run methods (`spawn`, `status`, `output`); `scripts/tests/check-gate.sh` proves boundary leaks fail. | Prevents unapproved network calls or unsupervised subprocesses. |
 | No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps library diagnostics on `tracing` and output in `scribe`. |
 
