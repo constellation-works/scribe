@@ -41,14 +41,15 @@ new_case() {
 }
 
 # confirm_cleanup: runs the script; sets $patch_dir. Fails unless the script
-# removed the worktree and reported a patch directory. Every case here is work
+# removed the worktree and reported a backup directory. Every case here is work
 # the script can save, so a refusal is a failure.
 confirm_cleanup() {
   local out rc=0
   out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
-  patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Dirty worktree patches saved in: //p')
+  patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Worktree backups saved in: //p')
   [[ "$rc" -eq 0 && -n "$patch_dir" && ! -d "$case_dir/wt" ]] || {
-    printf '%s\n' "$out" >&2; return 1
+    printf '%s\n' "$out" >&2
+    return 1
   }
 }
 
@@ -56,11 +57,12 @@ confirm_cleanup() {
 restore() {
   git -C "$case_dir/repo" worktree add -q --detach "$case_dir/restored" agent-main
   local patch
-  for patch in "$patch_dir"/*.patch; do
-    [[ "$patch" == *.index.patch ]] || git -C "$case_dir/restored" apply "$patch"
+  for patch in "$patch_dir"/*.staged.patch; do
+    [[ ! -e "$patch" ]] || git -C "$case_dir/restored" apply --index "$patch"
   done
-  for patch in "$patch_dir"/*.index.patch; do
-    [[ ! -e "$patch" ]] || git -C "$case_dir/restored" apply --cached "$patch"
+  for patch in "$patch_dir"/*.patch; do
+    [[ ! -e "$patch" || "$patch" == *.staged.patch ]] ||
+      git -C "$case_dir/restored" apply "$patch"
   done
   return 0
 }
@@ -90,19 +92,20 @@ printf 'a0\n' >"$case_dir/wt/a"
 ok "staged-only: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "staged-only: restore" restore
-  ok "staged-only: staged content recovered" test "$(cat "$case_dir/restored/a")" = staged
+  ok "staged-only: staged content recovered" test "$(git -C "$case_dir/restored" show :a)" = staged
+  ok "staged-only: working-tree a recovered" test "$(cat "$case_dir/restored/a")" = a0
 fi
 
 # --- staged deletion whose file is kept on disk ------------------------------
 # `git rm --cached` leaves the path out of the index but on disk, so `git diff`
-# sees nothing; the index patch must still be saved.
+# sees nothing; the staged patch must still be saved.
 new_case staged-delete-kept
 git -C "$case_dir/wt" rm -q --cached a
 ok "staged-delete-kept: setup is D a, ?? a" test "$(git -C "$case_dir/wt" status --porcelain)" = \
   "$(printf 'D  a\n?? a')"
 ok "staged-delete-kept: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
-  ok "staged-delete-kept: index patch saved" test -s "${patch_dir}"/*.index.patch
+  ok "staged-delete-kept: staged patch saved" test -s "${patch_dir}"/*.staged.patch
   ok "staged-delete-kept: restore" restore
   ok "staged-delete-kept: status recovered" test \
     "$(git -C "$case_dir/restored" status --porcelain)" = "$(printf 'D  a\n?? a')"
@@ -194,6 +197,25 @@ large_out=$(
 ok "ignored-large: the size limit was what refused it" grep -q \
   'CLEANUP_BRANCHES_IGNORED_MAX_BYTES' <<<"$large_out"
 ok "ignored-large: no archive written before the refusal" test ! -e "$case_dir/tar-writes"
+ok "ignored-large: no archive left after refusal" test -z "$(find "$case_dir/tmp" -name '*.tar')"
+
+# --- zero ignored-file size limit is refused -------------------------------
+new_case ignored-limit-zero
+printf '*.local\n' >"$case_dir/repo/.gitignore"
+git -C "$case_dir/repo" add .gitignore
+git -C "$case_dir/repo" commit -q -m ignore
+git -C "$case_dir/wt" merge -q --ff-only agent-main
+printf 'small\n' >"$case_dir/wt/notes.local"
+zero_rc=0
+zero_out=$(
+  cd "$case_dir/repo" &&
+    TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=0 "$SCRIPT" --confirm 2>&1
+) || zero_rc=$?
+ok "ignored-limit-zero: exit nonzero, worktree and file kept" test "$zero_rc" -ne 0 -a -f \
+  "$case_dir/wt/notes.local"
+ok "ignored-limit-zero: names the limit variable" grep -q \
+  'CLEANUP_BRANCHES_IGNORED_MAX_BYTES' <<<"$zero_out"
+ok "ignored-limit-zero: no archive left" test -z "$(find "$case_dir/tmp" -name '*.tar')"
 
 # --- build output: a directory with a valid CACHEDIR.TAG is not saved -------
 # Cargo writes CACHEDIR.TAG into target/. Its contents can be rebuilt, so they
@@ -216,7 +238,7 @@ limited_cleanup() {
     cd "$case_dir/repo" &&
       TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=$1 "$SCRIPT" --confirm 2>&1
   ) || rc=$?
-  patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Dirty worktree patches saved in: //p')
+  patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Worktree backups saved in: //p')
 }
 
 # archive_members: the paths in the saved ignored archive.
@@ -237,7 +259,7 @@ limited_cleanup 20000
 ok "build-output-only: worktree removed over the size limit" removed_cleanly
 ok "build-output-only: no archive written" test -z "$(find "$case_dir/tmp" -name '*.tar')"
 ok "build-output-only: the skipped directory is reported" grep -q \
-  'Not saving rebuildable build output (CACHEDIR.TAG): .*/wt/target$' <<<"$out"
+  'Not saving build output: .*/wt/target$' <<<"$out"
 
 new_case build-output-beside-data
 ignore_setup 'target/' '*.local'
@@ -274,7 +296,7 @@ new_case target-without-tag
 ignore_setup 'target/'
 mkdir -p "$case_dir/wt/target"
 printf 'user data\n' >"$case_dir/wt/target/notes"
-limited_cleanup 0
+limited_cleanup 20000
 ok "target-without-tag: worktree removed" removed_cleanly
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "target-without-tag: data archived" test "$(archive_members)" = target/notes
@@ -299,13 +321,13 @@ printf 'user data\n' >"$case_dir/wt/other/notes"
 printf '%s\n' "$cachedir_tag" >"$case_dir/valid-tag"
 ln -s "$case_dir/valid-tag" "$case_dir/wt/linked/CACHEDIR.TAG"
 printf 'user data\n' >"$case_dir/wt/linked/notes"
-limited_cleanup 0
+limited_cleanup 20000
 ok "invalid-tags: worktree removed" removed_cleanly
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "invalid-tags: every directory archived" test "$(archive_members | grep -c notes)" -eq 3
 fi
 
-# --- control: plain staged and unstaged edits stay one patch ----------------
+# --- control: staged and unstaged edits split into staged and working patches
 new_case plain
 printf 'a1\n' >"$case_dir/wt/a"
 git -C "$case_dir/wt" add a
@@ -313,8 +335,9 @@ printf 'b1\n' >"$case_dir/wt/b"
 printf 'new\n' >"$case_dir/wt/c"
 ok "plain: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
-  ok "plain: single patch" test "$(ls "$patch_dir" | wc -l)" -eq 1
+  ok "plain: staged and working patches saved" test "$(ls "$patch_dir" | wc -l)" -eq 2
   ok "plain: restore" restore
+  ok "plain: staged edit recovered" test "$(git -C "$case_dir/restored" show :a)" = a1
   ok "plain: edits recovered" test \
     "$(cat "$case_dir/restored/a")$(cat "$case_dir/restored/b")$(cat "$case_dir/restored/c")" = \
     "a1b1new"
@@ -333,6 +356,152 @@ ok "backup-fails: the message names the worktree" grep -q \
   'failed to save uncommitted changes; keeping dirty worktree: .*/wt$' <<<"$out"
 ok "backup-fails: worktree and its edit kept" test "$(cat "$case_dir/wt/a")" = a1
 ok "backup-fails: no partial patch left" test -z "$(find "$case_dir/tmp" -name '*.patch')"
+
+# --- unmerged commits of a branch restored from the reported ref ------------
+new_case unmerged-branch
+printf 'branch-work\n' >"$case_dir/wt/feature"
+git -C "$case_dir/wt" add feature
+git -C "$case_dir/wt" commit -q -m "unmerged worktree branch commit"
+branch_sha=$(git -C "$case_dir/wt" rev-parse HEAD)
+git -C "$case_dir/repo" checkout -q -b task/solo
+printf 'solo-work\n' >"$case_dir/repo/solo"
+git -C "$case_dir/repo" add solo
+git -C "$case_dir/repo" commit -q -m "unmerged standalone branch commit"
+solo_sha=$(git -C "$case_dir/repo" rev-parse HEAD)
+git -C "$case_dir/repo" checkout -q agent-main
+ok "unmerged-branch: dry run marks UNMERGED" grep -q 'UNMERGED' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "unmerged-branch: cleanup succeeds and removes worktree" test "$rc" -eq 0 -a ! -d "$case_dir/wt"
+ok "unmerged-branch: branches deleted" test -z "$(
+  git -C "$case_dir/repo" for-each-ref refs/heads/task/
+)"
+branch_ref=$(
+  printf '%s\n' "$out" |
+    sed -n 's/^Preserved unmerged tip: \([^ ]*\) .*branch: task\/x.*/\1/p' |
+    head -n 1
+)
+solo_ref=$(
+  printf '%s\n' "$out" |
+    sed -n 's/^Preserved unmerged tip: \([^ ]*\) .*branch: task\/solo.*/\1/p' |
+    head -n 1
+)
+ok "unmerged-branch: reports backup namespace" grep -q \
+  '^Unmerged tips preserved under: refs/cleanup-backups/' <<<"$out"
+ok "unmerged-branch: worktree branch ref reported" test -n "$branch_ref"
+ok "unmerged-branch: standalone branch ref reported" test -n "$solo_ref"
+if [[ -n "$branch_ref" ]]; then
+  ok "unmerged-branch: restore worktree branch" git -C "$case_dir/repo" branch restored-x \
+    "$branch_ref"
+  ok "unmerged-branch: worktree branch SHA matches" test \
+    "$(git -C "$case_dir/repo" rev-parse restored-x)" = "$branch_sha"
+  ok "unmerged-branch: worktree branch content recovered" test \
+    "$(git -C "$case_dir/repo" show restored-x:feature)" = branch-work
+fi
+if [[ -n "$solo_ref" ]]; then
+  ok "unmerged-branch: restore standalone branch" git -C "$case_dir/repo" branch restored-solo \
+    "$solo_ref"
+  ok "unmerged-branch: standalone branch SHA matches" test \
+    "$(git -C "$case_dir/repo" rev-parse restored-solo)" = "$solo_sha"
+  ok "unmerged-branch: standalone branch content recovered" test \
+    "$(git -C "$case_dir/repo" show restored-solo:solo)" = solo-work
+fi
+
+# --- unmerged commits of a detached worktree restored from the reported ref -
+new_case unmerged-detached
+git -C "$case_dir/wt" checkout -q --detach HEAD
+printf 'detached-work\n' >"$case_dir/wt/orphan"
+git -C "$case_dir/wt" add orphan
+git -C "$case_dir/wt" commit -q -m "unmerged detached commit"
+detached_sha=$(git -C "$case_dir/wt" rev-parse HEAD)
+ok "unmerged-detached: dry run marks UNMERGED" grep -q 'branch=detached  \[UNMERGED\]' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "unmerged-detached: cleanup succeeds and removes worktree" test "$rc" -eq 0 -a ! -d \
+  "$case_dir/wt"
+detached_ref=$(
+  printf '%s\n' "$out" |
+    sed -n 's/^Preserved unmerged tip: \([^ ]*\) .*detached HEAD.*/\1/p' |
+    head -n 1
+)
+ok "unmerged-detached: detached ref reported under cleanup-backups" test \
+  "${detached_ref#refs/cleanup-backups/}" != "$detached_ref"
+if [[ -n "$detached_ref" ]]; then
+  ok "unmerged-detached: restore detached commit" git -C "$case_dir/repo" branch \
+    restored-detached "$detached_ref"
+  ok "unmerged-detached: detached SHA matches" test \
+    "$(git -C "$case_dir/repo" rev-parse restored-detached)" = "$detached_sha"
+  ok "unmerged-detached: detached content recovered" test \
+    "$(git -C "$case_dir/repo" show restored-detached:orphan)" = detached-work
+fi
+
+# --- a worktree kept when it changed after the listing ----------------------
+real_git=$(command -v git)
+
+# Changed between initial listing and the first pre-removal recheck (during prune).
+new_case changed-after-listing
+printf 'keep-me\n' >"$case_dir/wt/keep"
+mkdir "$case_dir/bin"
+cat >"$case_dir/bin/git" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "worktree" && "\${2:-}" == "prune" ]]; then
+  "$real_git" "\$@"
+  prune_rc=\$?
+  "$real_git" -C "$case_dir/wt" checkout -q -b task/switched
+  exit "\$prune_rc"
+fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$case_dir/bin/git"
+out=""
+rc=0
+out=$(
+  cd "$case_dir/repo" &&
+    PATH="$case_dir/bin:$PATH" TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1
+) || rc=$?
+ok "changed-after-listing: cleanup reports failure" test "$rc" -ne 0
+ok "changed-after-listing: names the changed worktree" grep -q \
+  'selected worktree changed since discovery.*keeping: .*/wt$' <<<"$out"
+ok "changed-after-listing: worktree and file kept" test "$(cat "$case_dir/wt/keep")" = keep-me
+ok "changed-after-listing: switched branch still checked out" test \
+  "$(git -C "$case_dir/wt" branch --show-current)" = task/switched
+
+# Changed right before git worktree remove (after the first recheck and pin).
+new_case changed-before-remove
+printf 'late-work\n' >"$case_dir/wt/late"
+git -C "$case_dir/wt" add late
+git -C "$case_dir/wt" commit -q -m "unmerged commit before late switch"
+mkdir "$case_dir/bin"
+cat >"$case_dir/bin/git" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "update-ref" && ! -e "$case_dir/switched" ]]; then
+  "$real_git" "\$@"
+  pin_rc=\$?
+  : >"$case_dir/switched"
+  "$real_git" -C "$case_dir/wt" checkout -q -b task/late
+  exit "\$pin_rc"
+fi
+exec "$real_git" "\$@"
+EOF
+chmod +x "$case_dir/bin/git"
+out=""
+rc=0
+out=$(
+  cd "$case_dir/repo" &&
+    PATH="$case_dir/bin:$PATH" TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1
+) || rc=$?
+ok "changed-before-remove: cleanup reports failure" test "$rc" -ne 0
+ok "changed-before-remove: names the changed worktree" grep -q \
+  'selected worktree changed since discovery.*keeping: .*/wt$' <<<"$out"
+ok "changed-before-remove: worktree kept" test "$(cat "$case_dir/wt/late")" = late-work
+ok "changed-before-remove: switched branch still checked out" test \
+  "$(git -C "$case_dir/wt" branch --show-current)" = task/late
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1
