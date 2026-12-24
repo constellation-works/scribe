@@ -1,0 +1,41 @@
+name: timer real load
+
+# Loads the timer's job with the real launchd and systemd, which no test of
+# `make ci` does: there every request goes to a stand-in. It builds a release,
+# runs it as an installed scribe on a throwaway store with a shell script in
+# the provider's place, and unloads and removes everything at the end, also
+# when a step fails (scripts/timer-real-load.sh; docs/design/worker/2_design.md
+# §2). It runs when the timer's own files change and on request, not on every
+# pull request: a run waits for a fifth minute and takes about ten.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/timer-real-load.yml'
+      - 'scripts/timer-real-load.sh'
+      - 'crates/scribe-core/src/app/session/timer/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  load:
+    name: timer real load (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # A hard wall-clock bound outside the process (STD-03 R22).
+    timeout-minutes: 30
+    # Every input is pinned to an immutable id (STD-05 R23), as in ci.yml.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with: { toolchain: "1.96.0" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked --release -p scribe
+      - run: scripts/timer-real-load.sh target/release/scribe
