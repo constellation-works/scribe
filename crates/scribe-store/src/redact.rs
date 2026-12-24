@@ -170,6 +170,16 @@ impl Redactor {
             *text = self.mask(text);
         }
     }
+
+    /// This redactor, masking `value` as `[redacted:<name>]` as well.
+    #[must_use]
+    pub fn also(self, name: &str, value: &str) -> Self {
+        Self::new(
+            self.secrets
+                .into_iter()
+                .chain([(name.to_owned(), value.to_owned())]),
+        )
+    }
 }
 
 impl std::fmt::Debug for Redactor {

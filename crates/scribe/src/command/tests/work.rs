@@ -149,6 +149,8 @@ impl Host for Fake<'_> {
         Ok(())
     }
 
+    fn mask_sign_in(&self, _ctx: &Context) {}
+
     fn call(&self, _ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         let text = String::from_utf8(ask.text.to_vec()).unwrap();
         // The request is the text's last line.
@@ -309,6 +311,10 @@ fn run_late(setup: &Setup, fake: &Fake<'_>) -> Report {
 
         fn ready(&self, ctx: &Context) -> Result<(), Failed> {
             self.0.ready(ctx)
+        }
+
+        fn mask_sign_in(&self, ctx: &Context) {
+            self.0.mask_sign_in(ctx);
         }
 
         fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {

@@ -66,15 +66,22 @@ type Tools = Result<(PathBuf, SignIn), (&'static str, String)>;
 /// with Scribe's own sign-in.
 struct Machine<'a> {
     calling: &'a watch::Calling,
+    /// Read once.
+    sign_in: OnceCell<(Part, Option<SignIn>)>,
     /// Found once.
     tools: OnceCell<Tools>,
 }
 
 impl Machine<'_> {
+    /// The sign-in file's state, and the sign-in when it is usable.
+    fn token(&self, ctx: &Context) -> &(Part, Option<SignIn>) {
+        self.sign_in.get_or_init(|| sign_in(ctx))
+    }
+
     fn tools(&self, ctx: &Context) -> Result<&(PathBuf, SignIn), Failed> {
         self.tools
             .get_or_init(|| {
-                let (part, token) = sign_in(ctx);
+                let (part, token) = self.token(ctx).clone();
                 let Some(token) = token else {
                     return Err((
                         part.code.unwrap_or("signin_unreadable"),
@@ -108,6 +115,12 @@ impl Host for Machine<'_> {
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
         let (program, _) = self.tools(ctx)?;
         call::rehearse(ctx, program)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        if let Some(sign_in) = &self.token(ctx).1 {
+            ctx.mask_also(call::CLAUDE_TOKEN, sign_in);
+        }
     }
 
     fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
@@ -287,6 +300,7 @@ pub fn run(ctx: &Context, warn: &(dyn Fn(&str) + Sync)) -> Result<Report, Comman
     };
     let machine = Machine {
         calling: &calling,
+        sign_in: OnceCell::new(),
         tools: OnceCell::new(),
     };
     let (done, ended) = std::sync::mpsc::sync_channel::<()>(1);

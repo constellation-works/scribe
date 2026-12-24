@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 
 use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
 use crate::runtime::error::CommandError;
+use crate::store::SignIn;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
@@ -289,6 +290,21 @@ impl CallerSessions {
     }
 }
 
+/// The sign-in a context's redactors mask too, and the variable's name it
+/// is masked as. It is a secret: its `Debug` says only whether one is set.
+#[derive(Clone, Default)]
+struct OwnSignIn(std::sync::OnceLock<(&'static str, SignIn)>);
+
+impl std::fmt::Debug for OwnSignIn {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(if self.0.get().is_some() {
+            "OwnSignIn(set)"
+        } else {
+            "OwnSignIn(none)"
+        })
+    }
+}
+
 /// Everything a command needs, resolved.
 #[derive(Clone, Debug)]
 pub struct Context {
@@ -312,6 +328,10 @@ pub struct Context {
     release_public_key_file: Option<PathBuf>,
     /// Whether the trust-change acknowledgement was explicitly set to `"1"`.
     release_public_key_file_ack: bool,
+    /// A sign-in of Scribe's own that every redactor of this context masks
+    /// too, under the name of the variable a run receives it in. A worker
+    /// sets it when it begins ([`Context::mask_also`]).
+    own_sign_in: OwnSignIn,
 }
 
 impl Context {
@@ -353,6 +373,7 @@ impl Context {
                 .release_public_key_file_ack
                 .as_deref()
                 .is_some_and(|value| value == "1"),
+            own_sign_in: OwnSignIn::default(),
         })
     }
 
@@ -376,6 +397,7 @@ impl Context {
             interactive: false,
             release_public_key_file: None,
             release_public_key_file_ack: false,
+            own_sign_in: OwnSignIn::default(),
         }
     }
 
@@ -538,6 +560,15 @@ impl Context {
         }
     }
 
+    /// Have every redactor this context builds from now on mask `sign_in`
+    /// too, as `[redacted:<name>]`: Scribe's own sign-in, which no request
+    /// and no record of a worker may carry
+    /// (docs/design/worker/2_design.md §4). The first call counts; a worker
+    /// reads one sign-in.
+    pub(crate) fn mask_also(&self, name: &'static str, sign_in: &SignIn) {
+        self.own_sign_in.0.get_or_init(|| (name, sign_in.clone()));
+    }
+
     /// The first executable file named `program` in a `PATH` directory, or
     /// `None` when there is none: what `update` runs `curl` and `npm` from.
     #[must_use]
@@ -680,9 +711,13 @@ impl Context {
                 );
                 return Err(CommandError::RedactEnvUnset(missing));
             }
-            Ok(config.redactor(|name| {
+            let redactor = config.redactor(|name| {
                 env_var(name)
-            }))
+            });
+            Ok(match self.own_sign_in.0.get() {
+                Some((name, sign_in)) => redactor.also(name, sign_in.expose()),
+                None => redactor,
+            })
         }
     }
 
