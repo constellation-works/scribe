@@ -868,24 +868,33 @@ fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
         assert_eq!(timer["code"], "timer_missing", "{timer}");
     }
 
-    // A name that is no full path, read from the folder it would lead to
-    // this scribe from.
-    let changed = job.replace(named.to_str().unwrap(), "scribe");
-    assert_ne!(changed, job);
-    std::fs::write(&files[0], changed).unwrap();
-    let out = std::process::Command::new(&real)
-        .args(["status", "--json"])
-        .current_dir(&links)
-        .env_clear()
-        .env("HOME", &home)
-        .env("SCRIBE_ROOT", &root)
-        .env(support::SERVICE_MANAGER, setup.fx.service_manager())
-        .env("PATH", &setup.path)
-        .output()
-        .unwrap();
-    let status: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let timer = &status["worker"]["timer"];
-    assert_eq!(timer["state"], "differs", "{timer}");
+    // A name that is no full path, read from the folder it would lead
+    // somewhere from: the program's to this scribe, the root's to a folder
+    // that exists. Neither is taken, so the file is nobody's job and no
+    // other store's.
+    let elsewhere = setup.fx.elsewhere("");
+    for (full, short, from) in [
+        (named.to_str().unwrap(), "scribe", &links),
+        (linked_root.to_str().unwrap(), "links", &elsewhere),
+    ] {
+        let changed = job.replace(full, short);
+        assert_ne!(changed, job);
+        std::fs::write(&files[0], changed).unwrap();
+        let out = std::process::Command::new(&real)
+            .args(["status", "--json"])
+            .current_dir(from)
+            .env_clear()
+            .env("HOME", &home)
+            .env("SCRIBE_ROOT", &root)
+            .env(support::SERVICE_MANAGER, setup.fx.service_manager())
+            .env("PATH", &setup.path)
+            .output()
+            .unwrap();
+        let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let timer = &status["worker"]["timer"];
+        assert_eq!(timer["state"], "differs", "{short}: {timer}");
+        assert_eq!(timer["code"], "timer_missing", "{short}: {timer}");
+    }
 
     // Off by the real path removes the job that the link wrote.
     std::fs::write(&files[0], &job).unwrap();
