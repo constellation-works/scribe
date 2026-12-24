@@ -537,7 +537,7 @@ fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
     support::sql(
         &setup.fx.root(),
         "DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
-         PRAGMA user_version = 35;",
+         DROP TABLE summary_looks; PRAGMA user_version = 35;",
     );
     let recorded = || -> (i64, i64) {
         let conn = rusqlite::Connection::open_with_flags(
