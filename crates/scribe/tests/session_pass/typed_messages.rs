@@ -358,10 +358,11 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
     assert_eq!(catch_up(&setup)["chats"], 0);
 }
 
-/// A changed file time makes `status` check the whole chat again, over more
-/// than one of its reads.
+/// `status` takes a changed file time alone as read, and `catch-up` reads the
+/// chat again. A replaced or shortened transcript is still checked to its end,
+/// over more than one of `status`'s reads.
 #[test]
-fn a_changed_file_time_alone_does_not_make_a_read_chat_unfinished() {
+fn status_takes_a_changed_file_time_alone_as_read() {
     let filler = |uuid: &str| line("assistant", uuid, &"x".repeat(100 * 1024));
     let mut agent = line("user", "agent", "an agent's turn");
     agent["source"] = json!("agent");
@@ -386,14 +387,42 @@ fn a_changed_file_time_alone_does_not_make_a_read_chat_unfinished() {
     age(&setup, ON, 2);
     assert_eq!(status(&setup)["unfinished"], 0);
 
-    // Edited in place to the same size, away from the file's start and end.
+    // Edited in place to the same size, away from the file's start and end:
+    // only a read of the whole file finds it.
     let path = setup.transcript(ON);
     let text = std::fs::read_to_string(&path).unwrap();
     let edited = text.replace("\"u-2\"", "\"u-3\"");
     assert!(edited != text && edited.len() == text.len());
-    std::fs::write(&path, edited).unwrap();
+    std::fs::write(&path, &edited).unwrap();
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 0);
+
+    // The same file, cut short of the saved place.
+    let kept = edited.trim_end().rfind('\n').unwrap() + 1;
+    std::fs::write(&path, &edited[..kept]).unwrap();
     age(&setup, ON, 2);
     assert_eq!(status(&setup)["unfinished"], 1);
+
+    // Another file at the same path, with the same size and samples.
+    // A copy keeps the permissions the transcript check asks for.
+    let other = path.with_extension("new");
+    std::fs::copy(&path, &other).unwrap();
+    std::fs::write(&other, &edited).unwrap();
+    std::fs::rename(&other, &path).unwrap();
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 1);
+
+    // Edited in place again: `catch-up` finds what `status` left to it.
+    std::fs::write(&path, &text).unwrap();
+    assert_eq!(catch_up(&setup)["saved"], json!([]));
+    std::fs::write(&path, &edited).unwrap();
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 0);
+    assert_eq!(
+        catch_up(&setup)["saved"],
+        json!([{"session": ON, "messages": 1}])
+    );
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3"]);
 }
 
 #[test]

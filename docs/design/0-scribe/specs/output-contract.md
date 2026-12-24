@@ -1331,12 +1331,16 @@ over 30 minutes are left out. A hook that changes nothing leaves no audit line,
 so a long chat full of tool output may be reported late. `unfinished` counts
 recorded Claude Code chats whose transcript was not written to for an hour and
 was never read, or holds an unsaved typed message after the saved place; the text shows it above 0 only. It is
-no problem, and adds one step to `next`. When the transcript no longer fits the
-saved place (it was replaced or rewritten, or only its modification time
-changed), the whole transcript is checked instead, so a chat whose typed
-messages are all saved or forgotten is not counted. `status` reads at most 256 KiB at a
-time (a longer record takes the rest of the file in one read), and counts a
-never-read chat after the first read.
+no problem, and adds one step to `next`. The transcript fits the saved place when
+it is the same file (device and inode), is no shorter than the place, and the
+samples of its start and of the text before the place match. When it does not fit
+(it was replaced, shortened or rewritten), the whole transcript is checked
+instead, so a chat whose typed messages are all saved or forgotten is not
+counted. A change of the modification time alone is not a misfit: `status` takes
+the chat as read and does not read it again, so it does not find an edit in place
+to the same size away from the samples. `session catch-up` does. `status` reads
+at most 256 KiB at a time (a longer record takes the rest of the file in one
+read), and counts a never-read chat after the first read.
 
 `session catch-up` reads every recorded Claude Code chat to its end and saves
 the typed messages that are missing. JSON: `{"chats", "saved", "no_transcript",

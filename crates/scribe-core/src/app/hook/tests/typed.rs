@@ -18,7 +18,7 @@ use crate::composition::Context;
 use crate::runtime::audit::{Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{
-    ClaudeRead, Clock, Ctx, Discovered, TranscriptState, Transcripts, Unreadable,
+    ClaudeRead, Clock, Ctx, Discovered, Touched, TranscriptState, Transcripts, Unreadable,
 };
 use crate::session::{ControlState, SessionControl};
 use crate::testing::{Seed, private_tempdir, seed};
@@ -151,6 +151,7 @@ impl Transcripts for ChangingTranscripts<'_> {
         session: &SessionId,
         _: Option<&ClaudeCapturePosition>,
         _: Option<u64>,
+        _: Touched,
     ) -> Result<Option<ClaudeRead>, Unreadable> {
         if session == &self.healthy {
             let bytes = user_line(&self.healthy, "h-1", "In the healthy chat.");
