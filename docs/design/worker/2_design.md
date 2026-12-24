@@ -94,7 +94,7 @@ transcripts that hooks may have missed happens hourly.
 | Need | macOS (launchd) | Linux (systemd) |
 |---|---|---|
 | Missed while asleep | `StartCalendarInterval` combines them into one run on waking | `OnCalendar` with `Persistent=true` |
-| Memory and process limits | The job's limits, per process | `MemoryMax`, `TasksMax` for the whole job |
+| Memory and process limits | No memory limit: macOS refuses one. A process limit that counts all of the user's processes | `MemoryMax`, `TasksMax` for the whole job |
 | Time limit | None from launchd: the worker stops itself | `RuntimeMaxSec`, and the worker stops itself |
 | Logged out | Does not run | Runs only with lingering on; setup says so on a server |
 
@@ -113,7 +113,8 @@ its default. A
 file lock keeps two workers apart (below) and records when the worker began;
 `scribe status` flags one held longer than that. macOS therefore meets
 [STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
-only in part; the build records that as a deviation.
+only in part, which is recorded as [a
+deviation](4_decisions.md#on-macos-the-timers-job-is-limited-from-outside-only-in-part-std-033-r22).
 
 **One worker at a time, and after a crash.** A worker, started by the timer or
 by hand, holds the kit's file lock on one permanent file per store, from start

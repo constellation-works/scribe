@@ -2,7 +2,7 @@
 title: Worker — Decisions
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -57,7 +57,7 @@ A summary takes minutes, longer than a hook may block. The work must survive sle
 
 ### Decision
 
-`scribe init` installs a launchd agent or a systemd user timer that runs `scribe work` every five minutes.
+Turning summaries on installs a launchd agent or a systemd user timer that runs `scribe work` every five minutes.
 
 ### Alternatives
 
@@ -70,6 +70,48 @@ A summary takes minutes, longer than a hook may block. The work must survive sle
 ### Consequences
 
 - Cost: one background item on the user's computer, and up to five minutes of delay.
+
+## On macOS the timer's job is limited from outside only in part (STD-03@3 §R22)
+
+**Recorded:** 2026-12-24 · [ORB-41071]
+**Principles:** CP-1: say what is not held, rather than claim a limit that nothing enforces.
+
+### Context
+
+[STD-03 §R22](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
+wants a time limit, a process ceiling and a memory ceiling on a timer job,
+each enforced outside the process. systemd gives all three for the whole job.
+launchd gives a user agent no time limit. macOS refuses to set a limit on a
+process's memory. The one process limit launchd can set counts every process
+of the user, not those of the job.
+
+### Decision
+
+The launchd agent runs with what macOS offers and no more is claimed:
+
+- **No memory ceiling.** None is set.
+- **A coarse process ceiling.** The job starts no process while the user has
+  2048 or more. It stops a runaway, and it is not a limit on this job.
+- **No outer time limit.** The worker's own 30-minute deadline and its watchdog
+  end it ([section 2](2_design.md#2-the-timer-starts-the-worker)), and
+  `scribe status` flags a worker that holds its lock longer.
+
+This holds for the launchd agent on macOS only. The systemd units carry
+`MemoryMax`, `TasksMax` and `RuntimeMaxSec`, and meet the rule.
+
+### Alternatives
+
+- **A supervisor process of Scribe's own that watches the worker.** Rejected:
+  it would be a second unattended process with the same gap, and nothing
+  outside would limit it either.
+- **No timer on macOS.** Rejected: then nothing starts the work there
+  ([above](#the-operating-systems-timer-starts-the-work)).
+
+### Consequences
+
+- Cost: on macOS a worker that ignores its own deadline, or a provider that
+  grows without bound, is stopped by nothing but the user. One call has no
+  tools and the worker's lock keeps a second worker from starting.
 
 ## Typed messages are saved without a model
 
@@ -238,5 +280,6 @@ Code, and a private Codex folder.
 
 - [ORB-40393] writes this design under the epic [ORB-40381].
 - [ORB-40708] builds the saved messages.
+- [ORB-41071] builds the timer and records the macOS deviation.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
