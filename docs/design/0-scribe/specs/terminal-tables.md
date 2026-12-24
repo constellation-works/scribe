@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 created_date: 2026-11-28
-updated_date: 2026-12-22
+updated_date: 2026-12-23
 last_validated: 2026-12-04
 ---
 
@@ -60,8 +60,9 @@ columns:
    26-character project. Below the width a list's remaining columns need,
    the kit leaves out columns from the right, so no row is ever wider than
    the terminal.
-5. **`search` cites a session by its display id** (`s-46`) in a table, as
-   its plain form does today. `session list` and `transcript list` keep the
+5. **`search` cites a session by its display id** (`s-46`), as its plain form
+   does today. Its terminal listing of section 3.2 prints the same cite, never
+   the full provider id. `session list` and `transcript list` keep the
    eight-character id they show.
 6. **A detail value is wrapped at word boundaries** under its own start. If
    the label leaves fewer than eight columns, the value starts on the next
@@ -216,8 +217,10 @@ retired entry, or of an inactive session, is muted.
 - Plain output and JSON are byte-identical. No payload gains a field.
 - `--format table` through a pipe has no width, so nothing there is cut,
   left out or wrapped. It changes in three ways: the three headers, the
-  display id in `search`'s `CITE`, and a `search` title longer than 40
-  columns, which now prints whole.
+  display id for a session cite in `search`, and a `search` title longer than
+  40 columns, which now prints whole. `search` prints no table on a terminal
+  or through a pipe with `--format table`: both print the listing of
+  section 3.2, so no `CITE` column exists to hold these values.
 - Terminal fixtures change with each view.
 
 ## 6. Verification
@@ -234,8 +237,9 @@ retired entry, or of an inactive session, is muted.
   leaves out `TOPICS`, then `PROJECT`, then `AUTHOR`.
 - At 140 columns `session list` shows `TOPICS` and `TITLE` cut to the same
   width. At 80 columns `TOPICS` is absent and stderr names it.
-- A session cite printed by `search` in a table is accepted by
-  `scribe session show`.
+- A session cite printed by `search`'s listing of section 3.2, on a terminal
+  or through a pipe with `--format table`, is accepted by `scribe session
+  show`.
 - At 36, 40 and 41 columns `search` prints a 40-column message ID once, whole,
   on a line of its own, and no line under it is wider than the terminal.
 - At eight columns or more, a wrapped detail value has no line wider than
