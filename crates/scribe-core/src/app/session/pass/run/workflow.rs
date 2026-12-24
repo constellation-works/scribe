@@ -1133,6 +1133,9 @@ pub(crate) fn settle_only<E: PortError>(
     selection: SessionPassInput,
     provider: Provider,
 ) -> Result<PassReport, PassRunError<E>> {
+    // Read before anything is settled: it only words the notices, and a
+    // read error after the loop would hide what the loop wrote.
+    let writer = Writer::of(ctx, provider)?;
     let mut cursor = select(ctx, &selection, ProbeMode::Preview)?;
     let mut passes = Vec::new();
     let mut forced = Vec::new();
@@ -1160,7 +1163,6 @@ pub(crate) fn settle_only<E: PortError>(
     } else {
         (String::new(), 0)
     };
-    let writer = Writer::of(ctx, provider)?;
     let mut notices = if pending > 0 {
         vec![writer.pass_ready(provider, &forced)]
     } else if passes.is_empty() {

@@ -86,15 +86,20 @@ pub(crate) struct OnArgs {
 
 pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
     let provider = ctx.provider();
-    let on = match command {
-        SummariesCommand::Off => false,
+    // What holds for summaries written earlier is read once, before the
+    // question and before the switch: it only words a text, and a read
+    // error after the switch would hide that the switch was set.
+    let (on, earlier) = match command {
+        SummariesCommand::Off => (false, false),
+        // A provider Scribe cannot summarise is refused below, with its
+        // line in the audit log: nothing is read for it and nobody is asked.
+        SummariesCommand::On(_) if !work::available(provider) => (true, false),
         SummariesCommand::On(args) => {
-            // A provider Scribe cannot summarise is refused below, with
-            // its line in the audit log, and nobody is asked about it.
-            if work::available(provider) && !args.yes && !agreed(earlier(ctx)?)? {
+            let earlier = earlier(ctx)?;
+            if !args.yes && !agreed(earlier)? {
                 return unchanged(ctx);
             }
-            true
+            (true, earlier)
         }
     };
     let Outcome::Switched(switched) = exec(ctx, Command::Summaries { provider, on })? else {
@@ -102,7 +107,7 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     };
     let said = if on { ON_NOTICE } else { OFF_NOTICE };
     let mut notices = vec![String::from(said)];
-    if on && earlier(ctx)? {
+    if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
     if switched.pause_ended {

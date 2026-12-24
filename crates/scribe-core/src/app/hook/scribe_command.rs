@@ -255,11 +255,7 @@ fn run_catalog<E: HookPortError>(
         Ok(begun) => {
             let id = &begun.id;
             let job = catalog_job_input(id, provider);
-            // The reply stands without it: a store that cannot be read
-            // here words the hand-off as before the switch existed.
-            let when = session::Writer::of(ctx, provider)
-                .unwrap_or_default()
-                .catalog_in_chat(provider, &job);
+            let when = begun.writer.catalog_in_chat(provider, &job);
             if begun.wrote_switch {
                 blocked(
                     format!(

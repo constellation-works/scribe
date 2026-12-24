@@ -128,6 +128,9 @@ pub struct Begun {
     pub wrote_switch: bool,
     /// The transcript, as checked and read.
     pub bytes: Vec<u8>,
+    /// Who writes the provider's windows, read before the switch was
+    /// written: it only words what the caller says next.
+    pub writer: Writer,
 }
 
 /// The job input flags the notice prints. Claude Code keeps the
@@ -178,7 +181,7 @@ pub fn run<E: PortError>(
     check_agent_author(author)?;
     let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
     let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
-    let writer = Writer::of(ctx, provider)?;
+    let writer = begun.writer;
     Ok(PassReport {
         passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],
         remaining: 1,
@@ -370,6 +373,7 @@ pub fn begin<E: PortError>(
         switch,
         wrote_switch,
         bytes,
+        writer,
     })
 }
 
