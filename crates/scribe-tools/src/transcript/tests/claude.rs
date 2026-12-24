@@ -152,3 +152,38 @@ fn a_limited_read_takes_whole_records_and_the_next_reads_on() {
     assert_eq!(read.concat(), history);
     assert_eq!(read[0], "{\"a\":1}\n");
 }
+
+/// The head of a file can stay while the text before the saved place changes:
+/// the sample of that text is what finds it.
+#[test]
+fn a_change_just_before_the_place_reads_the_file_again() {
+    let mut file = tempfile::tempfile().unwrap();
+    let history = b"{\"type\":\"ignored\"}\n".repeat(64);
+    file.write_all(&history).unwrap();
+    let meta = file.metadata().unwrap();
+    let initial = read_window(&mut file, &meta, None, None, Touched::ReadAgain)
+        .unwrap()
+        .unwrap();
+
+    // The same file, longer, with only its last record before the place
+    // rewritten: the first samples of the start still fit.
+    let changed = b"{\"type\":\"changed\"}\n";
+    let record = history.len() / 64;
+    assert_eq!(changed.len(), record);
+    file.seek(SeekFrom::Start((history.len() - record) as u64))
+        .unwrap();
+    file.write_all(changed).unwrap();
+    file.write_all(b"{}\n").unwrap();
+    let meta = file.metadata().unwrap();
+    let again = read_window(
+        &mut file,
+        &meta,
+        Some(&initial.position),
+        None,
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!again.resumed);
+    assert_eq!(again.bytes.len(), history.len() + 3);
+}

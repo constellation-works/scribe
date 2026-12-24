@@ -78,6 +78,89 @@ fn a_typed_message_is_saved_by_the_next_hook_without_a_summary() {
     assert_eq!(place_rows(&setup), place);
 }
 
+/// A chat closed before its turn ended meets no `Stop`, and a `/scribe` line
+/// ends the prompt hook before a prompt's save: both save all the same.
+#[test]
+fn the_end_of_a_chat_and_a_scribe_line_save_what_was_typed() {
+    let setup = Setup::new();
+    let end_hook = || setup.hook("session-end", &setup.payload("SessionEnd"));
+    // Not recorded: the end of the chat keeps nothing.
+    end_hook();
+    assert!(!setup.fx.root().join("scribe.db").exists());
+
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    setup.append(ON, &[line("user", "u-2", "Typed, then the chat closed.")]);
+    let out = end_hook();
+    assert!(out.stdout.is_empty(), "{}", support::text(&out.stdout));
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2"]);
+    let saves: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["command"] == "hook session-end")
+        .map(|line| (line["target"].clone(), line["status"].clone()))
+        .collect();
+    assert_eq!(
+        saves,
+        [
+            (json!(format!("session:{ON}")), json!("success")),
+            (json!(format!("messages:{ON}")), json!("success")),
+        ]
+    );
+
+    setup.append(ON, &[line("user", "u-3", "Typed before a status.")]);
+    setup.scribe("/scribe status");
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3"]);
+    setup.append(ON, &[line("user", "u-4", "Typed before a group line.")]);
+    setup.scribe("/scribe group levels");
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3", "u-4"]);
+
+    // A line that switches the chat off saves nothing, nor does anything after.
+    setup.append(ON, &[line("user", "u-5", "Typed before the switch off.")]);
+    setup.scribe("/scribe off");
+    end_hook();
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3", "u-4"]);
+}
+
+/// A hook reads up to its limit, keeps that place, and the next hook goes on
+/// from it: a prompt stops at 32 MB, the end of a turn or a chat reads on.
+#[test]
+fn a_hook_that_stops_at_its_limit_leaves_the_rest_to_the_next() {
+    let filler = |count: usize| line("assistant", &format!("f-{count}"), &"x".repeat(1 << 20));
+    // The next prompt reads no further than 32 MB either, so it reaches the
+    // rest only by going on from the saved place.
+    for (event, payload_event) in [
+        ("user-prompt-submit", "UserPromptSubmit"),
+        ("stop", "Stop"),
+        ("session-end", "SessionEnd"),
+    ] {
+        let setup = Setup::new();
+        let mut lines = vec![line("user", "u-1", "Before the limit.")];
+        lines.extend((0..33).map(filler));
+        lines.push(line("user", "u-2", "Past the limit."));
+        setup.write(ON, &lines);
+        setup.scribe("/scribe on");
+        assert_eq!(stored_ids(&setup), ["u-1"], "a prompt stops at its limit");
+        let place = || -> u64 {
+            let conn = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
+            conn.query_row("SELECT offset FROM message_places", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            .try_into()
+            .unwrap()
+        };
+        let size = std::fs::metadata(setup.transcript(ON)).unwrap().len();
+        assert!(place() <= 32 << 20, "{}", place());
+        assert!(place() > 30 << 20, "{}", place());
+
+        let mut payload = setup.payload(payload_event);
+        payload["prompt"] = json!("Go on.");
+        setup.hook(event, &payload);
+        assert_eq!(stored_ids(&setup), ["u-1", "u-2"], "{event}");
+        assert_eq!(place(), size, "{event}");
+    }
+}
+
 /// Records Claude Code and other agents write around a user's own words.
 fn awkward() -> Vec<Value> {
     let mut claim = line("user", "claim", "said by a script first");
@@ -313,7 +396,9 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
     let root = setup.fx.root();
     support::sql(
         &root,
-        "DELETE FROM messages WHERE message IN ('claim', 'code')",
+        "DELETE FROM messages WHERE message IN ('claim', 'code');
+         DELETE FROM message_places;
+         DELETE FROM message_seen;",
     );
     setup.append(ON, &awkward()[5..]);
     assert_eq!(status(&setup)["unfinished"], 0, "still in use");
@@ -428,6 +513,8 @@ fn status_takes_a_changed_file_time_alone_as_read() {
 #[test]
 fn catch_up_leaves_forgotten_and_stored_messages_alone() {
     let setup = Setup::new();
+    setup.write(ON, &[]);
+    setup.scribe("/scribe on");
     setup.write(
         ON,
         &[
@@ -435,7 +522,6 @@ fn catch_up_leaves_forgotten_and_stored_messages_alone() {
             line("user", "u-2", "Forgotten."),
         ],
     );
-    setup.scribe("/scribe on");
     support::sql(
         &setup.fx.root(),
         &format!("INSERT INTO forgotten_messages (session, message) VALUES ('{ON}', 'u-2');"),
@@ -464,7 +550,9 @@ fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
     let other = "0b0b0b0b-0000-4000-8000-000000000001";
     let gone = "0c0c0c0c-0000-4000-8000-000000000001";
     let setup = Setup::new();
+    setup.write(ON, &[]);
     setup.scribe("/scribe on");
+    setup.append(ON, &[line("user", "u-1", "In the unreadable chat.")]);
     copied(&setup, other, "sw_due = 0");
     copied(&setup, gone, "sw_due = 0");
     let mut turn = line("user", "o-1", "In the other chat.");

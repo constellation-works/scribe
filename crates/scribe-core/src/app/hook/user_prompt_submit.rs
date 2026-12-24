@@ -334,112 +334,8 @@ fn capture_prompt<E: HookPortError>(
             prompt.lines().count() == 1
         }
     }) {
-        if let Err(reason) = ctx.transcripts.check(provider, transcript_path, &session) {
-            return Ok(group_reply(
-                format!("scribe: group refused — {reason}"),
-                Some(PROVENANCE_FAILED),
-                &session,
-            ));
-        }
-        let (slug, named) = match line {
-            GroupLine::Join(slug) => {
-                let project = ctx.transcripts.project_of(Path::new(cwd));
-                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
-                return Ok(
-                    match group::join_project_group(
-                        ctx.store,
-                        &slug,
-                        &project,
-                        &session,
-                        ctx.clock.now(),
-                        &redactor,
-                    ) {
-                        Ok(id) => group_reply(
-                            format!("scribe: joined group {slug} ({id})"),
-                            None,
-                            &session,
-                        ),
-                        Err(err) => group_reply(
-                            format!("scribe: group refused — {err}"),
-                            Some(err.code()),
-                            &session,
-                        ),
-                    },
-                );
-            }
-            GroupLine::Add { slug, sessions } => (slug, sessions),
-            GroupLine::Move {
-                session: named,
-                slug,
-            } => {
-                let ids: Vec<String> = ctx
-                    .store
-                    .read()
-                    .groups()
-                    .all()?
-                    .iter()
-                    .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
-                    .collect();
-                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
-                let result = ctx
-                    .store
-                    .read()
-                    .sessions()
-                    .resolve_or_typed_with(&named, &ids)
-                    .and_then(|id| {
-                        let project = ctx.transcripts.project_of(Path::new(cwd));
-                        group::move_project_group(
-                            ctx.store,
-                            &id,
-                            &slug,
-                            &project,
-                            ctx.clock.now(),
-                            &redactor,
-                        )
-                        .map(|_| id)
-                    });
-                return Ok(named_reply(result, "moved", &session));
-            }
-            GroupLine::Remove(named) => {
-                let ids: Vec<String> = ctx
-                    .store
-                    .read()
-                    .groups()
-                    .all()?
-                    .iter()
-                    .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
-                    .collect();
-                let result = ctx
-                    .store
-                    .read()
-                    .sessions()
-                    .resolve_or_typed_with(&named, &ids)
-                    .and_then(|id| group::leave_group(ctx.store, &id).map(|_| id));
-                return Ok(named_reply(result, "removed", &session));
-            }
-            GroupLine::Update {
-                session: named,
-                field,
-                value,
-            } => {
-                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
-                let result = ctx.store.read().sessions().resolve(&named).and_then(|id| {
-                    session::update_session_metadata(ctx.store, &id, &field, &value, &redactor)
-                        .map(|()| id)
-                });
-                return Ok(named_reply(result, "updated", &session));
-            }
-        };
-        return group_add::run(
-            ctx,
-            &GroupAddInput {
-                slug: &slug,
-                named: &named,
-                session: &session,
-                cwd,
-            },
-            read_past,
-        );
+        let applied = run_group_line(ctx, input, line, read_past)?;
+        return Ok(save_after_line(ctx, input, applied));
     }
     if let Some(switch) = control::parse(prompt).filter(|switch| {
         !matches!(
@@ -449,7 +345,7 @@ fn capture_prompt<E: HookPortError>(
                 | control::Switch::SessionUpdate { .. }
         )
     }) {
-        return Ok(scribe_command::run(
+        let applied = scribe_command::run(
             ctx,
             &ScribeCommandInput {
                 switch: &switch,
@@ -457,7 +353,8 @@ fn capture_prompt<E: HookPortError>(
                 transcript_path,
                 provider,
             },
-        ));
+        );
+        return Ok(save_after_line(ctx, input, applied));
     }
     let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
         group::claude_turns(ctx, provider, &session, transcript_path)?
@@ -498,6 +395,8 @@ fn capture_prompt<E: HookPortError>(
                 ))
             })
             .collect();
+        // The refusals below report a save that refused the same transcript.
+        outcomes.retain(|outcome| !typed::is_refusal(outcome));
         outcomes.extend(parsed.iter().map(|_| refusal(&session, PROVENANCE_FAILED)));
         return Ok(reply(echoes, outcomes));
     }
@@ -531,6 +430,157 @@ fn capture_prompt<E: HookPortError>(
     }
     echoes.extend(mark_echoes);
     Ok(reply(echoes, outcomes))
+}
+
+/// Apply a typed project-group line.
+fn run_group_line<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    input: &PromptInput<'_>,
+    line: GroupLine,
+    read_past: impl FnMut(Provider, &SessionId, &Path) -> Result<Option<Vec<NewMessage>>, E>,
+) -> Result<HookReply, HookError<E>> {
+    let PromptInput {
+        session,
+        transcript_path,
+        cwd,
+        provider,
+        ..
+    } = *input;
+    let session = session.clone();
+    if let Err(reason) = ctx.transcripts.check(provider, transcript_path, &session) {
+        return Ok(group_reply(
+            format!("scribe: group refused — {reason}"),
+            Some(PROVENANCE_FAILED),
+            &session,
+        ));
+    }
+    let (slug, named) = match line {
+        GroupLine::Join(slug) => {
+            let project = ctx.transcripts.project_of(Path::new(cwd));
+            let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
+            return Ok(
+                match group::join_project_group(
+                    ctx.store,
+                    &slug,
+                    &project,
+                    &session,
+                    ctx.clock.now(),
+                    &redactor,
+                ) {
+                    Ok(id) => group_reply(
+                        format!("scribe: joined group {slug} ({id})"),
+                        None,
+                        &session,
+                    ),
+                    Err(err) => group_reply(
+                        format!("scribe: group refused — {err}"),
+                        Some(err.code()),
+                        &session,
+                    ),
+                },
+            );
+        }
+        GroupLine::Add { slug, sessions } => (slug, sessions),
+        GroupLine::Move {
+            session: named,
+            slug,
+        } => {
+            let ids: Vec<String> = ctx
+                .store
+                .read()
+                .groups()
+                .all()?
+                .iter()
+                .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
+                .collect();
+            let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
+            let result = ctx
+                .store
+                .read()
+                .sessions()
+                .resolve_or_typed_with(&named, &ids)
+                .and_then(|id| {
+                    let project = ctx.transcripts.project_of(Path::new(cwd));
+                    group::move_project_group(
+                        ctx.store,
+                        &id,
+                        &slug,
+                        &project,
+                        ctx.clock.now(),
+                        &redactor,
+                    )
+                    .map(|_| id)
+                });
+            return Ok(named_reply(result, "moved", &session));
+        }
+        GroupLine::Remove(named) => {
+            let ids: Vec<String> = ctx
+                .store
+                .read()
+                .groups()
+                .all()?
+                .iter()
+                .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
+                .collect();
+            let result = ctx
+                .store
+                .read()
+                .sessions()
+                .resolve_or_typed_with(&named, &ids)
+                .and_then(|id| group::leave_group(ctx.store, &id).map(|_| id));
+            return Ok(named_reply(result, "removed", &session));
+        }
+        GroupLine::Update {
+            session: named,
+            field,
+            value,
+        } => {
+            let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
+            let result = ctx.store.read().sessions().resolve(&named).and_then(|id| {
+                session::update_session_metadata(ctx.store, &id, &field, &value, &redactor)
+                    .map(|()| id)
+            });
+            return Ok(named_reply(result, "updated", &session));
+        }
+    };
+    group_add::run(
+        ctx,
+        &GroupAddInput {
+            slug: &slug,
+            named: &named,
+            session: &session,
+            cwd,
+        },
+        read_past,
+    )
+}
+
+/// Save what was typed before a `/scribe` line, which ends the hook ahead of
+/// a prompt's save (docs/design/worker/2_design.md §1). It runs after the
+/// line is applied, so a line that switched the chat off saves nothing.
+fn save_after_line<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    input: &PromptInput<'_>,
+    mut reply: HookReply,
+) -> HookReply {
+    if input.provider != Provider::ClaudeCode {
+        return reply;
+    }
+    // One line for one refusal: the line's own reply may have reported it.
+    let reported = reply
+        .outcomes
+        .iter()
+        .any(|outcome| outcome.error_code == Some(PROVENANCE_FAILED));
+    let saved = typed::claude(
+        ctx,
+        input.session,
+        input.transcript_path,
+        typed::PROMPT_BYTES,
+    );
+    reply
+        .outcomes
+        .extend(saved.filter(|saved| !(reported && typed::is_refusal(saved))));
+    reply
 }
 
 /// The project-group line `text` opens with, read by the shared control

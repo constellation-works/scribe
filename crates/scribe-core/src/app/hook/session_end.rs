@@ -6,23 +6,47 @@
 //! was never switched on, or is off, is left alone: nothing is read beyond
 //! `control.json`, nothing is written and nothing is audited. The pass
 //! itself runs later from `scribe session pass`. It prints nothing.
+//!
+//! A chat can end before its turn does, so no `Stop` saves what was typed
+//! last: for a session that is on, this hook then makes the same save, with
+//! the same limit (docs/design/worker/2_design.md §1). It saves after the
+//! pass is marked, so a slow or failed save does not lose the mark.
+
+use std::path::Path;
 
 use super::reply::HookReply;
 use crate::SessionId;
 use crate::app::group::HookError;
-use crate::app::session;
-use crate::runtime::Ctx;
+use crate::app::session::{self, typed};
 use crate::runtime::audit::HookOutcome;
+use crate::runtime::{Ctx, PortError};
 
 /// The hook event this runs for.
 const EVENT: &str = "SessionEnd";
 
-/// Run the hook for `session`.
+/// What `hook session-end` runs on: its parsed payload.
+pub struct SessionEndInput<'i> {
+    /// The session.
+    pub session: &'i SessionId,
+    /// Its Claude Code transcript, to save from; `None` where the payload
+    /// names none, and under Codex, whose adapter saves from the rollout.
+    pub transcript_path: Option<&'i Path>,
+}
+
+/// Run the hook on its parsed payload.
 ///
 /// # Errors
 ///
-/// [`HookError::Core`]: the store could not be read or written.
-pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> Result<HookReply, HookError<E>> {
+/// [`HookError::Core`]: the store could not be read or written. A failed save
+/// is an outcome, not an error.
+pub fn run<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    input: &SessionEndInput<'_>,
+) -> Result<HookReply, HookError<E>> {
+    let SessionEndInput {
+        session,
+        transcript_path,
+    } = *input;
     let on = ctx
         .store
         .read()
@@ -35,7 +59,7 @@ pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> Result<HookReply, HookEr
             tx.sessions()
                 .change_control(|state| session::mark_final(state, session))
         })?;
-    let outcomes = if marked {
+    let mut outcomes = if marked {
         vec![HookOutcome {
             target: Some(format!("session:{session}")),
             error_code: None,
@@ -43,6 +67,9 @@ pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> Result<HookReply, HookEr
     } else {
         Vec::new()
     };
+    if let Some(path) = transcript_path.filter(|_| on) {
+        outcomes.extend(typed::claude(ctx, session, path, typed::STOP_BYTES));
+    }
     Ok(HookReply {
         event: EVENT,
         message: None,

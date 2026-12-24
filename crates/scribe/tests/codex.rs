@@ -1933,3 +1933,27 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     assert_eq!(claude_reply["ok"], false, "{claude_reply}");
     assert_eq!(claude_reply["error"]["code"], "transcript_not_found");
 }
+
+/// Codex's `SessionEnd` saves too: a message typed in a turn that never ended
+/// is in the rollout it reads.
+#[test]
+fn the_end_of_a_session_saves_what_no_stop_did() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "/scribe on");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    codex.typed("last", "t-2", "Typed, then the chat closed.");
+    codex.write();
+    let out = codex.hook(&fixture, "SessionEnd", "t-2", "");
+    assert!(out.stdout.is_empty(), "{}", text(&out.stdout));
+    let typed: Value = fixture.check(Cli(&["message", "list", "--session", ID, "--json"]), Json);
+    let typed = typed.to_string();
+    assert!(typed.contains("Typed, then the chat closed."), "{typed}");
+    let saves = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["command"] == "hook session-end")
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .count();
+    assert_eq!(saves, 1);
+}

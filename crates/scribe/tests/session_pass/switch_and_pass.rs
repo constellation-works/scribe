@@ -71,7 +71,8 @@ fn scribe_on_off_and_status_switch_the_session_and_block_the_prompt() {
     let switch = setup.control();
     assert_eq!(switch["on"], true);
     assert_eq!(switch["due"], true);
-    assert_eq!(setup.audit_lines(), 1);
+    // The switch, and the save of what was typed before it.
+    assert_eq!(setup.audit_lines(), 2);
 
     // On twice: a no-op that says so.
     let before = setup.control_bytes();
@@ -79,7 +80,7 @@ fn scribe_on_off_and_status_switch_the_session_and_block_the_prompt() {
     assert!(reason.starts_with("scribe: already on since "), "{reason}");
     assert!(reason.ends_with("nothing changed"), "{reason}");
     assert_eq!(setup.control_bytes(), before);
-    assert_eq!(setup.audit_lines(), 1);
+    assert_eq!(setup.audit_lines(), 2);
 
     let reason = setup.scribe("/scribe");
     assert!(reason.starts_with("scribe: on since "), "{reason}");
@@ -89,7 +90,7 @@ fn scribe_on_off_and_status_switch_the_session_and_block_the_prompt() {
     assert!(reason.starts_with("scribe: off"), "{reason}");
     assert_eq!(setup.control()["on"], false);
     assert_eq!(setup.control()["due"], false);
-    assert_eq!(setup.audit_lines(), 2);
+    assert_eq!(setup.audit_lines(), 3);
 
     let reason = setup.scribe("/scribe maybe");
     assert!(reason.contains("unknown command"), "{reason}");
