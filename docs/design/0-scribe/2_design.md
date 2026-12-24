@@ -7301,6 +7301,12 @@ by `scribe_core::handoff::check`:
   `## State`, or out-of-order headings is refused with code `handoff_shape`
   naming the exact fault. Empty sections are allowed (the skill recommends
   `(none)` when nothing applies).
+- **One refusal names every fault.** A body with several faults names each, and
+  a refused `entry add` also names the handoff's other faults known by then
+  (quote, session reference, evidence, record flags), reading the transcript for
+  the quote or self-refresh check. The code is the first fault's, in the order
+  the checks run. This runs only on a refusal, so it changes nothing that is
+  accepted or refused.
 
 ### 16.3 Reading handoffs: `session show`, `brief`, `ask`, `search` and the skill
 
