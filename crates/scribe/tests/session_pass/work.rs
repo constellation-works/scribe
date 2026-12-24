@@ -761,7 +761,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
         said,
         json!({
             "provider": "claude-code", "summaries": "on", "changed": true,
-            "pause_ended": true,
+            "pause_ended": true, "timer": support::timer_loaded(),
         })
     );
     assert!(!refusal_on_record(&setup));
@@ -787,7 +787,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
         said,
         json!({
             "provider": "claude-code", "summaries": "on", "changed": false,
-            "pause_ended": true,
+            "pause_ended": true, "timer": support::timer_loaded(),
         })
     );
     assert_eq!(
@@ -896,6 +896,7 @@ fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
             json!({
                 "provider": "claude-code", "summaries": "on",
                 "changed": !on, "pause_ended": kept,
+                "timer": support::timer_loaded(),
             }),
             "{case}"
         );

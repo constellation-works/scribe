@@ -343,6 +343,8 @@ pub struct Context {
     release_public_key_file_ack: bool,
     /// The stand-in named for the service manager, when one is.
     service_manager: Option<PathBuf>,
+    /// The home folder, when `HOME` named one by a full path.
+    home: Option<PathBuf>,
     /// A sign-in of Scribe's own that every redactor of this context masks
     /// too, under the name of the variable a run receives it in. A worker
     /// sets it when it begins ([`Context::mask_also`]).
@@ -393,6 +395,11 @@ impl Context {
                 .as_deref()
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
+            home: env
+                .home
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|home| home.is_absolute()),
             own_sign_in: OwnSignIn::default(),
         })
     }
@@ -418,6 +425,7 @@ impl Context {
             release_public_key_file: None,
             release_public_key_file_ack: false,
             service_manager: None,
+            home: None,
             own_sign_in: OwnSignIn::default(),
         }
     }
@@ -616,6 +624,16 @@ impl Context {
     #[must_use]
     pub(crate) fn physical(&self, path: &Path) -> Option<PathBuf> {
         physical_path(path)
+    }
+
+    /// The home folder this context was resolved with: `None` when `HOME`
+    /// was unset, empty or relative, and for a context made for one store
+    /// alone ([`Context::at`]). The timer's job is written under it, so it
+    /// is never read from the process a second time: a context that was
+    /// given no home writes no job anywhere.
+    #[must_use]
+    pub(crate) fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
     }
 
     /// What one of Scribe's own runs must never see: the home folder, the

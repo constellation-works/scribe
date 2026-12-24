@@ -41,6 +41,7 @@ use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile};
 
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
+pub use timer::TimerState;
 
 /// The request the check sends. Invented text: it holds nothing of the
 /// user's.
@@ -200,6 +201,9 @@ pub struct Switched {
     /// Whether this command ended the pause after a refused sign-in: only
     /// `summaries on` does, and the next worker then calls again.
     pub pause_ended: bool,
+    /// The job that starts the worker, after this command
+    /// (docs/design/worker/2_design.md §2).
+    pub timer: TimerState,
 }
 
 /// One part of the check: in order when `code` is `None`.
@@ -367,9 +371,16 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
             "summaries are not available for {provider} yet; nothing changed"
         )));
     }
+    // What may be done about the job is settled by reading, before the
+    // switch is written: a scribe that may not load one changes nothing.
+    let plan = if on {
+        Some(timer::plan(ctx, &timer::Job::now(ctx)?)?)
+    } else {
+        None
+    };
     let core = ctx.core();
     let now = core.clock.now();
-    let (before, after, pause_ended) = core.store.write(|tx| -> crate::Result<_> {
+    let (before, after, pause_ended, any_on) = core.store.write(|tx| -> crate::Result<_> {
         let sessions = tx.sessions();
         let before = sessions.summaries_now(provider)?;
         let after = sessions.set_summaries(provider, on, now)?;
@@ -382,13 +393,25 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<Switched, Comma
                 core.store.claude_sign_in_file().as_deref() == Some(file.as_str())
             })
         };
-        Ok((before, after, pause_ended))
+        let mut any_on = false;
+        for provider in Provider::ALL {
+            any_on |= sessions.summaries_now(provider)?.position == Summaries::On;
+        }
+        Ok((before, after, pause_ended, any_on))
     })?;
+    // The switch stands. The job follows it, and what could not be done
+    // about the job is part of the answer, never a reason to hide it.
+    let timer = match plan {
+        Some(plan) => plan.carry_out(ctx).into(),
+        None if any_on => TimerState::read(ctx),
+        None => timer::remove(ctx, ctx.store().root()).into(),
+    };
     Ok(Switched {
         provider: provider.as_str(),
         summaries: shown(after.position),
         changed: before != after,
         pause_ended,
+        timer,
     })
 }
 

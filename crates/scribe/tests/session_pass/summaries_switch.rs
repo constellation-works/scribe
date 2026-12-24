@@ -95,7 +95,7 @@ fn only_a_yes_turns_summaries_on() {
         shown,
         json!({
             "provider": "claude-code", "summaries": "on", "changed": false,
-            "pause_ended": false,
+            "pause_ended": false, "timer": support::timer_loaded(),
         })
     );
     assert!(text(&again.stderr).contains("nothing changed"));
@@ -383,7 +383,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         shown,
         json!({
             "provider": "claude-code", "summaries": "on", "changed": true,
-            "pause_ended": false,
+            "pause_ended": false, "timer": support::timer_loaded(),
         })
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");

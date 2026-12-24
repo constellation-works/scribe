@@ -33,8 +33,9 @@ hold words of other providers' chats.";
 const NOTICE: &str = "\
 Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to 200 times a day. It counts toward your plan. Chats are summarised when
-`scribe work` is run. Turn it off any time with `scribe summaries off`.";
+up to 200 times a day. It counts toward your plan. A timer that Scribe
+installs for your account starts `scribe work` every five minutes. Turn it
+off any time with `scribe summaries off`.";
 
 /// The question itself, after the notice.
 const QUESTION: &str = "Summarise recorded chats? [y/N] ";
@@ -44,7 +45,11 @@ const OFF_NOTICE: &str = "\
 summaries are off: nothing more is prepared or sent. A request that Orbit already holds \
 may still go out, and text already sent cannot be recalled";
 
-const ON_NOTICE: &str = "summaries are on: recorded chats are summarised when `scribe work` runs";
+const ON_NOTICE: &str = "summaries are on: a timer starts `scribe work` every five minutes";
+
+/// What `summaries on` says where no timer starts the worker; why and what
+/// to do instead follow it.
+const ON_NO_TIMER: &str = "summaries are on, and no timer starts `scribe work` for this store";
 
 /// What a no says on a store where nobody has set the switch.
 const NEVER_SET_NOTICE: &str = "\
@@ -105,8 +110,18 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
     let Outcome::Switched(switched) = exec(ctx, Command::Summaries { provider, on })? else {
         unreachable!("a switch returns its own outcome")
     };
-    let said = if on { ON_NOTICE } else { OFF_NOTICE };
-    let mut notices = vec![String::from(said)];
+    let timer = &switched.timer;
+    let mut notices = vec![match (on, timer.state) {
+        (false, _) => String::from(OFF_NOTICE),
+        (true, "loaded") => String::from(ON_NOTICE),
+        // A load that failed is the error this command ends with, so the
+        // notice says only where the switch stands.
+        (true, _) if timer.failed => String::from("summaries are on"),
+        (true, _) => format!("{ON_NO_TIMER}: {}", why(timer)),
+    }];
+    if !on && timer.code.is_some() && !timer.failed {
+        notices.push(format!("the timer's job was not unloaded: {}", why(timer)));
+    }
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
@@ -120,6 +135,15 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
         record: Record::Summaries(Box::new(switched)),
         notices,
     })
+}
+
+/// What stands in a timer's way and what to do, in one line.
+fn why(timer: &work::TimerState) -> String {
+    match (timer.detail.as_deref(), timer.fix.as_deref()) {
+        (Some(detail), Some(fix)) => format!("{detail}; {fix}"),
+        (Some(text), None) | (None, Some(text)) => text.to_owned(),
+        (None, None) => String::new(),
+    }
 }
 
 /// Whether the store holds a summary of one of this provider's chats.
@@ -179,6 +203,7 @@ pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
             summaries,
             changed: false,
             pause_ended: false,
+            timer: work::TimerState::read(ctx),
         })),
         notices: vec![String::from("nothing changed"), String::from(stands)],
     })

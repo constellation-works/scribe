@@ -230,6 +230,34 @@ pub(crate) fn show_summaries<O: Write, E: Write>(
     })
 }
 
+/// The failure a switch ends with when the service manager refused what
+/// was asked of it for the timer's job: reported after where the switch
+/// stands, which the command did set (STD-01 R20).
+pub(crate) fn timer_failure(
+    switched: &scribe_core::app::work::Switched,
+) -> Option<crate::error::CliError> {
+    let timer = &switched.timer;
+    if !timer.failed {
+        return None;
+    }
+    let stands = if switched.summaries == "on" {
+        "summaries are on, but no timer runs"
+    } else {
+        "summaries are off, but the timer's job was not unloaded"
+    };
+    Some(crate::error::CliError::TimerFailed(
+        timer.code.unwrap_or("timer_failed"),
+        format!(
+            "{stands}: {}; {}",
+            timer
+                .detail
+                .as_deref()
+                .unwrap_or("the service manager failed"),
+            timer.fix.as_deref().unwrap_or_default()
+        ),
+    ))
+}
+
 /// Render what one worker did.
 pub(crate) fn show_worked<O: Write, E: Write>(
     sink: &mut Sink<O, E>,

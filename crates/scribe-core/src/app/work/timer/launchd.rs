@@ -66,6 +66,21 @@ pub(in crate::app::work) fn file(job: &Job) -> Result<String, Unwritable> {
     ))
 }
 
+/// The store root that an agent's file names: the argument after `--root`.
+/// `None` for a file this code did not write.
+pub(in crate::app::work) fn root(file: &str) -> Option<String> {
+    let (_, rest) = file.split_once("<string>--root</string>")?;
+    let (_, rest) = rest.split_once("<string>")?;
+    let (root, _) = rest.split_once("</string>")?;
+    Some(
+        root.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&"),
+    )
+}
+
 /// `value` as XML character data.
 fn escaped(value: &str) -> String {
     let mut out = String::with_capacity(value.len());

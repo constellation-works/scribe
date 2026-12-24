@@ -11,18 +11,19 @@
 //! installed scribe manages no job at all, so the variable can only stop
 //! one, and a copy of a built scribe in a test stays away from the real
 //! program too.
-#![expect(
-    dead_code,
-    reason = "the change that installs the job is the first caller; the rule comes first"
-)]
 
+mod install;
 pub(super) mod launchd;
+mod manage;
 pub(super) mod systemd;
 
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 use crate::composition::{self, Context};
 use crate::runtime::error::CommandError;
+
+pub(super) use install::{plan, remove};
 
 /// Where the platform keeps the program that manages a user's jobs.
 #[cfg(target_os = "macos")]
@@ -39,6 +40,12 @@ const PLACES: &[&str] = &[];
 
 /// The label of the job, and the stem of its files: one job for each user.
 pub(super) const LABEL: &str = "works.constellation.scribe.work";
+
+/// What a user without a timer does instead.
+const BY_HAND: &str = "run `scribe work` yourself, or from a scheduler of your own";
+
+/// The provider's program, by the name its launcher has on `PATH`.
+const LAUNCHER: &str = "claude";
 
 /// Where a background job looks for programs besides the launcher's own
 /// folder: the system's, which every confined run needs anyway.
@@ -89,6 +96,21 @@ pub(super) struct Job {
 }
 
 impl Job {
+    /// The job for the store of `ctx`, run by this scribe.
+    ///
+    /// # Errors
+    ///
+    /// When the path of the running program cannot be read.
+    pub(super) fn now(ctx: &Context) -> Result<Self, CommandError> {
+        Ok(Self {
+            program: composition::current_exe()?,
+            root: ctx.store().root().to_path_buf(),
+            launcher: ctx
+                .find_program(LAUNCHER)
+                .and_then(|launcher| launcher.parent().map(Path::to_path_buf)),
+        })
+    }
+
     /// The `PATH` the job runs with.
     fn path(&self) -> Result<String, Unwritable> {
         let Some(launcher) = &self.launcher else {
@@ -101,6 +123,127 @@ impl Job {
             )));
         }
         Ok(format!("{launcher}:{SYSTEM_PATH}"))
+    }
+}
+
+/// What became of the job, for the command that asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Timer {
+    /// It is loaded and starts the worker.
+    Running,
+    /// None is installed for this store: it was removed, or never there.
+    Gone,
+    /// This scribe manages no job here, and why. The worker still runs by
+    /// hand.
+    Unavailable(String),
+    /// The user's one job names another store, at this root, which still
+    /// exists: it is left alone and this store gets no timer.
+    OtherStore(PathBuf),
+    /// It could not be loaded, and why. No file of it is left.
+    NotLoaded(String),
+    /// Its files are removed, but the service manager did not unload it.
+    /// It finds summaries off, does nothing, and ends with the user's
+    /// session.
+    NotUnloaded {
+        /// Why.
+        detail: String,
+        /// Whether the service manager was asked and failed. Where this
+        /// scribe may not ask it at all, nothing was tried.
+        tried: bool,
+    },
+}
+
+/// The timer's job as a command reports it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TimerState {
+    /// `loaded` when this command had the service manager load the job,
+    /// `installed` when its file is in place, `none` when there is none
+    /// for this store, and otherwise what stands in the way:
+    /// `unavailable`, `other_store`, `not_loaded` or `not_unloaded`.
+    pub state: &'static str,
+    /// The stable code of what the user should know, or `None`.
+    pub code: Option<&'static str>,
+    /// What was found, in a sentence.
+    pub detail: Option<String>,
+    /// The step that helps, where Scribe knows one.
+    pub fix: Option<String>,
+    /// Whether the service manager was asked for something and failed:
+    /// the command then ends as a failure, after its answer.
+    #[serde(skip)]
+    pub failed: bool,
+}
+
+impl TimerState {
+    /// The job by reading alone: whether its file names this store.
+    #[must_use]
+    pub fn read(ctx: &Context) -> Self {
+        Self::plain(if install::ours(ctx, ctx.store().root()) {
+            "installed"
+        } else {
+            "none"
+        })
+    }
+
+    const fn plain(state: &'static str) -> Self {
+        Self {
+            state,
+            code: None,
+            detail: None,
+            fix: None,
+            failed: false,
+        }
+    }
+
+    fn wrong(state: &'static str, code: &'static str, detail: String, fix: &str) -> Self {
+        Self {
+            state,
+            code: Some(code),
+            detail: Some(detail),
+            fix: Some(fix.to_owned()),
+            failed: false,
+        }
+    }
+}
+
+impl From<Timer> for TimerState {
+    fn from(timer: Timer) -> Self {
+        match timer {
+            Timer::Running => Self::plain("loaded"),
+            Timer::Gone => Self::plain("none"),
+            Timer::Unavailable(why) => {
+                Self::wrong("unavailable", "timer_unavailable", why, BY_HAND)
+            }
+            Timer::OtherStore(root) => Self::wrong(
+                "other_store",
+                "timer_other_store",
+                format!(
+                    "this account's one timer runs the store at {}",
+                    root.display()
+                ),
+                "turn summaries off in that store, then on again in this one; until then run \
+                 `scribe work` for this store yourself",
+            ),
+            Timer::NotLoaded(detail) => Self {
+                failed: true,
+                ..Self::wrong(
+                    "not_loaded",
+                    "timer_not_loaded",
+                    detail,
+                    "once what the service manager reports is fixed, run `scribe summaries on` \
+                     again; until then run `scribe work` yourself",
+                )
+            },
+            Timer::NotUnloaded { detail, tried } => Self {
+                failed: tried,
+                ..Self::wrong(
+                    "not_unloaded",
+                    "timer_not_unloaded",
+                    detail,
+                    "nothing to do: the job finds summaries off, does nothing, and ends when \
+                     you log out",
+                )
+            },
+        }
     }
 }
 

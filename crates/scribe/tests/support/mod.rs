@@ -56,6 +56,35 @@ not = "A direction to act now; a preference; a question of fact; "#,
 "#,
 );
 
+/// The timer's job in a command's JSON once the service manager loaded it.
+pub fn timer_loaded() -> serde_json::Value {
+    serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
+}
+
+/// The variable that names a stand-in for the service manager.
+pub const SERVICE_MANAGER: &str = "SCRIBE_SERVICE_MANAGER";
+
+/// The stand-in for `launchctl` and `systemctl`.
+const SERVICE_MANAGER_SCRIPT: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\n' "$*" >> "$dir/asked"
+env | cut -d= -f1 | sort | tr '\n' ' ' >> "$dir/environment"
+echo >> "$dir/environment"
+if [ -f "$dir/refuse" ]; then
+    while read -r word code; do
+        case "$*" in
+            *"$word"*) echo "the stand-in refuses $word" >&2; exit "$code" ;;
+        esac
+    done < "$dir/refuse"
+fi
+case "$1" in
+    print) [ -f "$dir/loaded" ] || exit 113 ;;
+    bootstrap) : > "$dir/loaded" ;;
+    bootout) rm -f "$dir/loaded" ;;
+esac
+exit 0
+"#;
+
 /// A temporary home and data root, deleted on drop.
 pub struct Fixture {
     dir: tempfile::TempDir,
@@ -133,14 +162,50 @@ impl Fixture {
         }
     }
 
-    /// A command with a hermetic environment.
+    /// A command with a hermetic environment. It names the fixture's
+    /// stand-in for the service manager: a scribe in its build folder runs
+    /// no other, and refuses without one.
     pub fn cmd(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
         cmd.args(args)
             .env_clear()
             .env("HOME", self.home())
-            .env("SCRIBE_ROOT", self.root());
+            .env("SCRIBE_ROOT", self.root())
+            .env(SERVICE_MANAGER, self.service_manager());
         cmd
+    }
+
+    /// The fixture's stand-in for `launchctl` or `systemctl`, written on
+    /// first use. It appends each request to `asked` beside it and the
+    /// names of its environment to `environment`. It keeps whether a
+    /// launchd agent is loaded, as `print` must answer. A line `<word>
+    /// <code>` in `refuse` beside it makes a request that holds the word
+    /// fail with that code.
+    pub fn service_manager(&self) -> PathBuf {
+        let program = self.elsewhere("service-manager").join("manager");
+        if !program.exists() {
+            write_executable(&program, SERVICE_MANAGER_SCRIPT.as_bytes(), 0o700);
+        }
+        program
+    }
+
+    /// What the stand-in was asked, one request a line, in order.
+    pub fn asked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.elsewhere("service-manager").join("asked"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Make every later request that holds `word` fail with `code`.
+    pub fn refuse(&self, word: &str, code: u8) {
+        self.service_manager();
+        std::fs::write(
+            self.elsewhere("service-manager").join("refuse"),
+            format!("{word} {code}\n"),
+        )
+        .unwrap();
     }
 
     /// Write an executable script `bin/<name>` in the fixture, outside the

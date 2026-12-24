@@ -33,8 +33,17 @@ impl Setup {
         let dir = private_tempdir();
         let home = dir.path().join("home");
         private_dir_all(&home.join(".claude/projects/-work"));
+        // A scribe in its build folder loads a job only through a
+        // stand-in: this one agrees to everything.
+        let manager = dir.path().join("service-manager");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&manager, "#!/bin/sh\nexit 0\n").unwrap();
+            std::fs::set_permissions(&manager, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let env = AppEnv {
             home: Some(home.into_os_string()),
+            service_manager: Some(manager.into_os_string()),
             ..Default::default()
         };
         let ctx = Context::resolve(Some(&dir.path().join("root")), &env).unwrap();
