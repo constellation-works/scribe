@@ -14,6 +14,7 @@ mod catch_up;
 mod continuation;
 mod health;
 mod list;
+mod own_sign_in;
 mod pass;
 pub(crate) mod rule;
 mod show;
@@ -48,9 +49,10 @@ pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_clear
 pub(crate) use health::read as health;
 pub use health::{
     Cause, DAILY_CALLS, Ended, FAILURE_LIMIT, FailingChat, Health, Paused, Running, Stall,
-    WAIT_LIMIT, WORKER_DEADLINE, Worker, new_sign_in, sign_in_paused,
+    WAIT_LIMIT, WORKER_DEADLINE, Worker, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
+pub use own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,

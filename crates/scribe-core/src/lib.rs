@@ -368,6 +368,15 @@ pub mod testing {
             self.read().tags().definition(word)
         }
     }
+
+    /// Have `ctx` take Scribe's own sign-in from its file now, as the host
+    /// of a worker does when the worker begins: for a test's substitute
+    /// host, which has no sign-in of its own to hand over.
+    pub fn take_own_sign_in(ctx: &crate::composition::Context) {
+        if let Ok(crate::store::SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() {
+            ctx.mask_also(crate::composition::OWN_SIGN_IN, &sign_in);
+        }
+    }
 }
 
 pub(crate) use app::entry::rule::handoff::{HandoffError, HandoffSessionError};

@@ -50,7 +50,7 @@ const CLAUDE_REFUSED_STATUS: u64 = 401;
 const CLAUDE_REFUSED_TYPE: &str = "authentication_error";
 
 /// The variable Claude Code reads the token of `claude setup-token` from.
-pub(super) const CLAUDE_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+pub(super) const CLAUDE_TOKEN: &str = crate::composition::OWN_SIGN_IN;
 
 /// The variable Claude Code reads the place of its own temporary files
 /// from. Without it Claude Code makes a folder under `/tmp`, which a run

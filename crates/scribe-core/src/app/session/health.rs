@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use time::{Duration, OffsetDateTime};
 
+use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
 use crate::runtime::{Ctx, PortError};
 use crate::session::Summaries;
@@ -257,6 +258,10 @@ pub struct Health {
     pub own: Vec<Provider>,
     /// Scribe's own worker, where its provider's summaries were ever set.
     pub worker: Option<Worker>,
+    /// What is wrong with Scribe's own sign-in file, where there is one and
+    /// it gives no sign-in: what is saved is then masked without its
+    /// value. Read for `scribe status` only.
+    pub sign_in: Option<SignInFault>,
 }
 
 impl Health {
@@ -503,6 +508,13 @@ pub(crate) fn read<E: PortError>(
         paused: paused(ctx, store)?,
         own,
         worker: worker(ctx, store, now)?,
+        sign_in: if for_status {
+            usable_sign_in(ctx.store)
+                .err()
+                .filter(|fault| fault.code != SIGN_IN_MISSING)
+        } else {
+            None
+        },
     })
 }
 
@@ -601,15 +613,6 @@ fn paused<E: PortError>(
         since: refusal.at,
         fix: new_sign_in(&ctx.store.claude_sign_in_path()),
     }))
-}
-
-/// The step that replaces Scribe's Claude Code sign-in at `path`.
-#[must_use]
-pub fn new_sign_in(path: &Path) -> String {
-    format!(
-        "remove {} and save the token of `claude setup-token` there again",
-        path.display()
-    )
 }
 
 /// What a worker says of the provider it may not call: when the sign-in at

@@ -22,7 +22,7 @@ use time::OffsetDateTime;
 
 use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
 use crate::runtime::error::CommandError;
-use crate::store::SignIn;
+use crate::store::{SignIn, SignInFile};
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
@@ -195,6 +195,10 @@ const UNKNOWN_HOST: &str = "unknown-host";
 /// Directory under `$HOME` used when nothing else names one.
 const DEFAULT_DIR: &str = ".scribe";
 
+/// The name Scribe's own sign-in is masked as: the variable Claude Code
+/// reads the token of `claude setup-token` from.
+pub(crate) const OWN_SIGN_IN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+
 /// Selected configuration and log values, plus the process snapshot the
 /// binary's terminal decision reads. The snapshot is a separate full-process
 /// capture and can include values read individually for the other fields.
@@ -305,13 +309,14 @@ impl CallerSessions {
 }
 
 /// The sign-in a context's redactors mask too, and the variable's name it
-/// is masked as. It is a secret: its `Debug` says only whether one is set.
+/// is masked as; `None` inside once the file was looked at and gave none.
+/// It is a secret: its `Debug` says only whether one is set.
 #[derive(Clone, Default)]
-struct OwnSignIn(std::sync::OnceLock<(&'static str, SignIn)>);
+struct OwnSignIn(std::sync::OnceLock<Option<(&'static str, SignIn)>>);
 
 impl std::fmt::Debug for OwnSignIn {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str(if self.0.get().is_some() {
+        out.write_str(if matches!(self.0.get(), Some(Some(_))) {
             "OwnSignIn(set)"
         } else {
             "OwnSignIn(none)"
@@ -347,8 +352,9 @@ pub struct Context {
     /// The home folder, when `HOME` named one by a full path.
     home: Option<PathBuf>,
     /// A sign-in of Scribe's own that every redactor of this context masks
-    /// too, under the name of the variable a run receives it in. A worker
-    /// sets it when it begins ([`Context::mask_also`]).
+    /// too, under the name of the variable a run receives it in. The first
+    /// redactor reads it ([`Context::redactor`]); a worker sets the one it
+    /// calls with when it begins ([`Context::mask_also`]).
     own_sign_in: OwnSignIn,
 }
 
@@ -596,7 +602,9 @@ impl Context {
     /// (docs/design/worker/2_design.md §4). The first call counts; a worker
     /// reads one sign-in.
     pub(crate) fn mask_also(&self, name: &'static str, sign_in: &SignIn) {
-        self.own_sign_in.0.get_or_init(|| (name, sign_in.clone()));
+        self.own_sign_in
+            .0
+            .get_or_init(|| Some((name, sign_in.clone())));
     }
 
     /// The stand-in named for the service manager, when one is
@@ -743,7 +751,9 @@ impl Context {
         /// `env_pass` does not carry it, for instance): persisting text then
         /// would store the very value the operator configured scribe to mask,
         /// unmasked and without warning (STD-05 R13). Default masks apply
-        /// when their variables are present.
+        /// when their variables are present. Scribe's own sign-in is masked
+        /// too wherever its file gives one, in every writer
+        /// (docs/design/worker/2_design.md §4).
         ///
         /// # Errors
         ///
@@ -762,7 +772,7 @@ impl Context {
             let redactor = config.redactor(|name| {
                 env_var(name)
             });
-            Ok(match self.own_sign_in.0.get() {
+            Ok(match self.own_sign_in() {
                 Some((name, sign_in)) => redactor.also(name, sign_in.expose()),
                 None => redactor,
             })
@@ -775,6 +785,22 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Scribe's own sign-in for this context's redactors, read once, by the
+    /// store's one reader with all its checks. A file that is missing or
+    /// that the reader refuses gives none, and the writer goes on with the
+    /// masks it has: saving a prompt must not wait for a repair of this
+    /// file. `scribe status` names such a file. Nothing of the file or of
+    /// the refusal is logged here.
+    fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
+        self.own_sign_in
+            .0
+            .get_or_init(|| match self.store.claude_sign_in() {
+                Ok(SignInFile::Ready(sign_in)) => Some((OWN_SIGN_IN, sign_in)),
+                Ok(_) | Err(_) => None,
+            })
+            .as_ref()
     }
 
     /// Mark requests dispatched through the Orbit plugin.

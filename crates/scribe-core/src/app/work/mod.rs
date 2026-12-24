@@ -37,7 +37,7 @@ use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::session::{Summaries, WorkerSetup};
-use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, WorkerTurn};
+use crate::store::{Error as StoreError, SignIn, WorkerTurn};
 
 pub use crate::app::session::TimerState;
 pub use call::Failed;
@@ -722,81 +722,8 @@ fn check(ctx: &Context) -> Check {
 
 /// The state of the Claude Code sign-in, and the sign-in when it is usable.
 fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
-    let path = ctx.store().claude_sign_in_path();
-    let again = crate::app::session::new_sign_in(&path);
-    match ctx.store().claude_sign_in() {
-        Ok(SignInFile::Ready(token)) => (Part::default(), Some(token)),
-        Ok(SignInFile::Missing) => (
-            Part::wrong(
-                "signin_missing",
-                format!("{} does not exist", path.display()),
-                Some(format!(
-                    "run `claude setup-token` and save its token in {}, mode 600, in a folder of mode 700",
-                    path.display()
-                )),
-            ),
-            None,
-        ),
-        Ok(SignInFile::Empty) => (
-            Part::wrong(
-                "signin_empty",
-                format!("{} is empty", path.display()),
-                Some(again),
-            ),
-            None,
-        ),
-        Ok(SignInFile::NotOneLine) => (
-            Part::wrong(
-                "signin_malformed",
-                format!("{} is not one line of text", path.display()),
-                Some(again),
-            ),
-            None,
-        ),
-        Ok(SignInFile::NotAToken) => (
-            Part::wrong(
-                "signin_malformed",
-                format!(
-                    "{} does not hold a token: a token has at least {MIN_SECRET_CHARS} \
-                     characters and no quote or backslash",
-                    path.display()
-                ),
-                Some(again),
-            ),
-            None,
-        ),
-        Err(error) => {
-            let (code, fix) = match error.code() {
-                "store_permissions" => ("signin_permissions", loosened(&error)),
-                "store_symlink" => ("signin_link", Some(again)),
-                "store_foreign_owner" => ("signin_owner", Some(again)),
-                "store_not_regular" => ("signin_not_regular", Some(again)),
-                _ => ("signin_unreadable", None),
-            };
-            (Part::wrong(code, error.to_string(), fix), None)
-        }
+    match crate::app::session::usable_sign_in(ctx.store()) {
+        Ok(token) => (Part::default(), Some(token)),
+        Err(fault) => (Part::wrong(fault.code, fault.detail, fault.fix), None),
     }
-}
-
-/// The step that closes what `error` found open to other users, in the
-/// kit's own words: a `chmod` that can be pasted into a shell, with the
-/// path as one quoted word, or, for a path no command can name, what to
-/// do by hand.
-fn loosened(error: &StoreError) -> Option<String> {
-    let StoreError::Permissions { path, mode, .. } = error else {
-        return None;
-    };
-    // The error's text is the kit's: what was found, then the remedy.
-    let found = format!(
-        "refusing {}: mode {mode:o} is open to other users; ",
-        path.display()
-    );
-    let text = error.to_string();
-    let remedy = text.strip_prefix(&found)?;
-    Some(
-        remedy
-            .strip_prefix("fix with: ")
-            .unwrap_or(remedy)
-            .to_owned(),
-    )
 }

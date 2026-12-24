@@ -63,6 +63,11 @@ impl Setup {
 
     /// Write chat `chat`'s transcript, switch it on and mark it due.
     fn record(&self, chat: usize) {
+        self.record_saying(chat, &format!("Invented words of chat {chat}."));
+    }
+
+    /// [`Setup::record`] for a chat whose one typed message is `said`.
+    fn record_saying(&self, chat: usize, said: &str) {
         use std::os::unix::fs::PermissionsExt;
         let id = Self::id(chat);
         let path = self
@@ -72,7 +77,7 @@ impl Setup {
         let line = json!({
             "type": "user", "uuid": format!("u-{chat}"), "timestamp": "2026-11-03T06:00:00Z",
             "cwd": "/nonexistent/work/scribe",
-            "message": {"role": "user", "content": format!("Invented words of chat {chat}.")},
+            "message": {"role": "user", "content": said},
         });
         std::fs::write(&path, format!("{line}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -234,6 +239,46 @@ impl Host for Noting<'_> {
 
     fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         self.asked.borrow_mut().push('c');
+        self.fake.call(ctx, ask)
+    }
+}
+
+/// A host that takes the sign-in when the worker asks it to, as the real
+/// one does, and notes what the worker had done by then.
+struct Taking<'a> {
+    fake: Fake<'a>,
+    /// Whether the worker's hourly reading was on record when it asked.
+    looked: Cell<Option<bool>>,
+    /// Run right after the sign-in was taken.
+    then: &'a dyn Fn(),
+}
+
+impl Host for Taking<'_> {
+    fn now(&self) -> OffsetDateTime {
+        self.fake.now()
+    }
+
+    fn daily_limit(&self) -> u32 {
+        self.fake.daily_limit()
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.fake.ready(ctx)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        let look = ctx
+            .store()
+            .read()
+            .sessions()
+            .worker_look(Provider::ClaudeCode)
+            .unwrap();
+        self.looked.set(Some(look.is_some()));
+        scribe_core::testing::take_own_sign_in(ctx);
+        (self.then)();
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         self.fake.call(ctx, ask)
     }
 }
@@ -550,4 +595,62 @@ fn a_sign_in_replaced_during_a_call_is_not_the_one_paused() {
         (0, Some("signin_expired")),
         "{paused:?}"
     );
+}
+
+/// A worker takes its sign-in once, before anything it reads: its hourly
+/// reading of typed messages comes after. From then on it is one sign-in
+/// for that worker, whatever becomes of the file: the value that is masked
+/// in what the worker sends, and the file that a refusal names.
+#[test]
+fn a_worker_takes_its_sign_in_once_before_anything_it_reads() {
+    use std::os::unix::fs::PermissionsExt;
+    let taken = "an-invented-sign-in-of-another-form-0123456789";
+    let later = "a-second-invented-sign-in-zyxwvutsrqponmlk-9876";
+    let setup = Setup::new(0);
+    setup.record_saying(0, &format!("The first was {taken}, the second {later}."));
+    let path = setup.ctx.store().claude_sign_in_path();
+    private_dir_all(path.parent().unwrap());
+    let save = |token: &str| {
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, format!("{token}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    save(taken);
+    let first_file = setup.ctx.store().claude_sign_in_file().unwrap();
+    let replace = || save(later);
+    let host = Taking {
+        fake: Fake {
+            refuses: true,
+            ..Fake::new()
+        },
+        looked: Cell::new(None),
+        then: &replace,
+    };
+
+    let report = run_with(&setup.ctx, &host).unwrap();
+
+    // Asked before the hourly reading, which this worker then made.
+    assert_eq!(host.looked.get(), Some(false));
+    assert!(report.caught_up.is_some(), "{report:?}");
+    assert_eq!(
+        (report.calls, report.code),
+        (1, Some("signin_expired")),
+        "{report:?}"
+    );
+    // What it sent masks the sign-in it took, and that one alone.
+    let sent = host.fake.sent.borrow();
+    assert!(!sent[0].contains(taken), "{}", sent[0]);
+    assert!(sent[0].contains("[redacted:CLAUDE_CODE_OAUTH_TOKEN]"));
+    assert!(sent[0].contains(later), "{}", sent[0]);
+    // The refusal names the file it took, not the one that lies there now.
+    let refusal = setup
+        .ctx
+        .store()
+        .read()
+        .sessions()
+        .sign_in_refusal(Provider::ClaudeCode)
+        .unwrap()
+        .unwrap();
+    assert_eq!(refusal.file, first_file);
+    assert_ne!(setup.ctx.store().claude_sign_in_file().unwrap(), first_file);
 }

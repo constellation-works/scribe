@@ -1318,7 +1318,7 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
 "waiting", "failing", "last_hook", "unfinished", "summaries", "worker",
-"next"}`. `problem` is `signin_expired`, `worker_stuck`, `timer_missing`,
+"sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`, `timer_missing`,
 `passes_failing`, a code of the worker's last end, `no_pass_ran` or `null`,
 in that order of rank; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
@@ -1348,7 +1348,13 @@ count is at the limit, a sign-in code, `sandbox_unavailable`,
 `worker_failed` for a code Scribe does not know
 ([worker design §7](../../worker/2_design.md#7-failures-are-visible)). The
 text shows the switch, the timer, a running worker, the last end and the
-day's calls, each on a line. The first step names the sign-in's path. In
+day's calls, each on a line. `sign_in` is `null`, or `{"code", "detail",
+"fix"}` where Scribe's own sign-in file exists and gives no sign-in, with the
+code `scribe status --check` gives it: what is saved is then masked without
+the sign-in's value
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
+`next` ends with its step, and the text names it on a line of its own. A
+store without the file has `null`. The first step names the sign-in's path. In
 the text each step is one line whatever that path holds, and so are the
 brief's warning, which also drops control and direction characters, and the
 reason `scribe work` gives. Only chats of a provider whose passes succeeded before,
