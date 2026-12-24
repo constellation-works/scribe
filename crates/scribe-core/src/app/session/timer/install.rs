@@ -84,21 +84,38 @@ impl Kind {
 
     /// Have the service manager start the job in `files`, also when one
     /// of this name runs already.
-    fn load(self, ctx: &Context, manager: &Manager, files: &[PathBuf]) -> Result<(), String> {
+    fn load(self, ctx: &Context, manager: &Manager, files: &[PathBuf]) -> Result<(), Failed> {
         match self {
             Self::Launchd => {
                 let file = files[0].to_string_lossy();
                 let [loaded, unload, load] = manage::launchd_load(uid(), &file);
-                if manage::ask(ctx, manager, &loaded).is_ok() {
-                    manage::ask(ctx, manager, &unload)?;
-                }
-                manage::ask(ctx, manager, &load)
+                // An unloading that launchd refuses does not end the load:
+                // the job may be one that is ending already, unloaded by
+                // another command, and then launchd takes the new one
+                // within the wait.
+                let unloaded = if manage::ask(ctx, manager, &loaded).is_ok() {
+                    manage::ask(ctx, manager, &unload)
+                } else {
+                    Ok(())
+                };
+                manage::ask_launchd_to_load(ctx, manager, &load).map_err(|detail| {
+                    Failed::early(match unloaded {
+                        Ok(()) => detail,
+                        Err(unload) => format!("{unload}; {detail}"),
+                    })
+                })
             }
             Self::Systemd => {
-                manage::ask(ctx, manager, &manage::systemd_reload())?;
+                manage::ask(ctx, manager, &manage::systemd_reload()).map_err(Failed::early)?;
+                // From its first request on, the job may stand among those
+                // that systemd starts at every login.
                 manage::systemd_load()
                     .iter()
                     .try_for_each(|request| manage::ask(ctx, manager, request))
+                    .map_err(|detail| Failed {
+                        detail,
+                        enabled: true,
+                    })
             }
         }
     }
@@ -126,14 +143,35 @@ impl Kind {
     }
 }
 
+/// A job that was not written or not loaded.
+struct Failed {
+    /// What went wrong, in one line.
+    detail: String,
+    /// Whether the service manager was asked to start the job at every
+    /// login before that, which it then has to take back.
+    enabled: bool,
+}
+
+impl Failed {
+    /// A failure before the service manager was asked to start the job
+    /// at every login.
+    fn early(detail: String) -> Self {
+        Self {
+            detail,
+            enabled: false,
+        }
+    }
+}
+
 /// What a command will do about the job once its own write is done.
 #[derive(Debug)]
 pub struct Plan(Planned);
 
 impl Plan {
     /// Write the files and load the job, and say what became of it. A load
-    /// that fails leaves no file behind: the job would otherwise start at
-    /// the next login, after the command said that none runs.
+    /// that fails leaves none of the files it wrote behind: the job would
+    /// otherwise start at the next login, after the command said that none
+    /// runs.
     #[must_use]
     pub fn carry_out(self, ctx: &Context) -> TimerState {
         self.0.carry_out(ctx).into()
@@ -166,13 +204,25 @@ impl Planned {
             } => (manager, files, kind),
         };
         let paths: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
-        let done = write(&files).and_then(|()| kind.load(ctx, &manager, &paths));
+        let mut written = Vec::new();
+        let done = write(&files, &mut written)
+            .map_err(Failed::early)
+            .and_then(|()| kind.load(ctx, &manager, &paths));
         match done {
             Ok(()) => Timer::Running,
-            Err(detail) => {
-                delete(&paths);
+            Err(failed) => {
+                if failed.enabled {
+                    // While the unit's file is still there: systemd takes
+                    // its own link for the unit away only then. A failure
+                    // here changes nothing of what the command says.
+                    let _ = kind.unload(ctx, &manager);
+                }
+                // Only what this command wrote. A link that lies where a
+                // file belongs was refused before a byte was written, and
+                // is the user's.
+                delete(&written);
                 kind.forget(ctx, &manager);
-                Timer::NotLoaded(detail)
+                Timer::NotLoaded(failed.detail)
             }
         }
     }
@@ -419,11 +469,14 @@ fn named(machine: &dyn Machine, kind: Kind, path: &Path, root: &Path) -> Named {
 }
 
 /// Write each file for the owner alone, making the folders above it that
-/// are missing. A link where a file belongs is refused.
-fn write(files: &[(PathBuf, String)]) -> Result<(), String> {
+/// are missing, and add each one written to `written`. A link where a file
+/// belongs is refused, and the files after it are not tried.
+fn write(files: &[(PathBuf, String)], written: &mut Vec<PathBuf>) -> Result<(), String> {
     files.iter().try_for_each(|(path, text)| {
         scribe_tools::fs::write_file(path, text.as_bytes(), FILE_MODE)
-            .map_err(|error| format!("{} could not be written: {error}", path.display()))
+            .map_err(|error| format!("{} could not be written: {error}", path.display()))?;
+        written.push(path.clone());
+        Ok(())
     })
 }
 

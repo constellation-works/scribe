@@ -168,13 +168,31 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
         detail.contains(loading_word()) && detail.contains("the stand-in refuses"),
         "{detail}"
     );
+    // The step says plainly which command loads the timer: after a wait
+    // that ran out there may be nothing to fix.
     assert!(
         timer["fix"]
             .as_str()
             .unwrap()
-            .contains("scribe summaries on"),
+            .starts_with("run `scribe summaries on` again, which loads the timer"),
         "{timer}"
     );
+    // launchd refuses a job while one of its name still ends, so it was
+    // offered the job again, for the time the answer names, before the
+    // last refusal became the answer.
+    if cfg!(target_os = "macos") {
+        let offers = setup
+            .fx
+            .asked()
+            .iter()
+            .filter(|request| request.starts_with("bootstrap "))
+            .count();
+        assert!(offers > 2, "launchd was offered the job {offers} times");
+        assert!(
+            detail.ends_with("; launchd was asked again for 25s"),
+            "{detail}"
+        );
+    }
     let error: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
     assert_eq!(error["code"], "timer_not_loaded", "{told}");
     let message = error["error"].as_str().unwrap();
@@ -191,6 +209,53 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
     let (code, said, _) = timer_switch(&setup, true);
     assert_eq!((code, &said["timer"]), (Some(0), &support::timer_loaded()));
     assert!(job_files(&home).iter().all(|file| file.is_file()));
+}
+
+/// launchd answers an unloading before the old job is gone, and refuses a
+/// job of the same name until then: seen on a hosted runner, where
+/// `summaries on` during a call lost the timer (docs/design/worker/2_design.md
+/// §2). The job is offered again until launchd takes it, whoever unloaded
+/// the old one: this command, or `summaries off` right before it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_job_that_launchd_refuses_while_the_old_one_ends_is_offered_again() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let offered_again = |case: &str, mut expected: Vec<String>| {
+        let before = setup.fx.asked().len();
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(
+            (code, &said["timer"]),
+            (Some(0), &support::timer_loaded()),
+            "{case}: {told}"
+        );
+        // The offer that was refused twice, and the third that was taken.
+        let offer = expected.pop().unwrap();
+        expected.extend([offer.clone(), offer.clone(), offer]);
+        assert_eq!(setup.fx.asked().split_off(before), expected, "{case}");
+        assert!(job_files(&home).iter().all(|file| file.is_file()), "{case}");
+    };
+
+    setup.fx.refuse_each(&[("bootstrap", 5, Some(2))]);
+    offered_again("this command unloaded the job", load_requests(&home, true));
+
+    assert_eq!(timer_switch(&setup, false).0, Some(0));
+    setup.fx.refuse_each(&[("bootstrap", 5, Some(2))]);
+    offered_again(
+        "summaries off unloaded it right before",
+        load_requests(&home, false),
+    );
+
+    // A job that is ending already may refuse its unloading as well. That
+    // does not end the load.
+    setup
+        .fx
+        .refuse_each(&[("bootout", 36, None), ("bootstrap", 5, Some(2))]);
+    offered_again(
+        "launchd refuses to unload a job that ends",
+        load_requests(&home, true),
+    );
 }
 
 #[test]
@@ -318,33 +383,103 @@ fn a_root_no_job_file_can_carry_changes_nothing() {
     assert!(setup.fx.asked().is_empty());
 }
 
+/// A link where one of the job's files belongs is the user's: it is never
+/// written through and never deleted, and the answer names it. What it
+/// leads to stays as it was, which may be another store's job. Of the
+/// job's other files none is left: those this command wrote are deleted
+/// again, and the ones after the link were never written.
 #[test]
 fn a_link_where_the_job_file_belongs_is_never_written_through() {
-    let setup = Setup::new();
-    let file = job_files(&setup.fx.home()).remove(0);
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    let target = setup.fx.elsewhere("another-file");
-    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-    std::fs::write(&target, "kept").unwrap();
-    std::os::unix::fs::symlink(&target, &file).unwrap();
+    for place in 0..job_files(std::path::Path::new("/")).len() {
+        let setup = Setup::new();
+        let files = job_files(&setup.fx.home());
+        let file = &files[place];
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let target = setup.fx.elsewhere("another-file");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, file).unwrap();
 
-    let (code, said, told) = timer_switch(&setup, true);
-    assert_eq!(code, Some(1), "{told}");
-    assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(code, Some(1), "{told}");
+        assert_eq!(said["timer"]["code"], "timer_not_loaded", "{said}");
+        let detail = said["timer"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("link") && detail.contains(file.to_str().unwrap()),
+            "{detail}"
+        );
+        // The link and what it points at are as they were, no other file
+        // of the job is left, and the service manager was asked to load
+        // nothing.
+        assert_eq!(std::fs::read_link(file).unwrap(), target, "file {place}");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+        for other in files.iter().filter(|other| *other != file) {
+            assert!(other.symlink_metadata().is_err(), "{}", other.display());
+        }
+        let asked = setup.fx.asked();
+        assert!(
+            asked
+                .iter()
+                .all(|request| !request.contains(loading_word())),
+            "{asked:?}"
+        );
+    }
+}
+
+/// On Linux a load that fails once systemd was asked to start the timer
+/// at every login takes that back before the unit files are deleted (§2):
+/// systemd keeps a link of its own for an enabled unit and removes it only
+/// while the unit's file is there. A disable that fails as well changes
+/// neither the code nor the step, and a load that fails before the timer
+/// was enabled asks for no disable.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_load_that_fails_after_enable_takes_the_timer_out_of_every_login() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    setup.fx.service_manager();
+    let manager = setup.fx.elsewhere("service-manager");
+    std::fs::write(manager.join("links"), "").unwrap();
+    let wanted = home.join(".config/systemd/user/timers.target.wants/scribe-work.timer");
+    let refusing = |words: &str| {
+        std::fs::write(manager.join("refuse"), words).unwrap();
+        let before = setup.fx.asked().len();
+        let (code, said, told) = timer_switch(&setup, true);
+        assert_eq!(code, Some(1), "{told}");
+        assert!(job_files(&home).iter().all(|file| !file.exists()));
+        (said["timer"].clone(), setup.fx.asked().split_off(before))
+    };
+
+    let (restart, asked) = refusing("restart 5\n");
+    assert_eq!(restart["code"], "timer_not_loaded", "{restart}");
     assert!(
-        said["timer"]["detail"].as_str().unwrap().contains("link"),
-        "{said}"
+        restart["detail"].as_str().unwrap().contains("restart"),
+        "{restart}"
     );
-    // What the link points at is as it was, and the service manager was
-    // asked to load nothing.
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
-    let asked = setup.fx.asked();
+    assert_eq!(
+        asked,
+        [
+            "--user daemon-reload",
+            "--user enable scribe-work.timer",
+            "--user restart scribe-work.timer",
+            "--user disable --now scribe-work.timer",
+            "--user daemon-reload",
+        ]
+    );
     assert!(
-        asked
-            .iter()
-            .all(|request| !request.contains(loading_word())),
-        "{asked:?}"
+        wanted.symlink_metadata().is_err(),
+        "systemd's own link is left"
     );
+
+    // A disable that fails as well: the same answer.
+    let (both, asked) = refusing("restart 5\ndisable 6\n");
+    assert_eq!(both, restart);
+    assert!(asked.iter().any(|request| request.contains("disable")));
+
+    // Before the timer was enabled there is nothing to take back.
+    let (early, asked) = refusing("daemon-reload 5\n");
+    assert_eq!(early["code"], "timer_not_loaded", "{early}");
+    assert_eq!(asked, ["--user daemon-reload", "--user daemon-reload"]);
 }
 
 /// `summaries on --json` with `PATH` and `env`, as its exit code, what it

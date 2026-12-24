@@ -66,9 +66,15 @@ printf '%s\n' "$*" >> "$dir/asked"
 env | cut -d= -f1 | sort | tr '\n' ' ' >> "$dir/environment"
 echo >> "$dir/environment"
 if [ -f "$dir/refuse" ]; then
-    while read -r word code; do
+    while read -r word code times; do
         case "$*" in
-            *"$word"*) echo "the stand-in refuses $word" >&2; exit "$code" ;;
+            *"$word"*)
+                if [ -n "$times" ]; then
+                    count=$(cat "$dir/refused-$word" 2>/dev/null || echo 0)
+                    [ "$count" -ge "$times" ] && continue
+                    echo $((count + 1)) > "$dir/refused-$word"
+                fi
+                echo "the stand-in refuses $word" >&2; exit "$code" ;;
         esac
     done < "$dir/refuse"
 fi
@@ -77,6 +83,21 @@ case "$1" in
     bootstrap) : > "$dir/loaded" ;;
     bootout) rm -f "$dir/loaded" ;;
 esac
+if [ -f "$dir/links" ]; then
+    units="$HOME/.config/systemd/user"
+    for unit in "$@"; do :; done
+    case "$2" in
+        enable)
+            mkdir -p "$units/timers.target.wants"
+            ln -sf "$units/$unit" "$units/timers.target.wants/$unit" ;;
+        disable)
+            if [ ! -e "$units/$unit" ]; then
+                echo "Unit file $unit does not exist." >&2
+                exit 1
+            fi
+            rm -f "$units/timers.target.wants/$unit" ;;
+    esac
+fi
 exit 0
 "#;
 
@@ -175,7 +196,10 @@ impl Fixture {
     /// names of its environment to `environment`. It keeps whether a
     /// launchd agent is loaded, as `print` must answer. A line `<word>
     /// <code>` in `refuse` beside it makes a request that holds the word
-    /// fail with that code.
+    /// fail with that code. With a file `links` beside it, it keeps
+    /// systemd's own link for an enabled unit as systemd does: `enable`
+    /// makes it, and `disable` removes it only while the unit's file is
+    /// there and fails otherwise.
     pub fn service_manager(&self) -> PathBuf {
         let program = self.elsewhere("service-manager").join("manager");
         if !program.exists() {
@@ -195,12 +219,23 @@ impl Fixture {
 
     /// Make every later request that holds `word` fail with `code`.
     pub fn refuse(&self, word: &str, code: u8) {
+        self.refuse_each(&[(word, code, None)]);
+    }
+
+    /// Make later requests fail, by `(word, code, times)`: one that holds
+    /// `word` fails with `code`, the first `times` of them only where a
+    /// number is given, as a service manager does that is not ready yet.
+    /// It replaces what was refused before.
+    pub fn refuse_each(&self, rules: &[(&str, u8, Option<u32>)]) {
         self.service_manager();
-        std::fs::write(
-            self.elsewhere("service-manager").join("refuse"),
-            format!("{word} {code}\n"),
-        )
-        .unwrap();
+        let dir = self.elsewhere("service-manager");
+        let mut lines = String::new();
+        for (word, code, times) in rules {
+            let _ = std::fs::remove_file(dir.join(format!("refused-{word}")));
+            let times = times.map(|times| times.to_string()).unwrap_or_default();
+            lines.push_str(format!("{word} {code} {times}\n").trim_start());
+        }
+        std::fs::write(dir.join("refuse"), lines).unwrap();
     }
 
     /// Write an executable script `bin/<name>` in the fixture, outside the

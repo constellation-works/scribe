@@ -259,8 +259,9 @@ impl From<Timer> for TimerState {
                     "not_loaded",
                     "timer_not_loaded",
                     detail,
-                    "once what the service manager reports is fixed, run `scribe summaries on` \
-                     again; until then run `scribe work` yourself",
+                    "run `scribe summaries on` again, which loads the timer; where the service \
+                     manager reports the same again, fix that first; until a timer is loaded, \
+                     run `scribe work` yourself",
                 )
             },
             Timer::NotUnloaded { detail, tried } => Self {
