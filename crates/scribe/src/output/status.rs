@@ -523,6 +523,17 @@ pub(crate) fn show_worked<O: Write, E: Write>(
             "calls:", report.calls, report.calls_today
         )?;
         writeln!(out, "{:<13} {}", "waiting:", report.waiting)?;
+        // Only the worker of the hour reads on, and says so.
+        if let Some(looked) = report.caught_up {
+            writeln!(
+                out,
+                "{:<13} {} typed messages saved, {} of {} chats not read",
+                "caught up:",
+                looked.messages,
+                looked.failed,
+                looked.chats + looked.failed
+            )?;
+        }
         match (report.code, &report.detail) {
             // The detail of a pause names the sign-in's path.
             (Some(code), Some(detail)) => {

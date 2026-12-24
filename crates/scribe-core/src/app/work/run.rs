@@ -46,6 +46,10 @@ const STEPS: usize = 64;
 /// The provider whose chats a worker summarises.
 const PROVIDER: Provider = Provider::ClaudeCode;
 
+/// How long a worker's reading of the typed messages that no hook saved
+/// holds: the next worker within it leaves them (§1, §2).
+const LOOK_EVERY: time::Duration = time::Duration::hours(1);
+
 /// What a worker says where summaries were never set.
 const NEVER_SET: &str = "summaries were never turned on for this provider; Orbit's plugin, where \
                          it is installed, goes on as before";
@@ -117,6 +121,20 @@ pub struct Report {
     pub calls_today: u32,
     /// Chats still waiting when it ended.
     pub waiting: u64,
+    /// What this worker's reading of the typed messages that no hook saved
+    /// came to, or `None` for a worker that left it to the one of the hour.
+    pub caught_up: Option<Looked>,
+}
+
+/// What a worker's hourly reading of typed messages came to (§1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Looked {
+    /// Recorded chats read to the end of their transcript.
+    pub chats: usize,
+    /// Typed messages it saved that no hook had.
+    pub messages: usize,
+    /// Chats that could not be read; the others were.
+    pub failed: usize,
 }
 
 /// What happens after a step.
@@ -440,6 +458,7 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         }
         return Ok(report);
     }
+    report.caught_up = look(ctx, began)?;
     let done = worked(ctx, host, began, switch, report);
     // The end is kept for `scribe status`: its code and when ends began to
     // have it, nothing else. An end like the one kept writes nothing, so a
@@ -456,6 +475,40 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
     let report = done?;
     kept?;
     Ok(report)
+}
+
+/// Once an hour, finish the typed messages that no hook saved (§1): those
+/// of a chat that ended before its last message was read, and of chats no
+/// hook reached. It is `scribe session catch-up`, run as that command and
+/// audited as it. The hour counts from the worker that last did it, so of
+/// the timer's twelve workers an hour one reads and eleven leave it.
+///
+/// A reading that could not be made is left to the next worker and never
+/// ends this one.
+fn look(ctx: &Context, began: OffsetDateTime) -> Result<Option<Looked>, CommandError> {
+    let last = ctx.store().read().sessions().worker_look(PROVIDER)?;
+    // A time ahead of the clock holds nothing back: the clock was set back.
+    if last.is_some_and(|last| last <= began && began - last < LOOK_EVERY) {
+        return Ok(None);
+    }
+    let caught = match session::exec(ctx, session::Command::CatchUp) {
+        Ok(session::Outcome::CaughtUp(caught)) => caught,
+        Ok(_) => return Err(step_error("catch-up")),
+        Err(error) => {
+            tracing::warn!(
+                code = error.code(),
+                "the worker's hourly reading was not made"
+            );
+            return Ok(None);
+        }
+    };
+    ctx.store()
+        .write(|tx| tx.sessions().keep_worker_look(PROVIDER, began))?;
+    Ok(Some(Looked {
+        chats: caught.chats,
+        messages: caught.saved.iter().map(|(_, saved)| saved).sum(),
+        failed: caught.failed.len(),
+    }))
 }
 
 /// The steps of a worker that holds the lock and found summaries on.

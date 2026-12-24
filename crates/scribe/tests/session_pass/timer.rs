@@ -796,17 +796,7 @@ fn init_leaves_the_job_of_another_store_alone() {
 /// notice never comes. Without a loaded job nothing is said of logout.
 #[test]
 fn summaries_on_says_when_the_timer_stops_at_logout() {
-    let lingers = || {
-        let name = std::process::Command::new("/usr/bin/id")
-            .arg("-un")
-            .output()
-            .unwrap();
-        let name = String::from_utf8(name.stdout).unwrap();
-        std::path::Path::new("/var/lib/systemd/linger")
-            .join(name.trim())
-            .exists()
-    };
-    let expected = cfg!(target_os = "linux") && !lingers();
+    let expected = support::stops_at_logout();
     let setup = Setup::new();
 
     let (code, said, told) = timer_switch(&setup, true);

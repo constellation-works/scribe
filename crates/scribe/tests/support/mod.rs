@@ -272,7 +272,22 @@ pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json
             "paths": [{"name": "HOME", "path": fx.home()}],
         },
         "timer_lacks": [],
+        "timer_stops_at_logout": stops_at_logout(),
     })
+}
+
+/// Whether a user timer of the account that runs the tests stops at
+/// logout: on Linux, where systemd keeps no lingering file for it. This is
+/// the machine's own state, read the way systemd keeps it.
+pub fn stops_at_logout() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let name = Command::new("/usr/bin/id").arg("-un").output().unwrap();
+    let name = String::from_utf8(name.stdout).unwrap();
+    !Path::new("/var/lib/systemd/linger")
+        .join(name.trim())
+        .exists()
 }
 
 /// The context paragraph a test claim stating `said`

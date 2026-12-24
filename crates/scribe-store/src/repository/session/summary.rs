@@ -171,6 +171,36 @@ impl<A: Access> Sessions<'_, A> {
         })?;
         Ok(end)
     }
+
+    /// When `provider`'s worker last finished the typed messages that no
+    /// hook saved, or `None` when it never did in a store at this version.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn worker_look(&self, provider: Provider) -> Result<Option<OffsetDateTime>> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return Ok(None);
+        }
+        let (looked, _) = context.read_with(|conn, version, path| {
+            if version < WORKER_VERSION {
+                return Ok(None);
+            }
+            let looked: Option<String> = conn
+                .query_row(
+                    "SELECT looked FROM summary_looks WHERE provider = ?1",
+                    [provider.as_str()],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| db_error("read a worker's look from", path, error))?;
+            looked
+                .map(|looked| parsed(path, "summary_looks", &looked))
+                .transpose()
+        })?;
+        Ok(looked)
+    }
 }
 
 impl Sessions<'_, ReadWrite> {
@@ -242,6 +272,24 @@ impl Sessions<'_, ReadWrite> {
             )
             .map_err(|error| db_error("write a worker's end to", path, error))?;
             Ok(true)
+        })
+    }
+
+    /// Keep that `provider`'s worker finished the typed messages that no
+    /// hook saved at `at`: the next worker within the hour leaves them.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn keep_worker_look(&self, provider: Provider, at: OffsetDateTime) -> Result<()> {
+        self.context.step("write to", |conn, path| {
+            conn.execute(
+                "INSERT INTO summary_looks (provider, looked) VALUES (?1, ?2)
+                 ON CONFLICT (provider) DO UPDATE SET looked = excluded.looked",
+                (provider.as_str(), stamp(at)),
+            )
+            .map_err(|error| db_error("write a worker's look to", path, error))?;
+            Ok(())
         })
     }
 

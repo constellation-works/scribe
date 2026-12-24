@@ -337,6 +337,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         &setup.fx.root(),
         "DROP TABLE summary_switches; DROP TABLE summary_calls; DROP TABLE summary_refusals;
          DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         DROP TABLE summary_looks;
          PRAGMA user_version = 33;",
     );
     let before = rows_outside_the_summary_family(&setup);
@@ -367,6 +368,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
             vec![
                 String::from("summary_calls"),
                 String::from("summary_ends"),
+                String::from("summary_looks"),
                 String::from("summary_refusals"),
                 String::from("summary_setup_paths"),
                 String::from("summary_setups"),
@@ -395,7 +397,8 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
         &setup.fx.root(),
         "INSERT INTO summary_calls (day, calls) VALUES ('2026-12-01', 7);
          DROP TABLE summary_refusals; DROP TABLE summary_setups;
-         DROP TABLE summary_setup_paths; DROP TABLE summary_ends; PRAGMA user_version = 34;",
+         DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         DROP TABLE summary_looks; PRAGMA user_version = 34;",
     );
     let family = |setup: &Setup| -> Vec<String> {
         let conn = rusqlite::Connection::open_with_flags(

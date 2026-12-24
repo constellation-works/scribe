@@ -242,7 +242,7 @@ fn a_due_chat_gets_the_summary_the_orbit_pass_would_store() {
         json!({
             "provider": "claude-code", "status": "done", "code": null, "detail": null,
             "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-            "waiting": 0,
+            "waiting": 0, "caught_up": {"chats": 1, "messages": 1, "failed": 0},
         })
     );
     // The same answer through Orbit's plugin, in a store whose switch was
@@ -281,6 +281,7 @@ fn a_worker_makes_no_call_unless_summaries_are_on() {
     let idle = json!({
         "provider": "claude-code", "status": "off", "code": null, "detail": null,
         "windows": 0, "written": 0, "failed": 0, "calls": 0, "calls_today": 0, "waiting": 0,
+        "caught_up": null,
     });
 
     // Never set is not off: Orbit's plugin may still be summarising.
@@ -652,7 +653,7 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
             json!({
                 "provider": "claude-code", "status": "done", "code": "signin_expired",
                 "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
-                "calls_today": 1, "waiting": 1,
+                "calls_today": 1, "waiting": 1, "caught_up": null,
             })
         );
         outputs.push_str(&text(&paused.stdout));
@@ -1478,7 +1479,7 @@ fn a_request_holds_no_words_of_another_providers_chat() {
             json!({
                 "provider": "claude-code", "status": "done", "code": null, "detail": null,
                 "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-                "waiting": 0,
+                "waiting": 0, "caught_up": report["caught_up"],
             }),
             "{other}"
         );
@@ -1521,7 +1522,7 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
         json!({
             "provider": "claude-code", "status": "done", "code": null, "detail": null,
             "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-            "waiting": 6,
+            "waiting": 6, "caught_up": {"chats": 1, "messages": 1, "failed": 0},
         })
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
@@ -1577,8 +1578,7 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         }
         set_summaries(&setup, &["on"]);
         provider(&setup, &printed(&work_answer()));
-        let broken = || {
-            let mut command = work_command(&setup);
+        let in_case = |mut command: std::process::Command| {
             match case {
                 "home" => {
                     let inside = setup.fx.home().join("tmp");
@@ -1610,19 +1610,33 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
             }
             command
         };
+        let broken = || in_case(work_command(&setup));
+        // A worker runs the launcher and hides the folders that `summaries
+        // on` recorded, whatever its own shell names: the bundle and the
+        // folder are that command's to find.
+        let record = |command: std::process::Command| {
+            let out = { command }.output().unwrap();
+            assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        };
+        if case == "readable" {
+            record(in_case(setup.fx.cmd(&["summaries", "on", "--yes"])));
+        }
 
-        for _ in 0..2 {
+        for first in [true, false] {
             let out = broken().output().unwrap();
             assert!(out.status.success(), "{case}: {}", text(&out.stderr));
             let report: Value = serde_json::from_slice(&out.stdout).unwrap();
             let detail = report["detail"].as_str().unwrap_or_default().to_owned();
             assert!(detail.contains(why), "{case}: {report}");
+            // Only the first worker of the hour reads the typed messages
+            // on, which needs no provider.
+            assert_eq!(report["caught_up"].is_null(), !first, "{case}: {report}");
             assert_eq!(
                 report,
                 json!({
                     "provider": "claude-code", "status": "done", "code": code,
                     "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
-                    "calls_today": 0, "waiting": 1,
+                    "calls_today": 0, "waiting": 1, "caught_up": report["caught_up"],
                 }),
                 "{case}"
             );
@@ -1631,6 +1645,9 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         assert_eq!(setup.control()["retry_after"], Value::Null, "{case}");
         assert!(setup.record(ON).is_none(), "{case}");
 
+        if case == "readable" {
+            set_summaries(&setup, &["on"]);
+        }
         let report = work(&setup);
         assert_eq!(
             (

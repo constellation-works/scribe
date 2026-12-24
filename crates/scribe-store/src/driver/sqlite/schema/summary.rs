@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS summary_ends (
     since    TEXT    NOT NULL,
     changes  INTEGER NOT NULL CHECK (changes >= 1)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS summary_looks (
+    provider TEXT NOT NULL PRIMARY KEY
+        CHECK (provider IN ('claude-code', 'codex', 'antigravity')),
+    looked   TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
 ";
 
 /// The schema version that created the worker's tables: in a database below

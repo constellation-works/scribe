@@ -488,3 +488,81 @@ fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
     assert!(error.contains("session_catch_up_failed"), "{error}");
     assert!(stored(&setup).is_empty());
 }
+
+/// With summaries on, the worker does what `scribe session catch-up` does:
+/// it saves the typed messages of a chat that gets no more hooks, to the
+/// end of its transcript in one go (§1). It does so once an hour, so of the
+/// timer's twelve workers an hour eleven leave the transcripts alone (§2).
+/// It needs no provider for it: this worker makes no call.
+#[test]
+fn the_worker_finishes_unsaved_typed_messages_once_an_hour() {
+    let whole = Setup::new();
+    whole.write(ON, &awkward());
+    whole.scribe("/scribe on");
+    stop_hook(&whole);
+    let expected = stored(&whole);
+
+    let setup = Setup::new();
+    setup.write(ON, &awkward()[..5]);
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    set_summaries(&setup, &["on"]);
+    // The chat's last turns met no hook.
+    setup.append(ON, &awkward()[5..]);
+    let missing = expected.len() - stored(&setup).len();
+    assert!(missing > 0, "{expected:?}");
+    let caught_up = |messages: usize| json!({"chats": 1, "messages": messages, "failed": 0});
+    let looked = |sqlite_time: &str| {
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE summary_looks
+                 SET looked = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{sqlite_time}')"
+            ),
+        );
+    };
+    let late = |id: &str| setup.append(ON, &[line("user", id, "One more thing about the levels.")]);
+
+    let first = work(&setup);
+
+    assert_eq!(first["caught_up"], caught_up(missing), "{first}");
+    assert_eq!(first["calls"], 0, "{first}");
+    assert_eq!(stored(&setup), expected);
+    // It is that command, audited as it.
+    let lines: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["command"] == "session catch-up")
+        .map(|line| line["target"].clone())
+        .collect();
+    assert_eq!(lines, [json!(format!("messages:{ON}"))]);
+
+    // Within the hour a worker reads no transcript on.
+    late("u-late-1");
+    let within = work(&setup);
+    assert_eq!(within["caught_up"], Value::Null, "{within}");
+    assert_eq!(stored(&setup), expected);
+    looked("-59 minutes");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+    assert_eq!(stored(&setup), expected);
+
+    // After it the next worker does, once.
+    looked("-61 minutes");
+    let next = work(&setup);
+    assert_eq!(next["caught_up"], caught_up(1), "{next}");
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-1");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+
+    // A time ahead of the clock, as after the clock was set back, holds
+    // nothing back.
+    late("u-late-2");
+    looked("+2 hours");
+    assert_eq!(work(&setup)["caught_up"], caught_up(1));
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-2");
+
+    // With summaries off a worker reads nothing.
+    set_summaries(&setup, &["off"]);
+    late("u-late-3");
+    looked("-2 hours");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-2");
+}
