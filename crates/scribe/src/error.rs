@@ -144,7 +144,7 @@ impl From<CommandError> for CliError {
             | CommandError::SegmentNotFound { .. }
             | CommandError::ForgetConfirmRequired(_)
             | CommandError::TranscriptRefused { .. }
-            | CommandError::SessionCataloged(_)
+            | CommandError::SessionCataloged(..)
             | CommandError::MessageAmbiguous { .. }
             | CommandError::TranscriptNotFound { .. }) => Self::Command(other),
         }

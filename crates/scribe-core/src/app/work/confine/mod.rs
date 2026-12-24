@@ -21,9 +21,12 @@ use bwrap as platform;
 #[cfg(target_os = "macos")]
 use seatbelt as platform;
 
-/// What is said where the home folder is not known.
-const NO_HOME: &str = "HOME is unset, empty or relative, so the home folder cannot be hidden \
-                       from a run; set HOME to the user's home folder";
+/// What is found where the home folder is not known.
+const NO_HOME: &str =
+    "HOME is unset, empty or relative, so the home folder cannot be hidden from a run";
+
+/// The step that makes the home folder known.
+const SET_HOME: &str = "set HOME to the user's home folder";
 
 /// The program and the folder of one confined run.
 pub(super) struct Cell<'a> {
@@ -37,15 +40,43 @@ pub(super) struct Cell<'a> {
     pub(super) hidden: &'a [PathBuf],
 }
 
-/// Why this machine cannot confine a run, in a sentence.
-pub(super) struct Unavailable(pub(super) String);
+/// Why this machine cannot confine a run.
+pub(super) struct Unavailable {
+    /// What was found, in a sentence.
+    pub(super) found: String,
+    /// The step that fixes it, where the worker knows one. It knows none
+    /// where the system refuses to confine or a hidden folder lies where a
+    /// run can read.
+    pub(super) fix: Option<String>,
+}
+
+impl Unavailable {
+    /// What was `found`, with no step known.
+    pub(super) fn new(found: impl Into<String>) -> Self {
+        Self {
+            found: found.into(),
+            fix: None,
+        }
+    }
+
+    /// What was found and the step, as one sentence: for a report that has
+    /// no place of its own for a step.
+    pub(super) fn whole(&self) -> String {
+        match &self.fix {
+            Some(fix) => format!("{}; {fix}", self.found),
+            None => self.found.clone(),
+        }
+    }
+}
 
 /// What a run must not see. With `HOME` unset, empty or relative the home
 /// folder is not known and is not guessed, so there is nothing to confine a
 /// run with.
 pub(super) fn hidden(ctx: &Context) -> Result<Vec<PathBuf>, Unavailable> {
-    ctx.hidden_from_runs()
-        .ok_or_else(|| Unavailable(String::from(NO_HOME)))
+    ctx.hidden_from_runs().ok_or_else(|| Unavailable {
+        found: String::from(NO_HOME),
+        fix: Some(String::from(SET_HOME)),
+    })
 }
 
 /// Whether a run can be confined here: [`probe`], and the home folder is
@@ -63,9 +94,9 @@ pub(super) fn probe() -> Result<(), Unavailable> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        Err(Unavailable(String::from(
+        Err(Unavailable::new(
             "Scribe can confine a run only on macOS and Linux",
-        )))
+        ))
     }
 }
 
@@ -85,14 +116,14 @@ pub(super) fn command(
     {
         for path in [cell.program, cell.work] {
             if ctx.physical(path).as_deref() != Some(path) {
-                return Err(Unavailable(format!(
+                return Err(Unavailable::new(format!(
                     "{} is not a physical path, so a run cannot be confined to it",
                     path.display()
                 )));
             }
         }
         if let Some(exposed) = exposed(cell, &platform::readable(cell)) {
-            return Err(Unavailable(exposed));
+            return Err(exposed);
         }
         platform::command(cell, args)
     }
@@ -107,7 +138,7 @@ pub(super) fn command(
 /// path under a tree the run can read, or the run's own folder inside a
 /// hidden one, where it would not be the run's alone.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn exposed(cell: &Cell<'_>, readable: &[PathBuf]) -> Option<String> {
+fn exposed(cell: &Cell<'_>, readable: &[PathBuf]) -> Option<Unavailable> {
     for hidden in cell.hidden {
         let open = readable
             .iter()
@@ -115,18 +146,23 @@ fn exposed(cell: &Cell<'_>, readable: &[PathBuf]) -> Option<String> {
             .chain([cell.work])
             .find(|open| hidden.starts_with(open));
         if let Some(open) = open {
-            return Some(format!(
+            return Some(Unavailable::new(format!(
                 "{} is inside {}, which a run can read",
                 hidden.display(),
                 open.display()
-            ));
+            )));
         }
         if cell.work.starts_with(hidden) {
-            return Some(format!(
-                "the folder for temporary files is inside {}, which a run must not see; \
-                 set TMPDIR to a folder outside it",
-                hidden.display()
-            ));
+            return Some(Unavailable {
+                found: format!(
+                    "the folder for temporary files is inside {}, which a run must not see",
+                    hidden.display()
+                ),
+                fix: Some(format!(
+                    "set TMPDIR to a folder outside {}",
+                    hidden.display()
+                )),
+            });
         }
     }
     None

@@ -481,15 +481,17 @@ pub(crate) fn pass_failure(report: &PassReport) -> Option<crate::error::CliError
     (!failed.is_empty()).then(|| {
         if report.catalog {
             return crate::error::CliError::PassFailed(format!(
-                "{} session catalog(s) failed: {}; the switch stays due; run 'orbit run job scribe-session-catalog' for the session again to resume",
+                "{} session catalog(s) failed: {}; the switch stays due; {}",
                 failed.len(),
-                failed.join(", ")
+                failed.join(", "),
+                report.writer.catalog_retry()
             ));
         }
         crate::error::CliError::PassFailed(format!(
-            "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
+            "{} session pass(es) failed: {}; {}",
             failed.len(),
-            failed.join(", ")
+            failed.join(", "),
+            report.writer.pass_retry()
         ))
     })
 }

@@ -313,7 +313,7 @@ impl Worker<'_> {
             Err(
                 failed @ (Failed::SignIn
                 | Failed::Stopped
-                | Failed::Unconfined(_)
+                | Failed::Unconfined(..)
                 | Failed::NotStarted(_)
                 | Failed::NotReady { .. }),
             ) => Asked::Stop(failed.code(), Some(failed.plain())),

@@ -1184,6 +1184,58 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     assert_eq!(refused_reply["error"]["code"], "transcript_not_found");
 }
 
+/// With summaries off for Codex no hand-off names `scribe summaries on`.
+/// Scribe has no run of its own for Codex, so the command is refused for
+/// it, and without `--provider` it would turn on Claude Code's summaries
+/// (docs/design/worker/2_design.md §9).
+#[test]
+fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("choice", "t", "We choose compact widgets.");
+    codex.write();
+    fixture.check(Cli(&["--provider", "codex", "summaries", "off"]), Success);
+    let said = |what: &str, args: &[&str]| {
+        let out = fixture.check(Cli(args), Capture);
+        let out = text(&out.stderr);
+        assert!(
+            out.contains("Scribe cannot summarise codex chats yet"),
+            "{what}: {out}"
+        );
+        for command in ["scribe summaries on", "orbit run", "scribe work"] {
+            assert!(!out.contains(command), "{what}: {out}");
+        }
+        out
+    };
+
+    said(
+        "session pass",
+        &["--provider", "codex", "session", "pass", "--json"],
+    );
+    let catalog = [
+        "--provider",
+        "codex",
+        "session",
+        "catalog",
+        ID,
+        "--author",
+        "sol",
+    ];
+    let begun = said("session catalog", &catalog);
+    assert!(begun.contains("the catalog switch is on"), "{begun}");
+    let named = [
+        "--provider",
+        "codex",
+        "session",
+        "pass",
+        "--session",
+        ID,
+        "--json",
+    ];
+    let ready = said("session pass by name", &named);
+    assert!(ready.contains("session windows are ready"), "{ready}");
+}
+
 #[test]
 fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     const PAST: &str = "22222222-3333-4444-8555-666666666666";

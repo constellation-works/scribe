@@ -28,7 +28,7 @@ pub(super) fn probe() -> Result<(), Unavailable> {
     if found.available() {
         Ok(())
     } else {
-        Err(Unavailable(format!(
+        Err(Unavailable::new(format!(
             "Bubblewrap cannot confine here: {found:?}"
         )))
     }
@@ -50,10 +50,10 @@ pub(super) fn readable(cell: &Cell<'_>) -> Vec<PathBuf> {
 /// one: `confine/mod.rs` has checked that both are physical paths and that
 /// nothing a run must not see lies under any of them.
 pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavailable> {
-    let refuse = |error: cw_sandbox::Error| Unavailable(error.to_string());
+    let refuse = |error: cw_sandbox::Error| Unavailable::new(error.to_string());
     let found = probe_wrapper(None);
     let Some(wrapper) = found.wrapper() else {
-        return Err(Unavailable(format!(
+        return Err(Unavailable::new(format!(
             "Bubblewrap cannot confine here: {found:?}"
         )));
     };
@@ -65,7 +65,7 @@ pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavail
     let text = |path: &std::path::Path| {
         path.to_str()
             .map(str::to_owned)
-            .ok_or_else(|| Unavailable(format!("{} is not UTF-8", path.display())))
+            .ok_or_else(|| Unavailable::new(format!("{} is not UTF-8", path.display())))
     };
     let program = text(cell.program)?;
     let work = text(cell.work)?;

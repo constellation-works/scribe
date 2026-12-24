@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use super::pass::{CatalogSelection, PassPayload, PassReport};
 use super::rule::control::{self, CatalogGate};
+use super::writer::Writer;
 use crate::app::tag::{ConfigReads, check_agent_author};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, Unreadable};
@@ -84,7 +85,7 @@ pub enum CatalogError<E> {
     },
     /// The session has a record or switch, except an on, due catalog switch
     /// that can resume even when a partial record exists.
-    SessionCataloged(SessionId),
+    SessionCataloged(SessionId, Writer),
     /// A usage error.
     Usage(String),
 }
@@ -108,7 +109,9 @@ impl From<CatalogError<crate::runtime::error::CommandError>>
                 Self::TranscriptRefused { id, reason }
             }
             CatalogError::Read { what, source } => Self::Read { what, source },
-            CatalogError::SessionCataloged(id) => Self::SessionCataloged(id),
+            CatalogError::SessionCataloged(id, writer) => {
+                Self::SessionCataloged(id, writer.recorded())
+            }
             CatalogError::Usage(message) => Self::Usage(message),
         }
     }
@@ -125,6 +128,9 @@ pub struct Begun {
     pub wrote_switch: bool,
     /// The transcript, as checked and read.
     pub bytes: Vec<u8>,
+    /// Who writes the provider's windows, read before the switch was
+    /// written: it only words what the caller says next.
+    pub writer: Writer,
 }
 
 /// The job input flags the notice prints. Claude Code keeps the
@@ -175,16 +181,16 @@ pub fn run<E: PortError>(
     check_agent_author(author)?;
     let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
     let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
+    let writer = begun.writer;
     Ok(PassReport {
         passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],
         remaining: 1,
-        notices: vec![format!(
-            "the catalog switch is on; run orbit run job scribe-session-catalog {job_input} to write its windows"
-        )],
+        notices: vec![writer.catalog_begun(provider, &job_input)],
         catalog: true,
         switch_written: begun.wrote_switch,
         persisted_targets: Vec::new(),
         memory_targets: Vec::new(),
+        writer,
     })
 }
 
@@ -332,12 +338,14 @@ pub fn begin<E: PortError>(
         .redaction
         .redactor(&config)
         .map_err(CatalogError::Port)?;
+    // Read before the write: it only words a refusal.
+    let writer = Writer::of(ctx, provider)?;
     let (switch, wrote_switch) = store.write(|tx| {
         tx.sessions()
             .change_control(|state| -> Result<_, CatalogError<E>> {
                 let has_record = recorded(ctx, &id)?;
                 match control::catalog_gate(state, &id, has_record) {
-                    CatalogGate::Refused => Err(CatalogError::SessionCataloged(id.clone())),
+                    CatalogGate::Refused => Err(CatalogError::SessionCataloged(id.clone(), writer)),
                     CatalogGate::Resume(switch) => {
                         if switch.provider != provider {
                             return Err(CatalogError::Usage(String::from(
@@ -365,6 +373,7 @@ pub fn begin<E: PortError>(
         switch,
         wrote_switch,
         bytes,
+        writer,
     })
 }
 

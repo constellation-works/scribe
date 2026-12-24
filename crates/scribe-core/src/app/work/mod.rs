@@ -89,7 +89,7 @@ impl Machine<'_> {
                     ));
                 };
                 confine::ready(ctx)
-                    .map_err(|unavailable| ("sandbox_unavailable", unavailable.0))?;
+                    .map_err(|unavailable| ("sandbox_unavailable", unavailable.whole()))?;
                 let program = ctx
                     .provider_program(CLAUDE)
                     .ok_or_else(|| ("provider_missing", String::from(NO_PROGRAM)))?;
@@ -208,7 +208,8 @@ pub struct Part {
     pub code: Option<&'static str>,
     /// What was found, in a sentence. Never the sign-in itself.
     pub detail: Option<String>,
-    /// The command or step that fixes it.
+    /// The command or step that fixes it, where Scribe knows one
+    /// (docs/design/worker/2_design.md §7).
     pub fix: Option<String>,
 }
 
@@ -312,6 +313,20 @@ pub fn run(ctx: &Context, warn: &(dyn Fn(&str) + Sync)) -> Result<Report, Comman
     })
 }
 
+/// Whether the store holds a summary of one of `provider`'s chats. The
+/// store does not say who wrote one, so this cannot tell Orbit's plugin
+/// from Scribe's own worker.
+///
+/// # Errors
+///
+/// A store read error.
+pub fn summarised(ctx: &Context, provider: Provider) -> Result<bool, CommandError> {
+    let loaded = ctx.store().read().sessions().loaded()?;
+    Ok(loaded.records.iter().any(|record| {
+        !record.summary.trim().is_empty() && record.provider.as_str() == provider.as_str()
+    }))
+}
+
 /// Where `provider`'s summary switch stands, as it is shown: `on`, `off`
 /// or `never_set`. Never set is not off: there Orbit's plugin, where it is
 /// installed, still summarises.
@@ -337,7 +352,7 @@ pub(super) const fn shown(position: Summaries) -> &'static str {
 /// Whether Scribe can summarise `provider`'s chats with a run of its own.
 #[must_use]
 pub const fn available(provider: Provider) -> bool {
-    matches!(provider, Provider::ClaudeCode)
+    crate::app::session::Writer::has_own_run(provider)
 }
 
 /// Set `provider`'s summary switch. Only Claude Code can be turned on: no
@@ -380,7 +395,7 @@ fn check(ctx: &Context) -> Check {
     let (sign_in, token) = sign_in(ctx);
     let sandbox = match confine::ready(ctx) {
         Ok(()) => Part::default(),
-        Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.0, None),
+        Err(unavailable) => Part::wrong("sandbox_unavailable", unavailable.found, unavailable.fix),
     };
     let program = ctx.provider_program(CLAUDE);
     let provider = match &program {
@@ -407,7 +422,7 @@ fn check(ctx: &Context) -> Check {
                     detail: Some(String::from("the provider answered in the form asked for")),
                     fix: None,
                 },
-                Err(failed) => Part::wrong(failed.code(), failed.detail(), None),
+                Err(failed) => Part::wrong(failed.code(), failed.found(), failed.fix(ctx)),
             }
         }
         _ => Part::wrong(

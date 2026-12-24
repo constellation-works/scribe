@@ -35,7 +35,7 @@ pub(super) fn probe() -> Result<(), Unavailable> {
     if found.available() {
         Ok(())
     } else {
-        Err(Unavailable(format!(
+        Err(Unavailable::new(format!(
             "Seatbelt cannot confine here: {found:?}"
         )))
     }
@@ -62,7 +62,7 @@ pub(super) fn readable(cell: &Cell<'_>) -> Vec<PathBuf> {
 /// the home folder. It comes last and nothing follows it, so its denies
 /// decide on every macOS.
 pub(super) fn command(cell: &Cell<'_>, args: &[&str]) -> Result<Command, Unavailable> {
-    let refuse = |error: cw_sandbox::Error| Unavailable(error.to_string());
+    let refuse = |error: cw_sandbox::Error| Unavailable::new(error.to_string());
     let mut system = String::new();
     for path in SYSTEM {
         system.push_str(&subpath(Path::new(path)).map_err(refuse)?);

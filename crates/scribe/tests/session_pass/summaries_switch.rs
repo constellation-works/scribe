@@ -445,3 +445,137 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     assert_eq!(rows_outside_the_summary_family(&setup), before.0);
     assert_eq!(family(&setup), ["claude-code|off|4", "2026-12-01|7"]);
 }
+
+/// Once a provider's switch is set, Orbit's plugin answers that there is
+/// nothing to do for it, so no hand-off sends the user to one of its jobs
+/// (docs/design/worker/2_design.md §9). With summaries on the texts name
+/// Scribe's own worker, and with them off the command that turns them on.
+/// While the switch was never set every text is as it was.
+#[test]
+fn a_hand_off_names_whoever_writes_the_windows() {
+    for (steps, names, other) in [
+        (
+            &[][..],
+            "orbit run job scribe-",
+            ["scribe work", "scribe summaries on"],
+        ),
+        (
+            &["on"][..],
+            "scribe work",
+            ["orbit run", "scribe summaries on"],
+        ),
+        (
+            &["on", "off"][..],
+            "scribe summaries on",
+            ["orbit run", "scribe work"],
+        ),
+    ] {
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        set_summaries(&setup, steps);
+        let said = |what: &str, out: &str, whole: bool| {
+            assert!(out.contains(names), "{steps:?} {what}: {out}");
+            for other in other {
+                assert!(!out.contains(other), "{steps:?} {what}: {out}");
+            }
+            assert_eq!(
+                out.contains("orbit run job scribe-memory-refresh"),
+                whole && steps.is_empty(),
+                "{steps:?} {what}: {out}"
+            );
+        };
+
+        // The profile: new material needs a model, and by hand it still works.
+        let refresh = setup.run_any(&["memory", "refresh", "--json"], b"");
+        assert_eq!(refresh.status.code(), Some(2));
+        let refresh = text(&refresh.stderr);
+        assert!(
+            refresh.contains("memory refresh needs a model run"),
+            "{refresh}"
+        );
+        assert!(
+            refresh.contains("scribe memory prepare --json"),
+            "{refresh}"
+        );
+        if steps.is_empty() {
+            said("memory refresh", &refresh, true);
+        } else {
+            assert!(!refresh.contains("orbit run"), "{steps:?}: {refresh}");
+        }
+
+        // A chat with new words, due again. Named by hand its windows are
+        // found ready in every position. Without a name a pass by hand
+        // leaves out a provider whose switch is set, and says who passes
+        // its sessions instead of only that none is due.
+        setup.append(ON, &[line("user", "u-more", "And then the caterer.")]);
+        support::set_switch(&setup.fx.root(), ON, "due", "1");
+        let named = setup.run_any(&["session", "pass", "--session", ON, "--json"], b"");
+        let named = text(&named.stderr);
+        assert!(named.contains("session windows are ready"), "{named}");
+        said("session pass by name", &named, false);
+        let pass = setup.run_any(&["session", "pass", "--json"], b"");
+        let pass = text(&pass.stderr);
+        assert_eq!(
+            pass.contains("session windows are ready"),
+            steps.is_empty(),
+            "{steps:?}: {pass}"
+        );
+        said("session pass", &pass, false);
+
+        // A past chat, cataloged by hand and then named again in a chat.
+        let catalog = setup.run_any(&["session", "catalog", NEVER, "--author", "opus"], b"");
+        let catalog = text(&catalog.stderr);
+        assert!(catalog.contains("the catalog switch is on"), "{catalog}");
+        said("session catalog", &catalog, false);
+        let reply = setup.scribe(&format!("/scribe catalog {NEVER}"));
+        assert!(reply.contains("already being cataloged"), "{reply}");
+        said("/scribe catalog", &reply, false);
+
+        // A chat that has a record already is refused, with its own step.
+        let recorded = setup.run_any(&["session", "catalog", ON, "--author", "opus"], b"");
+        let recorded = text(&recorded.stderr);
+        assert!(recorded.contains("already has a record"), "{recorded}");
+        said("a recorded chat", &recorded, false);
+    }
+}
+
+/// Whoever turns summaries on is told, at that moment, what holds for
+/// summaries written earlier: the worker sends a chat's earlier summary on
+/// with it. Only where the store holds a summary of one of this provider's
+/// chats; the store does not say who wrote one.
+#[test]
+fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
+    let said = "Summaries that Orbit's plugin wrote earlier are sent on with their chat. If the \
+                plugin was ever set to another provider's crew for these chats, they may hold \
+                words of other providers' chats.";
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let none = switched(&setup, &["summaries", "on", "--yes"]);
+    assert!(none.status.success(), "{}", text(&none.stderr));
+    assert!(!text(&none.stderr).contains("Orbit's plugin"));
+    set_summaries(&setup, &["off"]);
+
+    // The same store once a chat of this provider has a summary. A record
+    // of another provider's chat alone does not count.
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.answer(&answer());
+    setup.pass_session(ON);
+    support::sql(&setup.fx.root(), "UPDATE sessions SET provider = 'codex'");
+    let other = switched(&setup, &["summaries", "on", "--yes"]);
+    assert!(!text(&other.stderr).contains("Orbit's plugin"));
+    set_summaries(&setup, &["off"]);
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE sessions SET provider = 'claude-code'",
+    );
+
+    let on = switched(&setup, &["summaries", "on", "--yes"]);
+
+    assert!(on.status.success(), "{}", text(&on.stderr));
+    assert!(text(&on.stderr).contains(said), "{}", text(&on.stderr));
+    // Off says nothing of it.
+    let off = switched(&setup, &["summaries", "off"]);
+    assert!(!text(&off.stderr).contains("Orbit's plugin"));
+}

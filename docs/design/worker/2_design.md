@@ -429,6 +429,18 @@ when `scribe work` is run, and it leaves out the weekly profile, which that
 build does not send. `scribe summaries off` asks nothing. Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
+Where the store holds a summary of one of the provider's chats, `scribe
+summaries on` adds, before the question and again among its notices, so also
+with `--yes`:
+
+> Summaries that Orbit's plugin wrote earlier are sent on with their chat. If
+> the plugin was ever set to another provider's crew for these chats, they may
+> hold words of other providers' chats.
+
+On a store without such a summary it says nothing of this. The store does not
+say who wrote a summary, so the sentence also appears where only Scribe's own
+worker wrote them; the reason for it is below.
+
 A chat goes only to the provider that wrote it. Beside the chat's own window, a
 request reuses what other chats left in the store, and the worker takes each of
 these only from chats of its own provider: the topics and terms offered for
@@ -479,7 +491,8 @@ program? It does not depend on the worker, so it notices one that never starts.
 - **`scribe status --check`** makes one small confined run instead, when
   asked. It sends one invented sentence and reports four parts in order: the
   sign-in, the sandbox, the provider's program and the answer. Each is in
-  order or has a code, what was found and the step that fixes it. No run is
+  order or has a code, what was found and, where Scribe knows one, the step
+  that fixes it. No run is
   made unless the first three are in order (`not_run`). It reads the sign-in
   file and nothing else of the store: the database is never opened, so the
   check works on a store of any schema and leaves the root byte for byte as
@@ -499,6 +512,17 @@ Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
+
+A part has a step where the step is the user's and Scribe knows it: every
+sign-in code but `signin_unreadable`; `provider_missing`; `sandbox_unavailable`
+where `HOME` is unset, empty or relative, or where the folder for temporary
+files lies inside what a run must not see; and `signin_expired`, whose step is
+the one a pause names (§4). The others have none, and what was found is all
+there is: `signin_unreadable` and a sandbox the system refuses carry the
+system's own error, a hidden folder under a tree every run reads has no
+setting that moves it, `not_run` points at the part above it, and
+`call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
+`call_failed` are the provider's or the machine's at that moment.
 
 `signin_malformed` is a file that is not one line of printable text, and also a
 line that Scribe could not mask everywhere: shorter than 8 characters, or with a
@@ -525,6 +549,15 @@ a call, whether a timer or a hand started it. `scribe status` then shows
 `signin_expired` as its problem, ahead of any other, with two steps: replace
 the sign-in, or, if `scribe status --check` finds every part in order, run
 `scribe summaries on`. The brief names the first in one line.
+
+The next step follows the provider's switch (§9). With summaries on, a
+provider whose chats wait and are not summarised gets two steps, run `scribe
+work` and read what it reports, then `scribe status --check`; a provider
+whose passes fail gets `scribe status --check` first. Neither names Orbit,
+whose plugin has no work for that provider. With the switch never set the
+steps name Orbit's routine and its runs, as before. With summaries off the
+provider's chats do not count as waiting, so they cause no problem in
+`scribe status` and no line in the brief, however long the user is active.
 
 ## 8. Why the first attempt left, and what differs
 
@@ -577,6 +610,19 @@ When the switch changes:
   `scribe plugin call`, which this rule covers.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
+- **Hand-offs** name whoever writes the windows. With the switch never set,
+  `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
+  and `scribe memory refresh` name Orbit's job, as before. With summaries on
+  they name `scribe work`; with summaries off they say that nothing writes
+  them and name `scribe summaries on`. For a provider that has no run of
+  Scribe's own yet, which is every provider but Claude Code, the off texts
+  name no command: `scribe summaries on` is refused for it, and without
+  `--provider` it would turn on Claude Code's summaries, which the user did
+  not ask for. They say that Scribe cannot summarise that provider's chats
+  yet. Once any provider's switch is set,
+  `scribe memory refresh` names `scribe memory prepare` and `memory apply`
+  only. None of them names an Orbit job that would answer that there is
+  nothing to do.
 
 A late answer is refused with the code `summaries_changed`. Nothing is stored
 for it, not even a failure, so a chat does not back off because its provider

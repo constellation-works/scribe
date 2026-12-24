@@ -505,10 +505,23 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
 
     assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
     assert!(!refused.to_string().contains("Provider words"), "{refused}");
+    // The step that fixes it is the one the pause names: replace the file.
+    let fix = refused["answer"]["fix"].as_str().unwrap();
+    let file = setup.fx.root().join("sign-in/claude-code");
+    assert_eq!(
+        fix,
+        format!(
+            "remove {} and save the token of `claude setup-token` there again",
+            file.display()
+        )
+    );
 
     let other = setup.check(&record("overloaded", "Too busy just now"));
 
     assert_eq!(other["answer"]["code"], "call_failed", "{other}");
+    // The provider's own failure has no step of Scribe's: what was found
+    // is all there is (docs/design/worker/2_design.md §7).
+    assert_eq!(other["answer"]["fix"], Value::Null, "{other}");
     // Only that exact pair is the sign-in's: another status or another
     // type of error is the call's.
     for (status, kind) in [
@@ -1061,7 +1074,9 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
 
         assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
         let why = found["answer"]["detail"].as_str().unwrap();
-        assert!(why.contains("TMPDIR"), "{why}");
+        assert!(why.contains("the folder for temporary files"), "{why}");
+        let fix = found["answer"]["fix"].as_str().unwrap();
+        assert!(fix.starts_with("set TMPDIR to a folder outside /"), "{fix}");
         assert!(!ran.exists(), "the provider ran");
     }
     // Without `HOME`, unset, empty or relative, the home folder is not
@@ -1080,7 +1095,11 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
 
         assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
         let why = found["sandbox"]["detail"].as_str().unwrap();
-        assert!(why.contains("set HOME to the user's home folder"), "{why}");
+        assert!(why.starts_with("HOME is unset, empty or relative"), "{why}");
+        assert_eq!(
+            found["sandbox"]["fix"], "set HOME to the user's home folder",
+            "{found}"
+        );
         assert_eq!(found["answer"]["code"], "not_run", "{found}");
         assert!(!ran.exists(), "the provider ran");
     }

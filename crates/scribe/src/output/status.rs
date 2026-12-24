@@ -13,10 +13,18 @@ use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
 use super::common::table::{Result, one_line};
 
+/// The step that tries every part of Scribe's own run, for a provider
+/// whose summaries are on.
+const CHECK: &str = "Check every part of Scribe's own run on this machine: scribe status --check";
+
 /// The second way out of a pause, for a refusal that was not the sign-in's
 /// fault.
 const END_PAUSE: &str = "If `scribe status --check` finds every part in order, end the pause: \
                          scribe summaries on";
+
+/// The step that runs Scribe's own worker by hand, for a provider whose
+/// summaries are on: Orbit's plugin gets no work for it.
+const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
 
 /// A waiting chat whose latest passes failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -94,6 +102,13 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
             .iter()
             .flat_map(|paused| [paused.step(), String::from(END_PAUSE)])
             .collect(),
+        Some(Cause::NoPass)
+            if health
+                .stall
+                .is_some_and(|stall| health.own.contains(&stall.provider)) =>
+        {
+            vec![String::from(WORK), String::from(CHECK)]
+        }
         Some(Cause::NoPass) => vec![
             String::from(
                 "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",
@@ -103,9 +118,15 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
             ),
         ],
         Some(Cause::Failing) => {
-            let mut steps = vec![String::from(
-                "Read the failed runs in the workspace that runs Scribe's routine: orbit run history",
-            )];
+            let own = health
+                .failing
+                .first()
+                .is_some_and(|chat| health.own.contains(&chat.provider));
+            let mut steps = vec![String::from(if own {
+                CHECK
+            } else {
+                "Read the failed runs in the workspace that runs Scribe's routine: orbit run history"
+            })];
             if let Some(chat) = health.failing.first() {
                 steps.push(format!(
                     "See the chat that fails most: scribe session show {}",

@@ -245,3 +245,64 @@ fn three_failures_in_a_row_are_reported_with_their_code() {
         "{text}"
     );
 }
+
+/// The summary switch decides who is named and whether anything warns
+/// (docs/design/worker/2_design.md §9). Never set, the steps are Orbit's,
+/// as before. On, Orbit's plugin gets no work for the provider, so the
+/// steps name Scribe's own worker. Off means off: nobody summarises, so a
+/// due chat is no problem and no warning, however long the user is active.
+#[test]
+fn the_summary_switch_decides_who_is_named_and_whether_anything_warns() {
+    for failing in [false, true] {
+        let setup = stopped();
+        setup.append(ON, &typed(1, 600));
+        if failing {
+            set_sessions(&setup, "sw_consecutive_failures = 3");
+        }
+        let problem = if failing {
+            "passes_failing"
+        } else {
+            "no_pass_ran"
+        };
+        let warning = if failing {
+            "Scribe summaries are failing"
+        } else {
+            "Scribe summaries have stopped"
+        };
+
+        let never = status(&setup);
+        assert_eq!(never["problem"], problem, "{never}");
+        let next = never["next"].to_string();
+        assert!(next.contains("orbit r"), "{next}");
+        assert!(!next.contains("scribe work"), "{next}");
+        assert!(!next.contains("scribe status --check"), "{next}");
+        assert!(brief(&setup).contains(warning));
+
+        set_summaries(&setup, &["on"]);
+        let on = status(&setup);
+        assert_eq!(
+            (&on["problem"], &on["waiting"]),
+            (&json!(problem), &json!(1))
+        );
+        let next = on["next"].to_string();
+        assert!(!next.contains("orbit"), "{next}");
+        assert!(next.contains("scribe status --check"), "{next}");
+        assert_eq!(next.contains("scribe work"), !failing, "{next}");
+        assert!(brief(&setup).contains(warning));
+
+        set_summaries(&setup, &["off"]);
+        let off = status(&setup);
+        assert_eq!(
+            (
+                &off["problem"],
+                &off["waiting"],
+                &off["failing"],
+                &off["next"]
+            ),
+            (&Value::Null, &json!(0), &json!([]), &json!([])),
+            "{off}"
+        );
+        assert_eq!(off["last_success"], never["last_success"]);
+        quiet(&setup, "summaries off");
+    }
+}

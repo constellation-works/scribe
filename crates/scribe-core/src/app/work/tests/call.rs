@@ -59,7 +59,7 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
 
     match outcome {
         // No sandbox on this machine: nothing ran, so there is no limit to see.
-        Err(Failed::Unconfined(_)) => {}
+        Err(Failed::Unconfined(..)) => {}
         Err(failed) => {
             assert_eq!(failed.code(), "call_timed_out", "{}", failed.detail());
             assert!(
