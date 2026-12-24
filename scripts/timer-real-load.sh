@@ -166,6 +166,19 @@ loaded() {
   fi
 }
 
+# Whether a time of day (HH:MM:SS) is a fifth minute as a service manager
+# keeps one: from 5 seconds before it, because ps reckons a start from the
+# boot time and can give it a second early, to 65 seconds after it, because
+# systemd starts a timer's unit within a minute of its time.
+at_a_fifth_minute() {
+  local clock="$1" minute second offset
+  minute="${clock#*:}"
+  minute="${minute%%:*}"
+  second="${clock##*:}"
+  offset=$(((10#$minute * 60 + 10#$second) % 300))
+  ((offset >= 295 || offset <= 65))
+}
+
 # The process id of the worker that the service manager runs, or nothing.
 worker() {
   local found
@@ -208,6 +221,11 @@ no_provider() {
 # No worker runs and no chat waits for its summary.
 nothing_waits() {
   no_worker && [[ "$(scribe status --json | field waiting)" == 0 ]]
+}
+
+# Whether a call was counted since the day's count was the one given.
+called_since() {
+  [[ "$(scribe status --json | field worker.calls_today)" != "$1" ]]
 }
 
 # Wait until the command holds, at most so many seconds.
@@ -324,6 +342,7 @@ folders() {
 # end, the folders on record.
 what_became_of() {
   local was=$1 running=$2 limit=$3 waited=0 left="" status
+  LEFT=""
   while ((waited < limit)) && alive "$was"; do
     sleep 1
     waited=$((waited + 1))
@@ -338,6 +357,7 @@ what_became_of() {
       left="$left $process"
     fi
   done
+  LEFT="$left"
   if [[ -n "$left" ]]; then
     seen "of the provider's processes ($running) these still run:$left"
   else
@@ -350,6 +370,25 @@ what_became_of() {
   if gone "$was"; then
     end_providers
   fi
+}
+
+# What a load did to the worker that was in a call, as section 2 of the
+# worker's design says it for each service manager: launchd ends the worker
+# and its provider, and the working folder stays on record; systemd leaves
+# both running. On both the call stays counted and no other is.
+after_a_load() {
+  local was=$1 running=$2 counted=$3 now
+  if [[ "$KIND" == launchd ]]; then
+    gone "$was" || fail "launchd left the worker running through the load"
+    [[ -z "$LEFT" ]] || fail "the provider outlived the worker that launchd ended:$LEFT"
+    compgen -G "$ROOT/runs/*" >/dev/null ||
+      fail "no working folder is on record after launchd ended its worker"
+  else
+    alive "$was" || fail "systemd ended the worker at the load"
+    [[ "$LEFT" == " ${running% }" ]] || fail "a process of the provider ended at the load"
+  fi
+  now="$(scribe status --json | field worker.calls_today)"
+  [[ "$now" == "$counted" ]] || fail "the day's count went from $counted to $now at the load"
 }
 
 # The ignored signals of a process, as a number.
@@ -379,7 +418,8 @@ systemd_keeps() {
     seen "systemd still lists in memory: $units"
   fi
   if [[ -e "$STAMP" ]]; then
-    seen "systemd keeps the timer's stamp file: $STAMP"
+    seen "systemd keeps the timer's stamp file: $STAMP," \
+      "$(stat -c '%s bytes, modified %y' "$STAMP")"
   fi
 }
 
@@ -410,7 +450,10 @@ cleanup() {
   fi
   rm -f "${JOB_FILES[@]}"
   if [[ "$KIND" == systemd ]]; then
-    rm -f "$STAMP"
+    if [[ -e "$STAMP" ]]; then
+      rm -f "$STAMP"
+      seen "this script removed the stamp file that systemd keeps: $STAMP"
+    fi
     systemctl --user daemon-reload
     systemctl --user reset-failed 'scribe-work*' 2>/dev/null
   fi
@@ -603,7 +646,7 @@ seen "summaries on exits 0 and the job is loaded, at $(date -u +%H:%M:%S)"
 # A job that started its worker at the load would not wait for a fifth
 # minute. In a fifth minute itself the two cannot be told apart.
 sleep 3
-if [[ -n "$(worker)" ]] && (($(date -u +%-M) % 5 != 0)); then
+if [[ -n "$(worker)" ]] && ! at_a_fifth_minute "$(date +%H:%M:%S)"; then
   fail "a worker runs right after the load, outside a fifth minute"
 fi
 
@@ -612,9 +655,11 @@ wait_for 400 in_a_call || fail "no worker was in a call within 400s of the load"
 first="$(worker)"
 started="$(ps -ww -o lstart= -p "$first" | awk '{ print $4 }')"
 seen "the service manager started the worker (process $first) at $started"
-minute="${started#*:}"
-minute="${minute%%:*}"
-((10#$minute % 5 == 0)) || fail "the worker did not start in a fifth minute"
+if [[ "$KIND" == systemd ]]; then
+  seen "systemd: $(systemctl --user show scribe-work.service -p ExecMainStartTimestamp)"
+  seen "systemd: $(systemctl --user show scribe-work.timer -p LastTriggerUSec)"
+fi
+at_a_fifth_minute "$started" || fail "the worker did not start at a fifth minute"
 
 line="$(ps -ww -o args= -p "$first")"
 [[ "$line" == "$SCRIBE --root $ROOT work"* ]] || fail "the worker runs as: $line"
@@ -641,6 +686,7 @@ for round in 1 2 3; do
   worker_in_a_call
   was="$(worker)"
   running="$(providers)"
+  counted="$(scribe status --json | field worker.calls_today)"
   code=0
   again="$(scribe summaries on --yes --json 2>"$TOP/told")" || code=$?
   echo "$again"
@@ -651,12 +697,14 @@ for round in 1 2 3; do
   [[ "$(field timer.state <<<"$again")" == loaded ]] || fail "the job was not loaded again"
   loaded || fail "the job is not loaded after summaries on again"
   seen "the job is loaded afterwards"
+  after_a_load "$was" "$running" "$counted"
 done
 
 heading "C: an init that finds another version's job while a worker is in a call"
 worker_in_a_call
 was="$(worker)"
 running="$(providers)"
+counted="$(scribe status --json | field worker.calls_today)"
 if [[ "$KIND" == launchd ]]; then
   echo "<!-- another version -->" >>"${JOB_FILES[0]}"
 else
@@ -676,6 +724,7 @@ if grep -q "another version" "${JOB_FILES[0]}"; then
 fi
 loaded || fail "the job is not loaded after init"
 seen "the job's file is this scribe's again and the job is loaded"
+after_a_load "$was" "$running" "$counted"
 
 heading "D: summaries off while a worker is in a call"
 worker_in_a_call
@@ -706,11 +755,23 @@ fi
 
 heading "E: summaries on once more, and the summaries a worker of the job writes"
 provider_answers_after 1
+if [[ "$KIND" == systemd && -e "$STAMP" ]]; then
+  # systemd kept the timer's stamp through the off: the time the timer last
+  # ran out. Let a fifth minute pass with the job removed, so that the timer
+  # has missed one when it is loaded again.
+  past=$((300 - $(date +%s) % 300 + 5))
+  echo "waiting ${past}s for a fifth minute to pass with the job removed"
+  sleep "$past"
+  seen "a fifth minute passed with the job removed and the stamp kept," \
+    "at $(date -u +%H:%M:%S)"
+fi
 switched="$(scribe summaries on --yes --json)" || fail "summaries on failed: $switched"
 [[ "$(field timer.state <<<"$switched")" == loaded ]] || fail "the job was not loaded"
-sleep 3
-if [[ -n "$(worker)" ]]; then
-  seen "a worker started by itself at the load, at $(date -u +%H:%M:%S)"
+counted="$(scribe status --json | field worker.calls_today)"
+if wait_for 20 called_since "$counted"; then
+  seen "a worker made a call by itself within 20s of the load, at $(date -u +%H:%M:%S)"
+else
+  seen "no worker made a call by itself within 20s of the load, at $(date -u +%H:%M:%S)"
 fi
 for attempt in 1 2 3 4 5 6; do
   if nothing_waits; then
