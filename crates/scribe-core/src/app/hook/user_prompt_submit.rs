@@ -47,7 +47,7 @@ use crate::app::group;
 use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::session::{self, typed};
-use crate::app::tag::ConfigReads;
+use crate::app::tag::config_and_redactor;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
 use crate::store::NewMessage;
@@ -344,7 +344,7 @@ fn capture_prompt<E: HookPortError>(
         let (slug, named) = match line {
             GroupLine::Join(slug) => {
                 let project = ctx.transcripts.project_of(Path::new(cwd));
-                let redactor = redactor(ctx)?;
+                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
                 return Ok(
                     match group::join_project_group(
                         ctx.store,
@@ -380,7 +380,7 @@ fn capture_prompt<E: HookPortError>(
                     .iter()
                     .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
                     .collect();
-                let redactor = redactor(ctx)?;
+                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
                 let result = ctx
                     .store
                     .read()
@@ -422,7 +422,7 @@ fn capture_prompt<E: HookPortError>(
                 field,
                 value,
             } => {
-                let redactor = redactor(ctx)?;
+                let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
                 let result = ctx.store.read().sessions().resolve(&named).and_then(|id| {
                     session::update_session_metadata(ctx.store, &id, &field, &value, &redactor)
                         .map(|()| id)
@@ -657,10 +657,4 @@ fn reply(echoes: Vec<Echo>, outcomes: Vec<HookOutcome>) -> HookReply {
         block: None,
         outcomes,
     }
-}
-
-/// The redactor for the provider's config.
-fn redactor<E: HookPortError>(ctx: &Ctx<'_, E>) -> Result<crate::Redactor, HookError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction.redactor(&config).map_err(HookError::Port)
 }

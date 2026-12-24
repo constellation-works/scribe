@@ -20,7 +20,7 @@ use crate::Provider;
 use crate::app::session::pass::{PassWrite, SummaryGate};
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
-use crate::app::tag::check_agent_author;
+use crate::app::tag::{check_agent_author, config_and_redactor};
 use crate::session::Summaries;
 use selection::ProbeMode;
 
@@ -885,11 +885,7 @@ pub(crate) fn fail<E: PortError>(
     if !gate.admits(ctx.store.read().sessions().summaries(gate.provider)?) {
         return Ok(report);
     }
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx
-        .redaction
-        .redactor(&config)
-        .map_err(PassRunError::Port)?;
+    let (config, redactor) = config_and_redactor(ctx, PassRunError::Port)?;
     let first_error = errors.into_iter().flatten().next();
     let alternate_error = alternate_errors.into_iter().flatten().next();
     // The last attempt's failure is the window's: after a first-attempt
@@ -1657,11 +1653,7 @@ fn apply_routed<E: PortError>(
     let found = ctx.store.read().sessions().loaded()?;
     let previous = found.records.iter().find(|record| &record.id == id);
     let known = Known::new(&found.records);
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx
-        .redaction
-        .redactor(&config)
-        .map_err(PassRunError::Port)?;
+    let (config, redactor) = config_and_redactor(ctx, PassRunError::Port)?;
     let tally = &cursor.tally;
     let mut job = new_job(ctx, host, id, &basis.switch, &config, &redactor, tally).for_window(
         previous,
