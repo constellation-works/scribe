@@ -1353,6 +1353,23 @@ to the same size away from the samples. `session catch-up` does. `status` reads
 at most 256 KiB at a time (a longer record takes the rest of the file in one
 read), and counts a never-read chat after the first read.
 
+`status --check` makes one small confined run instead and prints what it
+found ([worker design §7](../../worker/2_design.md#7-failures-are-visible)).
+JSON: `{"sign_in", "sandbox", "provider", "answer"}`, the four parts in the
+order they are checked, each `{"code", "detail", "fix"}`. A part in order has
+`code` null and `fix` null; its `detail` is null too, except for `answer`,
+whose `detail` says that the provider answered in the form asked for. A part
+that is not in order has its `code` (the table in the worker design), in
+`detail` what was found, as a sentence and never the sign-in itself, and in
+`fix` the step that fixes it, or null where Scribe knows none: `signin_unreadable`,
+a `sandbox_unavailable` that the system or a readable tree causes, `not_run`,
+`call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
+`call_failed`. `detail` holds what was found only; the step is never part of
+it. `answer` is `not_run` unless the three parts before it are in order. The
+text prints one line for each part, `<part> ok`, `<part> ok · <detail>` or
+`<part> <code> · <detail>`, with a `fix:` line under a part that has a step.
+The command exits 0 whatever it found.
+
 `session catch-up` reads every recorded Claude Code chat to its end and saves
 the typed messages that are missing. JSON: `{"chats", "saved", "no_transcript",
 "failed"}`: `chats` the number read, `saved` `{"session", "messages"}` for each
