@@ -25,9 +25,11 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 use crate::composition::{self, Context};
+use crate::runtime::Machine;
 use crate::runtime::error::CommandError;
 
 pub use install::Plan as TimerPlan;
+pub(in crate::app::session) use install::{Stands, stands};
 pub(crate) use install::{plan, remove};
 
 /// Where the platform keeps the program that manages a user's jobs.
@@ -45,6 +47,13 @@ const PLACES: &[&str] = &[];
 
 /// The label of the job, and the stem of its files: one job for each user.
 pub(super) const LABEL: &str = "works.constellation.scribe.work";
+
+/// The code of a job that is not there as this scribe writes it, or that
+/// never ran.
+pub(super) const MISSING: &str = "timer_missing";
+
+/// What installs the job again, and loads it.
+const INSTALL: &str = "run `scribe summaries on` again";
 
 /// What a user without a timer does instead.
 const BY_HAND: &str = "run `scribe work` yourself, or from a scheduler of your own";
@@ -102,16 +111,16 @@ pub(super) struct Job {
 }
 
 impl Job {
-    /// The job for the store of `ctx`, run by this scribe, with the
+    /// The job for the store at `root`, run by this scribe, with the
     /// recorded `paths`.
     ///
     /// # Errors
     ///
     /// When the path of the running program cannot be read.
-    pub(super) fn of(ctx: &Context, paths: &[(String, String)]) -> Result<Self, CommandError> {
+    pub(super) fn of(root: &Path, paths: &[(String, String)]) -> Result<Self, CommandError> {
         Ok(Self {
             program: composition::current_exe()?,
-            root: ctx.store().root().to_path_buf(),
+            root: root.to_path_buf(),
             paths: paths.to_vec(),
         })
     }
@@ -174,8 +183,9 @@ pub enum Timer {
 pub struct TimerState {
     /// `loaded` when this command had the service manager load the job,
     /// `installed` when its file is in place, `none` when there is none
-    /// for this store, and otherwise what stands in the way:
-    /// `unavailable`, `other_store`, `not_loaded` or `not_unloaded`.
+    /// for this store, `differs` when the one in place is not what this
+    /// scribe writes, and otherwise what stands in the way: `unavailable`,
+    /// `other_store`, `not_loaded` or `not_unloaded`.
     pub state: &'static str,
     /// The stable code of what the user should know, or `None`.
     pub code: Option<&'static str>,
@@ -263,22 +273,61 @@ impl From<Timer> for TimerState {
     }
 }
 
-/// What `ctx`'s scribe may use to manage the job.
+/// The job as the health check found it by reading (§7). `never_ran` is
+/// when summaries were turned on, where the job is installed and no worker
+/// has ended a run since, long after one should have.
+pub(super) fn found(stands: Stands, never_ran: Option<time::OffsetDateTime>) -> TimerState {
+    match (stands, never_ran) {
+        (Stands::Installed, None) => TimerState::plain("installed"),
+        (Stands::Installed, Some(since)) => TimerState::wrong(
+            "installed",
+            MISSING,
+            format!(
+                "the timer's job is installed, but no worker has ended a run since summaries \
+                 were turned on at {:02}:{:02}Z on {}",
+                since.to_offset(time::UtcOffset::UTC).hour(),
+                since.to_offset(time::UtcOffset::UTC).minute(),
+                since.to_offset(time::UtcOffset::UTC).date(),
+            ),
+            "run `scribe work` and read what it reports, then run `scribe summaries on` \
+             again, which loads the job",
+        ),
+        (Stands::Missing, _) => TimerState::wrong(
+            "none",
+            MISSING,
+            String::from("summaries are on, and the timer's job is not installed"),
+            INSTALL,
+        ),
+        (Stands::Differs, _) => TimerState::wrong(
+            "differs",
+            MISSING,
+            String::from(
+                "the timer's job is not the one this scribe writes: it runs another program, \
+                 or was written by another version or for other folders",
+            ),
+            INSTALL,
+        ),
+        (Stands::OtherStore(root), _) => Timer::OtherStore(root).into(),
+        (Stands::Unmanaged(why), _) => Timer::Unavailable(why).into(),
+    }
+}
+
+/// What this scribe may use to manage the job on `machine`.
 ///
 /// # Errors
 ///
 /// When the path of the running program cannot be read.
-pub(super) fn find(ctx: &Context) -> Result<Found, CommandError> {
+pub(super) fn find(machine: &dyn Machine) -> Result<Found, CommandError> {
     let program = composition::current_exe()?;
-    let program = ctx.physical(&program).unwrap_or(program);
-    let physical = |path: &Path| ctx.physical(path);
-    let own_home = match (ctx.home().and_then(physical), account_home()) {
+    let program = machine.physical(&program).unwrap_or(program);
+    let physical = |path: &Path| machine.physical(path);
+    let own_home = match (machine.home().and_then(physical), account_home()) {
         (Some(home), Some(account)) => Some(home) == physical(&account),
         _ => false,
     };
     Ok(choose(
         cfg!(debug_assertions) || built_in_place(&program),
-        ctx.service_manager_stand_in(),
+        machine.service_manager_stand_in(),
         own_home,
         PLACES,
     ))

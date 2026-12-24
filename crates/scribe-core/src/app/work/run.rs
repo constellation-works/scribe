@@ -34,10 +34,10 @@ pub const START_BY: Duration = Duration::from_secs(12 * 60);
 
 /// A worker makes no call and writes nothing once it has run this long, by
 /// the wall clock: time asleep counts.
-pub const DEADLINE: Duration = Duration::from_secs(30 * 60);
+pub const DEADLINE: Duration = session::WORKER_DEADLINE;
 
 /// The most calls in one UTC day.
-pub const DAILY_LIMIT: u32 = 200;
+pub const DAILY_LIMIT: u32 = session::DAILY_CALLS;
 
 /// The most steps of any kind in one worker: its windows, and the chats it
 /// passes over without a call.

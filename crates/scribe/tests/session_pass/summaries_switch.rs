@@ -423,8 +423,9 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
         String::from("summary_switches"),
     ];
 
-    // Reads: not paused, and the store stays as it was.
-    assert_eq!(status(&setup)["problem"], Value::Null);
+    // Reads: not paused, and the store stays as it was. What it has no
+    // record of is what its job was written from.
+    assert_eq!(status(&setup)["problem"], "timer_missing");
     assert!(!brief(&setup).contains("signin_expired"));
     assert_eq!(version_and_summary_tables(&setup), (34, two));
 

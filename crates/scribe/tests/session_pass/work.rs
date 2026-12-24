@@ -381,6 +381,9 @@ fn summaries_off_stops_a_call_in_progress() {
     assert_eq!(setup.control()["retry_after"], Value::Null);
 
     set_summaries(&setup, &["on"]);
+    // A worker that its own signal ended printed no report and kept no
+    // end: status knows of none.
+    assert_eq!(status(&setup)["worker"]["last_end"], Value::Null);
     provider(&setup, &printed(&work_answer()));
     let next = work(&setup);
     assert_eq!(
@@ -388,6 +391,9 @@ fn summaries_off_stops_a_call_in_progress() {
         (&json!(1), &json!(2)),
         "{next}"
     );
+    let kept = status(&setup);
+    assert_eq!(kept["worker"]["last_end"]["code"], Value::Null, "{kept}");
+    assert!(kept["worker"]["last_end"]["since"].is_string(), "{kept}");
 }
 
 /// A refused answer gets one correction. A corrected answer is stored; a

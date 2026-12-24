@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use super::manage::{self, SERVICE, TIMER};
 use super::{Found, Job, LABEL, Manager, Timer, TimerState, Unwritable, launchd, systemd};
 use crate::composition::Context;
+use crate::runtime::Machine;
 use crate::runtime::error::CommandError;
 
 /// A job file is the owner's alone.
@@ -17,6 +18,10 @@ const FILE_MODE: u32 = 0o600;
 
 /// The most bytes of a job file that are read back.
 const FILE_LIMIT: u64 = 64 * 1024;
+
+/// Why no job has a place here.
+const NO_PLACE: &str =
+    "Scribe installs a timer only on macOS and Linux, and where HOME names a folder";
 
 /// Which service manager's files and requests a job uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,6 +170,27 @@ impl Planned {
     }
 }
 
+/// How the job installed for this user stands against the one this scribe
+/// writes for a store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::app::session) enum Stands {
+    /// This scribe manages no job here, and why: the machine has no
+    /// service manager it may use. The worker is run by hand, so no job
+    /// is missed.
+    Unmanaged(String),
+    /// Every file of the job is, byte for byte, what this scribe writes
+    /// from the record.
+    Installed,
+    /// No file of the job is there.
+    Missing,
+    /// A file is there and is not what this scribe writes from the
+    /// record: it runs another program or another shape of the job, or
+    /// names a store that is gone.
+    Differs,
+    /// The user's one job runs the store at this root, which exists.
+    OtherStore(PathBuf),
+}
+
 /// Whose job the file at `path` is.
 enum Named {
     /// No file, or one that names no store: nobody's.
@@ -185,7 +211,7 @@ enum Named {
 /// without a stand-in, or when a path of the job cannot be written into a
 /// job file: the command then changes nothing.
 pub(crate) fn plan(ctx: &Context, paths: &[(String, String)]) -> Result<Plan, CommandError> {
-    planned(ctx, &Job::of(ctx, paths)?).map(Plan)
+    planned(ctx, &Job::of(ctx.store().root(), paths)?).map(Plan)
 }
 
 fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
@@ -195,9 +221,7 @@ fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
         |Unwritable(why)| CommandError::Usage(format!("no timer can be written: {why}"));
     job.environment().map_err(unwritable)?;
     let (Some(kind), Some(home)) = (Kind::here(), ctx.home()) else {
-        return Ok(Planned::Leave(Timer::Unavailable(String::from(
-            "Scribe installs a timer only on macOS and Linux, and where HOME names a folder",
-        ))));
+        return Ok(Planned::Leave(Timer::Unavailable(String::from(NO_PLACE))));
     };
     let manager = match super::find(ctx)? {
         Found::Manager(manager) => manager,
@@ -262,7 +286,51 @@ pub(in crate::app::session) fn ours(ctx: &Context, root: &Path) -> bool {
     matches!(named(ctx, kind, &kind.files(home)[0], root), Named::Ours)
 }
 
-fn named(ctx: &Context, kind: Kind, path: &Path, root: &Path) -> Named {
+/// How the installed job stands against the one this scribe writes for
+/// the store at `root` from the recorded `paths`. Found by reading the
+/// job's files alone: the service manager is never asked, so whether it
+/// has loaded them is not known here.
+pub(in crate::app::session) fn stands(
+    machine: &dyn Machine,
+    root: &Path,
+    paths: &[(String, String)],
+) -> Stands {
+    let (Some(kind), Some(home)) = (Kind::here(), machine.home()) else {
+        return Stands::Unmanaged(String::from(NO_PLACE));
+    };
+    match super::find(machine) {
+        Ok(Found::Manager(_)) => {}
+        Ok(Found::Unavailable(why) | Found::Refused(why)) => return Stands::Unmanaged(why),
+        Err(error) => return Stands::Unmanaged(error.to_string()),
+    }
+    let files = kind.files(home);
+    if let Named::Other(other) = named(machine, kind, &files[0], root) {
+        return Stands::OtherStore(other);
+    }
+    let found: Vec<_> = files
+        .iter()
+        .map(|path| scribe_tools::fs::read_no_follow(path, FILE_LIMIT).ok())
+        .collect();
+    if found.iter().all(Option::is_none) {
+        return Stands::Missing;
+    }
+    let written = Job::of(root, paths)
+        .ok()
+        .and_then(|job| kind.texts(&job).ok());
+    let same = written.is_some_and(|texts| {
+        found
+            .iter()
+            .zip(texts)
+            .all(|(found, text)| found.as_deref() == Some(text.as_bytes()))
+    });
+    if same {
+        Stands::Installed
+    } else {
+        Stands::Differs
+    }
+}
+
+fn named(machine: &dyn Machine, kind: Kind, path: &Path, root: &Path) -> Named {
     let Some(named) = scribe_tools::fs::read_no_follow(path, FILE_LIMIT)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -271,7 +339,7 @@ fn named(ctx: &Context, kind: Kind, path: &Path, root: &Path) -> Named {
     else {
         return Named::Nobody;
     };
-    let physical = |path: &Path| ctx.physical(path).unwrap_or_else(|| path.to_path_buf());
+    let physical = |path: &Path| machine.physical(path).unwrap_or_else(|| path.to_path_buf());
     if physical(&named) == physical(root) {
         Named::Ours
     } else if scribe_tools::fs::metadata(&named).is_ok_and(|found| found.is_dir()) {

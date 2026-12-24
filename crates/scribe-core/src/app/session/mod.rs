@@ -47,8 +47,8 @@ pub use catch_up::{CaughtUp, NotCaughtUp};
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub(crate) use health::read as health;
 pub use health::{
-    Cause, FAILURE_LIMIT, FailingChat, Health, Paused, Stall, WAIT_LIMIT, new_sign_in,
-    sign_in_paused,
+    Cause, DAILY_CALLS, Ended, FAILURE_LIMIT, FailingChat, Health, Paused, Running, Stall,
+    WAIT_LIMIT, WORKER_DEADLINE, Worker, new_sign_in, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
 pub use pass::{

@@ -5,7 +5,10 @@
 //! worker never guesses whether the last one is dead. The file is opened
 //! close-on-exec, so the provider a worker starts does not hold it.
 
+use serde::Deserialize;
 use std::time::Duration;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::Store;
 use crate::driver::file;
@@ -19,6 +22,24 @@ const WORKER_LOCK: &str = "worker.lock";
 
 /// What the lock file says its holder is doing.
 const LABEL: &str = "scribe work";
+
+/// The kit's record in the lock file, as far as it is read here: who took
+/// the lock, and when.
+#[derive(Deserialize)]
+struct Record {
+    pid: u32,
+    time: String,
+    label: String,
+}
+
+/// A worker that holds the lock, as the lock file's record says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    /// Its process id.
+    pub pid: u32,
+    /// When it took the lock.
+    pub since: OffsetDateTime,
+}
 
 /// The worker's lock, held until it is dropped or the process ends.
 #[derive(Debug)]
@@ -71,4 +92,55 @@ impl Store {
             ) => Err(error.into()),
         }
     }
+}
+
+impl Store {
+    /// The worker that holds the lock now, found by reading alone: the
+    /// lock is not tried, so a look never makes a worker that starts at
+    /// that moment find it taken.
+    ///
+    /// The kit writes a record when the lock is taken and clears it when
+    /// the lock is released. A worker that was killed clears nothing, so
+    /// its record counts only while a process of this user has its id. A
+    /// later process that got the same id is therefore taken for the
+    /// worker, until the next worker writes its own record: what this says
+    /// is for telling the user, and nothing decides ownership from it.
+    ///
+    /// # Errors
+    ///
+    /// The store's errors when the folder or the lock file is not this
+    /// user's private file. A record that is empty, torn or another
+    /// program's is no worker.
+    pub fn worker_running(&self) -> Result<Option<Running>> {
+        let Some(bytes) = file::read_private(&self.root().join(LOCKS_DIR), WORKER_LOCK)? else {
+            return Ok(None);
+        };
+        let Ok(record) = serde_json::from_slice::<Record>(bytes.trim_ascii()) else {
+            return Ok(None);
+        };
+        let Ok(since) = OffsetDateTime::parse(&record.time, &Rfc3339) else {
+            return Ok(None);
+        };
+        Ok(
+            (record.label == LABEL && alive(record.pid)).then_some(Running {
+                pid: record.pid,
+                since,
+            }),
+        )
+    }
+}
+
+/// Whether a process of this user has the id `pid`. Another user's
+/// process is not the worker: the lock file is this user's alone.
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
+}
+
+#[cfg(not(unix))]
+fn alive(_pid: u32) -> bool {
+    false
 }
