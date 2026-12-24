@@ -111,6 +111,84 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
     ] {
         assert!(lines.contains(line), "{line}: {lines}");
     }
+    // The limit in force is the config's, where it sets one.
+    let config = setup.fx.root().join("config.toml");
+    let before = std::fs::read(&config).ok();
+    let limit = |calls: u32| {
+        std::fs::write(&config, format!("[summaries]\ndaily_limit = {calls}\n")).unwrap();
+        make_private(&config);
+    };
+    limit(30);
+    assert_eq!(status(&setup)["worker"]["daily_limit"], 30);
+    assert!(status_lines(&setup).contains("calls today:  12 of 30\n"));
+    // A config that is refused stops neither status nor the brief nor a
+    // new chat's brief. No limit is in force then and none is shown;
+    // status names the config as the problem, with its line and the step.
+    limit(0);
+    let refused = status(&setup);
+    assert_eq!(
+        (
+            &refused["problem"],
+            &refused["summaries"],
+            &refused["worker"]["calls_today"],
+            &refused["worker"]["daily_limit"],
+            &refused["worker"]["timer"]["state"],
+        ),
+        (
+            &json!("config_invalid"),
+            &json!("stopped"),
+            &json!(12),
+            &Value::Null,
+            &json!("installed"),
+        ),
+        "{refused}"
+    );
+    let step = refused["next"][0].as_str().unwrap();
+    for part in [
+        "config.toml",
+        "line 2",
+        "daily_limit must be a whole number",
+    ] {
+        assert!(step.contains(part), "{part}: {step}");
+    }
+    let lines = status_lines(&setup);
+    assert!(
+        lines.contains("summaries:    stopped (config_invalid)\n")
+            && lines.contains("calls today:  12, limit unknown: the config is refused\n"),
+        "{lines}"
+    );
+    let warned = brief(&setup);
+    assert!(
+        warned.contains("Scribe's config is refused (config_invalid)"),
+        "{warned}"
+    );
+    let start = setup.hook_with_env(
+        "session-start",
+        &setup.payload("SessionStart"),
+        "CLAUDE_CODE_ENTRYPOINT",
+        "cli",
+    );
+    assert!(
+        text(&start.stdout).contains("Scribe's config is refused (config_invalid)"),
+        "{}{}",
+        text(&start.stdout),
+        text(&start.stderr)
+    );
+    // Off: the limit is as unknown, and nothing is wrong with a worker
+    // that is not to run.
+    set_summaries(&setup, &["off"]);
+    let off = status(&setup);
+    assert_eq!(
+        (&off["problem"], &off["worker"]["daily_limit"]),
+        (&Value::Null, &Value::Null),
+        "{off}"
+    );
+    assert!(!brief(&setup).contains("config is refused"));
+    match before {
+        Some(text) => std::fs::write(&config, text).unwrap(),
+        None => std::fs::remove_file(&config).unwrap(),
+    }
+    set_summaries(&setup, &["on"]);
 
     // A real worker's end: the chat has more to summarise, and there is
     // no sign-in.

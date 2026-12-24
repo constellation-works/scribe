@@ -11,6 +11,13 @@ use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, St
 /// store that has none until something needs the sign-in.
 pub const SIGN_IN_MISSING: &str = "signin_missing";
 
+/// What whoever sets up or removes Scribe's sign-in is told (§4).
+pub const NOT_CANCELLED: &str = "Deleting Scribe's copy does not cancel the token: it stays \
+     valid until it ends, and we know of no documented way to cancel it early";
+
+/// The code of a sign-in file that holds an API key.
+pub const SIGN_IN_API_KEY: &str = "signin_api_key";
+
 /// Why the sign-in file gives no sign-in. Nothing of what the file holds is
 /// in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,12 +50,23 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
     let fault = |code, detail: String, fix| SignInFault { code, detail, fix };
     Err(match store.claude_sign_in() {
         Ok(SignInFile::Ready(token)) => return Ok(token),
+        // By its form alone, before any call: nothing of the key is in
+        // the fault.
+        Ok(SignInFile::ApiKey(_)) => fault(
+            SIGN_IN_API_KEY,
+            format!(
+                "{} holds an API key: Scribe signs in with the token of `claude setup-token` \
+                 only, and makes no call with a key",
+                path.display()
+            ),
+            Some(again),
+        ),
         Ok(SignInFile::Missing) => fault(
             SIGN_IN_MISSING,
             format!("{} does not exist", path.display()),
             Some(format!(
                 "run `claude setup-token` and save its token in {}, mode 600, in a folder of \
-                 mode 700",
+                 mode 700. {NOT_CANCELLED}",
                 path.display()
             )),
         ),

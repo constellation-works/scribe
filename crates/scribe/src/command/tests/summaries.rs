@@ -9,7 +9,7 @@ use scribe_core::app::work;
 use scribe_core::composition::Context;
 
 use crate::command::summaries::{
-    OnArgs, SummariesCommand, is_yes, notices, question, run_asking, unchanged,
+    OffArgs, OnArgs, SummariesCommand, is_yes, notices, question, run_asking, unchanged,
 };
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
@@ -57,7 +57,15 @@ fn a_no_reports_a_switch_nobody_set_as_never_set() {
     let ctx = Context::at(dir.path().join("root"), None);
     let set = |on: bool| {
         let provider = Provider::ClaudeCode;
-        work::exec(&ctx, work::Command::Summaries { provider, on }).unwrap();
+        work::exec(
+            &ctx,
+            work::Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: false,
+            },
+        )
+        .unwrap();
     };
 
     let (stands, said) = no(&ctx);
@@ -107,6 +115,7 @@ fn an_off_that_left_a_working_folder_says_so() {
                 recorded: None,
                 timer_lacks: Vec::new(),
                 timer_stops_at_logout: false,
+                sign_in: None,
             },
         )
     };
@@ -129,11 +138,11 @@ fn an_off_that_left_a_working_folder_says_so() {
 /// Elsewhere the question is asked as before.
 #[test]
 fn the_question_comes_after_what_holds_for_earlier_summaries() {
-    let plain = question(false);
+    let plain = question(false, work::DAILY_LIMIT);
     assert!(plain.ends_with("`scribe summaries off`.\nSummarise recorded chats? [y/N] "));
     assert!(!plain.contains("Orbit's plugin"), "{plain}");
 
-    let earlier = question(true);
+    let earlier = question(true, work::DAILY_LIMIT);
     let said = "Summaries that Orbit's plugin wrote earlier are sent on with their chat. If\n\
                 the plugin was ever set to another provider's crew for these chats, they may\n\
                 hold words of other providers' chats.\nSummarise recorded chats? [y/N] ";
@@ -193,11 +202,35 @@ fn the_whole_notice_is_asked_and_only_a_yes_turns_summaries_on() {
     // On stays on after a no, and off stays off.
     assert_eq!(said(Some("n\n")), Some(false));
     assert_eq!(stands(), "on");
-    run_asking(&SummariesCommand::Off, &ctx, &ask(Some("y\n"))).unwrap();
+    let off = SummariesCommand::Off(OffArgs {
+        forget_sign_in: false,
+    });
+    run_asking(&off, &ctx, &ask(Some("y\n"))).unwrap();
     assert_eq!(asked.borrow().len(), 6, "off asks nothing");
     assert_eq!(said(Some("n\n")), Some(false));
     assert_eq!(stands(), "off");
 
-    // What the notice promises is what the worker holds itself to.
+    // What the notice promises is what the worker holds itself to: the
+    // limit in force, which is the config's where it sets one.
     assert!(ASKED.contains(&format!("up to {} times a day", work::DAILY_LIMIT)));
+    assert_eq!(work::daily_limit(&ctx).unwrap(), work::DAILY_LIMIT);
+    let config = dir.path().join("root/config.toml");
+    let set = |value: &str| {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::write(&config, format!("[summaries]\ndaily_limit = {value}\n")).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    set("7");
+    assert_eq!(said(Some("n\n")), Some(false));
+    let question = asked.borrow().last().cloned().unwrap();
+    assert_eq!(question, ASKED.replace("up to 200 times", "up to 7 times"));
+    assert_eq!(work::daily_limit(&ctx).unwrap(), 7);
+    // A limit that is no positive number is refused before anybody is
+    // asked.
+    for value in ["0", "-1", "1.5", "\"many\""] {
+        set(value);
+        assert_eq!(said(Some("y\n")), None, "{value}");
+    }
+    assert_eq!(asked.borrow().len(), 8);
+    assert_eq!(stands(), "off");
 }

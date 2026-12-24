@@ -5,6 +5,9 @@ Also stops Orbit's plugin from summarising this provider's chats. A request Orbi
 Usage: scribe summaries off [OPTIONS]
 
 Options:
+      --forget-sign-in
+          Also delete Scribe's copy of the provider sign-in; the token itself is not cancelled
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -30,4 +33,5 @@ Summaries are available for Claude Code only.
 Examples:
   scribe summaries on
   scribe summaries off
+  scribe summaries off --forget-sign-in
   scribe summaries off --provider codex

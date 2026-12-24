@@ -48,11 +48,13 @@ pub use catch_up::{CaughtUp, NotCaughtUp};
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub(crate) use health::read as health;
 pub use health::{
-    Cause, DAILY_CALLS, Ended, FAILURE_LIMIT, FailingChat, Health, Paused, Running, Stall,
+    Cause, ConfigFault, Ended, FAILURE_LIMIT, FailingChat, Health, Paused, Running, Stall,
     WAIT_LIMIT, WORKER_DEADLINE, Worker, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
-pub use own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
+pub use own_sign_in::{
+    NOT_CANCELLED, SIGN_IN_API_KEY, SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in,
+};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,

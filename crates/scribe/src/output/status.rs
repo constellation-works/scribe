@@ -117,7 +117,9 @@ pub(crate) struct WorkerPayload {
     /// How a worker last ended since summaries were turned on, or `null`.
     pub(crate) last_end: Option<EndPayload>,
     pub(crate) calls_today: u32,
-    pub(crate) daily_limit: u32,
+    /// The limit in force, or `null` while the config that sets it is
+    /// refused.
+    pub(crate) daily_limit: Option<u32>,
 }
 
 impl WorkerPayload {
@@ -230,7 +232,7 @@ fn stands(health: &Health, problem: Option<Cause>) -> &'static str {
         Some(Cause::Stuck) => "stuck",
         Some(Cause::Timer) => "no_timer",
         Some(Cause::Failing) => "failing",
-        Some(Cause::NoPass | Cause::Ended(_)) => "stopped",
+        Some(Cause::NoPass | Cause::Ended(_) | Cause::Config(_)) => "stopped",
         None if health.works => "working",
         None if !health.own.is_empty() => "on",
         None if health.worker.is_some() => "off",
@@ -264,10 +266,17 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
                 vec![String::from(INSTALL)]
             }
         }
+        Cause::Config(_) => worker
+            .and_then(|worker| worker.config.as_ref())
+            .map(|fault| format!("Correct Scribe's config: {}", fault.detail))
+            .into_iter()
+            .collect(),
         Cause::Ended("daily_limit") => vec![format!(
             "Nothing to do: the day's {} calls are used, and the worker goes on after \
              midnight UTC.",
-            worker.map_or(0, |worker| worker.daily_limit)
+            worker
+                .and_then(|worker| worker.daily_limit)
+                .unwrap_or_default()
         )],
         Cause::Ended("redact_env_unset") => REDACT_ENV.map(String::from).to_vec(),
         Cause::Ended("provider_missing") => vec![String::from(RECORD)],
@@ -313,7 +322,7 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
             .iter()
             .flat_map(|paused| [paused.step(), String::from(END_PAUSE)])
             .collect(),
-        Some(cause @ (Cause::Stuck | Cause::Timer | Cause::Ended(_))) => {
+        Some(cause @ (Cause::Stuck | Cause::Timer | Cause::Config(_) | Cause::Ended(_))) => {
             worker_steps(health, cause)
         }
         Some(Cause::NoPass)
@@ -411,11 +420,15 @@ fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::
             None => writeln!(out, "last end:     none yet")?,
         }
     }
-    writeln!(
-        out,
-        "calls today:  {} of {}",
-        worker.calls_today, worker.daily_limit
-    )
+    match worker.daily_limit {
+        Some(limit) => writeln!(out, "calls today:  {} of {limit}", worker.calls_today),
+        // No limit is in force while the config that sets it is refused.
+        None => writeln!(
+            out,
+            "calls today:  {}, limit unknown: the config is refused",
+            worker.calls_today
+        ),
+    }
 }
 
 /// A stored code as it is printed: itself when it reads as a code.
@@ -547,6 +560,25 @@ pub(crate) fn timer_failure(
                 .as_deref()
                 .unwrap_or("the service manager failed"),
             timer.fix.as_deref().unwrap_or_default()
+        ),
+    ))
+}
+
+/// The failure `summaries off --forget-sign-in` ends with when the sign-in
+/// file could not be deleted: reported after where the switch stands,
+/// which the command did set (STD-01 R20).
+pub(crate) fn sign_in_left(
+    switched: &scribe_core::app::work::Switched,
+) -> Option<crate::error::CliError> {
+    let sign_in = switched.sign_in.as_ref()?;
+    let code = sign_in.code?;
+    Some(crate::error::CliError::SignInLeft(
+        code,
+        format!(
+            "summaries are {}, but Scribe's copy of the sign-in is not deleted: {}; {}",
+            switched.summaries.replace('_', " "),
+            sign_in.detail.as_deref().unwrap_or_default(),
+            sign_in.fix.as_deref().unwrap_or_default()
         ),
     ))
 }

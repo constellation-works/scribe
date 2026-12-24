@@ -39,6 +39,9 @@ const READY: &str = concat!(
     "\n"
 );
 
+/// An invented line in the form of an API key, which is no sign-in.
+const API_KEY: &str = "sk-ant-api03-invented-for-tests-0123456789abcdefghij";
+
 /// The form the check asks its answer in.
 const CHECK_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
@@ -630,11 +633,12 @@ fn a_run_leaves_no_process_behind() {
 }
 
 /// Every state of the sign-in file that is not one line of token has a code
-/// and the step that fixes it, and no run is made.
+/// and the step that fixes it, and no run is made. An API key is one line
+/// and is refused by its form.
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 12] = [
+    let cases: [(&str, Stage, &str, &str); 13] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -657,6 +661,12 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "two lines",
             |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
             "signin_malformed",
+            "remove ",
+        ),
+        (
+            "an API key",
+            |setup| setup.sign_in(&format!("{API_KEY}\n")),
+            "signin_api_key",
             "remove ",
         ),
         (
@@ -734,6 +744,7 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert!(step.contains(fix), "{case}: {found}");
         assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
         assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
+        assert!(!found.to_string().contains(API_KEY), "{case}: {found}");
     }
 }
 

@@ -26,9 +26,6 @@ use crate::{Provider, SessionId};
 /// by the wall clock (docs/design/worker/2_design.md §2).
 pub const WORKER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
-/// The most calls of Scribe's own in one UTC day (§3).
-pub const DAILY_CALLS: u32 = 200;
-
 /// How long after summaries were turned on an installed job may go without
 /// a worker that ended a run: one whole run and the timer's next start.
 const FIRST_RUN: Duration = Duration::minutes(35);
@@ -54,6 +51,7 @@ const BLOCKING_ENDS: &[&str] = &[
     "signin_missing",
     "signin_empty",
     "signin_malformed",
+    "signin_api_key",
     "signin_permissions",
     "signin_link",
     "signin_owner",
@@ -92,6 +90,9 @@ pub enum Cause {
     /// Summaries are on and the timer's job is not there as this scribe
     /// writes it, or no worker has ended a run since they were turned on.
     Timer,
+    /// Summaries are on and the config is refused, under the refusal's
+    /// code: no worker can read its limit, and none summarises.
+    Config(&'static str),
     /// Passes ran and failed.
     Failing,
     /// The worker last ended for a reason that every later worker meets,
@@ -109,6 +110,7 @@ impl Cause {
             Self::SignIn => "signin_expired",
             Self::Stuck => "worker_stuck",
             Self::Timer => "timer_missing",
+            Self::Config(code) => code,
             Self::Failing => "passes_failing",
             Self::Ended(code) => code,
             Self::NoPass => "no_pass_ran",
@@ -140,6 +142,16 @@ pub struct Ended {
     pub blocks: Option<&'static str>,
 }
 
+/// A config that cannot be read. The worker's limit is in it, so nothing
+/// says what the limit is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigFault {
+    /// The refusal's code, `config_invalid` for a bad key or value.
+    pub code: &'static str,
+    /// The file, and what is wrong with it, with the line where known.
+    pub detail: String,
+}
+
 /// Scribe's own worker, where its provider's summaries were ever set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worker {
@@ -157,8 +169,12 @@ pub struct Worker {
     pub ended: Option<Ended>,
     /// Calls counted today, by every worker.
     pub calls_today: u32,
-    /// The most calls in a day.
-    pub daily_limit: u32,
+    /// The most calls in a day: the limit in force, or `None` while the
+    /// config that sets it is refused. No limit is in force then, and
+    /// none is shown.
+    pub daily_limit: Option<u32>,
+    /// Why the config is refused, where it is.
+    pub config: Option<ConfigFault>,
 }
 
 impl Worker {
@@ -167,6 +183,9 @@ impl Worker {
     fn cause(&self) -> Option<Cause> {
         if self.running.is_some_and(|running| running.stuck) {
             return Some(Cause::Stuck);
+        }
+        if let Some(fault) = self.config.as_ref().filter(|_| self.on) {
+            return Some(Cause::Config(fault.code));
         }
         let missing = |timer: &TimerState| timer.code == Some(timer::MISSING);
         self.timer
@@ -296,6 +315,10 @@ impl Health {
             (Cause::Timer, _) => Some(format!(
                 "Scribe summaries are on, but no timer starts their worker (timer_missing). \
                  {see}"
+            )),
+            (Cause::Config(code), _) => Some(format!(
+                "Scribe summaries are on, but Scribe's config is refused ({code}), so no \
+                 worker summarises. {see}"
             )),
             (Cause::NoPass, Some(stall)) => Some(format!(
                 "Scribe summaries have stopped: {} and none was summarised since {}. {see}",
@@ -534,6 +557,20 @@ fn worker<E: PortError>(
     }
     let since = sessions.summaries_since(WORKER)?;
     let calls_today = sessions.summary_calls(now.date())?;
+    // The limit in force: the one a worker reads when it counts a call.
+    // A config that is refused stops neither `scribe status` nor the
+    // brief: it is what they have to say.
+    let config = store.tags().config_text().and_then(crate::config::load);
+    let (daily_limit, config) = match config {
+        Ok(config) => (Some(config.daily_limit.get()), None),
+        Err(error) => (
+            None,
+            Some(ConfigFault {
+                code: error.code(),
+                detail: with_sources(&error),
+            }),
+        ),
+    };
     let mut worker = Worker {
         provider: WORKER,
         on: switch.position == Summaries::On,
@@ -542,7 +579,8 @@ fn worker<E: PortError>(
         running: None,
         ended: None,
         calls_today,
-        daily_limit: DAILY_CALLS,
+        daily_limit,
+        config,
     };
     if !worker.on {
         return Ok(Some(worker));
@@ -566,7 +604,7 @@ fn worker<E: PortError>(
         && since.is_some_and(|since| now - since > FIRST_RUN);
     worker.timer = Some(timer::found(stands, never_ran.then_some(since).flatten()));
     worker.ended = ended.map(|end| Ended {
-        blocks: blocks(end.code.as_deref(), calls_today),
+        blocks: blocks(end.code.as_deref(), calls_today, daily_limit),
         ..Ended {
             code: end.code,
             since: end.since,
@@ -576,12 +614,25 @@ fn worker<E: PortError>(
     Ok(Some(worker))
 }
 
+/// An error with what caused it, in one line.
+fn with_sources(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        text.push_str(": ");
+        text.push_str(&source.to_string());
+        cause = source.source();
+    }
+    text
+}
+
 /// The code an end with `code` is a problem under, or `None` for an end
 /// that says nothing is wrong. A day's limit that the worker met is over
 /// once the day's count is below it again.
-fn blocks(code: Option<&str>, calls_today: u32) -> Option<&'static str> {
+fn blocks(code: Option<&str>, calls_today: u32, daily_limit: Option<u32>) -> Option<&'static str> {
     let code = code?;
-    if ORDINARY_ENDS.contains(&code) || (code == "daily_limit" && calls_today < DAILY_CALLS) {
+    let below = daily_limit.is_some_and(|limit| calls_today < limit);
+    if ORDINARY_ENDS.contains(&code) || (code == "daily_limit" && below) {
         return None;
     }
     Some(

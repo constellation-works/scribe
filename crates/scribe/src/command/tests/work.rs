@@ -13,7 +13,7 @@ use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
 use scribe_core::control::{self, Switch};
 use scribe_core::testing::{StoreTestReads as _, ViewTestReads as _};
-use scribe_core::{Provider, SessionId};
+use scribe_core::{CommandError, Provider, SessionId};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use time::macros::datetime;
@@ -98,7 +98,15 @@ impl Setup {
 
     fn summaries(&self, on: bool) {
         let provider = Provider::ClaudeCode;
-        work::exec(&self.ctx, work::Command::Summaries { provider, on }).unwrap();
+        work::exec(
+            &self.ctx,
+            work::Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: false,
+            },
+        )
+        .unwrap();
     }
 
     /// How many chats have a record.
@@ -159,8 +167,8 @@ impl Host for Fake<'_> {
         self.now.get()
     }
 
-    fn daily_limit(&self) -> u32 {
-        self.limit
+    fn daily_limit(&self, _ctx: &Context) -> Result<u32, CommandError> {
+        Ok(self.limit)
     }
 
     fn ready(&self, _ctx: &Context) -> Result<(), Failed> {
@@ -231,8 +239,8 @@ impl Host for Noting<'_> {
         self.fake.now()
     }
 
-    fn daily_limit(&self) -> u32 {
-        self.fake.daily_limit()
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.fake.daily_limit(ctx)
     }
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
@@ -265,8 +273,8 @@ impl Host for Taking<'_> {
         self.fake.now()
     }
 
-    fn daily_limit(&self) -> u32 {
-        self.fake.daily_limit()
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.fake.daily_limit(ctx)
     }
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
@@ -460,8 +468,8 @@ fn run_late(setup: &Setup, fake: &Fake<'_>) -> Report {
             }
         }
 
-        fn daily_limit(&self) -> u32 {
-            self.0.daily_limit()
+        fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+            self.0.daily_limit(ctx)
         }
 
         fn ready(&self, ctx: &Context) -> Result<(), Failed> {
