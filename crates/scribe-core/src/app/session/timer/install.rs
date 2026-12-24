@@ -66,6 +66,14 @@ impl Kind {
         })
     }
 
+    /// The program that the first file's text runs.
+    fn program(self, text: &str) -> Option<String> {
+        match self {
+            Self::Launchd => launchd::program(text),
+            Self::Systemd => systemd::program(text),
+        }
+    }
+
     /// The store root that the first file's text names.
     fn root(self, text: &str) -> Option<String> {
         match self {
@@ -179,7 +187,8 @@ pub(in crate::app::session) enum Stands {
     /// is missed.
     Unmanaged(String),
     /// Every file of the job is, byte for byte, what this scribe writes
-    /// from the record.
+    /// from the record, with the program and the root as the file spells
+    /// them where they lead to this scribe and this store ([`spelled`]).
     Installed,
     /// No file of the job is there.
     Missing,
@@ -228,8 +237,10 @@ fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
         Found::Unavailable(why) => return Ok(Planned::Leave(Timer::Unavailable(why))),
         Found::Refused(why) => return Err(CommandError::Usage(why)),
     };
-    let texts = kind.texts(job).map_err(unwritable)?;
     let paths = kind.files(home);
+    let texts = kind
+        .texts(&spelled(ctx, kind, &paths[0], job))
+        .map_err(unwritable)?;
     if let Named::Other(root) = named(ctx, kind, &paths[0], &job.root) {
         return Ok(Planned::Leave(Timer::OtherStore(root)));
     }
@@ -336,7 +347,7 @@ pub(in crate::app::session) fn stands(
     }
     let written = Job::of(root, paths)
         .ok()
-        .and_then(|job| kind.texts(&job).ok());
+        .and_then(|job| kind.texts(&spelled(machine, kind, &files[0], &job)).ok());
     let same = written.is_some_and(|texts| {
         found
             .iter()
@@ -348,6 +359,35 @@ pub(in crate::app::session) fn stands(
     } else {
         Stands::Differs
     }
+}
+
+/// `job` as the job file at `path` spells it. Where the program that the
+/// file runs is this scribe's own file under another name, or the root it
+/// names this store's own folder, the file's spelling stands: a scribe
+/// found through a link is the same scribe, and the link is what still
+/// leads to it once an update has moved the file behind it. A name that
+/// leads elsewhere, or to nothing, is not taken, so such a file differs.
+/// Everything else of the job stays as this scribe writes it.
+fn spelled(machine: &dyn Machine, kind: Kind, path: &Path, job: &Job) -> Job {
+    let mut job = job.clone();
+    let Some(text) = scribe_tools::fs::read_no_follow(path, FILE_LIMIT)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+    else {
+        return job;
+    };
+    let same = |named: Option<String>, own: &Path| {
+        let named = PathBuf::from(named?);
+        let leads = machine.physical(&named)?;
+        (machine.physical(own) == Some(leads)).then_some(named)
+    };
+    if let Some(program) = same(kind.program(&text), &job.program) {
+        job.program = program;
+    }
+    if let Some(root) = same(kind.root(&text), &job.root) {
+        job.root = root;
+    }
+    job
 }
 
 fn named(machine: &dyn Machine, kind: Kind, path: &Path, root: &Path) -> Named {

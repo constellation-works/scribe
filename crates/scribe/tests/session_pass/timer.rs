@@ -490,7 +490,9 @@ fn work_from_the_job(setup: &Setup) -> Value {
 /// A worker that the job starts has no folder of the user's on its `PATH`.
 /// It runs the launcher that `summaries on` recorded. Once that is gone it
 /// ends with `provider_missing` before a call is counted and says how to
-/// record anew, and the chat stays due.
+/// record anew, and the chat stays due. `scribe status` then gives that
+/// step and not the check, which looks on the shell's `PATH` and would
+/// find every part in order; the step mends it.
 #[test]
 fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     let setup = Setup::new();
@@ -500,9 +502,11 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     provider(&setup, &printed(&work_answer()));
     set_summaries(&setup, &["on"]);
     let launcher = setup.fx.elsewhere("bin").join("claude");
-    let aside = setup.fx.elsewhere("claude-aside");
+    let moved = setup.fx.elsewhere("moved");
+    std::fs::create_dir(&moved).unwrap();
 
-    std::fs::rename(&launcher, &aside).unwrap();
+    // Claude Code is installed in another place.
+    std::fs::rename(&launcher, moved.join("claude")).unwrap();
     let report = work_from_the_job(&setup);
     assert_eq!(report["code"], "provider_missing", "{report}");
     let detail = report["detail"].as_str().unwrap();
@@ -512,7 +516,31 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     );
     assert_eq!((&report["calls"], calls_counted(&setup)), (&json!(0), 0));
 
-    std::fs::rename(&aside, &launcher).unwrap();
+    let found = status(&setup);
+    assert_eq!(found["problem"], "provider_missing", "{found}");
+    let steps = found["next"].as_array().unwrap();
+    assert!(
+        steps[0]
+            .as_str()
+            .unwrap()
+            .ends_with(": scribe summaries on"),
+        "{found}"
+    );
+    assert!(
+        steps
+            .iter()
+            .all(|step| !step.as_str().unwrap().contains("--check")),
+        "{found}"
+    );
+    let mut path = moved.into_os_string();
+    path.push(":/usr/bin:/bin");
+    let on = setup
+        .fx
+        .cmd(&["summaries", "on", "--yes"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(on.status.success(), "{}", text(&on.stderr));
     let report = work_from_the_job(&setup);
     assert_eq!(
         (&report["written"], &report["code"]),
@@ -520,6 +548,7 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
         "{report}"
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
+    assert_eq!(status(&setup)["problem"], Value::Null);
 }
 
 /// A store written before anything was recorded for the worker, version
@@ -733,6 +762,115 @@ fn init_loads_the_job_again_only_when_it_is_another_versions() {
     assert_eq!(report.get("timer"), None, "{report}");
     assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), left);
     assert_eq!(setup.fx.asked(), asked_now);
+}
+
+/// `scribe <args>` started as `program` for the store spelled `root`, with
+/// the fixture's stand-in.
+fn started_as(
+    setup: &Setup,
+    program: &std::path::Path,
+    root: &std::path::Path,
+    args: &[&str],
+) -> Output {
+    std::process::Command::new(program)
+        .args(args)
+        .env_clear()
+        .env("HOME", setup.fx.home())
+        .env("SCRIBE_ROOT", root)
+        .env(support::SERVICE_MANAGER, setup.fx.service_manager())
+        .env("PATH", &setup.path)
+        .output()
+        .unwrap()
+}
+
+/// The timer's job in `scribe status`, started as `program` for `root`.
+fn timer_in_status(setup: &Setup, program: &std::path::Path, root: &std::path::Path) -> Value {
+    let out = started_as(setup, program, root, &["status", "--json"]);
+    let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+    status["worker"]["timer"].clone()
+}
+
+/// A scribe found through a link is the same scribe, and a root spelled
+/// through a linked folder the same store (§2). The job that `summaries
+/// on` wrote under those names is this scribe's own when a hook or an
+/// init starts the same file by its real path: status finds it installed
+/// and init asks the service manager for nothing, so no worker is ended.
+/// The file keeps the names it was written with. A name that leads to
+/// another file, or to nothing, is another program's job.
+#[test]
+fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let files = job_files(&home);
+    let real = std::fs::canonicalize(support::BIN).unwrap();
+    let links = setup.fx.elsewhere("links");
+    std::fs::create_dir(&links).unwrap();
+    let link = links.join("scribe");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // The store refuses a root reached through a link of the user's or
+    // by a step up, so its other spelling has a step that stays.
+    let linked_root = PathBuf::from(format!("{}/./root", setup.fx.elsewhere("").display()));
+
+    let on = started_as(
+        &setup,
+        &link,
+        &linked_root,
+        &["summaries", "on", "--yes", "--json"],
+    );
+    assert_eq!(on.status.code(), Some(0), "{}", text(&on.stderr));
+    let job = std::fs::read_to_string(&files[0]).unwrap();
+    let asked = setup.fx.asked();
+    // macOS names a program as it was started, Linux by its real path.
+    let named = if cfg!(target_os = "macos") {
+        &link
+    } else {
+        &real
+    };
+    assert!(job.contains(named.to_str().unwrap()), "{job}");
+    assert!(job.contains(linked_root.to_str().unwrap()), "{job}");
+
+    // By the real path and the root's own name: the same job.
+    let root = setup.fx.root();
+    for (program, store) in [(&real, &root), (&link, &linked_root), (&real, &linked_root)] {
+        let timer = timer_in_status(&setup, program, store);
+        assert_eq!(timer["state"], "installed", "{timer}");
+        assert_eq!(timer["code"], Value::Null, "{timer}");
+    }
+    let (report, told) = init_as_update_runs_it(&setup);
+    assert_eq!(report.get("timer"), None, "{report}");
+    assert!(!told.contains("timer"), "{told}");
+    assert_eq!(setup.fx.asked(), asked, "init asked the service manager");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+
+    // On again by the real path loads the job as it is spelled.
+    let again = started_as(
+        &setup,
+        &real,
+        &root,
+        &["summaries", "on", "--yes", "--json"],
+    );
+    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
+
+    // A name that leads to another file, and one that leads to nothing.
+    let other = links.join("other");
+    std::os::unix::fs::symlink("/bin/sh", &other).unwrap();
+    let gone = links.join("gone");
+    std::os::unix::fs::symlink(links.join("nothing"), &gone).unwrap();
+    for elsewhere in [&other, &gone] {
+        let changed = job.replace(named.to_str().unwrap(), elsewhere.to_str().unwrap());
+        assert_ne!(changed, job);
+        std::fs::write(&files[0], changed).unwrap();
+        let timer = timer_in_status(&setup, &real, &root);
+        assert_eq!(timer["state"], "differs", "{timer}");
+        assert_eq!(timer["code"], "timer_missing", "{timer}");
+    }
+
+    // Off by the real path removes the job that the link wrote.
+    std::fs::write(&files[0], &job).unwrap();
+    let off = started_as(&setup, &real, &root, &["summaries", "off", "--json"]);
+    assert_eq!(off.status.code(), Some(0), "{}", text(&off.stderr));
+    assert!(files.iter().all(|file| !file.exists()), "{files:?}");
 }
 
 /// A load that fails does not fail init: it says so in one line with the

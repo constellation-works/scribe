@@ -75,14 +75,28 @@ pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
     ))
 }
 
+/// The program that an agent's file runs: its first argument. `None` for a
+/// file this code did not write.
+pub(in crate::app::session) fn program(file: &str) -> Option<String> {
+    let (_, rest) = file.split_once("<key>ProgramArguments</key>")?;
+    first_string(rest)
+}
+
 /// The store root that an agent's file names: the argument after `--root`.
 /// `None` for a file this code did not write.
 pub(in crate::app::session) fn root(file: &str) -> Option<String> {
     let (_, rest) = file.split_once("<string>--root</string>")?;
+    first_string(rest)
+}
+
+/// The text of the first `<string>` in `rest`, as it was before
+/// [`escaped`].
+fn first_string(rest: &str) -> Option<String> {
     let (_, rest) = rest.split_once("<string>")?;
-    let (root, _) = rest.split_once("</string>")?;
+    let (value, _) = rest.split_once("</string>")?;
     Some(
-        root.replace("&lt;", "<")
+        value
+            .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&apos;", "'")
