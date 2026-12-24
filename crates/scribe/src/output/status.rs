@@ -30,6 +30,12 @@ const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
 const INSTALL: &str = "Install the timer's job, which starts the worker every five minutes: \
                        scribe summaries on";
 
+/// The step for a worker whose recorded launcher is gone. The check looks
+/// on the shell's `PATH` and would find the provider there, so it is not
+/// the step: recording anew is.
+const RECORD: &str = "Record where Claude Code is now, from a shell that finds `claude`, \
+                      installing it first where none does: scribe summaries on";
+
 /// The three ways out for a worker that lacks a name of `[redact] env`,
 /// the one without a price first.
 const REDACT_ENV: [&str; 3] = [
@@ -227,7 +233,13 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
             worker.map_or(0, |worker| worker.daily_limit)
         )],
         Cause::Ended("redact_env_unset") => REDACT_ENV.map(String::from).to_vec(),
+        Cause::Ended("provider_missing") => vec![String::from(RECORD)],
+        // The worker's own report says what could not start; the check
+        // runs another launcher, the one on the shell's `PATH`.
+        Cause::Ended("call_not_started") => vec![String::from(WORK), String::from(CHECK)],
         Cause::Ended("worker_failed") => vec![String::from(WORK)],
+        // A sign-in file or a sandbox that is not in order: the check
+        // reads the same file and tries the same confinement.
         Cause::Ended(_) => vec![String::from(CHECK)],
         Cause::SignIn | Cause::Failing | Cause::NoPass => Vec::new(),
     }

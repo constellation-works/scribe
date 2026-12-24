@@ -155,11 +155,20 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
             Some("sandbox_unavailable"),
             "scribe status --check",
         ),
+        // The check looks for the provider on the shell's `PATH`, and a
+        // worker runs the recorded launcher: only recording anew mends it.
         (
             Some("provider_missing"),
             12,
             Some("provider_missing"),
-            "scribe status --check",
+            ": scribe summaries on",
+        ),
+        // What could not start is in the worker's own report.
+        (
+            Some("call_not_started"),
+            12,
+            Some("call_not_started"),
+            ": scribe work",
         ),
         (
             Some("daily_limit"),

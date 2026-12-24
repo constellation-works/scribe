@@ -490,7 +490,9 @@ fn work_from_the_job(setup: &Setup) -> Value {
 /// A worker that the job starts has no folder of the user's on its `PATH`.
 /// It runs the launcher that `summaries on` recorded. Once that is gone it
 /// ends with `provider_missing` before a call is counted and says how to
-/// record anew, and the chat stays due.
+/// record anew, and the chat stays due. `scribe status` then gives that
+/// step and not the check, which looks on the shell's `PATH` and would
+/// find every part in order; the step mends it.
 #[test]
 fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     let setup = Setup::new();
@@ -500,9 +502,11 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     provider(&setup, &printed(&work_answer()));
     set_summaries(&setup, &["on"]);
     let launcher = setup.fx.elsewhere("bin").join("claude");
-    let aside = setup.fx.elsewhere("claude-aside");
+    let moved = setup.fx.elsewhere("moved");
+    std::fs::create_dir(&moved).unwrap();
 
-    std::fs::rename(&launcher, &aside).unwrap();
+    // Claude Code is installed in another place.
+    std::fs::rename(&launcher, moved.join("claude")).unwrap();
     let report = work_from_the_job(&setup);
     assert_eq!(report["code"], "provider_missing", "{report}");
     let detail = report["detail"].as_str().unwrap();
@@ -512,7 +516,26 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     );
     assert_eq!((&report["calls"], calls_counted(&setup)), (&json!(0), 0));
 
-    std::fs::rename(&aside, &launcher).unwrap();
+    let found = status(&setup);
+    assert_eq!(found["problem"], "provider_missing", "{found}");
+    let steps = found["next"].as_array().unwrap();
+    assert!(
+        steps[0].as_str().unwrap().ends_with(": scribe summaries on"),
+        "{found}"
+    );
+    assert!(
+        steps.iter().all(|step| !step.as_str().unwrap().contains("--check")),
+        "{found}"
+    );
+    let mut path = moved.into_os_string();
+    path.push(":/usr/bin:/bin");
+    let on = setup
+        .fx
+        .cmd(&["summaries", "on", "--yes"])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(on.status.success(), "{}", text(&on.stderr));
     let report = work_from_the_job(&setup);
     assert_eq!(
         (&report["written"], &report["code"]),
@@ -520,6 +543,7 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
         "{report}"
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
+    assert_eq!(status(&setup)["problem"], Value::Null);
 }
 
 /// A store written before anything was recorded for the worker, version
