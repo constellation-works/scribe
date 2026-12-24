@@ -366,7 +366,8 @@ pub(in crate::app::session) fn stands(
 /// names this store's own folder, the file's spelling stands: a scribe
 /// found through a link is the same scribe, and the link is what still
 /// leads to it once an update has moved the file behind it. A name that
-/// leads elsewhere, or to nothing, is not taken, so such a file differs.
+/// leads elsewhere, or to nothing, or that is not a full path, is not
+/// taken, so such a file differs.
 /// Everything else of the job stays as this scribe writes it.
 fn spelled(machine: &dyn Machine, kind: Kind, path: &Path, job: &Job) -> Job {
     let mut job = job.clone();
@@ -377,7 +378,7 @@ fn spelled(machine: &dyn Machine, kind: Kind, path: &Path, job: &Job) -> Job {
         return job;
     };
     let same = |named: Option<String>, own: &Path| {
-        let named = PathBuf::from(named?);
+        let named = absolute(named?)?;
         let leads = machine.physical(&named)?;
         (machine.physical(own) == Some(leads)).then_some(named)
     };
@@ -390,12 +391,20 @@ fn spelled(machine: &dyn Machine, kind: Kind, path: &Path, job: &Job) -> Job {
     job
 }
 
+/// A name from a job's file as a path, where it is a full one. A relative
+/// name would lead wherever the command happens to run, so it names
+/// nothing.
+fn absolute(named: String) -> Option<PathBuf> {
+    let named = PathBuf::from(named);
+    named.is_absolute().then_some(named)
+}
+
 fn named(machine: &dyn Machine, kind: Kind, path: &Path, root: &Path) -> Named {
     let Some(named) = scribe_tools::fs::read_no_follow(path, FILE_LIMIT)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .and_then(|text| kind.root(&text))
-        .map(PathBuf::from)
+        .and_then(absolute)
     else {
         return Named::Nobody;
     };

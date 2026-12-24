@@ -18,7 +18,7 @@ related_artifacts: [ORB-40393, ORB-40381]
 # Worker — Design
 
 Built so far: section 1; section 2, the timer, whose real load by launchd and
-systemd is not yet proven (it runs on hosted CI in a change of its own);
+systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
 section 5; `scribe summaries on` and `off` of section 6; section 7 without
 `profile_paused`; and section 9's switch. Not built: `scribe init`'s question
@@ -209,8 +209,12 @@ one, `summaries on` is refused and changes nothing. An installed scribe that
 finds that variable set, or whose `HOME` is not its account's own home folder,
 manages no job and says so. No test, and no build that a test runs, can
 therefore reach the real `launchctl` or `systemctl`. None of this stops
-`summaries off`: the switch is set first, and what could not be removed is
-said after it.
+`summaries off`: the switch is set first. Where Scribe may not ask the service
+manager, it still removes this store's own job files, says with
+`timer_not_unloaded` that the job was not unloaded, and exits 0: the job that
+is still loaded finds summaries off, does nothing, and ends at logout. Where
+the unloading was asked for and failed, the files go all the same and the code
+is the same, and the exit is 1.
 
 **Whose job it is.** The installed job is this scribe's own when the program
 it runs and the root it names lead to this scribe's file and this store's
@@ -220,8 +224,8 @@ running program as it was started, so a scribe found through a link writes the
 link, and the same scribe started by its real path, as a hook or an init may
 start it, takes that job as its own. A file that is written again keeps those
 names: the link is what still leads to scribe once an update has moved the
-file behind it. A name that leads to another file, or to nothing, makes it
-another program's job.
+file behind it. A name that leads to another file, or to nothing, or that is
+not a full path, makes it another program's job.
 
 **After an update.** `scribe update` runs the new binary's `scribe init` in
 each project it converges. That init writes and loads the job again only when
@@ -233,21 +237,40 @@ fails is one notice with its step, and `scribe status` then reports
 runs no init, so it says in one line that `scribe summaries on` writes the
 job again if `scribe status` reports `timer_missing`.
 
-A worker may be in a run when the job is loaded again. On macOS launchd ends
+A worker may be in a run when the job is loaded again, by `scribe summaries
+on` run once more or by an update's init. On macOS launchd ends
 the old job with the stop signal, the one the worker's watchdog sends itself,
 so the provider's call is stopped first and the worker ends by the signal
 (above). The call was counted, nothing of it is stored, a later worker
 removes its working folder (§4), and the chat is taken again. On Linux the
 worker in its run finishes, and the new unit holds from the next start. This
-is why a job that is the same is never loaded again.
+is why init never loads a job that is the same. `scribe summaries on` loads
+the job whenever it is run: it is the user's own word, the service manager is
+never asked what it has, and on macOS a worker that is in a run then ends as
+above.
 
-**Not yet proven.** No test loads a job with the real launchd or systemd: the
-tests check the written files and what the stand-in is asked. One real load,
-run and removal on each platform belongs to hosted CI, in a change of its own
-after this one. Until then it is unproven that the files are accepted, that
-the worker is started with the home folder it was written with and the stop
-signal at its default, and what launchd does to a worker when its job is
-loaded again.
+**What a real service manager does.** The tests check the written files and
+what a stand-in is asked. One run on hosted CI (`timer real load`), on each
+platform, loads the job with the real launchd and systemd, from an installed
+release build with the account's own home folder, a store made for the run
+and a stand-in for the provider. It shows, and fails when it does not:
+
+- The files are accepted and the job is loaded. No worker runs before the
+  next fifth minute; then the service manager starts one, with the home
+  folder and the paths of the record, `PATH=/usr/bin:/bin`, and the stop
+  signal at its default.
+- **A load during a call.** On macOS launchd ends the worker within a second
+  and no process of its provider is left. The call stays counted, no end is
+  kept, and the working folder stays on record until a later worker or
+  `scribe summaries off` removes it. On Linux the worker and its provider go
+  on through the load, with the same call and the same working folder. On
+  both the load succeeds and the job is loaded afterwards, for `summaries
+  on` and for an init that finds another version's job. That is what one run
+  saw, four loads on each platform; it does not show that such a load cannot
+  fail, and a load that fails is reported as above.
+- **Off during a call.** The worker and its provider end at once, the job is
+  unloaded, its files and the working folder's record are gone, and the exit
+  is 0.
 
 ## 3. One run
 
@@ -650,9 +673,10 @@ is found by reading:
   check reads that line without taking the lock and counts it only while a
   process has that id. The step names the process.
 - `timer_missing`: no job is installed for this store; or the one installed
-  is not, byte for byte, what this scribe writes from the record, so it runs
-  another program, or another version or other folders wrote it; or the job
-  is installed and, 35 minutes after summaries were turned on, no worker has
+  is not this scribe's own, as "Whose job it is" in
+  [section 2](#2-the-timer-starts-the-worker) says, so it runs another
+  program, or another version or other folders wrote it; or the job is
+  installed and, 35 minutes after summaries were turned on, no worker has
   ended a run and none is running. The last is all that reading can tell of
   a job the service manager never started. Where Scribe may manage no job,
   or the account's job is another store's, there is no `timer_missing`: the
