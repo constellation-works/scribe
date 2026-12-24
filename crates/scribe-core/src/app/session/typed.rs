@@ -112,7 +112,7 @@ pub(super) fn read_on<E: PortError>(
     path: &Path,
     limit: Option<u64>,
 ) -> Result<ReadOutcome, ReadError<E>> {
-    use crate::runtime::ClaudeRead;
+    use crate::runtime::{ClaudeRead, Touched};
 
     // A concurrent hook may commit between the read and the write. Read again
     // from its place without holding a lock over the file.
@@ -127,6 +127,7 @@ pub(super) fn read_on<E: PortError>(
             session,
             before.as_ref(),
             limit,
+            Touched::ReadAgain,
         ) {
             Ok(None | Some(ClaudeRead::Window(None))) => return Ok(ReadOutcome::Saved(0)),
             Ok(Some(ClaudeRead::Retry)) => continue,

@@ -22,7 +22,7 @@ use crate::ClaudeCapturePosition;
 use crate::{Config, Project, Provider, Redactor, SessionId, Store};
 
 #[cfg(unix)]
-pub use scribe_tools::transcript::ClaudeRead;
+pub use scribe_tools::transcript::{ClaudeRead, Touched};
 pub use scribe_tools::transcript::{Discovered, TranscriptState, Unreadable};
 
 /// The store and the ports a use case runs against. Composition's context
@@ -216,7 +216,8 @@ pub trait Transcripts {
     /// Check `path` as `session`'s `provider` transcript and read its
     /// complete records after `prior`, the capture's saved position (from
     /// the start when it no longer matches); `None` when there is no file
-    /// yet.
+    /// yet. `touched` says whether a change of modification time alone still
+    /// matches.
     ///
     /// # Errors
     ///
@@ -229,6 +230,7 @@ pub trait Transcripts {
         session: &SessionId,
         prior: Option<&ClaudeCapturePosition>,
         limit: Option<u64>,
+        touched: Touched,
     ) -> Result<Option<ClaudeRead>, Unreadable>;
 }
 

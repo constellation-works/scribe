@@ -13,12 +13,12 @@ use time::{OffsetDateTime, UtcOffset};
 use super::Context;
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
-#[cfg(unix)]
-use crate::runtime::ClaudeRead;
 use crate::runtime::error::CommandError;
 use crate::runtime::{
     AuditNotes, Clock, Ctx, Discovered, Locale, Redaction, TranscriptState, Transcripts, Unreadable,
 };
+#[cfg(unix)]
+use crate::runtime::{ClaudeRead, Touched};
 use crate::{Config, Project, Provider, Redactor, SessionId};
 use transcript as payload;
 
@@ -192,8 +192,10 @@ impl Transcripts for Context {
         session: &SessionId,
         prior: Option<&ClaudeCapturePosition>,
         limit: Option<u64>,
+        touched: Touched,
     ) -> Result<Option<ClaudeRead>, Unreadable> {
-        payload::claude_window(&self.with_provider(provider), path, session, prior, limit)
+        let ctx = self.with_provider(provider);
+        payload::claude_window(&ctx, path, session, prior, limit, touched)
     }
 }
 
