@@ -23,6 +23,7 @@ mod prompt;
 mod run;
 #[cfg(test)]
 mod tests;
+mod timer;
 mod watch;
 
 use serde::Serialize;

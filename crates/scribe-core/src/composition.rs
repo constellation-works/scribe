@@ -149,6 +149,15 @@ pub const WORKER_RUN: EnvVar = EnvVar::app(
     "Set by Scribe on the provider it starts for its own summaries. Every `scribe hook` exits at once when it is set, so Scribe's own runs are never recorded.",
 );
 
+/// `SCRIBE_SERVICE_MANAGER`: a stand-in for `launchctl` or `systemctl`,
+/// for tests. Only a scribe that still sits in the folder that built it
+/// reads it, and such a scribe needs it: it never runs the real program
+/// (docs/design/worker/2_design.md §2).
+pub const SERVICE_MANAGER: EnvVar = EnvVar::app(
+    "SERVICE_MANAGER",
+    "A stand-in for `launchctl` or `systemctl`, as an absolute path, for tests of the timer job. Only a scribe that still sits in the build folder that built it reads it; an installed scribe ignores it.",
+);
+
 /// Every variable scribe reads, in the order the usage table lists them. The
 /// kit's declarations supply the rows for the root, color, width and home
 /// variables.
@@ -176,6 +185,7 @@ pub const ENV_VARS: &[EnvVar] = &[
     RELEASE_PUBLIC_KEY_FILE,
     RELEASE_PUBLIC_KEY_FILE_ACK,
     WORKER_RUN,
+    SERVICE_MANAGER,
 ];
 
 /// The host label used when the host name cannot be read or is not a label.
@@ -216,6 +226,8 @@ pub struct Env {
     pub release_public_key_file: Option<OsString>,
     /// `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`.
     pub release_public_key_file_ack: Option<OsString>,
+    /// `SCRIBE_SERVICE_MANAGER`.
+    pub service_manager: Option<OsString>,
     /// The whole process environment, for the binary's one terminal decision
     /// (color, width and format, `cw-cli`). A snapshot the binary passes to
     /// its output layer; the core never consults it.
@@ -241,6 +253,7 @@ impl Env {
             log: read(&LOG),
             release_public_key_file: read(&RELEASE_PUBLIC_KEY_FILE),
             release_public_key_file_ack: read(&RELEASE_PUBLIC_KEY_FILE_ACK),
+            service_manager: read(&SERVICE_MANAGER),
             terminal: capture_process(),
         }
     }
@@ -328,6 +341,8 @@ pub struct Context {
     release_public_key_file: Option<PathBuf>,
     /// Whether the trust-change acknowledgement was explicitly set to `"1"`.
     release_public_key_file_ack: bool,
+    /// The stand-in named for the service manager, when one is.
+    service_manager: Option<PathBuf>,
     /// A sign-in of Scribe's own that every redactor of this context masks
     /// too, under the name of the variable a run receives it in. A worker
     /// sets it when it begins ([`Context::mask_also`]).
@@ -373,6 +388,11 @@ impl Context {
                 .release_public_key_file_ack
                 .as_deref()
                 .is_some_and(|value| value == "1"),
+            service_manager: env
+                .service_manager
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
             own_sign_in: OwnSignIn::default(),
         })
     }
@@ -397,6 +417,7 @@ impl Context {
             interactive: false,
             release_public_key_file: None,
             release_public_key_file_ack: false,
+            service_manager: None,
             own_sign_in: OwnSignIn::default(),
         }
     }
@@ -567,6 +588,13 @@ impl Context {
     /// reads one sign-in.
     pub(crate) fn mask_also(&self, name: &'static str, sign_in: &SignIn) {
         self.own_sign_in.0.get_or_init(|| (name, sign_in.clone()));
+    }
+
+    /// The stand-in named for the service manager, when one is
+    /// (`SCRIBE_SERVICE_MANAGER`).
+    #[must_use]
+    pub(crate) fn service_manager_stand_in(&self) -> Option<&Path> {
+        self.service_manager.as_deref()
     }
 
     /// The first executable file named `program` in a `PATH` directory, or
