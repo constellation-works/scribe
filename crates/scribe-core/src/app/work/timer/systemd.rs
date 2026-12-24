@@ -1,0 +1,67 @@
+//! The systemd user units: a service that runs the worker once and a timer
+//! that starts it at every fifth minute (docs/design/worker/2_design.md
+//! §2). `Persistent=true` starts it once after a time the machine was off
+//! or asleep. The service carries the limits systemd enforces from outside
+//! for the whole job: memory, tasks and run time (STD-03 R22).
+
+use super::{Job, Unwritable, text};
+
+/// The most memory the whole job may use.
+const MEMORY_MAX: &str = "2G";
+
+/// The most tasks the whole job may have.
+const TASKS_MAX: u32 = 256;
+
+/// The longest the job may run, in seconds: five minutes past the worker's
+/// own 30-minute deadline, which is meant to end it first.
+const RUNTIME_MAX_SECS: u32 = 35 * 60;
+
+/// The service's file for `job`.
+pub(in crate::app::work) fn service(job: &Job) -> Result<String, Unwritable> {
+    Ok(format!(
+        "[Unit]\n\
+         Description=Scribe summarises recorded chats\n\
+         \n\
+         [Service]\n\
+         Type=exec\n\
+         ExecStart={program} --root {root} work\n\
+         Environment={path}\n\
+         MemoryMax={MEMORY_MAX}\n\
+         TasksMax={TASKS_MAX}\n\
+         RuntimeMaxSec={RUNTIME_MAX_SECS}\n",
+        program = word(text(&job.program)?)?,
+        root = word(text(&job.root)?)?,
+        path = word(&format!("PATH={}", job.path()?))?,
+    ))
+}
+
+/// The timer's file. It names nothing of the user's, so it is the same
+/// for every job.
+pub(in crate::app::work) fn timer() -> &'static str {
+    "[Unit]\n\
+     Description=Start Scribe's worker every five minutes\n\
+     \n\
+     [Timer]\n\
+     OnCalendar=*:0/5\n\
+     Persistent=true\n\
+     \n\
+     [Install]\n\
+     WantedBy=timers.target\n"
+}
+
+/// `value` as one quoted word of a unit file. A `%` is doubled, so it
+/// names no specifier. A quote, a backslash or a `$` would have to be
+/// escaped in ways that differ between systemd versions, so a value that
+/// holds one is refused: nothing is written rather than a line that might
+/// run something else.
+fn word(value: &str) -> Result<String, Unwritable> {
+    if let Some(found) = value
+        .chars()
+        .find(|character| matches!(character, '"' | '\\' | '$' | '\''))
+    {
+        return Err(Unwritable(format!(
+            "{value} holds {found}, which a systemd unit cannot carry safely"
+        )));
+    }
+    Ok(format!("\"{}\"", value.replace('%', "%%")))
+}

@@ -8,9 +8,21 @@
     reason = "the tests stage a build folder and a stand-in in a temporary directory"
 )]
 
-use std::path::Path;
+mod launchd;
+mod systemd;
 
-use crate::app::work::timer::{Found, Manager, built_in_place, choose};
+use std::path::{Path, PathBuf};
+
+use crate::app::work::timer::{Found, Job, Manager, built_in_place, choose};
+
+/// A job whose three paths each hold `hostile`.
+fn job(hostile: &str) -> Job {
+    Job {
+        program: PathBuf::from(format!("/opt/{hostile}/bin/scribe")),
+        root: PathBuf::from(format!("/home/{hostile}/.scribe")),
+        launcher: Some(PathBuf::from(format!("/home/{hostile}/.local/bin"))),
+    }
+}
 
 /// A file that exists, standing for the platform's own program.
 fn real(dir: &Path) -> String {
@@ -56,7 +68,7 @@ fn a_scribe_in_its_build_folder_never_gets_the_real_program() {
 }
 
 #[test]
-fn an_installed_scribe_runs_the_platforms_program_and_reads_no_variable() {
+fn an_installed_scribe_runs_the_platforms_program_and_none_the_variable_names() {
     let dir = tempfile::tempdir().unwrap();
     let real = real(dir.path());
     let stand_in = dir.path().join("stand-in");
@@ -64,20 +76,28 @@ fn an_installed_scribe_runs_the_platforms_program_and_reads_no_variable() {
     let missing = dir.path().join("missing");
     let missing = missing.to_str().unwrap();
 
-    for named in [None, Some(stand_in.as_path())] {
-        assert_eq!(
-            choose(false, named, &[missing, real.as_str()]),
-            Found::Manager(Manager {
-                program: real.clone().into(),
-                stand_in: false,
-            })
-        );
-        // A machine without one is told so, and is not an error.
-        let Found::Absent(why) = choose(false, named, &[missing]) else {
-            panic!("no program, so none is found");
+    assert_eq!(
+        choose(false, None, &[missing, real.as_str()]),
+        Found::Manager(Manager {
+            program: real.clone().into(),
+            stand_in: false,
+        })
+    );
+    // A machine without one is told so, and is not an error.
+    let Found::Unavailable(why) = choose(false, None, &[missing]) else {
+        panic!("no program, so none is found");
+    };
+    assert!(why.contains(missing), "{why}");
+    assert!(matches!(choose(false, None, &[]), Found::Unavailable(_)));
+
+    // The variable only stops an installed scribe: with it set, neither
+    // the file it names nor the platform's program is run. A copy of a
+    // built scribe in a test is "installed", and stays away this way.
+    for named in [stand_in.as_path(), Path::new("")] {
+        let Found::Unavailable(why) = choose(false, Some(named), &[real.as_str()]) else {
+            panic!("an installed scribe ran something with the variable set");
         };
-        assert!(why.contains(missing), "{why}");
-        assert!(matches!(choose(false, named, &[]), Found::Absent(_)));
+        assert!(why.contains("SCRIBE_SERVICE_MANAGER"), "{why}");
     }
 }
 
