@@ -97,10 +97,22 @@ pub(crate) enum SummariesCommand {
 pub(crate) struct OnArgs {
     /// Answer yes without being asked: the user has read what is sent and agreed
     #[arg(long)]
-    yes: bool,
+    pub(super) yes: bool,
 }
 
 pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
+    run_asking(command, ctx, &ask)
+}
+
+/// [`run`], with who is asked: `ask` gets the question and returns the
+/// answer, or `None` when there is nobody to ask. The question, the
+/// reading of its answer and the write are joined here, so this is what a
+/// test of a yes and a no goes through.
+pub(super) fn run_asking(
+    command: &SummariesCommand,
+    ctx: &Context,
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<Output, CliError> {
     let provider = ctx.provider();
     // What holds for summaries written earlier is read once, before the
     // question and before the switch: it only words a text, and a read
@@ -112,7 +124,7 @@ pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, C
         SummariesCommand::On(_) if !work::available(provider) => (true, false),
         SummariesCommand::On(args) => {
             let earlier = earlier(ctx)?;
-            if !args.yes && !agreed(earlier)? {
+            if !args.yes && !agreed(earlier, ask)? {
                 return unchanged(ctx);
             }
             (true, earlier)
@@ -244,7 +256,10 @@ pub(super) fn question(earlier: bool) -> String {
 /// Ask, and return whether the answer was a yes. With no terminal to ask on
 /// nothing is asked and the command is refused, naming the flag that
 /// answers (STD-01 R27).
-fn agreed(earlier: bool) -> Result<bool, CliError> {
+fn agreed(
+    earlier: bool,
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<bool, CliError> {
     let answer = ask(&question(earlier))
         .map_err(|source| CliError::Read {
             what: "the answer".into(),

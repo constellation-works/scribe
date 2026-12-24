@@ -1,13 +1,16 @@
 //! The answer to `summaries on`'s question. The question is asked only on a
 //! terminal, which the built binary under test does not have, so the
-//! reading of the answer and the reply to a no are tested here (STD-04
-//! R23).
+//! question, the reading of the answer and what a yes and a no do are
+//! tested here, through the command's own function with the answer handed
+//! in (STD-04 R23).
 
 use scribe_core::Provider;
 use scribe_core::app::work;
 use scribe_core::composition::Context;
 
-use crate::command::summaries::{is_yes, notices, question, unchanged};
+use crate::command::summaries::{
+    OnArgs, SummariesCommand, is_yes, notices, question, run_asking, unchanged,
+};
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
 
@@ -131,4 +134,70 @@ fn the_question_comes_after_what_holds_for_earlier_summaries() {
                 .unwrap()
         )
     );
+}
+
+/// Everything `summaries on` puts before a user who has never been asked,
+/// word for word: what is sent, where, how often at most, who pays, what
+/// starts it, and how to stop it.
+const ASKED: &str = "\
+Scribe can summarise the chats you record with /scribe on. It sends their
+text to Anthropic with a sign-in you create for Scribe, using a small model,
+up to 200 times a day. It counts toward your plan. A timer that Scribe
+installs for your account starts `scribe work` every five minutes. Turn it
+off any time with `scribe summaries off`.
+Summarise recorded chats? [y/N] ";
+
+/// The user is asked the whole notice, and what it says of the worker is
+/// what the worker does. Only a yes writes: a no, an empty line and nobody
+/// to ask each leave the switch where it stood, in each of its positions.
+#[test]
+fn the_whole_notice_is_asked_and_only_a_yes_turns_summaries_on() {
+    use std::cell::RefCell;
+
+    let dir = private_tempdir();
+    let ctx = Context::at(dir.path().join("root"), None);
+    let asked = RefCell::new(Vec::new());
+    let ask = |answer: Option<&'static str>| {
+        let asked = &asked;
+        move |question: &str| {
+            asked.borrow_mut().push(question.to_owned());
+            Ok(answer.map(str::to_owned))
+        }
+    };
+    let on = SummariesCommand::On(OnArgs { yes: false });
+    let stands = || work::summaries(&ctx, Provider::ClaudeCode).unwrap();
+    let said = |answer| match run_asking(&on, &ctx, &ask(answer)) {
+        Ok(Output::Written { changed, .. }) => Some(changed),
+        Ok(_) => panic!("a switch replies with where it stands"),
+        Err(_) => None,
+    };
+
+    // Nobody set the switch: a no leaves it so.
+    for answer in ["n\n", "\n", "maybe\n"] {
+        assert_eq!(said(Some(answer)), Some(false), "{answer:?}");
+        assert_eq!(stands(), "never_set", "{answer:?}");
+    }
+    // Nobody to ask: refused, and nothing is written.
+    assert_eq!(said(None), None);
+    assert_eq!(stands(), "never_set");
+    assert!(
+        asked.borrow().iter().all(|question| question == ASKED),
+        "{:?}",
+        asked.borrow()
+    );
+    assert_eq!(asked.borrow().len(), 4);
+
+    // A yes writes it.
+    assert_eq!(said(Some("y\n")), Some(true));
+    assert_eq!(stands(), "on");
+    // On stays on after a no, and off stays off.
+    assert_eq!(said(Some("n\n")), Some(false));
+    assert_eq!(stands(), "on");
+    run_asking(&SummariesCommand::Off, &ctx, &ask(Some("y\n"))).unwrap();
+    assert_eq!(asked.borrow().len(), 6, "off asks nothing");
+    assert_eq!(said(Some("n\n")), Some(false));
+    assert_eq!(stands(), "off");
+
+    // What the notice promises is what the worker holds itself to.
+    assert!(ASKED.contains(&format!("up to {} times a day", work::DAILY_LIMIT)));
 }
