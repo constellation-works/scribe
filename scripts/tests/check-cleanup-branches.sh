@@ -181,14 +181,29 @@ large_cleanup() {
   [[ "$rc" -ne 0 && -f "$case_dir/wt/big.local" ]]
 }
 ok "ignored-large: worktree and file kept, exit nonzero" large_cleanup
-# A tar wrapper that records every call that writes an archive file (-cf to
-# anything but stdout): the refusal has to come before any such call.
-real_tar=$(command -v tar)
+# An rm wrapper records the size of each .ignored.tar as the script removes
+# it on refusal: the capped write must leave exactly one byte past the
+# 1000-byte limit (1001 bytes for this 20000-byte file) before the partial
+# archive is removed. Writing the whole archive would record far more, and
+# a wrapper that never fires records nothing; both fail below.
+real_rm=$(command -v rm)
 mkdir "$case_dir/bin"
-printf '%s\n' '#!/usr/bin/env bash' \
-  "[[ \"\$1\" == -cf && \"\$2\" != - ]] && echo \"\$2\" >>\"$case_dir/tar-writes\"" \
-  "exec \"$real_tar\" \"\$@\"" >"$case_dir/bin/tar"
-chmod +x "$case_dir/bin/tar"
+cat >"$case_dir/bin/rm" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  case "\$arg" in
+    *.ignored.tar)
+      if [[ -f "\$arg" ]]; then
+        wc -c <"\$arg" | tr -d ' ' >>"$case_dir/archive-sizes"
+      else
+        printf '0\n' >>"$case_dir/archive-sizes"
+      fi
+      ;;
+  esac
+done
+exec "$real_rm" "\$@"
+EOF
+chmod +x "$case_dir/bin/rm"
 large_out=$(
   cd "$case_dir/repo" &&
     PATH="$case_dir/bin:$PATH" TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=1000 \
@@ -196,7 +211,8 @@ large_out=$(
 ) || true
 ok "ignored-large: the size limit was what refused it" grep -q \
   'CLEANUP_BRANCHES_IGNORED_MAX_BYTES' <<<"$large_out"
-ok "ignored-large: no archive written before the refusal" test ! -e "$case_dir/tar-writes"
+ok "ignored-large: one byte past the limit reached disk at refusal" \
+  test "$(cat "$case_dir/archive-sizes" 2>/dev/null)" = 1001
 ok "ignored-large: no archive left after refusal" test -z "$(find "$case_dir/tmp" -name '*.tar')"
 
 # --- zero ignored-file size limit is refused -------------------------------
