@@ -92,6 +92,7 @@ fn an_off_that_left_a_working_folder_says_so() {
                 },
                 recorded: None,
                 timer_lacks: Vec::new(),
+                timer_stops_at_logout: false,
             },
         )
     };

@@ -62,7 +62,9 @@ pub(crate) use rule::control::{
 };
 pub use show::Shown;
 pub use timer::{TimerPlan, TimerState};
-pub(crate) use timer::{plan as timer_plan, remove as timer_remove};
+pub(crate) use timer::{
+    plan as timer_plan, remove as timer_remove, stops_at_logout as timer_stops_at_logout,
+};
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};
 pub use writer::Writer;

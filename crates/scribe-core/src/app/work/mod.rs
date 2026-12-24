@@ -246,6 +246,9 @@ pub struct Switched {
     /// The names in `[redact] env` after `summaries on`. The timer's
     /// worker has none of them and stores nothing while one is missing.
     pub timer_lacks: Vec<String>,
+    /// Whether the job this command loaded stops when the account's last
+    /// session on this machine ends: Linux without lingering (§2).
+    pub timer_stops_at_logout: bool,
 }
 
 /// What `summaries on` recorded for the worker's runs: paths and names
@@ -389,6 +392,8 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
         Done::Checked(check) => Outcome::Checked(check),
         Done::Set(mut switched, follow) => {
             switched.timer = follow.carry_out(ctx);
+            switched.timer_stops_at_logout =
+                switched.timer.state == "loaded" && crate::app::session::timer_stops_at_logout();
             Outcome::Switched(*switched)
         }
     })
@@ -536,6 +541,7 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<(Switched, Foll
                 .collect(),
         }),
         timer_lacks,
+        timer_stops_at_logout: false,
     };
     Ok((switched, follow))
 }

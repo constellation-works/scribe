@@ -789,3 +789,40 @@ fn init_leaves_the_job_of_another_store_alone() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), job);
     assert_eq!(setup.fx.asked(), asked);
 }
+
+/// On Linux an account that does not linger loses its timer at logout, and
+/// `summaries on` says so (§2). Whether this account lingers is the
+/// machine's own state, read here the way systemd keeps it. On macOS the
+/// notice never comes. Without a loaded job nothing is said of logout.
+#[test]
+fn summaries_on_says_when_the_timer_stops_at_logout() {
+    let lingers = || {
+        let name = std::process::Command::new("/usr/bin/id")
+            .arg("-un")
+            .output()
+            .unwrap();
+        let name = String::from_utf8(name.stdout).unwrap();
+        std::path::Path::new("/var/lib/systemd/linger")
+            .join(name.trim())
+            .exists()
+    };
+    let expected = cfg!(target_os = "linux") && !lingers();
+    let setup = Setup::new();
+
+    let (code, said, told) = timer_switch(&setup, true);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(said["timer_stops_at_logout"], expected, "{said}");
+    assert_eq!(
+        told.contains("the timer stops when your last session on this machine ends"),
+        expected,
+        "{told}"
+    );
+
+    let (_, said, told) = timer_switch(&setup, false);
+    assert_eq!(said["timer_stops_at_logout"], false, "{said}");
+    assert!(!told.contains("last session"), "{told}");
+    setup.fx.refuse(loading_word(), 5);
+    let (_, said, told) = timer_switch(&setup, true);
+    assert_eq!(said["timer_stops_at_logout"], false, "{said}");
+    assert!(!told.contains("last session"), "{told}");
+}

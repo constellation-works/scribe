@@ -51,6 +51,11 @@ const ON_NOTICE: &str = "summaries are on: a timer starts `scribe work` every fi
 /// to do instead follow it.
 const ON_NO_TIMER: &str = "summaries are on, and no timer starts `scribe work` for this store";
 
+/// What `summaries on` says on Linux for an account that does not linger.
+const STOPS_AT_LOGOUT: &str = "\
+the timer stops when your last session on this machine ends, and starts again when you log in: \
+this account does not linger. `loginctl enable-linger` keeps it running while you are logged out";
+
 /// What `summaries off` says when it could not remove what a run left in
 /// the temporary folder.
 const FOLDER_LEFT: &str = "\
@@ -152,6 +157,9 @@ pub(super) fn notices(
     }
     if timer.state == "loaded" && !switched.timer_lacks.is_empty() {
         notices.push(lacks_notice(&switched.timer_lacks));
+    }
+    if switched.timer_stops_at_logout {
+        notices.push(String::from(STOPS_AT_LOGOUT));
     }
     if folder_left {
         notices.push(String::from(FOLDER_LEFT));
@@ -278,6 +286,7 @@ pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
             timer: work::TimerState::read(ctx),
             recorded: None,
             timer_lacks: Vec::new(),
+            timer_stops_at_logout: false,
         })),
         notices: vec![String::from("nothing changed"), String::from(stands)],
     })

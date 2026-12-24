@@ -55,6 +55,10 @@ pub(super) const MISSING: &str = "timer_missing";
 /// What installs the job again, and loads it.
 const INSTALL: &str = "run `scribe summaries on` again";
 
+/// Where systemd keeps one empty file, named as the account, for each
+/// account whose services go on running after its last session ended.
+const LINGER_DIR: &str = "/var/lib/systemd/linger";
+
 /// What a user without a timer does instead.
 const BY_HAND: &str = "run `scribe work` yourself, or from a scheduler of your own";
 
@@ -310,6 +314,32 @@ pub(super) fn found(stands: Stands, never_ran: Option<time::OffsetDateTime>) -> 
         (Stands::OtherStore(root), _) => Timer::OtherStore(root).into(),
         (Stands::Unmanaged(why), _) => Timer::Unavailable(why).into(),
     }
+}
+
+/// Whether a job loaded here stops when the account's last session ends:
+/// on Linux, where the account does not linger (§2). Found by reading
+/// whether systemd's file for the account exists, never by asking
+/// `loginctl`. `false` where it cannot be told. On macOS the agent always
+/// stops at logout, which the design says and setup does not repeat.
+#[must_use]
+pub fn stops_at_logout() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    nix::unistd::User::from_uid(nix::unistd::getuid())
+        .ok()
+        .flatten()
+        .is_some_and(|account| !lingers(Path::new(LINGER_DIR), &account.name))
+}
+
+/// Whether `dir` holds the file that makes `account` linger. A name that
+/// is no file name is no account's, and is taken as lingering: nothing is
+/// said about what cannot be read.
+pub(super) fn lingers(dir: &Path, account: &str) -> bool {
+    if account.is_empty() || account.contains('/') || account.starts_with('.') {
+        return true;
+    }
+    scribe_tools::fs::metadata(&dir.join(account)).is_ok()
 }
 
 /// What this scribe may use to manage the job on `machine`.
