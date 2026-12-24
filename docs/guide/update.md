@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -141,6 +141,6 @@ Every child `update` runs executes in its own process group with a wall-clock de
 
 | Child | Allowed environment variables |
 | --- | --- |
-| `init` | Base only: `PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`. |
+| `init` | Base variables (`PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`), plus `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (for reaching systemd's user manager on Linux when refreshing an installed timer). |
 | `curl` | Base variables, plus proxy and trust-store variables. |
 | `npm` | Base, proxy and trust-store variables, plus npm prefix, registry and userconfig variables. |

@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -6788,8 +6788,10 @@ exception; the socket ban and the `std::net` lints stay as they are.
   could splice two attempts' bytes.
 - **Environment.** Every child starts from a cleared environment plus an
   allowlist (STD-05@1 §§R10–R12): `PATH`, `HOME`, `USER`, `LOGNAME`, the
-  locale and `TMPDIR`; the proxy and trust-store variables for `curl` and
-  `npm`; the npm prefix, registry and user-config variables for `npm`. No
+  locale and `TMPDIR`; `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for
+  `init` (so Linux `init` can reach systemd's user manager when refreshing an
+  installed timer, ORB-41506); the proxy and trust-store variables for `curl`
+  and `npm`; the npm prefix, registry and user-config variables for `npm`. No
   credential and no `SCRIBE_` variable reaches a child.
 - **One release.** Without `--version`, the newest release is resolved once
   to an exact tag, and every download, npm spec and reported command uses

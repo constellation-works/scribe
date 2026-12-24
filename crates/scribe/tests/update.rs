@@ -1858,3 +1858,102 @@ fn update_hands_on_a_timer_the_new_binary_could_not_load_again() {
         }
     }
 }
+
+/// `scribe update` forwards `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
+/// (when set) to the child `init` process so Linux `init` can refresh an
+/// installed systemd user timer, while keeping the allowlisted environment
+/// boundary (STD-05 R10-R11) and keeping those variables out of `curl`.
+#[test]
+fn update_forwards_systemd_session_env_to_child_init_within_allowlist() {
+    for with_session_bus in [true, false] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        let project = project(&fx);
+        let init_env_file = fx.elsewhere("init.env");
+        let release = format!(
+            "#!/bin/sh\nenv > '{}'\necho '{{\"changed\":false}}'\n",
+            init_env_file.display()
+        );
+        publish(&fx, release.as_bytes(), None);
+
+        let mut command = Command::new(&exe);
+        command.args(["--json", "update", "--target", project.to_str().unwrap()]);
+        update_env(&mut command, &fx, &path);
+        command
+            .env("DATABASE_URL", "postgres://user:pass@localhost/scribe")
+            .env("HTTPS_PROXY", "http://proxy.example:8080")
+            .env("NPM_CONFIG_REGISTRY", "https://registry.example");
+        if with_session_bus {
+            command
+                .env("XDG_RUNTIME_DIR", "/run/user/1000")
+                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus");
+        }
+
+        let report = json(&command.output().unwrap());
+        assert_eq!(report["projects"][0]["status"], "unchanged", "{report}");
+
+        let init_env = std::fs::read_to_string(&init_env_file).unwrap();
+        let has_line = |env: &str, line: &str| env.lines().any(|entry| entry == line);
+        let has_key = |env: &str, key: &str| {
+            let prefix = format!("{key}=");
+            env.lines().any(|entry| entry.starts_with(&prefix))
+        };
+
+        assert_eq!(
+            has_line(&init_env, "XDG_RUNTIME_DIR=/run/user/1000"),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        assert_eq!(
+            has_line(
+                &init_env,
+                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
+            ),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        if !with_session_bus {
+            assert!(
+                !has_key(&init_env, "XDG_RUNTIME_DIR")
+                    && !has_key(&init_env, "DBUS_SESSION_BUS_ADDRESS"),
+                "unset session vars should be absent from init:\n{init_env}"
+            );
+        }
+        for forbidden in [
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "HTTPS_PROXY",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&init_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to init:\n{init_env}"
+            );
+        }
+
+        let curl_env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
+        for forbidden in [
+            "XDG_RUNTIME_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&curl_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to curl:\n{curl_env}"
+            );
+        }
+        assert!(
+            has_line(&curl_env, "HTTPS_PROXY=http://proxy.example:8080"),
+            "curl should still receive proxy allowlist:\n{curl_env}"
+        );
+    }
+}
