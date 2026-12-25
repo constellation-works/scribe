@@ -3,7 +3,7 @@ type: architecture
 summary: End-to-end data flow across scribe's four crates, test-support layout, and links to each component page.
 created_date: 2026-12-09
 updated_date: 2026-12-23
-last_validated: 2026-12-23
+last_validated: 2026-12-25
 ---
 
 # Architecture overview

@@ -4,8 +4,8 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-24
-last_validated: 2026-12-20
+updated_date: 2026-12-25
+last_validated: 2026-12-25
 ---
 
 # `scribe-core`
@@ -23,14 +23,14 @@ last_validated: 2026-12-20
 
 An **app** is a folder under `app/` that owns one user-facing subject (`entry`, `group`, `session`, …). A **port** is a trait in `runtime/` that abstracts an external effect (clock, transcripts, redaction, locale, audit notes, machine). **Composition** (`composition.rs`) wires real host inputs onto those ports.
 
-- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s, which stays private to its module.
+- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s (private to its module) and `work`'s (`pub fn run`, taking a warning callback).
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
 
 ### Crate-root re-exports
 
-In a production build, the root and facade re-exports that `lib.rs` makes public are the ones the binary names: `app`, `composition`, `after_output`, the record shapes (`Entry`, `SessionId`, `Proposal`, …), `Error` and `CommandError`, and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-exports `activity` and `shell_word` (the `scribe-tools` text primitive, re-exported so the binary never names `scribe-tools` directly). Each facade keeps a path the binary names and lists by name what it renders for one concern, so the binary does not depend on which app or crate defines an item. Root shapes that only this crate names are `pub(crate)`.
+In a production build, the root and facade re-exports that `lib.rs` makes public are the ones the binary names: `app`, `composition`, `after_output`, the record shapes (`Entry`, `SessionId`, `Proposal`, …), `Error` and `CommandError`, and the root facades `action`, `annotation`, `brief`, `group`, `handoff`, `memory`, `message`, `search` and `voice` with the re-export `activity` and the `scribe-tools` text primitives `output_escapes`, `printf_word`, `replay_word` and `shell_word` (re-exported so the binary never names `scribe-tools` directly). Each facade keeps a path the binary names and lists by name what it renders for one concern, so the binary does not depend on which app or crate defines an item. Root shapes that only this crate names are `pub(crate)`.
 
 `repository` is a shim for one path: it makes only `HistoryRow` public, the row the binary renders for an archived memory item. The crate reaches the other repository types at `store::repository`; they, the store's transaction and lock handles (`Snapshot`, `Tx`, `SessionLock`), the audit types and the rule validators are not public. A facade holds only `pub use` statements, so the dependency-direction guard can expand it.
 
