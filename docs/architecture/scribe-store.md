@@ -141,7 +141,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 | SQLite confinement | Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`; setup, checkpointing, and migrations go through `cw-sqlite`. | Keeps database driver coupling in one module. |
 | Schema SQL boundary | Schema-changing SQL (`CREATE`, `ALTER`, `DROP`) is restricted to `driver/sqlite/schema/`. | Ensures every schema change goes through versioned `MIGRATIONS`. |
 | Codec purity | `codec/` never imports `driver` or `cw-fs`. | Keeps serialization pure and testable without disk I/O. |
-| File driver boundary | `driver/file.rs` imports only `error` and holds statement- and item-scoped `#[expect(clippy::disallowed_methods)]` beside `cw-fs`. | Prevents file utilities from pulling in higher store layers. |
+| File driver boundary | `driver/file.rs` imports only `error` and holds statement- and item-scoped `#[expect(clippy::disallowed_methods)]` and statement-scoped `#[expect(clippy::disallowed_types)]` beside `cw-fs`. | Prevents file utilities from pulling in higher store layers. |
 | Lower-unit isolation | `repository/` and `legacy/` never name `Store`; `contract/` holds no `check_*` functions and reads no clock. | Prevents upward cycles and keeps record shapes pure. |
 | Print and test-support lints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`; `testing.rs` carries a module-wide `#![expect(clippy::disallowed_methods)]`. | Keeps production stdout clean while letting test helpers stage disk state. |
 
@@ -156,7 +156,7 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 | File | `Store` entry points |
 |---|---|
 | `crates/scribe-store/src/store/mod.rs` | `Store::open`, `Store::lock_codex_ingestion`, `Store::audit_root`, `Store::preflight`, `Store::preflight_write` |
-| `crates/scribe-store/src/store/snapshot.rs` | `Store::read` |
+| `crates/scribe-store/src/store/snapshot.rs` | `Store::read`, `Store::read_snapshot` |
 | `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::write_with_cleanup`, `Store::transaction`, `Store::transaction_and_cleanup`, `Store::migration_pending`, `Store::import_file_store` |
 | `crates/scribe-store/src/store/export.rs` | `Store::export`, `Store::hook_runs` |
 | `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in` |
