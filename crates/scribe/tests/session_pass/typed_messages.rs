@@ -80,14 +80,20 @@ fn a_typed_message_is_saved_by_the_next_hook_without_a_summary() {
 
 /// `Stop`'s path check accepts a transcript reached through a symlinked
 /// project directory inside the transcripts root, but the typed save's
-/// checked read refuses it: Stop drops the marker hand-off and must say so,
-/// with the one `provenance_failed` line the save already wrote.
+/// checked read refuses it: Stop skips cite filling and the marker hand-off
+/// and must say so, with the one `provenance_failed` line the save already
+/// wrote.
 #[cfg(unix)]
 #[test]
 fn stop_tells_the_user_when_the_typed_save_refuses_a_linked_transcript() {
     let setup = Setup::new();
     setup.scribe("/scribe on");
     setup.append(ON, &[line("user", "u-2", "Use tabs here #scribe")]);
+    let sha = scribe_core::capture::prompt_sha256("Use tabs here #scribe");
+    let entry = support::entry_text(1, "Use tabs here")
+        .replace("session: s-1", &format!("session: {ON}"))
+        .replace(&"0".repeat(64), &sha);
+    support::seed_records(&setup.fx.root(), &[&entry]);
     let linked_project = setup.project.parent().unwrap().join("-work-scribe-link");
     std::os::unix::fs::symlink(&setup.project, &linked_project).unwrap();
     let mut payload = setup.payload("Stop");
@@ -95,6 +101,7 @@ fn stop_tells_the_user_when_the_typed_save_refuses_a_linked_transcript() {
     let before = audit_log(&setup).len();
 
     let out = setup.hook("stop", &payload);
+    assert!(out.status.success(), "{out:?}");
     let shown = support::text(&out.stdout);
     assert!(
         shown.contains("scribe: could not check for #scribe markers — "),
@@ -102,6 +109,10 @@ fn stop_tells_the_user_when_the_typed_save_refuses_a_linked_transcript() {
     );
     assert!(shown.contains("not a regular file"), "{shown}");
     assert!(!shown.contains("entry add"), "{shown}");
+    assert_eq!(
+        setup.entry_json("preferences-1")["cite"]["message"],
+        Value::Null
+    );
     let lines = audit_log(&setup);
     let refusals: Vec<_> = lines[before..]
         .iter()
