@@ -4,8 +4,8 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-23
-last_validated: 2026-12-20
+updated_date: 2026-12-25
+last_validated: 2026-12-25
 ---
 
 # `scribe-tools`
@@ -16,7 +16,7 @@ last_validated: 2026-12-20
 
 A **tool** here is a pure or read-only host helper that decides no product policy and never writes the store. Callers pass every resolved root, timestamp, and capture position as explicit arguments, keeping every tool deterministic.
 
-- **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole `std::fs` user (opening host files beneath a root without following links); `host.rs` reads host names and shared host files.
+- **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole production `std::fs` user (opening host files beneath a root without following links); `host.rs` reads host names and shared host files.
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
@@ -68,7 +68,9 @@ activity_output < fs < host < origin < text < voice < marker < project < payload
 
 ### Test support
 
-The `test-support` feature gates prompt text and schema constants that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `session_schema_with_memory`, `MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
+The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
+
+The schema constants (`MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`) and `session_schema_with_memory` are not gated: `scribe-core`'s work app sends them in production (`crates/scribe-core/src/app/work/run.rs`).
 
 ## Entry points
 
