@@ -14,9 +14,9 @@ last_validated: 2026-12-25
 
 ## What it owns
 
-A **tool** here is a pure or read-only host helper that decides no product policy and never writes the store. Callers pass every resolved root, timestamp, and capture position as explicit arguments, keeping every tool deterministic.
+A **tool** here is a pure or host helper that decides no product policy and never writes the store; filesystem helpers handle both read-only opens and staged host-file updates outside the store. Callers pass every resolved root, timestamp, and capture position as explicit arguments, keeping every tool deterministic.
 
-- **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole production `std::fs` user (opening host files beneath a root without following links); `host.rs` reads host names and shared host files.
+- **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole production `std::fs` user, handling read-only host opens (beneath a root or without following links) and staged host-file writes, replacements, and removals (`write_file`, `replace_file`, `remove_file`); `host.rs` provides only the host's node name (`host::name`).
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
@@ -28,7 +28,7 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 lib.rs                           crate root declarations and compatibility imports
 fs.rs                            the crate's only file access
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
-host.rs                          the host's name and the host-file reads the tools share
+host.rs                          the host's node name (host::name)
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
 window.rs                        a pass's window over a transcript, and its limits
 marker.rs, marker/control.rs     `#scribe` markers, settling lines, `/scribe` control lines
@@ -63,12 +63,12 @@ activity_output < fs < host < origin < text < voice < marker < project < payload
 | No `Store::write` calls | `scripts/check-dependency-direction.sh` | Tools never mutate persisted state. |
 | No clock or randomness | `scripts/check-dependency-direction.sh` | Callers pass timestamps and random seeds explicitly so tools stay deterministic. |
 | No env reads, subprocesses, or sockets | `clippy.toml` (`std::env`, `std::process`, `std::net`) | Keeps host configuration and process lifecycles in `scribe-core`. |
-| Single file-access adapter | `fs.rs` holds item-scoped `#[expect(clippy::disallowed_types)]` on wrapped handles and `#[expect(clippy::disallowed_methods)]` on forwarded `std::fs` calls. | Routes every host-file open through provenance and symlink checks. |
+| Single file-access adapter | `fs.rs` holds item-scoped `#[expect(clippy::disallowed_types)]` and `#[expect(clippy::disallowed_methods)]` on wrapped handles, open/stat helpers, and write/staging helpers (`replace_file`, `write_file`, `remove_file`, `stage_and_rename`). | Centralizes host-file opens (no-follow and ownership checks where bounded) and staged updates outside the store. |
 | No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps output in `scribe`. |
 
 ### Test support
 
-The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and leave the model prompt to the Orbit activity YAML. The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
+The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and supply the model prompt via Orbit activity YAML or `scribe-core`'s `crates/scribe-core/src/app/work/prompt.rs` (which embeds the session and header prompt text). The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
 The schema constants (`MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`) and `session_schema_with_memory` are not gated: `scribe-core`'s work app sends them in production (`crates/scribe-core/src/app/work/run.rs`).
 
