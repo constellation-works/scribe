@@ -3,7 +3,7 @@ type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
 updated_date: 2026-12-24
-last_validated: 2026-12-18
+last_validated: 2026-12-24
 ---
 
 # Architecture
@@ -77,9 +77,3 @@ This file is the slim overview required by STD-09 §R21. End-to-end data flow li
 A new crate, dependency edge, app, or guard updates this file, the affected `docs/architecture/` page, [the architecture spec](docs/design/0-scribe/specs/architecture.md), and the gate scripts in the same commit.
 
 For design rationale, see [the four-crate decision](docs/design/0-scribe/4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) (amended at the end of ORB-27921 to the tree that migration produced) and [4_decisions.md](docs/design/0-scribe/4_decisions.md).
-
-
-The anchor layer keeps extraction in `scribe-tools` and generation storage in
-`scribe-store`. Named manifests use the tools file adapter; source invalidation
-runs in the store's protected write transaction. The component maps document
-these modules and their declared import order.
