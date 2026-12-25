@@ -23,7 +23,7 @@ last_validated: 2026-12-25
 
 An **app** is a folder under `app/` that owns one user-facing subject (`entry`, `group`, `session`, …). A **port** is a trait in `runtime/` that abstracts an external effect (clock, transcripts, redaction, locale, audit notes, machine). **Composition** (`composition.rs`) wires real host inputs onto those ports.
 
-- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s (private to its module) and `work`'s (`pub fn run`, taking a warning callback).
+- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s (private to its module) and `work`'s (`pub fn run`, taking a warning callback). `work` is the one app with no `Error` type or alias: its `exec` and `run` return `Result<_, CommandError>` directly, and it re-exports `call::Failed` instead.
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
@@ -36,7 +36,7 @@ In a production build, the root and facade re-exports that `lib.rs` makes public
 
 `#[cfg(any(test, feature = "test-support"))]` gates what only tests name: the public facades `capture`, `control`, `models` and `text`; `annotation::MarkState` and `group::Seat`; the `brief` re-exports `DERIVED_DATA_NOTICE` and `build`; the `search` re-exports `Corpus` and `search`; the root shapes `AgentEntry`, `ItemAnswer`, `Topics`, `LinkType`, `SegmentOrigin`, `SegmentState`, `SessionLink`, `Redactor`, `Store` and `TagTable` (`pub(crate)` otherwise); the `testing` module and the `*Verbs` traits. The verb methods and proposal recovery rules that no command calls compile under the same gate. Dev-dependencies enable `test-support` for the binary's tests and `scribe-core`'s integration tests. The [paraphrase evaluation](../../crates/scribe-core/tests/paraphrase_eval.rs) uses `search::Corpus` and `search::search`.
 
-`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction` and `pass`, and, inside the other facades, the items only the moved unit tests name; all of these compile only in `scribe-core`'s unit-test build. The re-exports `origin`, `trigger`, `verbatim`, `transcript` and `codex` are unconditional `pub(crate) use` declarations.
+`#[cfg(test)]` gates the `pub(crate)` facades `consistency`, `instruction` and `pass`, and, inside the other facades, the items only the moved unit tests name; all of these compile only in `scribe-core`'s unit-test build. The re-exports `origin`, `claim`, `trigger`, `verbatim`, `transcript` and `codex` are unconditional `pub(crate) use` declarations.
 
 Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
 
@@ -45,7 +45,7 @@ Apps use the lower app’s `mod.rs` exports for cross-app imports. They never us
 ```text
 lib.rs                   pub mod app, composition; root shapes and the facades the binary names
 app/<app>/
-  mod.rs                 Command (audit and subject), Outcome, Error, exec, and (where used) run: dispatch only
+  mod.rs                 Command (audit and subject), Outcome, Error (except work), exec, and (where used) run: dispatch only
   <flow>.rs              one file per command or hook event
   rule.rs, rule/         the app's pure rules (crate-private; reached through mod.rs or a root facade)
   verb.rs                the app's private store verbs (*Verbs)
@@ -66,7 +66,7 @@ The core's four root modules are its places: `app`, `composition`, `config`, and
 
 ### Subject apps
 
-Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`).
+Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`; `work` has no `Error` type or alias, returning `CommandError` directly and re-exporting `call::Failed`).
 
 - **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
@@ -138,7 +138,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Guard | Rule | Why |
 |---|---|---|
 | Composition isolation | `composition.rs` imports no app. | Keeps host wiring below all subject apps so apps can depend on `Context`. |
-| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`, `app/work/call.rs` and `app/session/timer/manage.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
+| Disallowed method expects | Item-scoped `#[expect(clippy::disallowed_methods)]` on the env/cwd/`PATH` helper functions in `composition.rs`; statement-scoped expects on `let outcome = run.run();` for `cw_supervise::Run::run` in `app/update/child.rs`, `app/work/call.rs` and `app/session/timer/manage.rs`. | Confines env reads and supervised child runs to exact boundary functions. |
 | Sockets and subprocesses | `clippy.toml` bans `std::net` sockets and the `std::process::Command` run methods (`spawn`, `status`, `output`); `scripts/tests/check-gate.sh` proves boundary leaks fail. | Prevents unapproved network calls or unsupervised subprocesses. |
 | No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps library diagnostics on `tracing` and output in `scribe`. |
 
