@@ -5,6 +5,10 @@
 //! transcripts. It never needs a pass to have reported anything, because
 //! Orbit can refuse a pass before Scribe records a failure.
 //!
+//! Where a provider's summaries are on it also reads who writes the
+//! profile (§6): the user's choice, and while there is none, whose words a
+//! profile request could hold.
+//!
 //! Where summaries are on for the worker's provider it also reads the
 //! timer's job files, the record in the worker's lock file, the worker's
 //! last end and the day's calls. It asks no service manager and takes no
@@ -18,8 +22,9 @@ use time::{Duration, OffsetDateTime};
 
 use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
+use crate::app::memory::{NotNow, Words, refused, since};
 use crate::runtime::{Ctx, PortError};
-use crate::session::Summaries;
+use crate::session::{ProfileWriter, Summaries};
 use crate::{Provider, SessionId};
 
 /// A worker makes no call and writes nothing once it has run this long,
@@ -76,6 +81,9 @@ const IDLE_GAP: Duration = Duration::minutes(30);
 /// The most waiting transcripts read for activity, last written first.
 const MAX_READ: usize = 8;
 
+/// The command that answers who writes the profile.
+pub const PROFILE_COMMAND: &str = "scribe summaries profile";
+
 /// The provider Scribe's own worker calls, with a sign-in of Scribe's own.
 const WORKER: Provider = Provider::ClaudeCode;
 
@@ -100,6 +108,9 @@ pub enum Cause {
     Ended(&'static str),
     /// Chats waited and nothing succeeded or failed: no pass reached Scribe.
     NoPass,
+    /// Nobody writes the profile until the user says who may: it could
+    /// hold words of a provider other than the one that would write it.
+    Profile,
 }
 
 impl Cause {
@@ -114,6 +125,7 @@ impl Cause {
             Self::Failing => "passes_failing",
             Self::Ended(code) => code,
             Self::NoPass => "no_pass_ran",
+            Self::Profile => "profile_paused",
         }
     }
 }
@@ -248,6 +260,26 @@ impl Paused {
     }
 }
 
+/// Who writes the profile, while a provider's summaries are on (§6).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileState {
+    /// The user's answer to `scribe summaries profile`, or `None` while
+    /// the question was never answered.
+    pub choice: Option<ProfileWriter>,
+    /// Whether the profile waits for that answer: there is none, and the
+    /// profile could hold words that are not all of the provider whose
+    /// worker would write it.
+    pub paused: bool,
+    /// The chosen provider, where nothing writes the profile for it now:
+    /// it has no run of Scribe's own yet, or its summaries are not on.
+    pub waits_for: Option<Provider>,
+    /// When a worker's profile run last finished.
+    pub ran: Option<OffsetDateTime>,
+    /// The last profile run that failed since one finished: when, and the
+    /// failure's code.
+    pub failed: Option<(OffsetDateTime, String)>,
+}
+
 /// What the store says about session summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Health {
@@ -282,6 +314,8 @@ pub struct Health {
     /// it gives no sign-in: what is saved is then masked without its
     /// value. Read for `scribe status` only.
     pub sign_in: Option<SignInFault>,
+    /// Who writes the profile, while a provider's summaries are on.
+    pub profile: Option<ProfileState>,
 }
 
 impl Health {
@@ -307,7 +341,18 @@ impl Health {
             }
         };
         let see = "Run `scribe status` for the cause and the fix.";
-        match (self.cause()?, self.stall) {
+        // The profile's pause is the last cause, and is also said where a
+        // cause before it has no line of its own.
+        let profile = || {
+            self.profile_paused().then(|| {
+                format!(
+                    "Scribe's profile is paused (profile_paused): it could hold another \
+                     provider's words, and nobody was chosen to write it. The user's fix: \
+                     `{PROFILE_COMMAND}`."
+                )
+            })
+        };
+        let line = match (self.cause()?, self.stall) {
             (Cause::Stuck, _) => Some(format!(
                 "Scribe's worker is stuck (worker_stuck): it has run for longer than a worker \
                  may, and no other can start. {see}"
@@ -333,7 +378,7 @@ impl Health {
                 chats(stall.waiting),
                 short(stall.since),
             )),
-            (Cause::NoPass | Cause::Ended(_), None) | (Cause::SignIn, _) => None,
+            (Cause::NoPass | Cause::Ended(_), None) | (Cause::SignIn | Cause::Profile, _) => None,
             (Cause::Failing, _) => {
                 let code = self
                     .failing
@@ -346,7 +391,14 @@ impl Health {
                     chats(self.waiting.len()),
                 ))
             }
-        }
+        };
+        line.or_else(profile)
+    }
+
+    /// Whether the profile waits for the user's choice of a writer.
+    #[must_use]
+    pub fn profile_paused(&self) -> bool {
+        self.profile.as_ref().is_some_and(|profile| profile.paused)
     }
 
     /// Why the user should be told, or `None` when nothing is wrong or
@@ -373,7 +425,11 @@ impl Health {
         if let Some(code) = ended {
             return Some(Cause::Ended(code));
         }
-        let stall = self.stall?;
+        // Everything above stops summaries; the profile's pause stops
+        // only the profile, and comes last.
+        let Some(stall) = self.stall else {
+            return self.profile_paused().then_some(Cause::Profile);
+        };
         Some(
             if self
                 .failing
@@ -515,6 +571,7 @@ pub(crate) fn read<E: PortError>(
             })
         })
         .min_by_key(|stall| stall.since);
+    let profile = profile(store, &loaded, &own)?;
     Ok(Health {
         waiting: waiting.iter().map(|chat| chat.id.clone()).collect(),
         last_success: successes.iter().map(|(_, at)| *at).max(),
@@ -539,7 +596,54 @@ pub(crate) fn read<E: PortError>(
         } else {
             None
         },
+        profile,
     })
+}
+
+/// Who writes the profile, while one of the providers in `own` has its
+/// summaries on: the profile is Scribe's to write only then. Whose words a
+/// request could hold is read only while the user has not chosen, and by
+/// the rule the worker itself decides by.
+fn profile(
+    store: &scribe_store::Snapshot<'_>,
+    loaded: &scribe_store::LoadedSessions,
+    own: &[Provider],
+) -> crate::Result<Option<ProfileState>> {
+    if own.is_empty() {
+        return Ok(None);
+    }
+    let turn = store.sessions().profile_turn()?;
+    let paused = if turn.choice.is_none() {
+        let (entries, _) = store.entries().all()?;
+        let memory = store.memory();
+        let since = since(memory.profile_since()?, memory.view()?.profile.is_some());
+        let words = Words::of(
+            &entries,
+            &loaded.records,
+            &loaded.control,
+            &loaded.forgotten,
+            since,
+        );
+        own.iter()
+            .all(|provider| refused(*provider, &turn, &words) == Some(NotNow::Paused))
+    } else {
+        false
+    };
+    let waits_for = match turn.choice {
+        Some(ProfileWriter::Provider(chosen))
+            if !super::Writer::has_own_run(chosen) || !own.contains(&chosen) =>
+        {
+            Some(chosen)
+        }
+        Some(ProfileWriter::Provider(_) | ProfileWriter::Nobody) | None => None,
+    };
+    Ok(Some(ProfileState {
+        choice: turn.choice,
+        paused,
+        waits_for,
+        ran: turn.ran,
+        failed: turn.failed,
+    }))
 }
 
 /// Scribe's own worker: its switch, its timer's job, the worker that runs

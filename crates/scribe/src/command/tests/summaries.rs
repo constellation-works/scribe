@@ -9,7 +9,8 @@ use scribe_core::app::work;
 use scribe_core::composition::Context;
 
 use crate::command::summaries::{
-    OffArgs, OnArgs, SummariesCommand, is_yes, notices, question, run_asking, unchanged,
+    OffArgs, OnArgs, ProfileArgs, SummariesCommand, is_yes, notices, question, run_asking,
+    unchanged,
 };
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
@@ -20,10 +21,19 @@ use crate::output::{Output, Record};
 const ASKED: &str = "\
 Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to 200 times a day. It counts toward your plan. A timer that Scribe
-installs for your account starts `scribe work` every five minutes. Turn it
-off any time with `scribe summaries off`.
+up to 200 times a day. It counts toward your plan. Once a week it also sends
+your profile, saved preferences and recent summaries, with some of your
+messages. A timer that Scribe installs for your account starts `scribe work`
+every five minutes. Turn it off any time with `scribe summaries off`.
 Summarise recorded chats? [y/N] ";
+
+/// What `summaries profile` asks, word for word as the design gives it
+/// (docs/design/worker/2_design.md §6).
+const WRITER_ASKED: &str = "\
+Your profile is written from all your recorded chats. Whoever writes it sees
+your current profile, saved preferences, and summaries and some messages from
+chats you had with the other company. Who should write it?
+[claude/codex/none] ";
 
 /// What a no replies: where the switch stands, and what it says.
 fn no(ctx: &Context) -> (&'static str, Vec<String>) {
@@ -233,4 +243,73 @@ fn the_whole_notice_is_asked_and_only_a_yes_turns_summaries_on() {
     }
     assert_eq!(asked.borrow().len(), 8);
     assert_eq!(stands(), "off");
+}
+
+/// The user is asked the whole question. One of its three words is
+/// recorded, an empty line is none, the default, and anything else and
+/// nobody to ask change nothing: such an answer is not taken for none,
+/// which would stand as the user's choice. `--writer` asks nothing.
+#[test]
+fn the_writer_question_is_asked_whole_and_only_its_words_are_an_answer() {
+    use std::cell::RefCell;
+
+    let asked = RefCell::new(Vec::new());
+    let said = |answer: Option<&'static str>, writer: Option<work::ProfileWriter>| {
+        let dir = private_tempdir();
+        let ctx = Context::at(dir.path().join("root"), None);
+        let ask = |question: &str| {
+            asked.borrow_mut().push(question.to_owned());
+            Ok(answer.map(str::to_owned))
+        };
+        let command = SummariesCommand::Profile(ProfileArgs { writer });
+        let replied = match run_asking(&command, &ctx, &ask) {
+            Ok(Output::Written {
+                changed: true,
+                record: Record::ProfileWriter(chosen),
+                ..
+            }) => Some(chosen.profile),
+            Ok(_) => panic!("a first choice changes the writer and shows it"),
+            Err(error) => {
+                assert_eq!(error.exit_code(), 2, "{answer:?}");
+                None
+            }
+        };
+        // What the next command finds on record.
+        let again = SummariesCommand::Profile(ProfileArgs {
+            writer: Some(work::ProfileWriter::Nobody),
+        });
+        let Ok(Output::Written { changed, .. }) = run_asking(&again, &ctx, &ask) else {
+            panic!("--writer none is taken");
+        };
+        (replied, replied == Some("none") || changed)
+    };
+
+    for (answer, taken) in [
+        ("claude\n", Some("claude-code")),
+        ("  Claude \r\n", Some("claude-code")),
+        ("claude-code\n", Some("claude-code")),
+        ("codex\n", Some("codex")),
+        ("none\n", Some("none")),
+        ("\n", Some("none")),
+        ("yes\n", None),
+        ("claude codex\n", None),
+        ("anthropic\n", None),
+    ] {
+        assert_eq!(said(Some(answer), None), (taken, true), "{answer:?}");
+    }
+    // Nobody to ask: refused, and nothing is on record.
+    assert_eq!(said(None, None), (None, true));
+    assert_eq!(asked.borrow().len(), 10);
+    assert!(
+        asked
+            .borrow()
+            .iter()
+            .all(|question| question == WRITER_ASKED),
+        "{:?}",
+        asked.borrow()
+    );
+    // The flag answers, and nobody is asked.
+    let codex = work::ProfileWriter::Provider(Provider::Codex);
+    assert_eq!(said(Some("none\n"), Some(codex)).0, Some("codex"));
+    assert_eq!(asked.borrow().len(), 10);
 }

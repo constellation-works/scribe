@@ -2,9 +2,15 @@
 //! chats of one provider (docs/design/worker/2_design.md §6, §9). Turning
 //! them on sends chat text to the provider, so only a yes does it: the
 //! user's answer at a terminal, or `--yes`.
+//!
+//! `scribe summaries profile`: which provider's run writes the profile,
+//! which is rebuilt from all recorded chats (§6). It sends one provider
+//! what the user said to another, so only the user's own answer chooses:
+//! at a terminal, or `--writer`.
 
 use clap::{Args, Subcommand};
-use scribe_core::app::work::{self, Command, Outcome, exec};
+use scribe_core::Provider;
+use scribe_core::app::work::{self, Command, Outcome, ProfileWriter, exec};
 use scribe_core::composition::Context;
 
 use crate::error::CliError;
@@ -19,6 +25,29 @@ Examples:
   scribe summaries off
   scribe summaries off --forget-sign-in
   scribe summaries off --provider codex";
+
+pub(super) const PROFILE_EXAMPLES: &str = "\
+The profile is rebuilt once a week from all your recorded chats, so whoever
+writes it reads chats you had with the other provider. With none, chats are
+still summarised and the profile stays as it is. --provider has no meaning
+here and does not choose the writer.
+
+Examples:
+  scribe summaries profile
+  scribe summaries profile --writer claude-code
+  scribe summaries profile --writer none";
+
+/// What `summaries profile` asks, word for word as the design has it
+/// (docs/design/worker/2_design.md §6). An empty answer is none.
+pub(super) const PROFILE_QUESTION: &str = "\
+Your profile is written from all your recorded chats. Whoever writes it sees
+your current profile, saved preferences, and summaries and some messages from
+chats you had with the other company. Who should write it?
+[claude/codex/none] ";
+
+/// What `summaries profile` says once nobody writes the profile.
+const NOBODY_WRITES: &str = "\
+nobody writes the profile: it stays as it is, and chats are still summarised";
 
 /// What `summaries on` says, before it asks and among its notices, on a
 /// store that holds a summary of one of the provider's chats: the worker
@@ -83,6 +112,20 @@ pub(crate) enum SummariesCommand {
     /// holds may still go out.
     #[command(after_help = EXAMPLES)]
     Off(OffArgs),
+    /// Choose which provider writes your profile, after asking
+    ///
+    /// Says what the writer reads, and asks: claude, codex or none. Without a terminal to ask
+    /// on it changes nothing unless --writer is passed. No other provider ever writes the
+    /// profile in the chosen one's place.
+    #[command(after_help = PROFILE_EXAMPLES)]
+    Profile(ProfileArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ProfileArgs {
+    /// The user's answer, without asking: claude-code, codex or none
+    #[arg(long, value_name = "WRITER", value_parser = writer_parser)]
+    pub(super) writer: Option<ProfileWriter>,
 }
 
 #[derive(Debug, Args)]
@@ -99,6 +142,23 @@ pub(crate) struct OnArgs {
     pub(super) yes: bool,
 }
 
+/// `claude-code`, `codex` or `none`, and `claude` as the question says it;
+/// anything else is a usage error (exit 2).
+fn writer_parser(text: &str) -> Result<ProfileWriter, String> {
+    writer_of(text).ok_or_else(|| String::from("expected claude-code, codex or none"))
+}
+
+/// The writer an answer names, in any case: `claude` or `claude-code`,
+/// `codex`, or `none`.
+pub(super) fn writer_of(answer: &str) -> Option<ProfileWriter> {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "claude" | "claude-code" => Some(ProfileWriter::Provider(Provider::ClaudeCode)),
+        "codex" => Some(ProfileWriter::Provider(Provider::Codex)),
+        "none" => Some(ProfileWriter::Nobody),
+        _ => None,
+    }
+}
+
 pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
     run_asking(command, ctx, &ask)
 }
@@ -112,13 +172,16 @@ pub(super) fn run_asking(
     ctx: &Context,
     ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
 ) -> Result<Output, CliError> {
+    if let SummariesCommand::Profile(args) = command {
+        return profile(args, ctx, ask);
+    }
     let provider = ctx.provider();
     // What holds for summaries written earlier is read once, before the
     // question and before the switch: it only words a text, and a read
     // error after the switch would hide that the switch was set.
     let forget_sign_in = matches!(command, SummariesCommand::Off(args) if args.forget_sign_in);
     let (on, earlier) = match command {
-        SummariesCommand::Off(_) => (false, false),
+        SummariesCommand::Off(_) | SummariesCommand::Profile(_) => (false, false),
         // A provider Scribe cannot summarise is refused below, with its
         // line in the audit log: nothing is read for it and nobody is asked.
         SummariesCommand::On(_) if !work::available(provider) => (true, false),
@@ -150,6 +213,69 @@ pub(super) fn run_asking(
                 .is_some_and(|sign_in| sign_in.state == "removed"),
         notices: notices(on, earlier, folder_left, &switched),
         record: Record::Summaries(Box::new(switched)),
+    })
+}
+
+/// `summaries profile`: the answer of `--writer`, or the one `ask` gets,
+/// recorded as the profile's writer. The provider the command line names
+/// has no part in it.
+fn profile(
+    args: &ProfileArgs,
+    ctx: &Context,
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<Output, CliError> {
+    let writer = match args.writer {
+        Some(writer) => writer,
+        None => answered(ask)?,
+    };
+    let Outcome::Chosen(chosen) = exec(ctx, Command::Profile { writer })? else {
+        unreachable!("a choice returns its own outcome")
+    };
+    let mut notices = Vec::new();
+    if !chosen.changed {
+        notices.push(String::from("nothing changed"));
+    }
+    notices.push(match (&chosen.detail, writer) {
+        (Some(detail), _) => detail.clone(),
+        (None, ProfileWriter::Nobody) => String::from(NOBODY_WRITES),
+        (None, ProfileWriter::Provider(provider)) => format!(
+            "{provider}'s worker writes the profile, once a week, and no other provider does"
+        ),
+    });
+    Ok(Output::Written {
+        changed: chosen.changed,
+        notices,
+        record: Record::ProfileWriter(Box::new(chosen)),
+    })
+}
+
+/// Ask who writes the profile and return the answer. An empty line is
+/// none, the default. With no terminal to ask on nothing is asked and the
+/// command is refused, naming the flag that answers (STD-01 R27). An
+/// answer that names none of the three changes nothing either: it is not
+/// taken for none, which would be recorded as the user's choice.
+fn answered(
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<ProfileWriter, CliError> {
+    let answer = ask(PROFILE_QUESTION)
+        .map_err(|source| CliError::Read {
+            what: "the answer".into(),
+            source,
+        })?
+        .ok_or_else(|| {
+            CliError::Usage(String::from(
+                "summaries profile asks before one provider reads chats you had with another, \
+                 and there is no terminal to ask on; nothing changed. Pass --writer \
+                 claude-code, codex or none once the user has chosen",
+            ))
+        })?;
+    if answer.trim().is_empty() {
+        return Ok(ProfileWriter::Nobody);
+    }
+    writer_of(&answer).ok_or_else(|| {
+        CliError::Usage(String::from(
+            "the answer was not claude, codex or none; nothing changed",
+        ))
     })
 }
 
@@ -281,9 +407,10 @@ fn notice(daily_limit: u32) -> String {
         "\
 Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to {daily_limit} times a day. It counts toward your plan. A timer that Scribe
-installs for your account starts `scribe work` every five minutes. Turn it
-off any time with `scribe summaries off`."
+up to {daily_limit} times a day. It counts toward your plan. Once a week it also sends
+your profile, saved preferences and recent summaries, with some of your
+messages. A timer that Scribe installs for your account starts `scribe work`
+every five minutes. Turn it off any time with `scribe summaries off`."
     )
 }
 

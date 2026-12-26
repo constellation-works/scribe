@@ -13,6 +13,10 @@ pub(super) const SESSION: &str = include_str!("prompt/session.txt");
 /// How to shorten a header that went over its budget.
 pub(super) const HEADER: &str = include_str!("prompt/header.txt");
 
+/// How to rebuild the profile. The request holds `inputs`, and
+/// `correction` when an answer was refused.
+pub(super) const PROFILE: &str = include_str!("prompt/profile.txt");
+
 /// The text of one call: `instructions`, then `request` as data.
 pub(super) fn text(instructions: &str, request: &Value) -> Vec<u8> {
     format!(

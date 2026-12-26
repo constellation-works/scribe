@@ -40,6 +40,7 @@ use crate::session::{Summaries, WorkerSetup};
 use crate::store::{Error as StoreError, SignIn, WorkerTurn};
 
 pub use crate::app::session::{NOT_CANCELLED, TimerState};
+pub use crate::session::ProfileWriter;
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
 
@@ -196,6 +197,12 @@ pub enum Command {
         /// switch is set (docs/design/worker/2_design.md §4).
         forget_sign_in: bool,
     },
+    /// `summaries profile`: the user's answer to who writes the profile
+    /// (docs/design/worker/2_design.md §6).
+    Profile {
+        /// The provider whose run of Scribe's own writes it, or nobody.
+        writer: ProfileWriter,
+    },
 }
 
 impl Command {
@@ -215,10 +222,15 @@ impl Command {
                 command: "summaries off",
                 mode: Mode::Items,
             }),
+            Self::Profile { .. } => Some(AuditMeta {
+                command: "summaries profile",
+                mode: Mode::Items,
+            }),
         }
     }
 
-    /// The record this command names: the provider of a switch.
+    /// The record this command names: the provider of a switch, or the
+    /// writer chosen for the profile.
     #[must_use]
     pub fn subject(&self, _ctx: &Context) -> AuditSubject {
         match self {
@@ -227,8 +239,24 @@ impl Command {
                 target: Some(provider.as_str().to_owned()),
                 author: None,
             },
+            Self::Profile { writer } => AuditSubject {
+                target: Some(writer.as_str().to_owned()),
+                author: None,
+            },
         }
     }
+}
+
+/// Who writes the profile after `summaries profile`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Chosen {
+    /// The writer: `claude-code`, `codex`, or `none` for nobody.
+    pub profile: &'static str,
+    /// Whether this command changed it.
+    pub changed: bool,
+    /// Why nothing writes the profile for the chosen provider now, or
+    /// `None` when its worker does or nobody was chosen.
+    pub detail: Option<String>,
 }
 
 /// Where a provider's summary switch stands after `summaries on` or `off`.
@@ -344,6 +372,8 @@ pub enum Outcome {
     Checked(Box<Check>),
     /// Where the switch stands now.
     Switched(Switched),
+    /// Who writes the profile now.
+    Chosen(Chosen),
 }
 
 /// What a switch does about the timer's job once its own write is
@@ -374,11 +404,14 @@ enum Done {
     Checked(Box<Check>),
     /// The switch as it is written, and what follows it.
     Set(Box<Switched>, Follow),
+    /// The profile's writer as it is written.
+    Chosen(Chosen),
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
 /// when it changed, ended a pause or removed the sign-in, and writes no
-/// line when it did none of these.
+/// line when it did none of these. A choice of the profile's writer names
+/// the writer when it changed, and writes no line when it did not.
 impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
@@ -392,6 +425,7 @@ impl Audited for Done {
                         .as_ref()
                         .is_some_and(|sign_in| sign_in.state == "removed"),
             ),
+            Self::Chosen(chosen) => Line::written(Some(chosen.profile.to_owned()), chosen.changed),
         }
     }
 }
@@ -426,6 +460,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 }
                 Done::Set(Box::new(switched), follow)
             }
+            Command::Profile { writer } => Done::Chosen(choose(ctx, writer)?),
         })
     })?;
     Ok(match done {
@@ -436,6 +471,44 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 switched.timer.state == "loaded" && crate::app::session::timer_stops_at_logout();
             Outcome::Switched(*switched)
         }
+        Done::Chosen(chosen) => Outcome::Chosen(chosen),
+    })
+}
+
+/// Record the user's answer to who writes the profile. Any of the
+/// answers the question offers is recorded, also a provider that has no
+/// run of Scribe's own yet or whose summaries are not on: nothing writes
+/// the profile for it until it has one, and the answer says so. No other
+/// provider ever writes it in its place.
+fn choose(ctx: &Context, writer: ProfileWriter) -> Result<Chosen, CommandError> {
+    let core = ctx.core();
+    let now = core.clock.now();
+    let (changed, on) = core.store.write(|tx| -> crate::Result<_> {
+        let sessions = tx.sessions();
+        let (_, changed) = sessions.choose_profile_writer(writer, now)?;
+        let on = match writer {
+            ProfileWriter::Provider(provider) => {
+                sessions.summaries_now(provider)?.position == Summaries::On
+            }
+            ProfileWriter::Nobody => false,
+        };
+        Ok((changed, on))
+    })?;
+    let detail = match writer {
+        ProfileWriter::Provider(provider) if !available(provider) => Some(format!(
+            "{provider} has no run of Scribe's own yet: nothing writes the profile until it \
+             has one, and the profile stays as it is"
+        )),
+        ProfileWriter::Provider(provider) if !on => Some(format!(
+            "summaries for {provider} are not on: nothing writes the profile until they are, \
+             and the profile stays as it is"
+        )),
+        ProfileWriter::Provider(_) | ProfileWriter::Nobody => None,
+    };
+    Ok(Chosen {
+        profile: writer.as_str(),
+        changed,
+        detail,
     })
 }
 
