@@ -2,14 +2,14 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-24
+updated_date: 2026-12-26
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
 
 # Developing scribe
 
-Run `make ci-fast`, `make ci-lint`, and `make goldens` from the repository root after editing crates under `crates/`, plugins under `plugin/`, or gates under `scripts/`.
+Run `make ci-fast`, `make ci-lint`, `make check-bin`, and `make goldens` from the repository root after editing crates under `crates/`, plugins under `plugin/`, or gates under `scripts/`.
 
 This page is for contributors. The [documentation](README.md) is for people who use scribe, [CONTRIBUTING.md](../CONTRIBUTING.md) lists prerequisites, and [AGENTS.md](../AGENTS.md) holds the rules every change follows.
 
@@ -20,6 +20,7 @@ Run the local gates from the repository root:
 ```sh
 make ci-fast
 make ci-lint
+make check-bin
 make goldens
 ```
 
@@ -29,15 +30,18 @@ Each Makefile target covers one slice of CI:
 | --- | --- |
 | `make ci-fast` | `fmt-check`, `structure`, `readme-links`, `docs-index-check`, `feature-board-check`, and `standards-check`. Checks Rust, Python, and shell formatting, but builds no scribe crate; compiles the Clippy and rustc gate fixtures. |
 | `make ci-lint` | `clippy -D warnings` across the workspace, plus `cargo-deny` supply-chain checks. |
+| `make check-bin` | `cargo check --locked -p scribe --bin scribe`: the binary alone, with production features only. |
 | `make test` | `cargo nextest` when installed, else `cargo test`, followed by doctests. |
 | `make goldens` | Compares `--help` and CLI output goldens (saved expected outputs) against the built binary. |
 | `make goldens UPDATE=1` | Regenerates the golden files after an intended surface change. |
 | `make docs-index` | Regenerates [docs/INDEX.md](INDEX.md) from document frontmatter. |
 | `make feature-board` | Regenerates [docs/design/FEATURES.md](design/FEATURES.md) from feature overview frontmatter. |
 | `make standards-check` | Runs `docs/standards/check.sh` against the vendored standards. |
-| `make ci` | Runs `ci-fast`, `ci-lint`, `test`, and `goldens`, matching CI. |
+| `make ci` | Runs `ci-fast`, `ci-lint`, `check-bin`, `test`, and `goldens`, matching CI. |
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
+
+`make check-bin` is the one gate that builds no tests: it checks only the `scribe` binary target, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. Every other gate builds `--all-targets`, where those features are on; without this check, binary code that names something public only under `test-support` passes `ci-lint` and the suite and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
 
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
 
