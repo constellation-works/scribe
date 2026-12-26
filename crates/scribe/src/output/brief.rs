@@ -18,6 +18,10 @@ pub(crate) struct BriefSessionPayload {
     pub(crate) id: String,
     pub(crate) project: String,
     pub(crate) title: String,
+    /// What the newest handoff of a session without a record is about, one
+    /// plain line; `null` for a recorded session and for a handoff with no
+    /// words under `## State`.
+    pub(crate) subject: Option<String>,
     /// Its last recorded activity.
     #[serde(with = "time::serde::rfc3339")]
     pub(crate) at: Timestamp,
@@ -77,6 +81,10 @@ pub(crate) struct BriefPayload {
     pub(crate) last_group: Option<scribe_core::brief::LastGroup>,
     /// The last sessions: the project's first, each part newest first.
     pub(crate) sessions: Vec<BriefSessionPayload>,
+    /// How many sessions without a record `sessions` leaves out because
+    /// their newest handoff is older than 14 days: those of `project`, or
+    /// of every project when it is `null`.
+    pub(crate) hidden_handoffs: usize,
     /// How many open claims `claims` holds.
     pub(crate) claim_count: usize,
     /// Total open and answered items, including those beyond the display cap.
@@ -107,6 +115,7 @@ impl BriefPayload {
                     id: session.id.to_string(),
                     project: session.project.to_string(),
                     title: session.title.clone(),
+                    subject: session.subject.clone(),
                     at: session.at,
                     has_record: session.has_record,
                     handoff: session.handoff.as_ref().map(ToString::to_string),
@@ -114,6 +123,7 @@ impl BriefPayload {
                     handoff_mode: session.handoff_mode,
                 })
                 .collect(),
+            hidden_handoffs: brief.hidden.map_or(0, |hidden| hidden.count),
             claim_count: brief.claim_count(),
             open_item_count: brief.open_items.len(),
             open_items: brief.open_items.iter().take(10).cloned().collect(),

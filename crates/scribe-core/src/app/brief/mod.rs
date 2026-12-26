@@ -5,6 +5,7 @@
 
 mod page;
 pub(crate) mod rule;
+mod subject;
 #[cfg(test)]
 mod tests;
 
