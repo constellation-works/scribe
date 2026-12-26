@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-26
 last_validated: 2026-11-29
 ---
 
@@ -1564,8 +1564,20 @@ per session, `<p>`'s first, each part newest first (or
 `(none)`): a recorded session with an active handoff ends in
 `[handoff: <entry-id>]`, or `[handoff: <entry-id>, mode: <continue|new>]`
 when its newest handoff has a mode. An off session with a handoff and no
-session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · no
-session record [handoff: <entry-id>]`, or with the same mode suffix when set.
+session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> ·
+<subject> [handoff: <entry-id>]`, or with the same mode suffix when set.
+`<subject>` is the beginning of the first sentence under `## State` of its
+newest active handoff, one plain line of at most 100 characters as printed,
+cut with `…`; a handoff with no words there prints `no session record` in
+its place. Such a session is left out once that handoff is older than 14
+days. When any was left out, one line follows the list, outside its fence:
+`(+<n> handoffs older than 14 days: scribe entry list --tag handoff --status
+active --until <YYYY-MM-DD> --project <p>)`, `handoff` for one. It counts
+those of `<p>`; with no project it counts all and has no `--project`. JSON
+adds `sessions[].subject` (the subject with `<` and `>` as written, or
+`null` for a recorded session and for a handoff without one) and
+`hidden_handoffs` (the number left out, `0` for none)
+([specs/brief-handoffs.md](./brief-handoffs.md)).
 Both text and JSON exclude the calling session before the cap when its
 provider supplies a valid caller id; without one no caller is excluded.
 The hook uses the session-start payload id. Explicit `session show <id>`
