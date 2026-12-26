@@ -47,6 +47,7 @@ pub(crate) use common::record::WarningPayload;
 pub(crate) use entry::EntryPayload;
 pub(crate) use export::ExportPayload;
 pub(crate) use hook::HookReply;
+pub(crate) use init::InitSummaries;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
     RevisionPayload,
@@ -167,8 +168,9 @@ pub(crate) enum Output {
         /// Lines for stderr.
         notices: Vec<String>,
     },
-    /// Provider integration scaffold result.
-    Init(scribe_core::app::init::InitReport),
+    /// Provider integration scaffold result, and what init did about
+    /// summaries.
+    Init(scribe_core::app::init::InitReport, Box<InitSummaries>),
     /// What `update` found and did.
     Update(scribe_core::app::update::UpdateReport),
     /// A list result.
@@ -247,7 +249,7 @@ impl RenderOutput for Output {
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::Messages { .. }
-            | Self::Init(_)
+            | Self::Init(..)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
@@ -274,7 +276,7 @@ impl RenderOutput for Output {
                 }
                 message::emit(sink, shorts, now, page, listing.as_ref())
             }
-            Self::Init(report) => init::emit(sink, report),
+            Self::Init(report, summaries) => init::emit(sink, report, summaries),
             Self::Update(report) => update::emit(sink, report),
             Self::List {
                 records,
@@ -323,8 +325,14 @@ impl RenderOutput for Output {
             } => status::timer_failure(switched)
                 .or_else(|| status::sign_in_left(switched))
                 .map_or(Ok(()), Err),
+            // After a yes at init the switch ends as `summaries on` does:
+            // init's own work is reported, then the load's failure.
+            Self::Init(_, summaries) => summaries
+                .switch
+                .as_deref()
+                .and_then(status::timer_failure)
+                .map_or(Ok(()), Err),
             Self::Messages { .. }
-            | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }

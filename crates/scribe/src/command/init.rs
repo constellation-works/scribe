@@ -1,18 +1,26 @@
 //! Install the binary-embedded generic skill and selected provider hooks.
 
 use clap::Args;
-use scribe_core::app::init::{Command, Outcome, exec};
+use scribe_core::app::init::{Command, InitReport, Outcome, exec};
 use scribe_core::composition::Context;
 use std::path::PathBuf;
 
 use crate::error::CliError;
-use crate::output::Output;
 
 macro_rules! skill_files {
     ($($path:literal),+ $(,)?) => {
         &[$(($path, include_str!(concat!("../../../../skills/scribe/", $path)))),+]
     };
 }
+
+pub(super) const EXAMPLES: &str = "\
+Summaries send the text of recorded chats to the provider and count toward
+your plan, so init asks first and says what is sent. Without a terminal it
+asks nothing and changes nothing about them; scribe summaries on asks later.
+
+Examples:
+  scribe init --provider claude-code --target .
+  scribe init --provider claude-code --target . --summaries";
 
 const SKILL: &str = include_str!("../../../../skills/scribe/SKILL.md");
 
@@ -36,22 +44,22 @@ const SKILL_FILES: &[(&str, &str)] = skill_files![
 pub(crate) struct InitArgs {
     /// Existing project directory to initialize; unrelated configuration is preserved
     #[arg(long, value_name = "DIR")]
-    target: PathBuf,
+    pub(super) target: PathBuf,
+    /// Turn summaries on without being asked: the user has read what is sent and agreed
+    #[arg(long)]
+    pub(super) summaries: bool,
 }
 
-pub(super) fn run(args: InitArgs, ctx: &Context) -> Result<Output, CliError> {
+/// Init's own work: install the skill and the provider's hooks in the
+/// target and record the project. What init asks about summaries is
+/// around it, in `summaries::init`.
+pub(super) fn run(args: &InitArgs, ctx: &Context) -> Result<InitReport, CliError> {
     let command = Command::Init {
         target: &args.target,
         provider: ctx.provider(),
         skill: SKILL,
         skill_files: SKILL_FILES,
     };
-    Ok(output(exec(ctx, command)?))
-}
-
-/// `init`'s outcome as its output.
-fn output(outcome: Outcome) -> Output {
-    match outcome {
-        Outcome::Initialized(report) => Output::Init(*report),
-    }
+    let Outcome::Initialized(report) = exec(ctx, command)?;
+    Ok(*report)
 }

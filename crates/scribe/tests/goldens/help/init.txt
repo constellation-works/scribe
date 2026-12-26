@@ -1,12 +1,15 @@
 Set up Scribe: install its skill and provider hooks
 
-Requires --provider, preserves existing edits, and never trusts hooks. Records the project in the data directory, so scribe update converges it.
+Requires --provider, preserves existing edits, and never trusts hooks. Records the project in the data directory, so scribe update converges it. At a terminal it asks whether Scribe may summarise recorded chats; only a yes, or --summaries, turns summaries on.
 
 Usage: scribe init [OPTIONS] --target <DIR>
 
 Options:
       --target <DIR>
           Existing project directory to initialize; unrelated configuration is preserved
+
+      --summaries
+          Turn summaries on without being asked: the user has read what is sent and agreed
 
   -h, --help
           Print help (see a summary with '-h')
@@ -26,3 +29,11 @@ Global options:
 
       --json
           Same as --format json
+
+Summaries send the text of recorded chats to the provider and count toward
+your plan, so init asks first and says what is sent. Without a terminal it
+asks nothing and changes nothing about them; scribe summaries on asks later.
+
+Examples:
+  scribe init --provider claude-code --target .
+  scribe init --provider claude-code --target . --summaries

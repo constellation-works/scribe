@@ -55,7 +55,9 @@ pub(crate) enum Command {
     /// Set up Scribe: install its skill and provider hooks
     ///
     /// Requires --provider, preserves existing edits, and never trusts hooks. Records the project
-    /// in the data directory, so scribe update converges it.
+    /// in the data directory, so scribe update converges it. At a terminal it asks whether Scribe
+    /// may summarise recorded chats; only a yes, or --summaries, turns summaries on.
+    #[command(after_help = init::EXAMPLES)]
     Init(init::InitArgs),
     /// Install a Scribe release and bring its files up to date
     ///
@@ -293,7 +295,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                     | Record::Transcript(_)
             )
         }
-        Output::Init(_)
+        Output::Init(..)
         | Output::Update(_)
         | Output::Hook(_)
         | Output::AntigravityHook(_)
@@ -343,7 +345,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
 /// declares whether it is audited and runs it inside the audit guard.
 pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
     match command {
-        Command::Init(args) => init::run(args, ctx),
+        Command::Init(args) => summaries::init(&args, ctx),
         Command::Update(args) => update::run(args, ctx),
         Command::Group(command) => group::run(command, ctx),
         Command::Entry(command) => entry::run(command, ctx),
