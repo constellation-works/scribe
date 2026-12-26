@@ -1301,6 +1301,124 @@ fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
     }
 }
 
+/// An unusable `<root>/sign-in` folder after a refusal is not a pause
+/// (docs/design/worker/2_design.md §4): loosening `<root>/sign-in` to mode
+/// `0755` or replacing `<root>/sign-in` with a symlink leaves the underlying
+/// `claude-code` file's metadata unchanged, yet `scribe status` and
+/// `scribe brief` must stop reporting `signin_expired` and `scribe work`
+/// must report `signin_permissions` or `signin_link` instead of pausing.
+/// The refusal is seeded as a worker writes it, so no provider run and no
+/// confinement is needed.
+#[cfg(unix)]
+#[test]
+fn an_unusable_sign_in_folder_after_a_refusal_is_not_a_pause() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (case, expected_code) in [
+        ("loosened folder mode", "signin_permissions"),
+        ("symlinked folder", "signin_link"),
+    ] {
+        let setup = Setup::new();
+        let folder = setup.fx.root().join("sign-in");
+        let sign_in = folder.join("claude-code");
+        support::private_dir_all(&folder);
+        std::fs::write(&sign_in, format!("{}\n", work_token())).unwrap();
+        make_private(&sign_in);
+        support::private_dir_all(&setup.fx.elsewhere("tmp"));
+        let seeded = std::fs::read(setup.transcript(ON)).unwrap_or_default();
+        setup.write(ON, &[]);
+        setup.scribe("/scribe on");
+        std::fs::write(setup.transcript(ON), &seeded).unwrap();
+        make_private(&setup.transcript(ON));
+        set_summaries(&setup, &["on"]);
+        let file_id = on_disk(&sign_in);
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "INSERT INTO summary_refusals (provider, refused, file)
+                 VALUES ('claude-code', '2026-12-23T10:00:00Z', '{file_id}')"
+            ),
+        );
+
+        // Before the folder changes, the valid file is paused as expected.
+        assert_eq!(status(&setup)["problem"], "signin_expired", "{case}");
+        assert!(brief(&setup).contains("signin_expired"), "{case}");
+        let paused = work(&setup);
+        assert_eq!(
+            (&paused["code"], &paused["calls"]),
+            (&json!("signin_expired"), &json!(0)),
+            "{case}: {paused}"
+        );
+
+        // A symlink at the store root itself remains permitted and keeps
+        // reporting the pause while `<root>/sign-in` is still private.
+        let linked_root = setup.fx.elsewhere("linked-root");
+        std::os::unix::fs::symlink(setup.fx.root(), &linked_root).unwrap();
+        let linked_status = setup
+            .fx
+            .cmd(&["status", "--json"])
+            .env("SCRIBE_ROOT", &linked_root)
+            .output()
+            .unwrap();
+        assert!(linked_status.status.success());
+        let linked_shown: Value = serde_json::from_slice(&linked_status.stdout).unwrap();
+        assert_eq!(
+            linked_shown["problem"], "signin_expired",
+            "{case}: symlinked root should stay paused: {linked_shown}"
+        );
+
+        match case {
+            "loosened folder mode" => {
+                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+                assert_eq!(on_disk(&sign_in), file_id, "{case}");
+            }
+            "symlinked folder" => {
+                let moved = setup.fx.elsewhere("moved-sign-in");
+                std::fs::rename(&folder, &moved).unwrap();
+                std::os::unix::fs::symlink(&moved, &folder).unwrap();
+                assert_eq!(on_disk(&moved.join("claude-code")), file_id, "{case}");
+            }
+            other => panic!("unexpected case: {other}"),
+        }
+
+        let line = brief(&setup);
+        assert!(
+            !line.contains("signin_expired"),
+            "{case}: brief still reports signin_expired: {line}"
+        );
+        let shown = status(&setup);
+        assert_ne!(
+            shown["problem"], "signin_expired",
+            "{case}: status still reports signin_expired: {shown}"
+        );
+        assert_eq!(
+            shown["sign_in"]["code"], expected_code,
+            "{case}: status should report {expected_code}: {shown}"
+        );
+
+        let report = work(&setup);
+        assert_eq!(
+            (
+                &report["code"],
+                &report["calls"],
+                &report["calls_today"],
+                &report["windows"],
+            ),
+            (&json!(expected_code), &json!(0), &json!(0), &json!(0)),
+            "{case}: work should report {expected_code}: {report}"
+        );
+        assert_eq!(
+            status(&setup)["problem"],
+            expected_code,
+            "{case}: status after work"
+        );
+        assert!(
+            !refusal_on_record(&setup),
+            "{case}: stale refusal stayed on record"
+        );
+    }
+}
+
 /// The sign-in file's place and times, as the store names a refused file:
 /// device and inode, change time, modification time.
 #[cfg(unix)]
