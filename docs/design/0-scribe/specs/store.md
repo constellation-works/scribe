@@ -350,7 +350,16 @@ whose summaries were on before version 36 has a worker that finds the
 provider on `PATH`, and `scribe status` reports `timer_missing` until
 `scribe summaries on` is run again.
 
-### Tables (version 36)
+Version 37 adds `session_unread`: when a pass first found an ended session
+unread, and when that session stopped waiting for its transcript
+([worker design §3](../../worker/2_design.md#3-one-run)). It holds two times
+for a session id and nothing of the session. A pass that reads the session
+or fails on its transcript removes the row, a pass that cannot find the
+provider's transcripts as a whole removes it too, and `#scribe forget` does.
+It is omitted from exports, and reads of an older database find no such
+session.
+
+### Tables (version 37)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -387,6 +396,7 @@ provider on `PATH`, and `scribe status` reports `timer_missing` until
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
 | `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
+| `session_unread` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `since TEXT NOT NULL`, when a pass first found the ended session unread; `ended TEXT`, when it stopped waiting, null while it waits | an automatic session pass that finds an ended session unread; removed by a pass that reads the session or fails on its transcript, and by `#scribe forget` (version 37) |
 | `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | the `session rebuild` removed in ORB-38973 (no current command writes a row); dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |

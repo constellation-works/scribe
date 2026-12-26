@@ -1129,7 +1129,14 @@ pass is `{"session", "result", "error_code", "passes", "dropped_terms",
 "gave_up", "windows", "warnings", "error"}`: `result` is `written`, `unchanged`
 (nothing new; `due` cleared without a model call), `waiting` (no transcript
 or message yet; still due, also where the session has ended, and left out of automatic selections for as long
-again as it has been switched on, between 5 minutes and 24 hours) or `failed` (the previous record kept with retry
+again as it has been switched on, between 5 minutes and 24 hours), `ended_unread` (added with database
+version 37: an ended session with no transcript, or none with a message, that an
+automatic selection still finds so seven days or more after the first pass that
+did; `due` and the wait are cleared without a model call, the session stays on,
+and no record is written, changed or marked final. A pass counts toward it only
+where the provider's transcripts are listed with at least one in them and no
+entry named for the session is there that cannot be read; one that does not
+count waits, and the seven days start again) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to
@@ -1323,8 +1330,8 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 ## Status
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
-"waiting", "failing", "last_hook", "unfinished", "summaries", "worker",
-"sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`,
+"waiting", "failing", "last_hook", "unfinished", "ended_unread", "summaries",
+"worker", "sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`,
 `config_invalid`, `timer_missing`,
 `passes_failing`, a code of the worker's last end, `no_pass_ran` or `null`,
 in that order of rank; `failing` lists `{"session", "failures",
@@ -1396,6 +1403,15 @@ the chat as read and does not read it again, so it does not find an edit in plac
 to the same size away from the samples. `session catch-up` does. `status` reads
 at most 256 KiB at a time (a longer record takes the rest of the file in one
 read), and counts a never-read chat after the first read.
+
+`ended_unread` (added with database version 37) counts the chats whose pass
+ended `ended_unread` in the last seven days
+([worker design §3](../../worker/2_design.md#3-one-run)) and that are still
+as that pass left them: on and not due. A chat that a hook made due again,
+that was switched off or that was forgotten is not counted. The text shows it
+above 0 only, as `ended unread: <n> in the last 7 days: no transcript came
+back; records and saved messages are as they were`. It is no problem and adds
+no step to `next`.
 
 `status --check` makes one small confined run instead and prints what it
 found ([worker design §7](../../worker/2_design.md#7-failures-are-visible)).

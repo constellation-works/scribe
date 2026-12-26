@@ -1389,7 +1389,9 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   leaves the failure count as it is, never shortens a later time that a
   failure set, and is written only while the switch stands as the pass read
   it. A session named by hand, or by a catalog, gets no wait and ignores
-  one, as it ignores backoff.
+  one, as it ignores backoff. An ended session that is still unread seven
+  days or more after the first pass that found it so stops waiting
+  ([worker design §3](../worker/2_design.md#3-one-run)).
 - The conversation drops tool payloads, thinking, turns that open with a
   synthetic tag (`<task-notification>`, `<system-reminder>`,
   `<command-name>` and the like, except a slash command's `<command-args>`,

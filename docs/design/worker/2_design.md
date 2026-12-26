@@ -387,7 +387,13 @@ one of those: the pass makes it wait
 ([pass](../0-scribe/2_design.md#53-a-pass)), the worker goes on to
 the chats behind it, and it is counted among the chats still waiting. That
 holds for a chat that has ended as well: it stays due and waits, and is final
-only once its transcript was read.
+only once its transcript was read. An ended chat that a pass still finds unread
+seven days or more after the first pass that did stops waiting: its switch is
+settled with nothing written, no record is changed or marked complete, and
+`scribe status` says for seven days how many chats ended this way, on a line
+that is no problem and no step. That time does not run while the provider's
+transcripts as a whole cannot be found. A later hook in the chat makes it due
+as any other.
 
 | Code | The worker ended because |
 |---|---|
