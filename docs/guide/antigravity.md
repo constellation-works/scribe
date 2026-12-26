@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-11
+updated_date: 2026-12-26
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -10,6 +10,9 @@ question: how do I install the Antigravity package, and how does scribe read an 
 # Antigravity
 
 Install the native package with `agy plugin install ./plugin/antigravity`, and read Antigravity transcripts by passing `--provider antigravity`.
+
+- [Antigravity package](#antigravity-package)
+- [Antigravity transcripts](#antigravity-transcripts)
 
 ## Antigravity package
 
@@ -41,7 +44,7 @@ The hooks run inside the plugin folder as `sh ./bin/scribe-hook <event>`, which 
 | --- | --- | --- |
 | `SessionStart` | `SessionStart` runs `hook session-start` | Injects the brief as the system message; prints `{}` when there is no brief. |
 | `PreInvocation` | `PreInvocation` runs `hook user-prompt-submit` | Verifies typed prompts against the log, applies controls and settling lines, and echoes `#scribe` markers to the agent. |
-| `Stop` | `Stop` runs `hook stop` | Hands unrecorded `#scribe` markers to the agent once, replays deferred lines, saves what you typed in a recorded chat, and marks switched-on passes due. |
+| `Stop` | `Stop` runs `hook stop` | Hands unrecorded `#scribe` markers to the agent once, replays deferred lines, tells the agent once of a [step written twice](#a-step-number-written-twice), saves what you typed in a recorded chat, and marks switched-on passes due. |
 | `SessionEnd` | `hook session-end` (refused) | Antigravity has no `SessionEnd` hook; `hook session-end` refuses it. |
 
 ### SessionStart
@@ -58,7 +61,7 @@ Each typed turn applies once: the ingestion cursor (the ID of the last processed
 
 ### Stop
 
-`Stop` hands unrecorded `#scribe` markers to the agent once with `{"decision": "continue", "reason": ...}`. A stop with `continuationActive: true` hands nothing over, so it never loops.
+`Stop` hands unrecorded `#scribe` markers to the agent once with `{"decision": "continue", "reason": ...}`. The notice of a [step written twice](#a-step-number-written-twice) is such a reason too. A stop with `continuationActive: true` hands nothing over and tells nothing, so it never loops; the next hook tells it.
 
 `Stop` accepts only `decision` and `reason`; Antigravity rejects `injectSteps` there (`unknown field "injectSteps"`). Any other stop message, such as a refusal (a missing transcript or an unverified check) or a replayed control answer, is not printed: `Stop` prints `{}` and never asks the agent to continue. A switched-on conversation's [session pass](sessions.md) is marked due by the same cadence as Claude Code.
 
@@ -78,6 +81,14 @@ Scribe reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`, 
 - `~/.gemini/antigravity-ide`
 
 Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplies typed words. [Group](groups.md) join and backfill use those words and skip injected metadata, settings, skills, and tool output.
+
+### A step number written twice
+
+Each row of the log has a step number. When the number of a turn you typed stands on a second row, Scribe cannot tell which text you typed. It keeps every text of that step and takes none of them as typed by you: a `/scribe` line, an approval, an instruction or a `#scribe` marker in it does nothing, and an agent cannot quote it.
+
+What Scribe did for the first text before the number came again stays done. When Scribe meets such a turn, it tells the agent once, with the step number and none of the text; if the same prompt is ended by a `/scribe` line, you read it in that answer. If the turn was already handled, nobody is told. Send the message again if it mattered. Every other turn counts as before.
+
+In a recorded chat every text of the step is saved, so `scribe message list` shows it; that is no proof either.
 
 ### Orbit jobs and settings
 

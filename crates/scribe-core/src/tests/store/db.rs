@@ -724,6 +724,7 @@ fn project_group_slug_joins_and_inherits() {
         .capture_group_turns(
             &first,
             &[message("session-one", "m-1", "water economy plans")],
+            &[],
             &Redactor::default(),
         )
         .unwrap();
@@ -1077,7 +1078,7 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
         .unwrap();
     for _ in 0..2 {
         store
-            .capture_group_turns(&other, &[first.clone(), later.clone()], &redactor)
+            .capture_group_turns(&other, &[first.clone(), later.clone()], &[], &redactor)
             .unwrap();
     }
     assert_eq!(count("codex"), 2, "first once, later once");
@@ -1093,7 +1094,7 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
     let mut new = message("ordinary-join", "o-2", "orchid ordinary new");
     new.at = T0;
     store
-        .capture_group_turns(&joined, &[old, new], &redactor)
+        .capture_group_turns(&joined, &[old, new], &[], &redactor)
         .unwrap();
     assert_eq!(count("ordinary"), 1);
     assert_eq!(count("new"), 1);
@@ -1238,6 +1239,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
         .capture_group_turns(
             &codex,
             &[codex_first.clone(), codex_during.clone()],
+            &[],
             &redactor,
         )
         .unwrap();
@@ -1253,6 +1255,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
                     codex_during.clone(),
                     codex_after.clone(),
                 ],
+                &[],
                 &redactor,
             )
             .unwrap();
@@ -1483,6 +1486,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
         .capture_group_turns(
             &codex,
             &[codex_first.clone(), codex_during.clone()],
+            &[],
             &redactor,
         )
         .unwrap();
@@ -1541,6 +1545,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
                     codex_during.clone(),
                     codex_after.clone(),
                 ],
+                &[],
                 &redactor,
             )
             .unwrap();
@@ -1668,7 +1673,12 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
     );
     assert_eq!(
         store
-            .capture_group_turns(&active_codex, std::slice::from_ref(&c_first), &redactor)
+            .capture_group_turns(
+                &active_codex,
+                std::slice::from_ref(&c_first),
+                &[],
+                &redactor
+            )
             .unwrap(),
         1
     );
@@ -1717,7 +1727,7 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
     );
     assert_eq!(
         store
-            .capture_group_turns(&active_codex, &[c_first, c_late], &redactor)
+            .capture_group_turns(&active_codex, &[c_first, c_late], &[], &redactor)
             .unwrap(),
         1
     );
@@ -1777,6 +1787,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
         .capture_group_turns(
             &opener,
             &[message("session-opener", "m-1", "secret phrase in turn")],
+            &[],
             &Redactor::default(),
         )
         .unwrap();
@@ -1966,14 +1977,14 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
     let turns = [before, first, second];
     assert_eq!(
         store
-            .capture_group_turns(&session, &turns, &redactor)
+            .capture_group_turns(&session, &turns, &[], &redactor)
             .unwrap(),
         2
     );
     // A repeated capture stores nothing twice.
     assert_eq!(
         store
-            .capture_group_turns(&session, &turns, &redactor)
+            .capture_group_turns(&session, &turns, &[], &redactor)
             .unwrap(),
         0
     );

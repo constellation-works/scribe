@@ -564,6 +564,10 @@ pub fn parse_with_line_indices(bytes: &[u8]) -> (Vec<Message>, Option<Vec<usize>
 /// nothing then tells which one was kept. `None` when no record has the id.
 #[must_use]
 pub fn messages_through_record(bytes: &[u8], through: &str) -> Option<(usize, usize)> {
+    // A typed input kept without standing has one known row.
+    if let Some(before) = super::antigravity::before_unproven(bytes, through) {
+        return Some((before, before));
+    }
     let mut end = 0;
     let mut ends = bytes
         .split_inclusive(|&byte| byte == b'\n')

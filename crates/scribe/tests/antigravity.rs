@@ -16,7 +16,7 @@ mod support;
 use serde_json::{Value, json};
 
 use crate::support::command::Exit::{Capture, Code, Success};
-use crate::support::command::Text;
+use crate::support::command::{Json, Text};
 use subject::*;
 use support::text;
 
@@ -34,6 +34,10 @@ const CONTINUE_BODY: &str = concat!(
     "## Pointers\n",
     "(none)",
 );
+
+/// The words of the notice about a step written twice that no other reply
+/// holds.
+const TWICE: &str = "was written more than once";
 
 fn add_continue_handoff(fixture: &support::Fixture, parent: &str) {
     let related = format!("session:{parent}");
@@ -58,6 +62,33 @@ fn add_continue_handoff(fixture: &support::Fixture, parent: &str) {
         Text,
     );
     assert!(added.contains("handoff-1"), "{added}");
+}
+
+/// Run the `scribe entry add` command a Stop's hand-over `reason` gave the
+/// agent for [`MARKED`], which records `preferences-1`.
+fn record_marked_preference(fixture: &support::Fixture, reason: &str) {
+    let command = reason
+        .split("scribe entry add ")
+        .nth(1)
+        .and_then(|command| command.split(". If it marks nothing").next())
+        .unwrap()
+        .replace("<name>", "antigravity-test")
+        .replace("<their words>", "I always want short status updates")
+        .replace("<statement>", "The user prefers concise status updates.");
+    let command = format!("{} entry add {command}", support::BIN);
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
+        .arg("-c")
+        .arg(command)
+        .env_clear()
+        .env("HOME", fixture.home())
+        .env("SCRIBE_ROOT", fixture.root());
+    let out = fixture.check(&mut shell, Success);
+    assert!(
+        text(&out.stdout).contains("preferences-1"),
+        "{}",
+        text(&out.stdout)
+    );
 }
 
 fn set_agy_switch(fixture: &support::Fixture, agy: &mut Agy, on: bool) {
@@ -631,28 +662,7 @@ fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
 
     // Execute the command the handoff gave the agent. It must verify the
     // quote against Antigravity's transcript and record the marked preference.
-    let command = reason
-        .split("scribe entry add ")
-        .nth(1)
-        .and_then(|command| command.split(". If it marks nothing").next())
-        .unwrap()
-        .replace("<name>", "antigravity-test")
-        .replace("<their words>", "I always want short status updates")
-        .replace("<statement>", "The user prefers concise status updates.");
-    let command = format!("{} entry add {command}", support::BIN);
-    let mut shell = std::process::Command::new("/bin/sh");
-    shell
-        .arg("-c")
-        .arg(command)
-        .env_clear()
-        .env("HOME", fixture.home())
-        .env("SCRIBE_ROOT", fixture.root());
-    let out = fixture.check(&mut shell, Success);
-    assert!(
-        text(&out.stdout).contains("preferences-1"),
-        "{}",
-        text(&out.stdout)
-    );
+    record_marked_preference(&fixture, reason);
     let entry = support::exported(&fixture.root(), "entries/preferences/preferences-1.md")
         .expect("the emitted command records the preference");
     assert!(
@@ -1388,3 +1398,5 @@ fn an_antigravity_pass_resumes_after_a_mark_the_parser_no_longer_keeps() {
     );
     assert_eq!(sent, ["antigravity-9"]);
 }
+
+include!("antigravity/step_twice.rs");
