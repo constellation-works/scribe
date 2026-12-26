@@ -320,3 +320,209 @@ fn discovery_refuses_invalid_preferred_logs_without_falling_back() {
         assert!(found.refused.contains(&(session, log(&root, id))), "{id}");
     }
 }
+
+fn typed(step: u64, text: &str) -> Value {
+    row(
+        step,
+        "USER_EXPLICIT",
+        "USER_INPUT",
+        &format!("<USER_REQUEST>{text}</USER_REQUEST>"),
+    )
+}
+
+fn planner(step: u64, text: &str) -> Value {
+    row(step, "MODEL", "PLANNER_RESPONSE", text)
+}
+
+/// An agent row without text, which the reader skips.
+fn blank(step: u64) -> Value {
+    json!({
+        "step_index": step, "source": "MODEL", "type": "PLANNER_RESPONSE",
+        "created_at": "2026-11-28T10:00:00Z", "thinking": "private"
+    })
+}
+
+/// What a log holds: its messages as `(id, speaker, text)` and its texts
+/// without standing as `(step, id, text, messages before it)`.
+type Held = (
+    Vec<(String, Speaker, String)>,
+    Vec<(u64, String, String, usize)>,
+);
+
+fn held(rows: &[Value]) -> Held {
+    let log = antigravity::read(jsonl(rows).as_bytes()).unwrap();
+    (
+        log.messages
+            .iter()
+            .map(|message| (message.uuid.clone(), message.role, message.text()))
+            .collect(),
+        log.unproven
+            .iter()
+            .map(|kept| (kept.step, kept.id.clone(), kept.text.clone(), kept.before))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_typed_input_whose_step_number_stands_on_another_row_is_kept_and_is_no_message() {
+    use Speaker::{Assistant, User};
+    let message = |id: &str, role, text: &str| (id.to_owned(), role, text.to_owned());
+    let kept = |step, id: &str, text: &str, before| (step, id.to_owned(), text.to_owned(), before);
+    let cases: [(&str, Vec<Value>, Held); 8] = [
+        (
+            "the log went back and wrote two steps again",
+            vec![
+                typed(481, "first"),
+                row(482, "SYSTEM", "EPHEMERAL_MESSAGE", "context"),
+                typed(481, "second"),
+                row(482, "SYSTEM", "EPHEMERAL_MESSAGE", "context"),
+            ],
+            (
+                vec![],
+                vec![
+                    kept(481, "antigravity-481", "first", 0),
+                    kept(481, "antigravity-481-2", "second", 0),
+                ],
+            ),
+        ),
+        (
+            "the two texts are equal",
+            vec![typed(1, "same"), planner(2, "reply"), typed(1, "same")],
+            (
+                vec![message("antigravity-2", Assistant, "reply")],
+                vec![
+                    kept(1, "antigravity-1", "same", 0),
+                    kept(1, "antigravity-1-2", "same", 1),
+                ],
+            ),
+        ),
+        (
+            "an agent row without text uses the number again",
+            vec![typed(5, "typed"), planner(6, "reply"), blank(5)],
+            (
+                vec![message("antigravity-6", Assistant, "reply")],
+                vec![kept(5, "antigravity-5", "typed", 0)],
+            ),
+        ),
+        (
+            "a row of another source and type came first",
+            vec![row(7, "MODEL", "GENERIC", "tool output"), typed(7, "typed")],
+            (vec![], vec![kept(7, "antigravity-7", "typed", 0)]),
+        ),
+        (
+            "a planner response holds the number",
+            vec![planner(7, "said"), typed(7, "typed")],
+            (
+                vec![message("antigravity-7", Assistant, "said")],
+                vec![kept(7, "antigravity-7-2", "typed", 1)],
+            ),
+        ),
+        (
+            "the other typed row has no request",
+            vec![
+                row(3, "USER_EXPLICIT", "USER_INPUT", "no request"),
+                typed(3, "typed"),
+            ],
+            (vec![], vec![kept(3, "antigravity-3", "typed", 0)]),
+        ),
+        (
+            "a planner response comes twice: both are the agent's",
+            vec![planner(9, "one"), planner(9, "two")],
+            (
+                vec![
+                    message("antigravity-9", Assistant, "one"),
+                    message("antigravity-9-2", Assistant, "two"),
+                ],
+                vec![],
+            ),
+        ),
+        (
+            "every other step counts as before",
+            vec![
+                typed(1, "one"),
+                planner(2, "two"),
+                typed(3, "three"),
+                typed(3, "again"),
+                typed(4, "four"),
+            ],
+            (
+                vec![
+                    message("antigravity-1", User, "one"),
+                    message("antigravity-2", Assistant, "two"),
+                    message("antigravity-4", User, "four"),
+                ],
+                vec![
+                    kept(3, "antigravity-3", "three", 2),
+                    kept(3, "antigravity-3-2", "again", 2),
+                ],
+            ),
+        ),
+    ];
+    for (name, rows, expected) in cases {
+        assert_eq!(held(&rows), expected, "{name}");
+        let bytes = jsonl(&rows);
+        let messages = antigravity::parse(bytes.as_bytes()).unwrap();
+        assert_eq!(transcript::parse(bytes.as_bytes()), messages, "{name}");
+        assert!(
+            messages
+                .iter()
+                .all(|message| expected.0.iter().any(|(id, ..)| *id == message.uuid)),
+            "{name}: a text without standing is among the messages"
+        );
+    }
+}
+
+#[test]
+fn the_ids_of_a_step_written_twice_stay_as_the_log_grows() {
+    let mut rows = vec![typed(1, "one"), planner(2, "reply"), typed(3, "first")];
+    // Alone, the first text counts and has the step's id.
+    assert_eq!(
+        held(&rows).0.last().unwrap(),
+        &(
+            "antigravity-3".to_owned(),
+            Speaker::User,
+            "first".to_owned()
+        )
+    );
+    let ids = |rows: &[Value]| -> Vec<(String, String)> {
+        let kept = held(rows).1;
+        kept.into_iter()
+            .map(|(_, id, text, _)| (id, text))
+            .collect()
+    };
+    let pair = |id: &str, text: &str| (id.to_owned(), text.to_owned());
+    rows.push(typed(3, "second"));
+    let twice = [
+        pair("antigravity-3", "first"),
+        pair("antigravity-3-2", "second"),
+    ];
+    assert_eq!(ids(&rows), twice);
+    rows.extend([planner(4, "more"), typed(5, "later"), blank(1)]);
+    assert_eq!(ids(&rows)[1..], twice, "the ids moved");
+    assert_eq!(ids(&rows)[0], pair("antigravity-1", "one"));
+    // The typed inputs in file order, with and without standing.
+    let log = antigravity::read(jsonl(&rows).as_bytes()).unwrap();
+    assert_eq!(
+        log.inputs()
+            .iter()
+            .map(|input| (
+                input.id().to_owned(),
+                matches!(input, antigravity::Input::Typed(_))
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("antigravity-1".to_owned(), false),
+            ("antigravity-3".to_owned(), false),
+            ("antigravity-3-2".to_owned(), false),
+            ("antigravity-5".to_owned(), true),
+        ]
+    );
+    // Only the last text of a step closes it.
+    assert_eq!(
+        log.unproven
+            .iter()
+            .map(|kept| log.closes_step(kept))
+            .collect::<Vec<_>>(),
+        [true, false, true]
+    );
+}
