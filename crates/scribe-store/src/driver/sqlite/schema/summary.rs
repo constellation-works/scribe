@@ -1,7 +1,8 @@
 //! The summary family's steps: who summarises each provider's chats, how
 //! many calls Scribe's own worker made each day, which provider refused
 //! Scribe's sign-in, what the timer's job is written from and how the worker
-//! last ended (docs/design/worker/2_design.md §2, §3, §4, §7, §9).
+//! last ended, and who writes the profile
+//! (docs/design/worker/2_design.md §2, §3, §4, §6, §7, §9).
 
 /// Version 34: one row for each provider whose switch was ever set, and one
 /// for each UTC day on which the worker made a call. A provider without a
@@ -82,3 +83,26 @@ CREATE TABLE IF NOT EXISTS summary_looks (
 /// The schema version that created the worker's tables: in a database below
 /// it nothing was recorded for a run and no end was kept.
 pub(crate) const WORKER_VERSION: u32 = 36;
+
+/// Version 37: the one row of the profile's writer. `choice` is the user's
+/// answer to `scribe summaries profile`, `NULL` while it was never
+/// answered, and `changes` counts how often the answer changed. `ran` is
+/// when a worker's profile run last finished; `failed` and `code` are the
+/// last run that failed since, and a run that finishes clears them. `IF
+/// NOT EXISTS`, so a store set back to an earlier version replays the step.
+pub(super) const V37: &str = "
+CREATE TABLE IF NOT EXISTS summary_profile (
+    id      INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    choice  TEXT    CHECK (choice IS NULL OR choice IN ('claude-code', 'codex', 'none')),
+    changes INTEGER NOT NULL CHECK (changes >= 0),
+    chosen  TEXT,
+    ran     TEXT,
+    failed  TEXT,
+    code    TEXT    CHECK (code IS NULL OR length(code) >= 1),
+    CHECK ((failed IS NULL) = (code IS NULL))
+) STRICT;
+";
+
+/// The schema version that created `summary_profile`: in a database below
+/// it the question was never answered and no worker's profile run was kept.
+pub(crate) const PROFILE_VERSION: u32 = 37;

@@ -209,6 +209,17 @@ impl<'s, A: Access> Memory<'s, A> {
         Err(refusal(WriteRefusal::RevisionNotFound, message))
     }
 
+    /// When the first profile revision was committed: since when a
+    /// profile has been there. `None` when none was. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// Store failures.
+    pub fn profile_since(&self) -> Result<Option<OffsetDateTime>> {
+        let first = row::revision_at(self.read_context().root, 1)?;
+        Ok(first.map(|first| first.created))
+    }
+
     /// What the session pass reads before its model call: the open `now`
     /// items whose source sessions `sources` admits, and `session`'s pending
     /// candidates. Reads only.
