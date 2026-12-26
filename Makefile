@@ -159,13 +159,13 @@ feature-board:
 clippy:
 	$(CARGO) clippy --workspace --all-targets $(LOCKED) -- -D warnings
 
-# The binary alone, production features only. Every other gate builds the
-# workspace with --all-targets, so the dev-dependencies turn on
-# scribe-core/test-support and feature unification lends it to the binary
-# too: code in the binary that names something public only under that
-# feature passes those gates and fails first at a release or cargo install.
-# Checking only the bin target of the one package keeps dev-dependencies
-# (and their features) out of the build.
+# The binary alone, production features only. The gates that compile scribe
+# (ci-lint, test and goldens) also build test targets, where the
+# dev-dependencies turn on scribe-core/test-support; feature unification lends
+# it to the binary too: code in the binary that names something public only
+# under that feature passes those gates and fails first at a release or
+# cargo install. Checking only the bin target of the one package keeps
+# dev-dependencies (and their features) out of the build.
 check-bin:
 	$(CARGO) check $(LOCKED) -p $(BINARY) --bin $(BINARY)
 
