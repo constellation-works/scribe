@@ -169,9 +169,9 @@ without it. That is one call with no tools, and its answer has no way to reach
 This limit is accepted. On Linux systemd ends it with the job.
 
 Tests with a fake clock cover an orderly timeout and waking past the deadline.
-One test lets a real watchdog fire by time during a confined call: the worker
-began three seconds short of its deadline, and ends by the signal with its
-provider stopped.
+One test lets a real watchdog fire by time during a confined call: once the
+provider is running in its working folder, the worker's deadline passes, and
+the worker ends by the signal with its provider stopped.
 One test kills a real worker during a call and shows that the next one starts,
 runs the same window, and still counts the lost call.
 
@@ -492,9 +492,9 @@ before, where the last clause wins. The provider's program is named by its
 real path, behind every link, and is readable with its application bundle and
 no more of the folder it sits in. The working folder is created for the run,
 outside the home folder and the store, for its owner alone whatever the umask
-is, and removed after it. A worker that is stopped or killed cannot remove its
-own, so each folder is on record under the store's root while it exists. A
-later worker removes a recorded folder once it is older than the 30-minute
+is, and removed after it. A worker that is stopped or killed may end before it
+removes its own, so each folder is on record under the store's root while it
+exists. A later worker removes a recorded folder once it is older than the 30-minute
 limit, and only when what lies at its path is still the folder that was made.
 `scribe summaries off` that leaves no provider's summaries on waits a few
 seconds for a worker that is ending and removes the recorded folders itself,
