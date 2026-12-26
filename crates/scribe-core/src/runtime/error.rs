@@ -151,6 +151,21 @@ pub enum CommandError {
         /// What failed and what to do.
         message: String,
     },
+    /// The token pasted at the prompt of `summaries on` was refused or not
+    /// saved; nothing changed.
+    #[error("{message}")]
+    SignIn {
+        /// The sign-in's own code, or `signin_not_saved`.
+        code: &'static str,
+        /// What was found and the step. Nothing of what was pasted.
+        message: String,
+    },
+    /// `summaries on` saved the pasted token and then failed.
+    #[error(
+        "the token you pasted is saved, so `scribe summaries on` will not ask for it again, but \
+         summaries were not turned on"
+    )]
+    SignInSaved(#[source] Box<Self>),
     /// `session pass --session` named a session that is not switched on.
     #[error(
         "session {0} is not switched on, so it is never passed; /scribe on in that session switches it on"
@@ -211,6 +226,8 @@ impl CommandError {
             Self::Read { .. } => "io_error",
             Self::SessionPassStep { code, .. } => code,
             Self::Update { code, .. } => code,
+            Self::SignIn { code, .. } => code,
+            Self::SignInSaved(error) => error.code(),
             Self::SessionNotOn(_) => "session_not_on",
             Self::SegmentNotFound { .. } => "segment_not_found",
             Self::ForgetConfirmRequired(_) => "confirm_required",

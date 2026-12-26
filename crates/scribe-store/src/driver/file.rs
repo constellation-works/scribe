@@ -65,6 +65,13 @@ const ARCHIVE_CAP: Cap = Cap::bytes(1024 * 1024 * 1024);
 /// The most bytes a sign-in file may hold: far above a token's length.
 const SIGN_IN_CAP: Cap = Cap::bytes(16 * 1024);
 
+/// How the name of a file that `cw_fs::write_atomic` is still writing
+/// begins.
+const UNFINISHED_START: &str = ".cw-fs-tmp-";
+
+/// How many random letters or digits follow [`UNFINISHED_START`].
+const UNFINISHED_RANDOM: usize = 6;
+
 /// A working directory, as it was when it was made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Workdir {
@@ -172,6 +179,62 @@ pub(crate) fn read_private(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
     cw_fs::read(&path, SIGN_IN_CAP)
         .map(Some)
         .map_err(Error::from)
+}
+
+/// Replace the private file `name` in the private directory `dir` with
+/// `bytes`, whole or not at all: mode 600, staged beside it and renamed.
+/// What lies at the file's place must be nothing or this user's own private
+/// regular file; a link, another kind of entry, another user's file or one
+/// open to a group or others is refused and left as it is.
+pub(crate) fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let path = dir.join(name);
+    cw_fs::inspect_file(&path)?;
+    cw_fs::write_atomic(&path, bytes).map_err(Error::from)
+}
+
+/// Remove from the directory `dir` what a write that never finished left
+/// there, and say whether there was something: every regular file whose
+/// name has the kit's exact form, [`UNFINISHED_START`] and
+/// [`UNFINISHED_RANDOM`] letters or digits. It may hold what was being
+/// written, so none is passed over: one the kit's removal refuses, because
+/// it is another user's or it or the directory is open to others, is an
+/// error that names it. A link of that name, or anything else that is no
+/// regular file, is left as it is and never followed. `Ok(false)` where
+/// there is no directory.
+///
+/// # Errors
+///
+/// [`Error::Symlink`] when `dir` is a link, which is not followed; the
+/// error of the listing, or of a removal, which names the file that is
+/// left.
+pub(crate) fn remove_unfinished(dir: &Path) -> Result<bool> {
+    match symlink_metadata(dir)? {
+        None => return Ok(false),
+        Some(meta) if meta.file_type().is_symlink() => {
+            return Err(Error::Symlink {
+                path: dir.to_path_buf(),
+            });
+        }
+        Some(meta) if !meta.is_dir() => return Ok(false),
+        Some(_) => {}
+    }
+    let mut removed = false;
+    for name in list_all(dir)? {
+        let Some(text) = name.to_str() else { continue };
+        let Some(random) = text.strip_prefix(UNFINISHED_START) else {
+            continue;
+        };
+        if random.len() != UNFINISHED_RANDOM || !random.chars().all(|ch| ch.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let path = dir.join(&name);
+        if symlink_metadata(&path)?.is_some_and(|meta| meta.file_type().is_file()) {
+            cw_fs::remove(&path)?;
+            removed = true;
+        }
+    }
+    Ok(removed)
 }
 
 /// Names that can be records: not hidden. A writer stages its temporary file

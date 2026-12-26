@@ -1,6 +1,7 @@
 //! Scribe's own provider sign-in (docs/design/worker/2_design.md §4): one
-//! private file under the root that the user creates. It is read here and
-//! nowhere else, and deleted here when the user asks for that. Nothing that
+//! private file under the root, saved here from what the user pasted at
+//! Scribe's prompt, or created by hand. It is read here and nowhere else,
+//! and deleted here when the user asks for that. Nothing that
 //! copies the store names this folder: an export writes only the files it
 //! lists, and a snapshot only the database.
 
@@ -58,6 +59,27 @@ pub enum SignInFile {
 }
 
 impl SignInFile {
+    /// What one line gives: the line a sign-in file holds, or the one the
+    /// user pasted at Scribe's prompt. The one place that knows a token's
+    /// form.
+    #[must_use]
+    pub fn of_line(line: &str) -> Self {
+        if line.is_empty() {
+            return Self::Empty;
+        }
+        if !line.chars().all(|ch| ch.is_ascii_graphic()) {
+            return Self::NotOneLine;
+        }
+        if line.len() < MIN_SECRET_CHARS || line.contains(['"', '\\']) {
+            return Self::NotAToken;
+        }
+        let secret = SignIn(line.to_owned());
+        if line.starts_with(API_KEY_START) {
+            return Self::ApiKey(secret);
+        }
+        Self::Ready(secret)
+    }
+
     /// The secret the file holds, whether or not it is a sign-in, for the
     /// redactor that masks it.
     #[must_use]
@@ -115,38 +137,86 @@ impl Store {
         let line = text.strip_suffix('\n').map_or(text.as_str(), |line| {
             line.strip_suffix('\r').unwrap_or(line)
         });
-        if line.is_empty() {
-            return Ok(SignInFile::Empty);
-        }
-        if !line.chars().all(|ch| ch.is_ascii_graphic()) {
-            return Ok(SignInFile::NotOneLine);
-        }
-        if line.len() < MIN_SECRET_CHARS || line.contains(['"', '\\']) {
-            return Ok(SignInFile::NotAToken);
-        }
-        let secret = SignIn(line.to_owned());
-        if line.starts_with(API_KEY_START) {
-            return Ok(SignInFile::ApiKey(secret));
-        }
-        Ok(SignInFile::Ready(secret))
+        Ok(SignInFile::of_line(line))
     }
 
-    /// Delete the Claude Code sign-in file, and say whether there was one.
-    /// Only that file: the folder stays. The file is not opened.
+    /// Save `sign_in` as the Claude Code sign-in file: one line, mode 600,
+    /// in a folder of mode 700, whole or not at all, and say whether it was
+    /// saved. The folder is created where there is none. What an
+    /// interrupted save left is removed first. The file is then read back
+    /// by [`Store::claude_sign_in`] and must give `sign_in`.
+    ///
+    /// `false` when the file gives a sign-in already, looked at right
+    /// before the write: a caller asks for a token only where there is
+    /// none, and one that appeared while it asked stays. Nothing is
+    /// written then.
+    ///
+    /// Two saves at the same moment, or a save and a
+    /// [`Store::forget_claude_sign_in`], leave one whole file or none: a
+    /// save whose staged file was removed under it fails, and no token
+    /// stays under another name.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::Symlink`], [`crate::Error::ForeignOwner`],
+    /// [`crate::Error::Permissions`] or [`crate::Error::NotRegular`] when
+    /// the folder or what lies at the file's place is not this user's own
+    /// private one; nothing is written then, and what lies there is left
+    /// as it is. The errors of a write otherwise, also when the file read
+    /// back does not give `sign_in`.
+    pub fn save_claude_sign_in(&self, sign_in: &SignIn) -> Result<bool> {
+        file::prepare_dir(&self.root)?;
+        let Some(root) = file::resolve_root(&self.root)? else {
+            return Err(not_saved(&self.claude_sign_in_path(), "its folder is gone"));
+        };
+        let dir = root.join(SIGN_IN_DIR);
+        let path = dir.join(CLAUDE_CODE);
+        file::prepare_subdir(&dir)?;
+        check_single_link(&path)?;
+        file::remove_unfinished(&dir)?;
+        // Only a file that gives a sign-in stops the save here. Whatever
+        // else is wrong with the place, the write below refuses it.
+        if matches!(self.claude_sign_in(), Ok(SignInFile::Ready(_))) {
+            return Ok(false);
+        }
+        let mut line = sign_in.expose().as_bytes().to_vec();
+        line.push(b'\n');
+        file::write_private(&dir, CLAUDE_CODE, &line)?;
+        if matches!(self.claude_sign_in()?, SignInFile::Ready(read) if read == *sign_in) {
+            Ok(true)
+        } else {
+            Err(not_saved(&path, "the file does not hold what was written"))
+        }
+    }
+
+    /// Delete the Claude Code sign-in file and what an interrupted save
+    /// left of one, and say whether there was something. Only those: the
+    /// folder stays. Neither is opened.
     ///
     /// # Errors
     ///
     /// [`crate::Error::Symlink`] when the sign-in's folder or the file is
     /// a link: neither is followed or removed. The errors of removing a
-    /// file otherwise.
+    /// file otherwise, also for what a save left: the error names the
+    /// file that is still there.
     pub fn forget_claude_sign_in(&self) -> Result<bool> {
         let path = self.claude_sign_in_path();
         // A link at the folder is refused by the removal itself, before
         // anything is removed; this only says whether there is a file.
         let found = file::symlink_metadata(&path)?.is_some();
         file::remove(&self.root, &path)?;
-        Ok(found)
+        let left = match file::resolve_root(&self.root)? {
+            Some(root) => file::remove_unfinished(&root.join(SIGN_IN_DIR))?,
+            None => false,
+        };
+        Ok(found || left)
     }
+}
+
+/// The error of a save that wrote no usable file. Nothing of the sign-in
+/// is in it.
+fn not_saved(path: &Path, why: &'static str) -> Error {
+    Error::io("save", path, std::io::Error::other(why))
 }
 
 /// Refuse a sign-in file that has a second name: whoever holds that name

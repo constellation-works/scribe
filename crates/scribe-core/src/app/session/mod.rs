@@ -53,7 +53,8 @@ pub use health::{
 };
 pub use list::{ListInput, Listed};
 pub use own_sign_in::{
-    NOT_CANCELLED, SIGN_IN_API_KEY, SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in,
+    NOT_CANCELLED, SIGN_IN_API_KEY, SIGN_IN_MISSING, SIGN_IN_NOT_SAVED, SignInFault, Typed,
+    asks_for_token, new_sign_in, save_typed, usable_sign_in,
 };
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,

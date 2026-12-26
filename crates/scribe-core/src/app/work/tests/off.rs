@@ -36,6 +36,7 @@ fn what_a_run_left_goes_after_an_off_once_the_lock_is_free() {
                 provider,
                 on,
                 forget_sign_in: false,
+                sign_in: None,
             },
         )
         .unwrap();

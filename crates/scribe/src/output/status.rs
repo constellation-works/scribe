@@ -571,6 +571,11 @@ pub(crate) fn sign_in_left(
     switched: &scribe_core::app::work::Switched,
 ) -> Option<crate::error::CliError> {
     let sign_in = switched.sign_in.as_ref()?;
+    // An unusable sign-in that `summaries on` found has a code too, and
+    // is a notice: the switch was the command's whole task.
+    if sign_in.state != "left" {
+        return None;
+    }
     let code = sign_in.code?;
     Some(crate::error::CliError::SignInLeft(
         code,

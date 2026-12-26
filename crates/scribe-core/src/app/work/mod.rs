@@ -39,7 +39,7 @@ use crate::runtime::error::CommandError;
 use crate::session::{Summaries, WorkerSetup};
 use crate::store::{Error as StoreError, SignIn, WorkerTurn};
 
-pub use crate::app::session::{NOT_CANCELLED, TimerState};
+pub use crate::app::session::{NOT_CANCELLED, SignInFault, TimerState, Typed};
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
 
@@ -195,6 +195,9 @@ pub enum Command {
         /// Also delete Scribe's own sign-in for the provider, once the
         /// switch is set (docs/design/worker/2_design.md §4).
         forget_sign_in: bool,
+        /// What the user pasted at the prompt of `summaries on`, to be
+        /// saved as Scribe's own sign-in before the switch is set (§4).
+        sign_in: Option<Typed>,
     },
 }
 
@@ -256,25 +259,43 @@ pub struct Switched {
     /// Whether the job this command loaded stops when the account's last
     /// session on this machine ends: Linux without lingering (§2).
     pub timer_stops_at_logout: bool,
-    /// What became of Scribe's own sign-in, or `None` for a command that
-    /// was not asked to delete it (§4).
-    pub sign_in: Option<Box<Forgotten>>,
+    /// What this command did about Scribe's own sign-in or found of it,
+    /// or `None`: `summaries off` without `--forget-sign-in`, and
+    /// `summaries on` with a usable sign-in that it left alone (§4).
+    pub sign_in: Option<Box<OwnSignIn>>,
 }
 
-/// What `summaries off --forget-sign-in` did about Scribe's own sign-in
-/// file. Nothing of what the file held is in it.
+/// What `summaries on` or `summaries off --forget-sign-in` did about
+/// Scribe's own sign-in file, or found of it. Nothing of what the file
+/// holds or held is in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Forgotten {
-    /// `removed`; `none` when there was no file to remove, as for a
-    /// provider Scribe keeps no sign-in for; or `left` when the file could
-    /// not be removed.
+pub struct OwnSignIn {
+    /// After `summaries on`: `saved` when the token pasted at its prompt
+    /// was saved, or `unusable` when there is no usable sign-in and none
+    /// was asked for. After `summaries off --forget-sign-in`: `removed`;
+    /// `none` when there was no file to remove, as for a provider Scribe
+    /// keeps no sign-in for; or `left` when the file could not be removed.
     pub state: &'static str,
-    /// [`SIGN_IN_LEFT`] for a file that was left.
+    /// [`SIGN_IN_LEFT`] for a file that was left; the sign-in's own code
+    /// for an unusable one.
     pub code: Option<&'static str>,
-    /// Why it was left, with the file's path.
+    /// What was found, with the file's path.
     pub detail: Option<String>,
-    /// The step that removes it.
+    /// The step that removes a file that was left, or that gives Scribe a
+    /// usable sign-in.
     pub fix: Option<String>,
+}
+
+impl OwnSignIn {
+    /// A state that needs no step.
+    fn done(state: &'static str) -> Box<Self> {
+        Box::new(Self {
+            state,
+            code: None,
+            detail: None,
+            fix: None,
+        })
+    }
 }
 
 /// What `summaries on` recorded for the worker's runs: paths and names
@@ -377,8 +398,8 @@ enum Done {
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
-/// when it changed, ended a pause or removed the sign-in, and writes no
-/// line when it did none of these.
+/// when it changed, ended a pause, or saved or removed the sign-in, and
+/// writes no line when it did none of these.
 impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
@@ -390,7 +411,7 @@ impl Audited for Done {
                     || switched
                         .sign_in
                         .as_ref()
-                        .is_some_and(|sign_in| sign_in.state == "removed"),
+                        .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
             ),
         }
     }
@@ -417,12 +438,35 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 provider,
                 on,
                 forget_sign_in: forget,
+                sign_in,
             } => {
-                let (mut switched, follow) = switch(ctx, provider, on)?;
+                // Before the switch: a token that is refused or not saved
+                // changes nothing.
+                let saved = sign_in.is_some();
+                if let Some(typed) = sign_in {
+                    crate::app::session::save_typed(ctx.store(), typed).map_err(not_saved)?;
+                }
+                let (mut switched, follow) = switch(ctx, provider, on).map_err(|error| {
+                    if saved {
+                        CommandError::SignInSaved(Box::new(error))
+                    } else {
+                        error
+                    }
+                })?;
                 // After the switch's own write: off stands whatever
                 // becomes of the file.
                 if forget {
                     switched.sign_in = Some(forget_sign_in(ctx, provider));
+                } else if saved {
+                    switched.sign_in = Some(Box::new(OwnSignIn {
+                        detail: Some(format!(
+                            "the token is saved in {}",
+                            ctx.store().claude_sign_in_path().display()
+                        )),
+                        ..*OwnSignIn::done("saved")
+                    }));
+                } else if on && provider == Provider::ClaudeCode {
+                    switched.sign_in = unusable_sign_in(ctx);
                 }
                 Done::Set(Box::new(switched), follow)
             }
@@ -437,6 +481,58 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             Outcome::Switched(*switched)
         }
     })
+}
+
+/// The error of a pasted token that was refused or not saved: its code,
+/// what was found and the step.
+fn not_saved(fault: SignInFault) -> CommandError {
+    CommandError::SignIn {
+        code: fault.code,
+        message: match fault.fix {
+            Some(fix) => format!("{}; {fix}", fault.detail),
+            None => fault.detail,
+        },
+    }
+}
+
+/// What `summaries on` says of a sign-in it did not ask for and that is
+/// not usable: its code and the step. `None` for a usable one.
+fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
+    let fault = crate::app::session::usable_sign_in(ctx.store()).err()?;
+    Some(Box::new(OwnSignIn {
+        state: "unusable",
+        code: Some(fault.code),
+        detail: Some(fault.detail),
+        fix: fault.fix,
+    }))
+}
+
+/// Why `summaries on` would ask for the token at its prompt for
+/// `provider`, with the file the token is saved as, or `None` where it
+/// would not: the sign-in is usable, or its place is not the user's own
+/// private file.
+///
+/// Everything that can refuse `summaries on` by reading is read here
+/// first, so nobody pastes a token into a command that then refuses: the
+/// config, what the worker's runs need, and the timer's plan.
+///
+/// # Errors
+///
+/// What would refuse the switch.
+pub fn token_to_ask_for(
+    ctx: &Context,
+    provider: Provider,
+) -> Result<Option<(SignInFault, std::path::PathBuf)>, CommandError> {
+    if provider != Provider::ClaudeCode || !available(provider) {
+        return Ok(None);
+    }
+    daily_limit(ctx)?;
+    let (setup, _) = found(ctx, ctx.core().clock.now())?;
+    crate::app::session::timer_plan(ctx, &setup.paths)?;
+    Ok(crate::app::session::usable_sign_in(ctx.store())
+        .err()
+        .filter(crate::app::session::asks_for_token)
+        .map(|fault| (fault, ctx.store().claude_sign_in_path())))
 }
 
 /// The most calls Scribe's own worker makes in one UTC day: `[summaries]
@@ -601,22 +697,15 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<(Switched, Foll
 /// Delete Scribe's own sign-in for `provider` and say what became of it.
 /// Nothing here is an error: the switch is set, and what could not be done
 /// is in the answer.
-fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<Forgotten> {
-    let done = |state| {
-        Box::new(Forgotten {
-            state,
-            code: None,
-            detail: None,
-            fix: None,
-        })
-    };
+fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<OwnSignIn> {
+    let done = OwnSignIn::done;
     if provider != Provider::ClaudeCode {
         return done("none");
     }
     match ctx.store().forget_claude_sign_in() {
         Ok(true) => done("removed"),
         Ok(false) => done("none"),
-        Err(error) => Box::new(Forgotten {
+        Err(error) => Box::new(OwnSignIn {
             state: "left",
             code: Some(SIGN_IN_LEFT),
             // The kit's step for a link is to put the file in its place,
@@ -629,8 +718,10 @@ fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<Forgotten> {
             } else {
                 error.to_string()
             }),
+            // An interrupted save can have left the token beside it.
             fix: Some(format!(
-                "remove {} yourself",
+                "remove {} yourself, with any file beside it whose name begins with \
+                 `.cw-fs-tmp-`",
                 ctx.store().claude_sign_in_path().display()
             )),
         }),

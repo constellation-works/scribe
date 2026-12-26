@@ -508,13 +508,15 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
 
     assert_eq!(refused["answer"]["code"], "signin_expired", "{refused}");
     assert!(!refused.to_string().contains("Provider words"), "{refused}");
-    // The step that fixes it is the one the pause names: replace the file.
+    // The step that fixes it is the one the pause names: replace the
+    // sign-in, with the two commands that do it or by hand.
     let fix = refused["answer"]["fix"].as_str().unwrap();
     let file = setup.fx.root().join("sign-in/claude-code");
     assert_eq!(
         fix,
         format!(
-            "remove {} and save the token of `claude setup-token` there again",
+            "run `scribe summaries off --forget-sign-in`, then `scribe summaries on` at a \
+             terminal, which asks for a new token of `claude setup-token`; or replace {} by hand",
             file.display()
         )
     );
@@ -655,43 +657,43 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "empty",
             |setup| setup.sign_in("\n"),
             "signin_empty",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "two lines",
             |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
             "signin_malformed",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "an API key",
             |setup| setup.sign_in(&format!("{API_KEY}\n")),
             "signin_api_key",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "a space inside",
             |setup| setup.sign_in("sk-ant-oat01 invented\n"),
             "signin_malformed",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "too short to be masked",
             |setup| setup.sign_in("sk-ant7\n"),
             "signin_malformed",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "a quote inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\"quote\n"),
             "signin_malformed",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "a backslash inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\\slash\n"),
             "signin_malformed",
-            "remove ",
+            "`scribe summaries on` at a terminal",
         ),
         (
             "readable by others",
