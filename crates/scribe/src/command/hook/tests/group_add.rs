@@ -2,13 +2,13 @@
 
 use scribe_core::GroupVerbs;
 use scribe_core::SessionId;
+use scribe_core::app::group;
 use scribe_core::app::hook::PromptPayload;
 use scribe_core::composition::Context;
 use scribe_core::testing::StoreTestReads;
 use serde_json::json;
 
 use crate::command::hook::group_add::{self, run_with_transcript_reader};
-use crate::command::hook::group_turn;
 use crate::command::tests::fixture::{private_dir_all, private_tempdir};
 use crate::output::Output;
 
@@ -181,7 +181,7 @@ fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
             assert_eq!(id.as_str(), SESSION_B);
             assert_eq!(path, refused_path);
             std::fs::remove_dir(path).unwrap();
-            group_turn::past(provider_ctx, id, path)
+            group::past_turns_of(provider_ctx, id, path)
         },
     )
     .unwrap();
@@ -300,7 +300,7 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
                 std::fs::remove_dir(path).unwrap();
                 write_private(path, &claude_turn_line("b-refused", "transitionedorchid"));
             }
-            group_turn::past(provider_ctx, id, path)
+            group::past_turns_of(provider_ctx, id, path)
         },
     )
     .unwrap();
@@ -334,7 +334,7 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
                     &codex_rollout_body(SESSION_D, "codextransitionedorchid"),
                 );
             }
-            group_turn::past(provider_ctx, id, path)
+            group::past_turns_of(provider_ctx, id, path)
         },
     )
     .unwrap();
@@ -465,7 +465,7 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
                     std::fs::remove_dir(path).unwrap();
                     write_private(path, &claude_turn_line("b-refused", "transitionedorchid"));
                 }
-                group_turn::past(provider_ctx, id, path)
+                group::past_turns_of(provider_ctx, id, path)
             },
         )
         .unwrap();
@@ -988,7 +988,7 @@ fn run_enrollment_case(case: Case) {
         } else {
             Provider::Codex
         };
-        let turns = group_turn::past(&ctx.with_provider(provider), &stored, &path)
+        let turns = group::past_turns_of(&ctx.with_provider(provider), &stored, &path)
             .unwrap()
             .unwrap();
         let added = ctx

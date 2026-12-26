@@ -8,7 +8,7 @@
 //! It opens the group when absent and adds each named session, whether or not
 //! the session was ever recorded. A session whose transcript is on disk has its
 //! typed turns stored, chosen as a member's own turns are chosen
-//! ([`super::group_turn::past`]); one without a transcript gets membership
+//! ([`group::past_turns_of`]); one without a transcript gets membership
 //! only. The reply says which, per session. A session already in another
 //! group refuses the whole line. The session the line is typed in is added
 //! only when it names itself.
@@ -19,6 +19,7 @@
 
 use scribe_core::CommandError;
 use scribe_core::SessionId;
+use scribe_core::app::group;
 #[cfg(test)]
 use scribe_core::app::hook::PromptPayload;
 #[cfg(test)]
@@ -27,7 +28,6 @@ use scribe_core::composition::Context;
 use scribe_core::message::NewMessage;
 use std::path::Path;
 
-use super::group_turn;
 #[cfg(test)]
 use crate::error::CliError;
 #[cfg(test)]
@@ -53,7 +53,7 @@ pub(super) fn read_past(
 ) -> Result<Option<Vec<NewMessage>>, CommandError> {
     #[cfg(test)]
     super::tests::group_add::before_past_read(path);
-    group_turn::past(ctx, id, path)
+    group::past_turns_of(ctx, id, path)
 }
 
 /// [`run`] with `read_past` reading each named session's past transcript.
