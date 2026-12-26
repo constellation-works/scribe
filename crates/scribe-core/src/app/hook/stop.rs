@@ -131,17 +131,19 @@ pub fn run<E: PortError>(
         refusal = save.refusal;
         outcomes.extend(save.outcome);
     }
-    outcomes.extend(fill_cites(ctx, provider, transcript_path, &session)?);
     // The path check above passed, but the save's checked read refused the
     // transcript (a link inside the root, or a file swapped since the
-    // check): the hand-off below is skipped for that refusal, so tell the
+    // check): skip cite filling, the hand-off and cadence, and tell the
     // user, as the check's own refusal does. The save's outcome is the one
     // audit line; this adds none.
     if let Some(reason) = &refusal {
         reply.message = Some(format!(
             "scribe: could not check for #scribe markers — {reason}"
         ));
+        reply.outcomes = outcomes;
+        return Ok(reply);
     }
+    outcomes.extend(fill_cites(ctx, provider, transcript_path, &session)?);
     if hand_off
         && !outcomes
             .iter()
