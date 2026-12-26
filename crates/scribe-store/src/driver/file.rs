@@ -158,6 +158,21 @@ pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Inspect the private file `name` in the private directory `dir` without
+/// opening it, returning its metadata or `None` when either is missing. A
+/// link, another user's entry or one open to a group or others is refused at
+/// both, and a link at `dir` is never traversed.
+pub(crate) fn inspect_private(dir: &Path, name: &str) -> Result<Option<std::fs::Metadata>> {
+    if !cw_fs::inspect_dir(dir)? {
+        return Ok(None);
+    }
+    let path = dir.join(name);
+    if !cw_fs::inspect_file(&path)? {
+        return Ok(None);
+    }
+    symlink_metadata(&path)
+}
+
 /// Read the private file `name` in the private directory `dir`, or `None`
 /// when either is missing. A link, another user's entry or one open to a
 /// group or others is refused at both, and nothing is read.
