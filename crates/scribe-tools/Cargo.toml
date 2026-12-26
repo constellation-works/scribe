@@ -21,8 +21,9 @@ path = "src/lib.rs"
 test-support = []
 
 # scripts/check-dependency-direction.sh holds the crate's policy: it depends
-# on the store: the capture position a Claude window resumes from, and the
-# record shapes it reads (session id, provider, project, entry).
+# on the store for the capture position a Claude window resumes from, record
+# shapes (session, provider, project, entry, memory, proposal, tag), and
+# shared helpers (`digest`, `output_escapes`, `Redactor`).
 [dependencies]
 scribe-store = { workspace = true }
 serde = { workspace = true }
