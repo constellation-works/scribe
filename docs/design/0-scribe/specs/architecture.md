@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-24
+updated_date: 2026-12-25
 last_validated: 2026-12-18
 ---
 
@@ -445,7 +445,7 @@ spread across multiple places".
 ```
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 fs.rs                            the crate's only file access
-host.rs                          host-file reads the transcript and project tools share
+host.rs                          the host's node name (`host::name`)
 transcript/                      discovery, reads, claude.rs and codex.rs parsing
 window.rs                        the turns a pass or a capture looks at
 marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` commands
