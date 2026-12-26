@@ -100,6 +100,23 @@ impl Terminal {
         }
     }
 
+    /// Whether the terminal shows `text` before `patience` is over.
+    pub fn shows_within(&self, text: &str, patience: Duration) -> bool {
+        let start = Instant::now();
+        while !self.shown().contains(text) {
+            if start.elapsed() >= patience {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// Whether the shell has reported: the binary ended within `patience`.
+    pub fn ends_within(&self, patience: Duration) -> bool {
+        self.shows_within(FINISHED, patience)
+    }
+
     /// The process the shell started and is waiting for: the binary.
     pub fn program(&self) -> u32 {
         self.wait_for("shell=");

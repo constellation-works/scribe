@@ -14,10 +14,11 @@
 //! before it has these signals open, takes one first and ends the process
 //! with the echo off. Scribe starts none before it asks.
 //!
-//! Once the read is over the thread never sets the terminal again: it only
-//! passes on a signal it took, which then acts as it would without the
-//! thread. So the prompt ends whatever signals were ignored when it began,
-//! also where the signal that wakes the thread never arrives.
+//! The read ends by restoring the terminal, and the thread never sets it
+//! after that: it only passes on a signal it took, which then acts as it
+//! would without the thread and finds the echo on. So the prompt ends
+//! whatever signals were ignored when it began, also where the signal that
+//! wakes the thread never arrives.
 
 use nix::sys::signal::{SigSet, SigmaskHow, Signal, kill, raise};
 use nix::sys::termios::{
@@ -43,12 +44,23 @@ const SETTLE_TENTHS: u8 = 2;
 /// no more than pass a signal on.
 const THREAD_END: Duration = Duration::from_millis(100);
 
+/// What the read and the waiting thread share. Either sets the terminal
+/// only while it holds this.
+struct Shared {
+    /// Set once the read is over, with the terminal restored. The thread
+    /// sets the terminal only while it finds this unset.
+    over: bool,
+    /// The settings the read last put in force: what the thread puts back
+    /// after a signal that the process ignores.
+    in_force: Termios,
+}
+
 /// The terminal with its echo off, and the thread that brings it back if
-/// a signal ends the process. Dropping it tells the thread that the read
-/// is over, after which the thread never sets the terminal, wakes and
-/// joins it, restores the terminal, and only then restores the signal
-/// mask: nothing sets the terminal after the drop, and nothing after the
-/// prompt inherits a blocked signal.
+/// a signal ends the process. Dropping it restores the terminal and tells
+/// the thread that the read is over, in one step, so that no signal finds
+/// the echo off after it; then it wakes the thread, waits a short time for
+/// it, and restores the signal mask: nothing sets the terminal after the
+/// drop, and nothing after the prompt inherits a blocked signal.
 struct Quiet {
     /// The terminal's settings as they were.
     saved: Termios,
@@ -56,9 +68,8 @@ struct Quiet {
     hidden: Termios,
     /// The signal mask as it was.
     mask: SigSet,
-    /// Set once the read is over. The thread sets the terminal only while
-    /// it holds this and finds it unset, so never after the drop set it.
-    done: Arc<Mutex<bool>>,
+    /// What the read shares with the thread.
+    shared: Arc<Mutex<Shared>>,
     /// The waiting thread, once it runs.
     watcher: Option<JoinHandle<()>>,
     /// Ends the prompt's line where no Enter did.
@@ -74,24 +85,24 @@ impl Quiet {
         let hidden = hidden(&saved);
         let signals = watched();
         let mask = signals.thread_swap_mask(SigmaskHow::SIG_BLOCK)?;
+        let shared = Shared {
+            over: false,
+            in_force: hidden.clone(),
+        };
         let mut quiet = Self {
             saved,
             hidden,
             mask,
-            done: Arc::new(Mutex::new(false)),
+            shared: Arc::new(Mutex::new(shared)),
             watcher: None,
             end_line,
         };
-        let (saved, hidden, done) = (
-            quiet.saved.clone(),
-            quiet.hidden.clone(),
-            Arc::clone(&quiet.done),
-        );
+        let (saved, shared) = (quiet.saved.clone(), Arc::clone(&quiet.shared));
         // Started with the signals blocked, so it inherits the mask.
         quiet.watcher = Some(
             std::thread::Builder::new()
                 .name(String::from("prompt-signals"))
-                .spawn(move || watch(&signals, &saved, &hidden, &done, end_line))?,
+                .spawn(move || watch(&signals, &saved, &shared, end_line))?,
         );
         tcsetattr(&stdin, SetArg::TCSAFLUSH, &quiet.hidden)?;
         Ok(quiet)
@@ -117,7 +128,11 @@ impl Quiet {
         waiting.local_flags.remove(LocalFlags::ICANON);
         waiting.control_chars[SpecialCharacterIndices::VMIN as usize] = 0;
         waiting.control_chars[SpecialCharacterIndices::VTIME as usize] = SETTLE_TENTHS;
-        tcsetattr(&stdin, SetArg::TCSANOW, &waiting)?;
+        {
+            let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+            tcsetattr(&stdin, SetArg::TCSANOW, &waiting)?;
+            shared.in_force = waiting;
+        }
         let mut more = [0_u8; 64];
         let extra = read(&stdin, &mut more)?;
         Ok((extra == 0 && count < LINE_CAP)
@@ -127,8 +142,17 @@ impl Quiet {
 
 impl Drop for Quiet {
     fn drop(&mut self) {
-        // From here on the thread leaves the terminal alone.
-        *self.done.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        {
+            // In one step with the thread shut out: from here on the
+            // terminal is as it was, and the thread leaves it alone. A
+            // signal that ends the process after this finds the echo on.
+            // Whatever is still unread is discarded before the echo
+            // returns: the rest of a paste reaches neither the screen nor
+            // the shell.
+            let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+            shared.over = true;
+            let _ = tcsetattr(io::stdin(), SetArg::TCSAFLUSH, &self.saved);
+        }
         if let Some(watcher) = self.watcher.take() {
             // Blocked here and waited for there: only the thread takes it.
             let _ = kill(Pid::this(), Signal::SIGUSR1);
@@ -140,9 +164,6 @@ impl Drop for Quiet {
                 let _ = watcher.join();
             }
         }
-        // Whatever is still unread is discarded before the echo returns:
-        // the rest of a paste reaches neither the screen nor the shell.
-        let _ = tcsetattr(io::stdin(), SetArg::TCSAFLUSH, &self.saved);
         let _ = self.mask.thread_set_mask();
     }
 }
@@ -209,26 +230,26 @@ fn watched() -> SigSet {
 /// thread. Any other, a SIGUSR1 from outside among them, is raised again
 /// with nothing in its way, so the process ends by it as it would have
 /// without the prompt. While the read goes on, the terminal is restored
-/// first, and hidden again if the process ignores the signal and reads on.
-/// Once the read is over the terminal is not touched here.
-fn watch(signals: &SigSet, saved: &Termios, hidden: &Termios, done: &Mutex<bool>, end_line: fn()) {
-    // Set the terminal to `to`, unless the read is over.
-    let set = |to: &Termios, how: SetArg| {
-        let over = done.lock().unwrap_or_else(PoisonError::into_inner);
-        if !*over {
-            let _ = tcsetattr(io::stdin(), how, to);
-        }
-        !*over
-    };
+/// first, and if the process ignores the signal and reads on, the
+/// settings the read has in force are put back: the hidden line, or the
+/// short wait after it. Once the read is over the terminal is not touched
+/// here.
+fn watch(signals: &SigSet, saved: &Termios, shared: &Mutex<Shared>, end_line: fn()) {
     loop {
         let Ok(signal) = signals.wait() else {
             return;
         };
-        let over = *done.lock().unwrap_or_else(PoisonError::into_inner);
-        if signal == Signal::SIGUSR1 && over {
-            return;
-        }
-        if set(saved, SetArg::TCSAFLUSH) {
+        let restored = {
+            let shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            if signal == Signal::SIGUSR1 && shared.over {
+                return;
+            }
+            if !shared.over {
+                let _ = tcsetattr(io::stdin(), SetArg::TCSAFLUSH, saved);
+            }
+            !shared.over
+        };
+        if restored {
             end_line();
         }
         let mut one = SigSet::empty();
@@ -236,8 +257,11 @@ fn watch(signals: &SigSet, saved: &Termios, hidden: &Termios, done: &Mutex<bool>
         let _ = one.thread_unblock();
         let _ = raise(signal);
         // Still here: this process ignores the signal, so the read goes
-        // on, hidden as before, unless it is over.
+        // on as it was, unless it is over.
         let _ = one.thread_block();
-        set(hidden, SetArg::TCSANOW);
+        let shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        if !shared.over {
+            let _ = tcsetattr(io::stdin(), SetArg::TCSANOW, &shared.in_force);
+        }
     }
 }

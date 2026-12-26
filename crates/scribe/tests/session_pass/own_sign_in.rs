@@ -1126,6 +1126,75 @@ fn the_prompt_ends_where_the_signal_that_wakes_its_thread_is_ignored() {
     );
 }
 
+/// The echo is back before the prompt lets go of the signals that end a
+/// program, so one that arrives as the prompt ends finds it on. After the
+/// line the prompt waits 200 ms for more input and then a short time for
+/// its thread, longest where the signal that wakes the thread is ignored:
+/// macOS discards it, and the thread stays for the whole 100 ms. The
+/// request to end is sent into that time. Where the prompt is over by
+/// then, the request ends the command as it would any, or finds it ended.
+/// Either way the terminal shows what is typed afterwards.
+#[test]
+fn a_request_to_end_as_the_prompt_ends_finds_the_echo_on() {
+    use support::terminal::Terminal;
+
+    let setup = Setup::new();
+    let token = work_token();
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summaries on --yes"#);
+    terminal.wait_for(token_prompt());
+    let program = terminal.program().to_string();
+    terminal.send(format!("{token}\n").as_bytes());
+    std::thread::sleep(std::time::Duration::from_millis(240));
+    // The command may have ended already.
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &program])
+        .stderr(std::process::Stdio::null())
+        .status();
+    let shown = terminal.finish();
+
+    assert!(shown.echo_is_on(), "{}", shown.0);
+    assert!([0, 143].contains(&shown.exit()), "{}", shown.0);
+    assert!(!shown.0.contains(token), "the terminal showed the token");
+}
+
+/// A signal the command ignores does not hold up the line being read:
+/// sent in the 200 ms that the prompt waits after the line, it leaves the
+/// command to end with nothing more typed. macOS discards an ignored
+/// signal before the prompt's thread sees it. Linux gives it to the
+/// thread, which restores the terminal as for any signal that could end
+/// the command and then puts back what the read had in force.
+///
+/// A signal that comes before the line is read discards the line, as it
+/// discards all typed before a signal, and the prompt waits on. Only
+/// then is the token typed again, so a slow machine fails nothing here.
+#[test]
+fn an_ignored_signal_does_not_hold_up_the_line_being_read() {
+    use support::terminal::Terminal;
+
+    let setup = Setup::new();
+    let token = work_token();
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' TERM; "$SCRIBE" summaries on --yes"#);
+    terminal.wait_for(token_prompt());
+    let program = terminal.program().to_string();
+    terminal.send(format!("{token}\n").as_bytes());
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &program])
+        .stderr(std::process::Stdio::null())
+        .status();
+    if !terminal.ends_within(std::time::Duration::from_secs(10)) {
+        terminal.send(format!("{token}\n").as_bytes());
+    }
+    let shown = terminal.finish();
+
+    assert_eq!(shown.exit(), 0, "{}", shown.0.replace(token, "<the token>"));
+    assert!(shown.echo_is_on());
+    assert_eq!(
+        std::fs::read_to_string(setup.fx.root().join("sign-in/claude-code")).unwrap(),
+        format!("{token}\n")
+    );
+}
+
 /// After `--forget-sign-in` no file of the user's own with the name form
 /// of an interrupted save is passed over with a token in it: it is gone,
 /// or the answer is `left` with `signin_not_removed` and names it. The

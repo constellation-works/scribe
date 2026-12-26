@@ -582,14 +582,17 @@ The prompt names `claude setup-token`, says that what is pasted is not shown,
 that the token is valid for a year with no documented way to cancel it early,
 that it needs a paid Claude plan, that an API key is not accepted, where the
 token is saved or which file it replaces, and that Ctrl-C stops there and
-changes nothing. The terminal's echo is off for that one line. So are the keys that stop a program, Ctrl-Z and, where the
-system has it, Ctrl-Y: a stopped program would leave the terminal without its
-echo. The echo is on again when the line is read, at the end of input, and
-when an interrupt, a hang-up or a request to end stops the command, which then
-ends by that signal as it would have without the prompt. Two things cannot be
-restored: a kill that no program can catch, and a stop sent from outside
+changes nothing. The terminal's echo is off for that one line. So are the keys
+that stop a program, Ctrl-Z and, where the system has it, Ctrl-Y: a stopped
+program would leave the terminal without its echo. The echo is on again when
+the line is read, at the end of input, and when an interrupt, a hang-up or a
+request to end stops the command, which then ends by that signal as it would
+have without the prompt. The echo is back before the prompt lets go of those
+signals, so one that arrives as the prompt ends finds it on. Two things cannot
+be restored: a kill that no program can catch, and a stop sent from outside
 (SIGTSTP, SIGSTOP). `stty echo` brings the echo back after either. The prompt
-ends whatever signals were ignored when it began.
+ends whatever signals were ignored when it began, and a signal the command
+ignores does not hold up the line being read.
 
 One line is read, and nothing is asked twice. The end of input is an error and
 never an empty token. After the line Scribe waits a fifth of a second with the
