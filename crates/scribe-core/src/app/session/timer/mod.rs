@@ -279,8 +279,9 @@ impl From<Timer> for TimerState {
 }
 
 /// The job as the health check found it by reading (§7). `never_ran` is
-/// when summaries were turned on, where the job is installed and no worker
-/// has ended a run since, long after one should have.
+/// the later of when summaries were turned on and when the worker's setup
+/// was recorded, where the job is installed and no worker has ended a run
+/// since, long after one should have.
 pub(super) fn found(stands: Stands, never_ran: Option<time::OffsetDateTime>) -> TimerState {
     match (stands, never_ran) {
         (Stands::Installed, None) => TimerState::plain("installed"),
@@ -288,8 +289,8 @@ pub(super) fn found(stands: Stands, never_ran: Option<time::OffsetDateTime>) -> 
             "installed",
             MISSING,
             format!(
-                "the timer's job is installed, but no worker has ended a run since summaries \
-                 were turned on at {:02}:{:02}Z on {}",
+                "the timer's job is installed, but no worker has ended a run since {:02}:{:02}Z \
+                 on {}",
                 since.to_offset(time::UtcOffset::UTC).hour(),
                 since.to_offset(time::UtcOffset::UTC).minute(),
                 since.to_offset(time::UtcOffset::UTC).date(),
