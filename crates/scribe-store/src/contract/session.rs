@@ -710,6 +710,18 @@ pub struct PassFailure {
     pub at: OffsetDateTime,
 }
 
+/// An ended session that passes found unread (`session_unread`, schema 37):
+/// no transcript, or none with a message, where its provider's transcripts
+/// could be found. Read beside the switch, which says whether it still
+/// applies: only for a look after the switch was last turned on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// When a pass first found it so.
+    pub since: OffsetDateTime,
+    /// When it stopped waiting for its transcript; `None` while it waits.
+    pub ended: Option<OffsetDateTime>,
+}
+
 /// Every session's switch, keyed by session id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ControlState {

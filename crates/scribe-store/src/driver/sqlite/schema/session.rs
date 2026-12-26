@@ -151,3 +151,21 @@ CREATE TABLE IF NOT EXISTS pass_failures (
     at      TEXT NOT NULL
 ) STRICT;
 ";
+
+/// Version 37: when a pass first found an ended chat unread, and when such
+/// a chat stopped waiting for its transcript
+/// (docs/design/worker/2_design.md §3). A chat without a row was never
+/// found so. Diagnostic state beside the switch: it is not exported, a pass
+/// that reads the chat removes it, and forgetting the chat does. `IF NOT
+/// EXISTS`, so a store set back to an earlier version replays the step.
+pub(super) const V37: &str = "
+CREATE TABLE IF NOT EXISTS session_unread (
+    session TEXT NOT NULL PRIMARY KEY CHECK (length(session) BETWEEN 1 AND 128),
+    since   TEXT NOT NULL,
+    ended   TEXT
+) STRICT;
+";
+
+/// The schema version that created `session_unread`: in a database below it
+/// no ended chat was found unread.
+pub(crate) const UNREAD_VERSION: u32 = 37;

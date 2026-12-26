@@ -81,6 +81,7 @@ impl Sessions<'_, ReadWrite> {
             ("pass_signals", "session"),
             ("codex_cursors", "session"),
             ("pass_failures", "session"),
+            ("session_unread", "session"),
             ("marks", "session"),
             ("message_coverage", "session"),
             ("forgotten_messages", "session"),
