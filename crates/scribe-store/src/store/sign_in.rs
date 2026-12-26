@@ -141,10 +141,15 @@ impl Store {
     }
 
     /// Save `sign_in` as the Claude Code sign-in file: one line, mode 600,
-    /// in a folder of mode 700, whole or not at all. The folder is created
-    /// where there is none. What an interrupted save left is removed first.
-    /// The file is then read back by [`Store::claude_sign_in`] and must
-    /// give `sign_in`.
+    /// in a folder of mode 700, whole or not at all, and say whether it was
+    /// saved. The folder is created where there is none. What an
+    /// interrupted save left is removed first. The file is then read back
+    /// by [`Store::claude_sign_in`] and must give `sign_in`.
+    ///
+    /// `false` when the file gives a sign-in already, looked at right
+    /// before the write: a caller asks for a token only where there is
+    /// none, and one that appeared while it asked stays. Nothing is
+    /// written then.
     ///
     /// Two saves at the same moment, or a save and a
     /// [`Store::forget_claude_sign_in`], leave one whole file or none: a
@@ -159,7 +164,7 @@ impl Store {
     /// private one; nothing is written then, and what lies there is left
     /// as it is. The errors of a write otherwise, also when the file read
     /// back does not give `sign_in`.
-    pub fn save_claude_sign_in(&self, sign_in: &SignIn) -> Result<()> {
+    pub fn save_claude_sign_in(&self, sign_in: &SignIn) -> Result<bool> {
         file::prepare_dir(&self.root)?;
         let Some(root) = file::resolve_root(&self.root)? else {
             return Err(not_saved(&self.claude_sign_in_path(), "its folder is gone"));
@@ -169,11 +174,16 @@ impl Store {
         file::prepare_subdir(&dir)?;
         check_single_link(&path)?;
         file::remove_unfinished(&dir)?;
+        // Only a file that gives a sign-in stops the save here. Whatever
+        // else is wrong with the place, the write below refuses it.
+        if matches!(self.claude_sign_in(), Ok(SignInFile::Ready(_))) {
+            return Ok(false);
+        }
         let mut line = sign_in.expose().as_bytes().to_vec();
         line.push(b'\n');
         file::write_private(&dir, CLAUDE_CODE, &line)?;
         if matches!(self.claude_sign_in()?, SignInFile::Ready(read) if read == *sign_in) {
-            Ok(())
+            Ok(true)
         } else {
             Err(not_saved(&path, "the file does not hold what was written"))
         }

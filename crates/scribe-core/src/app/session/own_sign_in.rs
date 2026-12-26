@@ -149,7 +149,7 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
             ));
         }
     };
-    store.save_claude_sign_in(&token).map_err(|error| {
+    let saved = store.save_claude_sign_in(&token).map_err(|error| {
         let path = store.claude_sign_in_path();
         match place_code(&error) {
             Some((code, fix)) => SignInFault {
@@ -166,6 +166,22 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
                 )),
             },
         }
+    })?;
+    if saved {
+        return Ok(());
+    }
+    // Asked for because there was none: one that appeared since stays.
+    Err(SignInFault {
+        code: SIGN_IN_NOT_SAVED,
+        detail: format!(
+            "{} holds a sign-in that was not there when the token was asked for; it stays as \
+             it is, and the pasted token was not saved",
+            store.claude_sign_in_path().display()
+        ),
+        fix: Some(String::from(
+            "run `scribe summaries on` again to use the sign-in that is there; to replace it, \
+             run `scribe summaries off --forget-sign-in` first",
+        )),
     })
 }
 

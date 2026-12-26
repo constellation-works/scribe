@@ -611,12 +611,15 @@ folder, a folder open to others, a file with a second name, or something that
 is no file is refused with the reader's code for it, and nothing is written. A
 write that fails is `signin_not_saved`, and what was there stays whole. An
 existing file is replaced in one case only: it gives no sign-in by what it
-holds. To replace a token, run `scribe summaries off --forget-sign-in`, then
-`scribe summaries on`; the step of `signin_expired` names the two. A switch or
-a timer that fails after the save leaves the token saved, and the output says
-so. A switch that fails so has no audit line of its own for the save: the line
-is the failed `summaries on` with its code. A saved sign-in is a change: it is audited with the provider's name, as
-its removal is, also where the switch was on already.
+holds. The save looks at that once more, right before it writes: a usable
+sign-in that appeared while the prompt waited stays, the pasted token is not
+saved, and the command ends with `signin_not_saved`. To replace a token, run
+`scribe summaries off --forget-sign-in`, then `scribe summaries on`; the step
+of `signin_expired` names the two. A switch or a timer that fails after the
+save leaves the token saved, and the output says so. A switch that fails so has
+no audit line of its own for the save: the line is the failed `summaries on`
+with its code. A saved sign-in is a change: it is audited with the provider's
+name, as its removal is, also where the switch was on already.
 
 A command killed during the save can leave its temporary file, with the token,
 in the private folder. The next save and `--forget-sign-in` remove such files:

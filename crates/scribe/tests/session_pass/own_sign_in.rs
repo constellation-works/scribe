@@ -664,10 +664,12 @@ fn a_paste_that_is_no_token_is_refused_and_nothing_is_saved() {
 /// written through or over what is not the user's own private file
 /// (docs/design/worker/2_design.md §4). Each case changes the place while
 /// the prompt waits: a link at the file, a link at the folder, a folder
-/// open to others, a second name for the file, and a folder where the
-/// file belongs. The pasted token is refused with the reader's code for
-/// the place, what lies there stays as it is, the link's target included,
-/// and nothing holds the token afterwards.
+/// open to others, a second name for the file, a folder where the file
+/// belongs, and a usable sign-in that was not there when the prompt
+/// asked. The pasted token is refused with the reader's code for the
+/// place, or `signin_not_saved` for the sign-in that appeared; what lies
+/// there stays as it is, the link's target included, and nothing holds
+/// the token afterwards.
 #[test]
 fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -679,6 +681,7 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
         ("a folder open to others", "signin_permissions"),
         ("a second name", "signin_not_regular"),
         ("a folder at the file's place", "signin_not_regular"),
+        ("a usable sign-in", "signin_not_saved"),
     ] {
         let setup = Setup::new();
         let token = work_token();
@@ -712,10 +715,20 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
             }
             "a second name" => std::fs::hard_link(&file, outside.join("second-name")).unwrap(),
             "a folder at the file's place" => support::private_dir_all(&file),
+            "a usable sign-in" => {
+                save_sign_in(&setup, &format!("{}\n", plain_sign_in()));
+            }
             other => panic!("no such case: {other}"),
         }
         terminal.send(format!("{token}\n").as_bytes());
         let shown = terminal.finish();
+        if case == "a usable sign-in" {
+            assert_eq!(
+                std::fs::read_to_string(&file).unwrap(),
+                format!("{}\n", plain_sign_in()),
+                "{case}"
+            );
+        }
 
         assert_eq!(shown.exit(), 1, "{case}: {}", shown.0);
         assert!(shown.0.contains(code), "{case}: {}", shown.0);
