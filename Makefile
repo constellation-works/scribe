@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
+.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -43,6 +43,7 @@ help:
 	@echo ""
 	@echo "  make ci-fast          Pre-handoff gate: fmt (Rust, Python, shell), structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
+	@echo "  make check-bin        cargo check -p scribe --bin scribe (production features only; no test-support)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
 	@echo "  make goldens UPDATE=1 Regenerate goldens after an intended surface change"
@@ -158,6 +159,16 @@ feature-board:
 clippy:
 	$(CARGO) clippy --workspace --all-targets $(LOCKED) -- -D warnings
 
+# The binary alone, production features only. Every other gate builds the
+# workspace with --all-targets, so the dev-dependencies turn on
+# scribe-core/test-support and feature unification lends it to the binary
+# too: code in the binary that names something public only under that
+# feature passes those gates and fails first at a release or cargo install.
+# Checking only the bin target of the one package keeps dev-dependencies
+# (and their features) out of the build.
+check-bin:
+	$(CARGO) check $(LOCKED) -p $(BINARY) --bin $(BINARY)
+
 # Supply chain (STD-02 R23, STD-05 R23/R24): advisories, licenses, sources.
 deny:
 	@if $(CARGO) deny --version >/dev/null 2>&1; then \
@@ -228,8 +239,8 @@ ci-fast: fmt-check structure readme-links docs-index-check feature-board-check s
 
 ci-lint: clippy deny
 
-# Full pass. Keep aligned with .github/workflows/ci.yml.
-ci: ci-fast ci-lint test goldens
+# Full pass. Keep aligned with .github/workflows/ci.yml (via test-cost.sh).
+ci: ci-fast ci-lint check-bin test goldens
 
 # ---------------------------------------------------------------------------
 # Install

@@ -13,8 +13,9 @@ path = "src/lib.rs"
 
 # Prompt builders, prompt constants and `Voice::instructions`.
 # Production sends `SessionWindowInput` and `SessionHeaderRequest` as JSON
-# and leaves the model prompt to the Orbit activity YAML. Only
-# dev-dependencies turn this on: `scribe-core`'s `test-support` forwards it.
+# and supplies the model prompt from the Orbit activity YAML or from
+# `scribe-core`'s `app/work/prompt.rs`. Only dev-dependencies turn this on:
+# `scribe-core`'s `test-support` forwards it.
 # This crate's own unit tests see the same items through `cfg(test)`.
 [features]
 test-support = []
