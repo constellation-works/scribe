@@ -357,8 +357,11 @@ pub fn quote_found(messages: &[Message], quote: &str) -> bool {
 /// # Errors
 ///
 /// [`WriteRefusal::InvalidText`] when `text` is empty or only whitespace.
-pub fn check_content(text: &str) -> Result<()> {
-    required(text)
+pub(crate) fn check_content(text: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(refusal(WriteRefusal::InvalidText, "text must not be empty"));
+    }
+    Ok(())
 }
 
 /// Refuse a blank reason, or one over 300 characters.
@@ -366,8 +369,15 @@ pub fn check_content(text: &str) -> Result<()> {
 /// # Errors
 ///
 /// [`WriteRefusal::InvalidText`] for either.
-pub fn check_reason(reason: &str) -> Result<()> {
-    required_reason(reason)
+pub(crate) fn check_reason(reason: &str) -> Result<()> {
+    check_content(reason)?;
+    if reason.chars().count() > 300 {
+        return Err(refusal(
+            WriteRefusal::InvalidText,
+            "reason must contain at most 300 characters",
+        ));
+    }
+    Ok(())
 }
 
 /// The refusal for a tag that is not in the table.
@@ -376,26 +386,6 @@ pub fn unknown_tag() -> Error {
         WriteRefusal::TagNotFound,
         "unknown tag; run 'scribe entry tag list'",
     )
-}
-
-/// Refuse empty text.
-pub fn required(text: &str) -> Result<()> {
-    if text.trim().is_empty() {
-        return Err(refusal(WriteRefusal::InvalidText, "text must not be empty"));
-    }
-    Ok(())
-}
-
-/// Refuse an empty reason, or one over 300 characters.
-pub fn required_reason(reason: &str) -> Result<()> {
-    required(reason)?;
-    if reason.chars().count() > 300 {
-        return Err(refusal(
-            WriteRefusal::InvalidText,
-            "reason must contain at most 300 characters",
-        ));
-    }
-    Ok(())
 }
 
 /// Refuse an instruction without the message id of the turn that backs
