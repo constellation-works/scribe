@@ -25,7 +25,7 @@ fn a_session_links_to_its_parent_and_its_pass_reads_the_parent_as_context() {
         "a refusal switches nothing"
     );
     assert_eq!(
-        setup.audit_codes()[2..],
+        setup.audit_codes()[3..],
         [
             json!("link_session_off"),
             json!("link_unknown_session"),

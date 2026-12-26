@@ -140,20 +140,25 @@ Check that chats are still being summarised, and what to do if not:
 scribe status
 ```
 
+It also names Scribe's own sign-in file when that file is there and cannot be used, with the step that repairs it. An API key is not a sign-in: Scribe refuses one by its form (`signin_api_key`) and makes no call with it. Scribe masks the sign-in's value in everything it saves, and cannot while the file gives none.
+
 Add `--check` to try Scribe's own summary run once. It sends one invented sentence to Anthropic with Scribe's own sign-in (`<root>/sign-in/claude-code`), from a sandbox that hides your home folder, the store and your chats, and reports the sign-in, the sandbox, the provider and the answer, in place of the usual status. A part that is not in order has a code and the step that fixes it. It reads no record and changes nothing in the data folder.
 
 ```sh
 scribe status --check
 ```
 
-Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not.
+Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not. With `--forget-sign-in`, `off` also deletes Scribe's copy of the sign-in (`<root>/sign-in/claude-code`) and nothing else. Deleting that copy does not cancel the token, which stays valid until it ends.
+
+`on` also installs a timer for your account that starts `scribe work` every five minutes: a launchd agent on macOS, a systemd user timer on Linux. It records where it found the provider's program and which folders your shell names, says each, and writes the timer from that record. It tells you when no timer could be installed and why; summaries are on either way, and `scribe work` can be run by hand. On Linux it says when the timer stops at logout. `off` removes the timer once no provider's summaries are on. After `scribe update`, run `scribe summaries on` again if `scribe status` reports `timer_missing`.
 
 ```sh
 scribe summaries on
 scribe summaries off
+scribe summaries off --forget-sign-in
 ```
 
-Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls. Only one runs at a time. It prints what it did and, when it ended early, a code that says why.
+Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls, or as many as `daily_limit` under `[summaries]` in `config.toml` says. Only one runs at a time. It prints what it did and, when it ended early, a code that says why. When the provider ends two calls in a row without an answer, the run ends with `provider_failing` and leaves the other chats for later; `scribe status` then points to `scribe status --check`, which shows what the provider says. Once an hour it also saves the messages you typed that no hook saved, as `scribe session catch-up` does. `scribe status` shows the timer, a running worker, how the last one ended and the day's calls.
 
 ```sh
 scribe work

@@ -149,6 +149,16 @@ pub const WORKER_RUN: EnvVar = EnvVar::app(
     "Set by Scribe on the provider it starts for its own summaries. Every `scribe hook` exits at once when it is set, so Scribe's own runs are never recorded.",
 );
 
+/// `SCRIBE_SERVICE_MANAGER`: a stand-in for `launchctl` or `systemctl`,
+/// for tests. Only a scribe that still sits in the folder that built it
+/// runs it, and such a scribe needs it: it never runs the real program.
+/// An installed scribe that finds it set manages no job at all
+/// (docs/design/worker/2_design.md §2).
+pub const SERVICE_MANAGER: EnvVar = EnvVar::app(
+    "SERVICE_MANAGER",
+    "A stand-in for `launchctl` or `systemctl`, as an absolute path, for tests of the timer job. Only a scribe that still sits in the build folder that built it runs it; an installed scribe manages no timer job while it is set.",
+);
+
 /// Every variable scribe reads, in the order the usage table lists them. The
 /// kit's declarations supply the rows for the root, color, width and home
 /// variables.
@@ -176,6 +186,7 @@ pub const ENV_VARS: &[EnvVar] = &[
     RELEASE_PUBLIC_KEY_FILE,
     RELEASE_PUBLIC_KEY_FILE_ACK,
     WORKER_RUN,
+    SERVICE_MANAGER,
 ];
 
 /// The host label used when the host name cannot be read or is not a label.
@@ -183,6 +194,10 @@ const UNKNOWN_HOST: &str = "unknown-host";
 
 /// Directory under `$HOME` used when nothing else names one.
 const DEFAULT_DIR: &str = ".scribe";
+
+/// The name Scribe's own sign-in is masked as: the variable Claude Code
+/// reads the token of `claude setup-token` from.
+pub(crate) const OWN_SIGN_IN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
 /// Selected configuration and log values, plus the process snapshot the
 /// binary's terminal decision reads. The snapshot is a separate full-process
@@ -216,6 +231,8 @@ pub struct Env {
     pub release_public_key_file: Option<OsString>,
     /// `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`.
     pub release_public_key_file_ack: Option<OsString>,
+    /// `SCRIBE_SERVICE_MANAGER`.
+    pub service_manager: Option<OsString>,
     /// The whole process environment, for the binary's one terminal decision
     /// (color, width and format, `cw-cli`). A snapshot the binary passes to
     /// its output layer; the core never consults it.
@@ -241,6 +258,7 @@ impl Env {
             log: read(&LOG),
             release_public_key_file: read(&RELEASE_PUBLIC_KEY_FILE),
             release_public_key_file_ack: read(&RELEASE_PUBLIC_KEY_FILE_ACK),
+            service_manager: read(&SERVICE_MANAGER),
             terminal: capture_process(),
         }
     }
@@ -291,13 +309,14 @@ impl CallerSessions {
 }
 
 /// The sign-in a context's redactors mask too, and the variable's name it
-/// is masked as. It is a secret: its `Debug` says only whether one is set.
+/// is masked as; `None` inside once the file was looked at and gave none.
+/// It is a secret: its `Debug` says only whether one is set.
 #[derive(Clone, Default)]
-struct OwnSignIn(std::sync::OnceLock<(&'static str, SignIn)>);
+struct OwnSignIn(std::sync::OnceLock<Option<(&'static str, SignIn)>>);
 
 impl std::fmt::Debug for OwnSignIn {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str(if self.0.get().is_some() {
+        out.write_str(if matches!(self.0.get(), Some(Some(_))) {
             "OwnSignIn(set)"
         } else {
             "OwnSignIn(none)"
@@ -328,9 +347,14 @@ pub struct Context {
     release_public_key_file: Option<PathBuf>,
     /// Whether the trust-change acknowledgement was explicitly set to `"1"`.
     release_public_key_file_ack: bool,
+    /// The stand-in named for the service manager, when one is.
+    service_manager: Option<PathBuf>,
+    /// The home folder, when `HOME` named one by a full path.
+    home: Option<PathBuf>,
     /// A sign-in of Scribe's own that every redactor of this context masks
-    /// too, under the name of the variable a run receives it in. A worker
-    /// sets it when it begins ([`Context::mask_also`]).
+    /// too, under the name of the variable a run receives it in. The first
+    /// redactor reads it ([`Context::redactor`]); a worker sets the one it
+    /// calls with when it begins ([`Context::mask_also`]).
     own_sign_in: OwnSignIn,
 }
 
@@ -373,6 +397,13 @@ impl Context {
                 .release_public_key_file_ack
                 .as_deref()
                 .is_some_and(|value| value == "1"),
+            // Preserve empty values: any set SCRIBE_SERVICE_MANAGER stops an installed scribe.
+            service_manager: env.service_manager.as_deref().map(PathBuf::from),
+            home: env
+                .home
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|home| home.is_absolute()),
             own_sign_in: OwnSignIn::default(),
         })
     }
@@ -397,6 +428,8 @@ impl Context {
             interactive: false,
             release_public_key_file: None,
             release_public_key_file_ack: false,
+            service_manager: None,
+            home: None,
             own_sign_in: OwnSignIn::default(),
         }
     }
@@ -566,7 +599,16 @@ impl Context {
     /// (docs/design/worker/2_design.md §4). The first call counts; a worker
     /// reads one sign-in.
     pub(crate) fn mask_also(&self, name: &'static str, sign_in: &SignIn) {
-        self.own_sign_in.0.get_or_init(|| (name, sign_in.clone()));
+        self.own_sign_in
+            .0
+            .get_or_init(|| Some((name, sign_in.clone())));
+    }
+
+    /// The stand-in named for the service manager, when one is
+    /// (`SCRIBE_SERVICE_MANAGER`).
+    #[must_use]
+    pub(crate) fn service_manager_stand_in(&self) -> Option<&Path> {
+        self.service_manager.as_deref()
     }
 
     /// The first executable file named `program` in a `PATH` directory, or
@@ -588,6 +630,16 @@ impl Context {
     #[must_use]
     pub(crate) fn physical(&self, path: &Path) -> Option<PathBuf> {
         physical_path(path)
+    }
+
+    /// The home folder this context was resolved with: `None` when `HOME`
+    /// was unset, empty or relative, and for a context made for one store
+    /// alone ([`Context::at`]). The timer's job is written under it, so it
+    /// is never read from the process a second time: a context that was
+    /// given no home writes no job anywhere.
+    #[must_use]
+    pub(crate) fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
     }
 
     /// What one of Scribe's own runs must never see: the home folder, the
@@ -696,7 +748,9 @@ impl Context {
         /// `env_pass` does not carry it, for instance): persisting text then
         /// would store the very value the operator configured scribe to mask,
         /// unmasked and without warning (STD-05 R13). Default masks apply
-        /// when their variables are present.
+        /// when their variables are present. Scribe's own sign-in is masked
+        /// too wherever its file gives one, in every writer
+        /// (docs/design/worker/2_design.md §4).
         ///
         /// # Errors
         ///
@@ -715,7 +769,7 @@ impl Context {
             let redactor = config.redactor(|name| {
                 env_var(name)
             });
-            Ok(match self.own_sign_in.0.get() {
+            Ok(match self.own_sign_in() {
                 Some((name, sign_in)) => redactor.also(name, sign_in.expose()),
                 None => redactor,
             })
@@ -728,6 +782,22 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Scribe's own sign-in for this context's redactors, read once, by the
+    /// store's one reader with all its checks. A file that is missing or
+    /// that the reader refuses gives none, and the writer goes on with the
+    /// masks it has: saving a prompt must not wait for a repair of this
+    /// file. `scribe status` names such a file. Nothing of the file or of
+    /// the refusal is logged here.
+    fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
+        self.own_sign_in
+            .0
+            .get_or_init(|| {
+                let secret = self.store.claude_sign_in().ok()?.secret()?;
+                Some((OWN_SIGN_IN, secret))
+            })
+            .as_ref()
     }
 
     /// Mark requests dispatched through the Orbit plugin.

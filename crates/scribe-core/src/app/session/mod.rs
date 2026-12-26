@@ -14,11 +14,13 @@ mod catch_up;
 mod continuation;
 mod health;
 mod list;
+mod own_sign_in;
 mod pass;
 pub(crate) mod rule;
 mod show;
 #[cfg(test)]
 mod tests;
+mod timer;
 pub(crate) mod typed;
 mod verb;
 mod view;
@@ -46,10 +48,13 @@ pub use catch_up::{CaughtUp, NotCaughtUp};
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub(crate) use health::read as health;
 pub use health::{
-    Cause, FAILURE_LIMIT, FailingChat, Health, Paused, Stall, WAIT_LIMIT, new_sign_in,
-    sign_in_paused,
+    Cause, ConfigFault, Ended, FAILURE_LIMIT, FailingChat, Health, Paused, Running, Stall,
+    WAIT_LIMIT, WORKER_DEADLINE, Worker, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
+pub use own_sign_in::{
+    NOT_CANCELLED, SIGN_IN_API_KEY, SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in,
+};
 pub use pass::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
@@ -60,6 +65,10 @@ pub(crate) use rule::control::{
     Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
 pub use show::Shown;
+pub use timer::{TimerPlan, TimerState};
+pub(crate) use timer::{
+    plan as timer_plan, remove as timer_remove, stops_at_logout as timer_stops_at_logout,
+};
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};
 pub use writer::Writer;
@@ -449,6 +458,30 @@ pub(crate) fn run<E: PortError>(
         Command::CatchUp => Outcome::CaughtUp(Box::new(catch_up::run(ctx)?)),
         Command::Activate(input) => Outcome::Activity(Box::new(activity::activate(ctx, input)?)),
     })
+}
+
+/// After a scribe was replaced by another version: write and load the
+/// timer's job again where the one installed for this store is not what
+/// this scribe writes from the store's record, and say what became of it
+/// (§2). `None` when nothing was done, which is every case but that one:
+/// no provider's summaries are on, no job is installed, the job is the
+/// same byte for byte, or the store could not be read. It installs no job
+/// where there is none and is never an error: the command that asks has
+/// done its own work already.
+#[must_use]
+pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
+    let store = ctx.store();
+    let sessions = store.read();
+    let sessions = sessions.sessions();
+    let on = Provider::ALL.into_iter().any(|provider| {
+        sessions
+            .summaries(provider)
+            .is_ok_and(|switch| switch.position == scribe_store::Summaries::On)
+    });
+    if !on {
+        return None;
+    }
+    timer::refresh(ctx, &sessions.worker_paths().ok()?)
 }
 
 /// The session `id` (an id or unique prefix) resolves to, or `None` when it

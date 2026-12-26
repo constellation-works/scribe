@@ -33,4 +33,5 @@ Summaries are available for Claude Code only.
 Examples:
   scribe summaries on
   scribe summaries off
+  scribe summaries off --forget-sign-in
   scribe summaries off --provider codex

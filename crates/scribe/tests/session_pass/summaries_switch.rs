@@ -91,13 +91,7 @@ fn only_a_yes_turns_summaries_on() {
     );
     let again = switched(&setup, &["summaries", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&again.stdout).unwrap();
-    assert_eq!(
-        shown,
-        json!({
-            "provider": "claude-code", "summaries": "on", "changed": false,
-            "pause_ended": false,
-        })
-    );
+    assert_eq!(shown, support::switched_on(&setup.fx, false, false));
     assert!(text(&again.stderr).contains("nothing changed"));
 
     let off = switched(&setup, &["summaries", "off"]);
@@ -342,6 +336,8 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     support::sql(
         &setup.fx.root(),
         "DROP TABLE summary_switches; DROP TABLE summary_calls; DROP TABLE summary_refusals;
+         DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         DROP TABLE summary_looks;
          PRAGMA user_version = 33;",
     );
     let before = rows_outside_the_summary_family(&setup);
@@ -368,10 +364,14 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(
         version_and_summary_tables(&setup),
         (
-            35,
+            36,
             vec![
                 String::from("summary_calls"),
+                String::from("summary_ends"),
+                String::from("summary_looks"),
                 String::from("summary_refusals"),
+                String::from("summary_setup_paths"),
+                String::from("summary_setups"),
                 String::from("summary_switches")
             ]
         )
@@ -379,20 +379,15 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(rows_outside_the_summary_family(&setup), before);
     let shown = switched(&setup, &["summaries", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
-    assert_eq!(
-        shown,
-        json!({
-            "provider": "claude-code", "summaries": "on", "changed": true,
-            "pause_ended": false,
-        })
-    );
+    assert_eq!(shown, support::switched_on(&setup.fx, true, false));
     assert_eq!(said(&setup)["title"], "Defining crew levels");
 }
 
 /// A store written before a refused sign-in was kept, version 34, with a
 /// switch that is on and a counted call. It reads as not paused and no read
-/// upgrades it. The next write upgrades it to 35, adds the one table and
-/// keeps the switch, its counter and the day's count.
+/// upgrades it. The next write upgrades it to the current version, adds the
+/// tables that came after and keeps the switch, its counter and the day's
+/// count.
 #[test]
 fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     let setup = Setup::new();
@@ -401,7 +396,9 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     support::sql(
         &setup.fx.root(),
         "INSERT INTO summary_calls (day, calls) VALUES ('2026-12-01', 7);
-         DROP TABLE summary_refusals; PRAGMA user_version = 34;",
+         DROP TABLE summary_refusals; DROP TABLE summary_setups;
+         DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+         DROP TABLE summary_looks; PRAGMA user_version = 34;",
     );
     let family = |setup: &Setup| -> Vec<String> {
         let conn = rusqlite::Connection::open_with_flags(
@@ -429,15 +426,16 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
         String::from("summary_switches"),
     ];
 
-    // Reads: not paused, and the store stays as it was.
-    assert_eq!(status(&setup)["problem"], Value::Null);
+    // Reads: not paused, and the store stays as it was. What it has no
+    // record of is what its job was written from.
+    assert_eq!(status(&setup)["problem"], "timer_missing");
     assert!(!brief(&setup).contains("signin_expired"));
     assert_eq!(version_and_summary_tables(&setup), (34, two));
 
     set_summaries(&setup, &["off"]);
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 35);
+    assert_eq!(version, 36);
     assert!(
         tables.contains(&String::from("summary_refusals")),
         "{tables:?}"

@@ -85,6 +85,10 @@ The [npm package](../npm/README.md) has its own checks that need Node and npm an
 
 The `smoke npm install` workflow runs the first two checks on pull requests that change the package, and verifies a published version on request. See [Releasing](../RELEASING.md#publish-to-npm) for publication.
 
+## The timer's job with a real service manager
+
+No test of `make ci` loads the timer's job: each asks a stand-in for the service manager. `scripts/timer-real-load.sh target/release/scribe` loads it with the real launchd or systemd, as an installed scribe on a throwaway store with a shell script in the provider's place, and removes everything again. It refuses to start anywhere but a GitHub-hosted runner's own account (`scripts/tests/check-timer-real-load.sh`, part of `make structure`), so do not try it on your machine. The `timer real load` workflow runs it on Linux and macOS for pull requests that change the timer's files, and on request. [The worker's design](design/worker/2_design.md) says what the runs showed.
+
 ## Documented command checks
 
 Every line starting with `scribe ` in the root [README](../README.md), [guide](guide.md), and [guide pages](guide/README.md) is parsed by `every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), alongside `--help` examples. Keep every documented command line a real, parseable command.
@@ -105,11 +109,15 @@ The `make install` checks compile a one-file fixture crate named `scribe`, not t
 
 ### Branch-cleanup fixtures (`scripts/tests/check-cleanup-branches.sh`)
 
-This script builds scratch repositories and verifies that `make cleanup-branches CONFIRM=1` saves staged and working-tree changes (writing a second `.index.patch` when they differ) and ignored files (as `.ignored.tar`) before removing a worktree.
+This script builds scratch repositories and verifies `make cleanup-branches CONFIRM=1`:
 
-Ignored files under a directory holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are rebuildable output and are not saved; a `target` directory without a valid tag counts as user data.
-
-Cleanup keeps a worktree whose other ignored files cannot be saved or exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; `0` means no limit), measuring that size before writing the archive.
+- Uncommitted changes are saved before a dirty worktree is removed: staged changes (`HEAD` to index) go into a `.staged.patch`, and unstaged and untracked changes go into a `.patch`, in a backup directory created outside every selected worktree and reported on the `Worktree backups saved in:` line.
+- Ignored files are archived beside the patches as `.ignored.tar`. Directories holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are reported as build output and not saved; a `target` directory without a valid tag counts as user data.
+- Cleanup keeps a worktree whose uncommitted changes or saveable ignored files cannot be saved, or whose `.ignored.tar` would exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; must be a positive byte count, so `0` is refused). Writing is capped at one byte past the limit and the partial archive is removed on refusal.
+- Unmerged commits of removed worktrees (including detached worktrees, and missing worktrees whose registration is about to be pruned) and deleted local branches are pinned under `refs/cleanup-backups/<run>/` and reported before removal so they can be restored with `git branch <name> <ref>`; a worktree or branch whose tip cannot be pinned is kept.
+- Each selected worktree is rechecked against Git's current worktree registration before saving and again right before removal; a worktree whose registration or checked-out branch changed after discovery is kept.
+- A worktree whose directory is missing is inspected and pruned on its own, after its unmerged tip is pinned; the dry run marks it `MISSING`. A locked or unreadable one is kept.
+- Submodule content is never saved: a worktree, present or missing, is kept when a submodule holds files or commits that removal would lose.
 
 ## Where this repository came from
 

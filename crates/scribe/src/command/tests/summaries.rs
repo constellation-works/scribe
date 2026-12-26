@@ -1,15 +1,29 @@
 //! The answer to `summaries on`'s question. The question is asked only on a
 //! terminal, which the built binary under test does not have, so the
-//! reading of the answer and the reply to a no are tested here (STD-04
-//! R23).
+//! question, the reading of the answer and what a yes and a no do are
+//! tested here, through the command's own function with the answer handed
+//! in (STD-04 R23).
 
 use scribe_core::Provider;
 use scribe_core::app::work;
 use scribe_core::composition::Context;
 
-use crate::command::summaries::{is_yes, notices, question, unchanged};
+use crate::command::summaries::{
+    OffArgs, OnArgs, SummariesCommand, is_yes, notices, question, run_asking, unchanged,
+};
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Output, Record};
+
+/// Everything `summaries on` puts before a user who has never been asked,
+/// word for word: what is sent, where, how often at most, who pays, what
+/// starts it, and how to stop it.
+const ASKED: &str = "\
+Scribe can summarise the chats you record with /scribe on. It sends their
+text to Anthropic with a sign-in you create for Scribe, using a small model,
+up to 200 times a day. It counts toward your plan. A timer that Scribe
+installs for your account starts `scribe work` every five minutes. Turn it
+off any time with `scribe summaries off`.
+Summarise recorded chats? [y/N] ";
 
 /// What a no replies: where the switch stands, and what it says.
 fn no(ctx: &Context) -> (&'static str, Vec<String>) {
@@ -43,7 +57,15 @@ fn a_no_reports_a_switch_nobody_set_as_never_set() {
     let ctx = Context::at(dir.path().join("root"), None);
     let set = |on: bool| {
         let provider = Provider::ClaudeCode;
-        work::exec(&ctx, work::Command::Summaries { provider, on }).unwrap();
+        work::exec(
+            &ctx,
+            work::Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: false,
+            },
+        )
+        .unwrap();
     };
 
     let (stands, said) = no(&ctx);
@@ -83,6 +105,17 @@ fn an_off_that_left_a_working_folder_says_so() {
                 summaries: "off",
                 changed: true,
                 pause_ended: false,
+                timer: work::TimerState {
+                    state: "none",
+                    code: None,
+                    detail: None,
+                    fix: None,
+                    failed: false,
+                },
+                recorded: None,
+                timer_lacks: Vec::new(),
+                timer_stops_at_logout: false,
+                sign_in: None,
             },
         )
     };
@@ -105,11 +138,11 @@ fn an_off_that_left_a_working_folder_says_so() {
 /// Elsewhere the question is asked as before.
 #[test]
 fn the_question_comes_after_what_holds_for_earlier_summaries() {
-    let plain = question(false);
+    let plain = question(false, work::DAILY_LIMIT);
     assert!(plain.ends_with("`scribe summaries off`.\nSummarise recorded chats? [y/N] "));
     assert!(!plain.contains("Orbit's plugin"), "{plain}");
 
-    let earlier = question(true);
+    let earlier = question(true, work::DAILY_LIMIT);
     let said = "Summaries that Orbit's plugin wrote earlier are sent on with their chat. If\n\
                 the plugin was ever set to another provider's crew for these chats, they may\n\
                 hold words of other providers' chats.\nSummarise recorded chats? [y/N] ";
@@ -121,4 +154,83 @@ fn the_question_comes_after_what_holds_for_earlier_summaries() {
                 .unwrap()
         )
     );
+}
+
+/// The user is asked the whole notice, and what it says of the worker is
+/// what the worker does. Only a yes writes: a no, an empty line and nobody
+/// to ask each leave the switch where it stood, in each of its positions.
+#[test]
+fn the_whole_notice_is_asked_and_only_a_yes_turns_summaries_on() {
+    use std::cell::RefCell;
+
+    let dir = private_tempdir();
+    let ctx = Context::at(dir.path().join("root"), None);
+    let asked = RefCell::new(Vec::new());
+    let ask = |answer: Option<&'static str>| {
+        let asked = &asked;
+        move |question: &str| {
+            asked.borrow_mut().push(question.to_owned());
+            Ok(answer.map(str::to_owned))
+        }
+    };
+    let on = SummariesCommand::On(OnArgs { yes: false });
+    let stands = || work::summaries(&ctx, Provider::ClaudeCode).unwrap();
+    let said = |answer| match run_asking(&on, &ctx, &ask(answer)) {
+        Ok(Output::Written { changed, .. }) => Some(changed),
+        Ok(_) => panic!("a switch replies with where it stands"),
+        Err(_) => None,
+    };
+
+    // Nobody set the switch: a no leaves it so.
+    for answer in ["n\n", "\n", "maybe\n"] {
+        assert_eq!(said(Some(answer)), Some(false), "{answer:?}");
+        assert_eq!(stands(), "never_set", "{answer:?}");
+    }
+    // Nobody to ask: refused, and nothing is written.
+    assert_eq!(said(None), None);
+    assert_eq!(stands(), "never_set");
+    assert!(
+        asked.borrow().iter().all(|question| question == ASKED),
+        "{:?}",
+        asked.borrow()
+    );
+    assert_eq!(asked.borrow().len(), 4);
+
+    // A yes writes it.
+    assert_eq!(said(Some("y\n")), Some(true));
+    assert_eq!(stands(), "on");
+    // On stays on after a no, and off stays off.
+    assert_eq!(said(Some("n\n")), Some(false));
+    assert_eq!(stands(), "on");
+    let off = SummariesCommand::Off(OffArgs {
+        forget_sign_in: false,
+    });
+    run_asking(&off, &ctx, &ask(Some("y\n"))).unwrap();
+    assert_eq!(asked.borrow().len(), 6, "off asks nothing");
+    assert_eq!(said(Some("n\n")), Some(false));
+    assert_eq!(stands(), "off");
+
+    // What the notice promises is what the worker holds itself to: the
+    // limit in force, which is the config's where it sets one.
+    assert!(ASKED.contains(&format!("up to {} times a day", work::DAILY_LIMIT)));
+    assert_eq!(work::daily_limit(&ctx).unwrap(), work::DAILY_LIMIT);
+    let config = dir.path().join("root/config.toml");
+    let set = |value: &str| {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::write(&config, format!("[summaries]\ndaily_limit = {value}\n")).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    set("7");
+    assert_eq!(said(Some("n\n")), Some(false));
+    let question = asked.borrow().last().cloned().unwrap();
+    assert_eq!(question, ASKED.replace("up to 200 times", "up to 7 times"));
+    assert_eq!(work::daily_limit(&ctx).unwrap(), 7);
+    // A limit that is no positive number is refused before anybody is
+    // asked.
+    for value in ["0", "-1", "1.5", "\"many\""] {
+        set(value);
+        assert_eq!(said(Some("y\n")), None, "{value}");
+    }
+    assert_eq!(asked.borrow().len(), 8);
+    assert_eq!(stands(), "off");
 }

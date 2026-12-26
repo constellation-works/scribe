@@ -10,5 +10,6 @@ mod message;
 mod pass;
 mod session;
 mod summaries_gate;
+mod timer;
 mod voice;
 mod writer;

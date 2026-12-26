@@ -78,6 +78,126 @@ fn a_typed_message_is_saved_by_the_next_hook_without_a_summary() {
     assert_eq!(place_rows(&setup), place);
 }
 
+/// `Stop`'s path check accepts a transcript reached through a symlinked
+/// project directory inside the transcripts root, but the typed save's
+/// checked read refuses it: Stop drops the marker hand-off and must say so,
+/// with the one `provenance_failed` line the save already wrote.
+#[cfg(unix)]
+#[test]
+fn stop_tells_the_user_when_the_typed_save_refuses_a_linked_transcript() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.append(ON, &[line("user", "u-2", "Use tabs here #scribe")]);
+    let linked_project = setup.project.parent().unwrap().join("-work-scribe-link");
+    std::os::unix::fs::symlink(&setup.project, &linked_project).unwrap();
+    let mut payload = setup.payload("Stop");
+    payload["transcript_path"] = json!(linked_project.join(format!("{ON}.jsonl")));
+    let before = audit_log(&setup).len();
+
+    let out = setup.hook("stop", &payload);
+    let shown = support::text(&out.stdout);
+    assert!(
+        shown.contains("scribe: could not check for #scribe markers — "),
+        "{shown}"
+    );
+    assert!(shown.contains("not a regular file"), "{shown}");
+    assert!(!shown.contains("entry add"), "{shown}");
+    let lines = audit_log(&setup);
+    let refusals: Vec<_> = lines[before..]
+        .iter()
+        .filter(|line| line["error_code"] == "provenance_failed")
+        .collect();
+    assert_eq!(refusals.len(), 1, "{lines:?}");
+    assert_eq!(refusals[0]["target"], json!(format!("messages:{ON}")));
+    assert!(
+        !refusals[0].to_string().contains("Use tabs here"),
+        "{refusals:?}"
+    );
+}
+
+/// A chat closed before its turn ended meets no `Stop`, and a `/scribe` line
+/// ends the prompt hook before a prompt's save: both save all the same.
+#[test]
+fn the_end_of_a_chat_and_a_scribe_line_save_what_was_typed() {
+    let setup = Setup::new();
+    let end_hook = || setup.hook("session-end", &setup.payload("SessionEnd"));
+    // Not recorded: the end of the chat keeps nothing.
+    end_hook();
+    assert!(!setup.fx.root().join("scribe.db").exists());
+
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    setup.append(ON, &[line("user", "u-2", "Typed, then the chat closed.")]);
+    let out = end_hook();
+    assert!(out.stdout.is_empty(), "{}", support::text(&out.stdout));
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2"]);
+    let saves: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["command"] == "hook session-end")
+        .map(|line| (line["target"].clone(), line["status"].clone()))
+        .collect();
+    assert_eq!(
+        saves,
+        [
+            (json!(format!("session:{ON}")), json!("success")),
+            (json!(format!("messages:{ON}")), json!("success")),
+        ]
+    );
+
+    setup.append(ON, &[line("user", "u-3", "Typed before a status.")]);
+    setup.scribe("/scribe status");
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3"]);
+    setup.append(ON, &[line("user", "u-4", "Typed before a group line.")]);
+    setup.scribe("/scribe group levels");
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3", "u-4"]);
+
+    // A line that switches the chat off saves nothing, nor does anything after.
+    setup.append(ON, &[line("user", "u-5", "Typed before the switch off.")]);
+    setup.scribe("/scribe off");
+    end_hook();
+    assert_eq!(stored_ids(&setup), ["u-1", "u-2", "u-3", "u-4"]);
+}
+
+/// A hook reads up to its limit, keeps that place, and the next hook goes on
+/// from it: a prompt stops at 32 MB, the end of a turn or a chat reads on.
+#[test]
+fn a_hook_that_stops_at_its_limit_leaves_the_rest_to_the_next() {
+    let filler = |count: usize| line("assistant", &format!("f-{count}"), &"x".repeat(1 << 20));
+    // The next prompt reads no further than 32 MB either, so it reaches the
+    // rest only by going on from the saved place.
+    for (event, payload_event) in [
+        ("user-prompt-submit", "UserPromptSubmit"),
+        ("stop", "Stop"),
+        ("session-end", "SessionEnd"),
+    ] {
+        let setup = Setup::new();
+        let mut lines = vec![line("user", "u-1", "Before the limit.")];
+        lines.extend((0..33).map(filler));
+        lines.push(line("user", "u-2", "Past the limit."));
+        setup.write(ON, &lines);
+        setup.scribe("/scribe on");
+        assert_eq!(stored_ids(&setup), ["u-1"], "a prompt stops at its limit");
+        let place = || -> u64 {
+            let conn = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
+            conn.query_row("SELECT offset FROM message_places", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+            .try_into()
+            .unwrap()
+        };
+        let size = std::fs::metadata(setup.transcript(ON)).unwrap().len();
+        assert!(place() <= 32 << 20, "{}", place());
+        assert!(place() > 30 << 20, "{}", place());
+
+        let mut payload = setup.payload(payload_event);
+        payload["prompt"] = json!("Go on.");
+        setup.hook(event, &payload);
+        assert_eq!(stored_ids(&setup), ["u-1", "u-2"], "{event}");
+        assert_eq!(place(), size, "{event}");
+    }
+}
+
 /// Records Claude Code and other agents write around a user's own words.
 fn awkward() -> Vec<Value> {
     let mut claim = line("user", "claim", "said by a script first");
@@ -313,7 +433,9 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
     let root = setup.fx.root();
     support::sql(
         &root,
-        "DELETE FROM messages WHERE message IN ('claim', 'code')",
+        "DELETE FROM messages WHERE message IN ('claim', 'code');
+         DELETE FROM message_places;
+         DELETE FROM message_seen;",
     );
     setup.append(ON, &awkward()[5..]);
     assert_eq!(status(&setup)["unfinished"], 0, "still in use");
@@ -428,6 +550,8 @@ fn status_takes_a_changed_file_time_alone_as_read() {
 #[test]
 fn catch_up_leaves_forgotten_and_stored_messages_alone() {
     let setup = Setup::new();
+    setup.write(ON, &[]);
+    setup.scribe("/scribe on");
     setup.write(
         ON,
         &[
@@ -435,7 +559,6 @@ fn catch_up_leaves_forgotten_and_stored_messages_alone() {
             line("user", "u-2", "Forgotten."),
         ],
     );
-    setup.scribe("/scribe on");
     support::sql(
         &setup.fx.root(),
         &format!("INSERT INTO forgotten_messages (session, message) VALUES ('{ON}', 'u-2');"),
@@ -464,7 +587,9 @@ fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
     let other = "0b0b0b0b-0000-4000-8000-000000000001";
     let gone = "0c0c0c0c-0000-4000-8000-000000000001";
     let setup = Setup::new();
+    setup.write(ON, &[]);
     setup.scribe("/scribe on");
+    setup.append(ON, &[line("user", "u-1", "In the unreadable chat.")]);
     copied(&setup, other, "sw_due = 0");
     copied(&setup, gone, "sw_due = 0");
     let mut turn = line("user", "o-1", "In the other chat.");
@@ -487,4 +612,82 @@ fn catch_up_reports_the_chat_it_cannot_read_and_reads_the_others() {
     let error = support::text(&out.stderr);
     assert!(error.contains("session_catch_up_failed"), "{error}");
     assert!(stored(&setup).is_empty());
+}
+
+/// With summaries on, the worker does what `scribe session catch-up` does:
+/// it saves the typed messages of a chat that gets no more hooks, to the
+/// end of its transcript in one go (§1). It does so once an hour, so of the
+/// timer's twelve workers an hour eleven leave the transcripts alone (§2).
+/// It needs no provider for it: this worker makes no call.
+#[test]
+fn the_worker_finishes_unsaved_typed_messages_once_an_hour() {
+    let whole = Setup::new();
+    whole.write(ON, &awkward());
+    whole.scribe("/scribe on");
+    stop_hook(&whole);
+    let expected = stored(&whole);
+
+    let setup = Setup::new();
+    setup.write(ON, &awkward()[..5]);
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    set_summaries(&setup, &["on"]);
+    // The chat's last turns met no hook.
+    setup.append(ON, &awkward()[5..]);
+    let missing = expected.len() - stored(&setup).len();
+    assert!(missing > 0, "{expected:?}");
+    let caught_up = |messages: usize| json!({"chats": 1, "messages": messages, "failed": 0});
+    let looked = |sqlite_time: &str| {
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE summary_looks
+                 SET looked = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '{sqlite_time}')"
+            ),
+        );
+    };
+    let late = |id: &str| setup.append(ON, &[line("user", id, "One more thing about the levels.")]);
+
+    let first = work(&setup);
+
+    assert_eq!(first["caught_up"], caught_up(missing), "{first}");
+    assert_eq!(first["calls"], 0, "{first}");
+    assert_eq!(stored(&setup), expected);
+    // It is that command, audited as it.
+    let lines: Vec<_> = audit_log(&setup)
+        .into_iter()
+        .filter(|line| line["command"] == "session catch-up")
+        .map(|line| line["target"].clone())
+        .collect();
+    assert_eq!(lines, [json!(format!("messages:{ON}"))]);
+
+    // Within the hour a worker reads no transcript on.
+    late("u-late-1");
+    let within = work(&setup);
+    assert_eq!(within["caught_up"], Value::Null, "{within}");
+    assert_eq!(stored(&setup), expected);
+    looked("-59 minutes");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+    assert_eq!(stored(&setup), expected);
+
+    // After it the next worker does, once.
+    looked("-61 minutes");
+    let next = work(&setup);
+    assert_eq!(next["caught_up"], caught_up(1), "{next}");
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-1");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+
+    // A time ahead of the clock, as after the clock was set back, holds
+    // nothing back.
+    late("u-late-2");
+    looked("+2 hours");
+    assert_eq!(work(&setup)["caught_up"], caught_up(1));
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-2");
+
+    // With summaries off a worker reads nothing.
+    set_summaries(&setup, &["off"]);
+    late("u-late-3");
+    looked("-2 hours");
+    assert_eq!(work(&setup)["caught_up"], Value::Null);
+    assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-2");
 }

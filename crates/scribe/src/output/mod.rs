@@ -315,6 +315,12 @@ impl RenderOutput for Output {
         match self {
             Self::Pass(report) => pass_failure(report).map_or(Ok(()), Err),
             Self::CaughtUp(done) => done.failure().map_or(Ok(()), Err),
+            Self::Written {
+                record: Record::Summaries(switched),
+                ..
+            } => status::timer_failure(switched)
+                .or_else(|| status::sign_in_left(switched))
+                .map_or(Ok(()), Err),
             Self::Messages { .. }
             | Self::Init(_)
             | Self::Update(_)

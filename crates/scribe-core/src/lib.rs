@@ -274,7 +274,7 @@ pub(crate) mod session {
     pub use scribe_store::session::{
         ControlState, LinkError, LinkType, PassFailure, Segment, SegmentOrigin, SegmentState,
         SessionControl, SessionFilter, SessionId, SessionLink, SessionOrder, SessionRecord,
-        SessionStatus, ShortIds, Summaries, SummarySwitch, Term,
+        SessionStatus, ShortIds, Summaries, SummarySwitch, Term, WorkerSetup,
     };
 }
 
@@ -368,10 +368,24 @@ pub mod testing {
             self.read().tags().definition(word)
         }
     }
+
+    /// Have `ctx` take Scribe's own sign-in from its file now, as the host
+    /// of a worker does when the worker begins: for a test's substitute
+    /// host, which has no sign-in of its own to hand over.
+    pub fn take_own_sign_in(ctx: &crate::composition::Context) {
+        if let Some(secret) = ctx
+            .store()
+            .claude_sign_in()
+            .ok()
+            .and_then(crate::store::SignInFile::secret)
+        {
+            ctx.mask_also(crate::composition::OWN_SIGN_IN, &secret);
+        }
+    }
 }
 
 pub(crate) use app::entry::rule::handoff::{HandoffError, HandoffSessionError};
-pub(crate) use app::entry::rule::{check_handoff_related, check_reason, check_unsettled_item};
+pub(crate) use app::entry::rule::{check_reason, check_unsettled_item};
 pub use app::session::rule::activity;
 pub(crate) use app::session::{SessionList, SessionView};
 pub use app::tag::TagList;

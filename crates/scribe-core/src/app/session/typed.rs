@@ -29,6 +29,13 @@ pub(crate) const STOP_BYTES: u64 = 256 * 1024 * 1024;
 /// The code of a save that failed outside the store and is left to the next hook.
 const SAVE_FAILED: &str = "message_save_failed";
 
+/// The code of a save whose every attempt found the transcript or its saved
+/// place changed.
+pub(super) const TRANSCRIPT_CHANGED: &str = "transcript_changed";
+
+/// The code of a save that refused the transcript.
+const PROVENANCE_FAILED: &str = "provenance_failed";
+
 /// What [`read_on`] did for one chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReadOutcome {
@@ -41,23 +48,32 @@ pub(super) enum ReadOutcome {
     Changed,
 }
 
+/// What [`claude`] did: its audit outcome, and the reason when the save
+/// refused the transcript. A hook that reports that refusal to the user
+/// (Stop) needs the reason; the outcome alone is what the audit log records.
+pub(crate) struct ClaudeSave {
+    /// The save's audit outcome; none when it wrote nothing.
+    pub outcome: Option<HookOutcome>,
+    /// Why the transcript was refused, when it was.
+    pub refusal: Option<String>,
+}
+
 /// Save the typed messages of the Claude transcript at `path` after the saved
-/// place, reading at most `limit` bytes, when `session` is recorded.
+/// place, reading at most `limit` bytes, when `session` is recorded. A save
+/// that fails is one outcome with its code.
 pub(crate) fn claude<E: PortError>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
     path: &Path,
     limit: u64,
-) -> Option<HookOutcome> {
-    settled(
-        session,
-        match read_on(ctx, session, path, Some(limit)) {
-            Ok(ReadOutcome::Saved(saved)) => Ok(saved),
-            #[cfg(unix)]
-            Ok(ReadOutcome::Changed) => return None,
-            Err(error) => Err(error),
-        },
-    )
+) -> ClaudeSave {
+    let (outcome, refusal) = match read_on(ctx, session, path, Some(limit)) {
+        Ok(ReadOutcome::Saved(saved)) => settled::<E>(session, Ok(saved)),
+        #[cfg(unix)]
+        Ok(ReadOutcome::Changed) => (Some(outcome(session, Some(TRANSCRIPT_CHANGED))), None),
+        Err(error) => settled(session, Err(error)),
+    };
+    ClaudeSave { outcome, refusal }
 }
 
 /// Save the ones of `typed`, a whole transcript's typed messages, that are
@@ -68,19 +84,36 @@ pub(crate) fn whole<E: PortError>(
     session: &SessionId,
     typed: Vec<NewMessage>,
 ) -> Option<HookOutcome> {
-    settled(session, save_missing(ctx, provider, session, typed))
+    settled(session, save_missing(ctx, provider, session, typed)).0
+}
+
+/// Whether `outcome` is [`claude`] refusing the transcript, which a hook that
+/// has already reported that refusal leaves out.
+pub(crate) fn is_refusal(outcome: &HookOutcome) -> bool {
+    outcome.error_code == Some(PROVENANCE_FAILED)
 }
 
 /// The audit outcome of a save. Its target is not `session:<id>`, which the
 /// health check reads as a pass that became due.
-fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option<HookOutcome> {
-    let error_code = match saved {
-        Ok(0) => return None,
-        Ok(_) => None,
-        // The hook reports a refused transcript itself.
+fn outcome(session: &SessionId, error_code: Option<&'static str>) -> HookOutcome {
+    HookOutcome {
+        target: Some(format!("messages:{session}")),
+        error_code,
+    }
+}
+
+/// The audit outcome of a save that wrote or failed; none when it wrote
+/// nothing. A refusal also gives its reason, for the hook that reports it.
+fn settled<E>(
+    session: &SessionId,
+    saved: Result<usize, ReadError<E>>,
+) -> (Option<HookOutcome>, Option<String>) {
+    let (error_code, refusal) = match saved {
+        Ok(0) => return (None, None),
+        Ok(_) => (None, None),
         Err(ReadError::TranscriptRefused { reason, .. }) => {
             tracing::warn!(%session, %reason, "not saving typed messages");
-            return None;
+            (Some(PROVENANCE_FAILED), Some(reason))
         }
         Err(error) => {
             let code = match &error {
@@ -93,13 +126,10 @@ fn settled<E>(session: &SessionId, saved: Result<usize, ReadError<E>>) -> Option
                 | ReadError::Usage(_) => SAVE_FAILED,
             };
             tracing::warn!(%session, code, "typed messages wait for the next hook");
-            Some(code)
+            (Some(code), None)
         }
     };
-    Some(HookOutcome {
-        target: Some(format!("messages:{session}")),
-        error_code,
-    })
+    (Some(outcome(session, error_code)), refusal)
 }
 
 /// Save the typed messages after the saved place, reading at most `limit`

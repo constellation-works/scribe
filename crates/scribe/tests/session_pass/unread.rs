@@ -184,6 +184,67 @@ fn a_chat_met_before_its_first_message_is_summarised_five_minutes_later() {
     }
 }
 
+/// A chat that ended is final only once it was read. With its transcript
+/// out of reach at the end, it stays on and due and waits as any unread
+/// chat does, and no pass settles it as final; once the transcript can be
+/// read, the next pass after the wait writes its record and that record is
+/// final. That a worker and `scribe status` count it among the waiting is
+/// in `chats_without_a_transcript_do_not_block_the_one_behind_them`.
+#[test]
+fn an_ended_chat_that_could_not_be_read_waits_and_is_final_once_read() {
+    let setup = Setup::new();
+    let said = std::fs::read(setup.transcript(ON)).unwrap();
+    setup.scribe("/scribe on");
+    std::fs::remove_file(setup.transcript(ON)).unwrap();
+    setup.hook("session-end", &setup.payload("SessionEnd"));
+    assert_eq!(setup.control()["final"], true);
+
+    let met = plugin_pass(&setup, "prepare", json!({}));
+
+    assert_eq!(
+        (&met["needs_model"], &met["settled"][0]["result"]),
+        (&json!(false), &json!("waiting")),
+        "{met}"
+    );
+    let switch = setup.control();
+    assert_eq!(
+        (
+            &switch["on"],
+            &switch["due"],
+            &switch["final"],
+            &switch["consecutive_failures"]
+        ),
+        (&json!(true), &json!(true), &json!(true), &json!(0)),
+        "{switch}"
+    );
+    assert!(switch["retry_after"].is_string(), "{switch}");
+    assert!(setup.record(ON).is_none());
+    assert_eq!(status(&setup)["failing"], json!([]));
+    // Named by hand it is read at once, finds nothing and stays as it is.
+    let named = setup.pass_session(ON);
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "waiting", "{report}");
+    assert_eq!(setup.control()["final"], true);
+
+    // The transcript can be read again.
+    put_back(&setup, &said);
+    setup.expire_retry();
+    let run = plugin_run(&setup);
+
+    assert_eq!(
+        results(&run),
+        [(ON.to_owned(), String::from("written"))],
+        "{run}"
+    );
+    assert_eq!(setup.record(ON).unwrap()["status"], "final");
+    let switch = setup.control();
+    assert_eq!(
+        (&switch["due"], &switch["final"], &switch["retry_after"]),
+        (&json!(false), &json!(false), &Value::Null),
+        "{switch}"
+    );
+}
+
 /// The wait is as long again as the chat has been switched on: at least
 /// five minutes, at most a day, and a day where the switch has no time. A
 /// chat that failed before keeps its count of failures.
@@ -283,4 +344,139 @@ fn a_recorded_chat_that_waits_is_not_shown_as_failing() {
         (&Value::Null, &json!([])),
         "{health}"
     );
+}
+
+/// In a store where one provider's summary switch is `on` or `off` and
+/// another's is `never_set`, `scribe session pass` leaves out both the
+/// other provider's sessions and forgotten sessions when counting unread
+/// waits and formatting retry backoff notices.
+#[test]
+fn mixed_provider_switches_and_forgotten_sessions_keep_notices_scoped() {
+    let claude_fail = "00000000-0000-4000-8000-000000000101";
+    let codex_fail = "00000000-0000-4000-8000-000000000102";
+    let codex_unread = "00000000-0000-4000-8000-000000000103";
+    let forgotten_unread = "00000000-0000-4000-8000-000000000104";
+    let forgotten_fail = "00000000-0000-4000-8000-000000000105";
+    let retry_at = "2099-01-01T00:00:00Z";
+    let copy_session = |root: &std::path::Path, id: &str, assignments: &str| {
+        support::sql(
+            root,
+            &format!(
+                "CREATE TEMP TABLE copy AS SELECT * FROM sessions WHERE provider_session = '{ON}';
+                 UPDATE copy SET id = (SELECT max(id) + 1 FROM sessions),
+                     provider_session = '{id}', {assignments};
+                 INSERT INTO sessions SELECT * FROM copy; DROP TABLE copy;"
+            ),
+        );
+    };
+    let record_failure = |root: &std::path::Path, id: &str, code: &str| {
+        support::sql(
+            root,
+            &format!(
+                "INSERT INTO pass_failures (session, code, at)
+                 VALUES ('{id}', '{code}', '2026-12-20T00:00:00Z');"
+            ),
+        );
+    };
+
+    for steps in [&["on"][..], &["off"][..]] {
+        let setup = Setup::new();
+        setup.scribe("/scribe on");
+        let root = setup.fx.root();
+        // Claude Code: one waiting unread session (`ON`) and one failing session.
+        support::set_switch(&root, ON, "consecutive_failures", "0");
+        support::set_switch(&root, ON, "retry_after", &format!("'{retry_at}'"));
+        copy_session(
+            &root,
+            claude_fail,
+            &format!("sw_consecutive_failures = 2, sw_retry_after = '{retry_at}'"),
+        );
+        record_failure(&root, claude_fail, "claude_backoff");
+        // Codex (`never_set`): one active failing session, plus two forgotten sessions.
+        copy_session(
+            &root,
+            codex_fail,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 1,
+                 sw_retry_after = '{retry_at}'"
+            ),
+        );
+        record_failure(&root, codex_fail, "model_failed");
+        copy_session(
+            &root,
+            forgotten_unread,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 0,
+                 sw_retry_after = '{retry_at}', forgotten = '2026-12-01T00:00:00Z'"
+            ),
+        );
+        copy_session(
+            &root,
+            forgotten_fail,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 3,
+                 sw_retry_after = '{retry_at}', forgotten = '2026-12-01T00:00:00Z'"
+            ),
+        );
+        record_failure(&root, forgotten_fail, "forgotten_backoff");
+        set_summaries(&setup, steps);
+
+        // Only the active Codex failing session is in scope.
+        let out = setup.run_any(&["session", "pass", "--json"], b"");
+        assert!(out.status.success(), "{steps:?}: {}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&report["passes"], &report["remaining"]),
+            (&json!([]), &json!(1)),
+            "{steps:?}: {report}"
+        );
+        let notice = text(&out.stderr);
+        assert!(
+            notice.contains(&format!(
+                "1 due session pass(es) waiting for retry backoff: \
+                 {codex_fail} model_failed after 1 failure(s), retry at {retry_at}"
+            )),
+            "{steps:?}: {notice}"
+        );
+        assert!(
+            !notice.contains("transcript with a message"),
+            "{steps:?}: {notice}"
+        );
+        assert!(!notice.contains(claude_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("claude_backoff"), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_unread), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("forgotten_backoff"), "{steps:?}: {notice}");
+
+        // Add one active Codex unread session: unread must be 1, not 3.
+        copy_session(
+            &root,
+            codex_unread,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 0,
+                 sw_retry_after = '{retry_at}'"
+            ),
+        );
+        let out = setup.run_any(&["session", "pass", "--json"], b"");
+        assert!(out.status.success(), "{steps:?}: {}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&report["passes"], &report["remaining"]),
+            (&json!([]), &json!(2)),
+            "{steps:?}: {report}"
+        );
+        let notice = text(&out.stderr);
+        assert!(
+            notice.contains(&format!(
+                "2 due session pass(es) waiting, 1 of them for a transcript with a message; \
+                 retry backoff: {codex_fail} model_failed after 1 failure(s), retry at {retry_at}"
+            )),
+            "{steps:?}: {notice}"
+        );
+        assert!(!notice.contains(claude_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("claude_backoff"), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_unread), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("forgotten_backoff"), "{steps:?}: {notice}");
+    }
 }

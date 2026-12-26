@@ -23,11 +23,6 @@ const IN_USE: Duration = Duration::hours(1);
 #[cfg(unix)]
 const STATUS_BYTES: u64 = 256 * 1024;
 
-/// The stable code reported when every attempt to read a chat finds the
-/// transcript or its saved place changed before the write can commit.
-#[cfg(unix)]
-const TRANSCRIPT_CHANGED: &str = "transcript_changed";
-
 /// A chat `catch-up` could not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotCaughtUp {
@@ -75,7 +70,7 @@ pub(super) fn run<E: PortError>(ctx: &Ctx<'_, E>) -> Result<CaughtUp, ReadError<
             }
             #[cfg(unix)]
             Ok(typed::ReadOutcome::Changed) => {
-                let code = TRANSCRIPT_CHANGED;
+                let code = typed::TRANSCRIPT_CHANGED;
                 tracing::warn!(%session, code, "the chat was not caught up");
                 done.failed.push(NotCaughtUp { session, code });
             }

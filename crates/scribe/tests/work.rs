@@ -39,6 +39,9 @@ const READY: &str = concat!(
     "\n"
 );
 
+/// An invented line in the form of an API key, which is no sign-in.
+const API_KEY: &str = "sk-ant-api03-invented-for-tests-0123456789abcdefghij";
+
 /// The form the check asks its answer in.
 const CHECK_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"answer":{"type":"string"}},"#,
@@ -630,11 +633,12 @@ fn a_run_leaves_no_process_behind() {
 }
 
 /// Every state of the sign-in file that is not one line of token has a code
-/// and the step that fixes it, and no run is made.
+/// and the step that fixes it, and no run is made. An API key is one line
+/// and is refused by its form.
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 12] = [
+    let cases: [(&str, Stage, &str, &str); 13] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -657,6 +661,12 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "two lines",
             |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
             "signin_malformed",
+            "remove ",
+        ),
+        (
+            "an API key",
+            |setup| setup.sign_in(&format!("{API_KEY}\n")),
+            "signin_api_key",
             "remove ",
         ),
         (
@@ -734,6 +744,7 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert!(step.contains(fix), "{case}: {found}");
         assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
         assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
+        assert!(!found.to_string().contains(API_KEY), "{case}: {found}");
     }
 }
 
@@ -768,7 +779,7 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
             found["sign_in"]["detail"],
             format!(
                 "refusing {}: mode {open:o} is open to other users",
-                path.display()
+                path.canonicalize().unwrap().display()
             ),
             "{found}"
         );
@@ -810,7 +821,7 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
         found["sign_in"]["detail"],
         format!(
             "refusing {}: mode 644 is open to other users",
-            file.display()
+            file.canonicalize().unwrap().display()
         ),
         "{found}"
     );
@@ -819,6 +830,33 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
         fix.starts_with("set its mode to 600 by hand; ") && !fix.contains("chmod"),
         "{found}"
     );
+
+    // A root whose path holds a line break: what was found and the fix
+    // name the path, and each still is one line under its own name.
+    let broken = fx.elsewhere("two\nlines");
+    let dir = broken.join("sign-in");
+    private_dir_all(&dir);
+    std::fs::write(dir.join("claude-code"), format!("{TOKEN}\n")).unwrap();
+    std::fs::set_permissions(
+        dir.join("claude-code"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let mut command = fx.cmd(&["status", "--check"]);
+    let out = command
+        .env("SCRIBE_ROOT", &broken)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    let printed = text(&out.stdout);
+    assert!(printed.contains("signin_permissions") && printed.contains("two lines"));
+    for line in printed.lines() {
+        let name = line.split_whitespace().next().unwrap_or_default();
+        assert!(
+            ["sign-in:", "sandbox:", "provider:", "answer:", "fix:"].contains(&name),
+            "{line:?} in {printed}"
+        );
+    }
 }
 
 /// A sign-in that is a link names what was found, and the step that replaces
@@ -830,6 +868,9 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
     let real = setup.fx.elsewhere("token");
     std::fs::rename(&path, &real).unwrap();
     std::os::unix::fs::symlink(&real, &path).unwrap();
+    // The store names the link in the real folder, which the temporary
+    // folder's own path may reach through a link.
+    let folder = path.parent().unwrap().canonicalize().unwrap();
 
     let found = setup.check("#!/bin/sh\necho ready\n");
 
@@ -838,7 +879,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
         found["sign_in"]["detail"],
         format!(
             "refusing {}: it is a symbolic link, and the store uses only regular files",
-            path.display()
+            folder.join("claude-code").display()
         ),
         "{found}"
     );
@@ -1197,11 +1238,14 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
             .unwrap();
         let found: Value = serde_json::from_slice(&out.stdout).unwrap();
 
-        assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-        let why = found["answer"]["detail"].as_str().unwrap();
+        // The sandbox's fault stands in the sandbox part, and no run is
+        // made for the answer.
+        assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+        let why = found["sandbox"]["detail"].as_str().unwrap();
         assert!(why.contains("the folder for temporary files"), "{why}");
-        let fix = found["answer"]["fix"].as_str().unwrap();
+        let fix = found["sandbox"]["fix"].as_str().unwrap();
         assert!(fix.starts_with("set TMPDIR to a folder outside /"), "{fix}");
+        assert_eq!(found["answer"]["code"], "not_run", "{found}");
         assert!(!ran.exists(), "the provider ran");
     }
     // Without `HOME`, unset, empty or relative, the home folder is not
@@ -1227,6 +1271,93 @@ fn a_temporary_folder_inside_what_is_hidden_starts_nothing() {
         );
         assert_eq!(found["answer"]["code"], "not_run", "{found}");
         assert!(!ran.exists(), "the provider ran");
+    }
+}
+
+/// Every provider's transcripts are hidden from a run also where their
+/// folder lies outside the home folder, named by the provider's own
+/// variable: Claude Code's, Codex's two folders and Antigravity's. A run
+/// can neither read nor look at a chat in any of them, the same program
+/// finds each when nothing confines it, and a folder for temporary files
+/// inside one of them starts nothing.
+#[test]
+fn transcript_folders_outside_the_home_folder_are_hidden_for_every_provider() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let claude = setup.fx.elsewhere("state/claude");
+    let codex = setup.fx.elsewhere("state/codex");
+    let antigravity = setup.fx.elsewhere("state/antigravity");
+    let folders = [
+        ("claude", claude.join("projects")),
+        ("codex", codex.join("sessions")),
+        ("codex archive", codex.join("archived_sessions")),
+        ("antigravity", antigravity.clone()),
+    ];
+    let mut script = String::from("#!/bin/sh\nfound=0\n");
+    for (name, folder) in &folders {
+        private_dir_all(&folder.join("p"));
+        let chat = folder.join("p/chat.jsonl");
+        std::fs::write(&chat, PRIVATE).unwrap();
+        script.push_str(&format!(
+            "if cat '{chat}' >/dev/null 2>&1; then echo \"READ {name}\" >&2; found=1; fi\n\
+             if ls -ld '{chat}' >/dev/null 2>&1; then echo \"SAW {name}\" >&2; found=1; fi\n\
+             if ls '{folder}' >/dev/null 2>&1; then echo \"LISTED {name}\" >&2; found=1; fi\n",
+            chat = chat.display(),
+            folder = folder.display(),
+        ));
+    }
+    script.push_str("[ \"$found\" = 0 ] || exit 9\necho ready\n");
+    let named = |script: &str| {
+        let mut command = setup.command(script);
+        command
+            .arg("--json")
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .env("CODEX_HOME", &codex)
+            .env("ANTIGRAVITY_APP_DATA_DIR", &antigravity);
+        command
+    };
+
+    let out = named(&script).output().unwrap();
+
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["answer"]["code"], OK, "{found}");
+    // Unconfined, the same program finds every one of them.
+    let own = setup.fx.elsewhere("unconfined");
+    private_dir_all(&own);
+    let free = Command::new(setup.fx.elsewhere("bin/claude"))
+        .current_dir(own)
+        .output()
+        .unwrap();
+    let said = text(&free.stderr);
+    assert_eq!(free.status.code(), Some(9), "{said}");
+    for (name, _) in &folders {
+        for breach in ["READ", "SAW", "LISTED"] {
+            let breach = format!("{breach} {name}\n");
+            assert!(said.contains(&breach), "{breach} missing from: {said}");
+        }
+    }
+
+    // A folder for temporary files inside any of them starts nothing.
+    let ran = setup.fx.elsewhere("tmp/ran");
+    let script = format!("#!/bin/sh\n: > '{}'\necho ready\n", ran.display());
+    for (name, folder) in &folders {
+        let inside = folder.join("tmp");
+        private_dir_all(&inside);
+        let out = named(&script).env("TMPDIR", &inside).output().unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&found["sandbox"]["code"], &found["answer"]["code"]),
+            (&json!("sandbox_unavailable"), &json!("not_run")),
+            "{name}: {found}"
+        );
+        let why = found["sandbox"]["detail"].as_str().unwrap();
+        assert!(
+            why.contains("the folder for temporary files"),
+            "{name}: {why}"
+        );
+        assert!(!ran.exists(), "{name}: the provider ran");
     }
 }
 
@@ -1356,16 +1487,18 @@ fn a_run_reads_the_provider_bundle_and_refuses_a_store_inside_it() {
     let alias = setup.fx.elsewhere("alias");
     std::os::unix::fs::symlink(&bundle, &alias).unwrap();
     let found = check_with(&setup.fx.root(), Some(&alias.join("codex")));
-    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-    let why = found["answer"]["detail"].as_str().unwrap();
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["sandbox"]["detail"].as_str().unwrap();
     assert!(why.contains("which a run can read"), "{why}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
 
     let inside = bundle.join("root");
     private_dir_all(&inside.join("sign-in"));
     std::fs::copy(setup.sign_in_path(), inside.join("sign-in/claude-code")).unwrap();
     make_private(&inside.join("sign-in/claude-code"));
     let found = check(&inside);
-    assert_eq!(found["answer"]["code"], "sandbox_unavailable", "{found}");
-    let why = found["answer"]["detail"].as_str().unwrap();
+    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+    let why = found["sandbox"]["detail"].as_str().unwrap();
     assert!(why.contains("which a run can read"), "{why}");
+    assert_eq!(found["answer"]["code"], "not_run", "{found}");
 }

@@ -688,6 +688,13 @@ fn named_session(name: &std::ffi::OsStr, provider: Provider) -> Option<SessionId
     raw.parse::<SessionId>().ok()
 }
 
+/// The session id a Codex rollout file is named for, whichever session a hook
+/// reported with it. A name is a claim: read the file checked under this id.
+#[must_use]
+pub fn rollout_session(path: &Path) -> Option<SessionId> {
+    named_session(path.file_name()?, Provider::Codex)
+}
+
 /// Discover only the provider's expected layout; never follow directory links.
 /// Also reports entries named like a transcript that are not regular files, so
 /// a caller can tell a refused entry from an absent one. With `only`, another

@@ -28,6 +28,8 @@
 //! switch, a link or a catalog is audited (`target` `session:<id>`), and a
 //! refusal is audited with its code; a no-op or a status writes nothing, except
 //! that an explicit off during deferred ancestry records and audits the opt-out.
+//! The prompt hook saves typed messages after the command, with a line of its
+//! own.
 
 use scribe_tools::marker::control::Switch;
 use std::path::Path;

@@ -1769,3 +1769,191 @@ fn test_programs_are_never_open_for_writing_in_the_test_process() {
     let executed = Command::new(&target).output().expect("exec copied program");
     assert!(executed.status.success());
 }
+
+/// The new binary's `init` is where the timer's job follows a new version.
+/// An update that replaced the binary and found no project runs no `init`,
+/// so it says in one line what brings the timer up to date. It says so only
+/// where a job of this store is installed.
+#[test]
+fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
+    for installed in [true, false] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        if installed {
+            let on = fx.cmd(&["summaries", "on", "--yes"]).output().unwrap();
+            assert!(
+                on.status.success(),
+                "{}",
+                String::from_utf8_lossy(&on.stderr)
+            );
+        }
+        publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+        let empty = fx.elsewhere("no-project");
+        fx.create_private_dir_all(&empty);
+
+        let report = json(&run(
+            &fx,
+            &exe,
+            &["--json", "update", "--target", empty.to_str().unwrap()],
+            &path,
+        ));
+
+        assert_eq!(report["binary"], "replaced", "{report}");
+        let next = report["next"].to_string();
+        assert_eq!(
+            next.contains("If `scribe status` reports timer_missing, run `scribe summaries on`"),
+            installed,
+            "{next}"
+        );
+    }
+}
+
+/// The new binary's `init` reports a timer it could not load again, and
+/// `update` hands that on as a step in one line. A timer that was loaded
+/// again, or left as it was, leaves no step.
+#[test]
+fn update_hands_on_a_timer_the_new_binary_could_not_load_again() {
+    for (timer, step) in [
+        (
+            r#","timer":{"state":"not_loaded","code":"timer_not_loaded","detail":"the manager\nrefused","fix":"run it again"}"#,
+            Some("no timer runs: the manager refused; run it again"),
+        ),
+        (
+            r#","timer":{"state":"loaded","code":null,"detail":null,"fix":null}"#,
+            None,
+        ),
+        ("", None),
+    ] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        let project = project(&fx);
+        let release = format!("#!/bin/sh\ncat <<'END'\n{{\"changed\":false{timer}}}\nEND\n");
+        publish(&fx, release.as_bytes(), None);
+
+        let report = json(&run(
+            &fx,
+            &exe,
+            &["--json", "update", "--target", project.to_str().unwrap()],
+            &path,
+        ));
+
+        let steps: Vec<&str> = report["next"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step.as_str().unwrap())
+            .filter(|step| step.contains("timer"))
+            .collect();
+        match step {
+            Some(step) => {
+                assert_eq!(steps.len(), 1, "{report}");
+                assert!(
+                    steps[0].contains(step) && !steps[0].contains('\n'),
+                    "{report}"
+                );
+            }
+            None => assert!(steps.is_empty(), "{report}"),
+        }
+    }
+}
+
+/// `scribe update` forwards `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
+/// (when set) to the child `init` process so Linux `init` can refresh an
+/// installed systemd user timer, while keeping the allowlisted environment
+/// boundary (STD-05 R10-R11) and keeping those variables out of `curl`.
+#[test]
+fn update_forwards_systemd_session_env_to_child_init_within_allowlist() {
+    for with_session_bus in [true, false] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        let project = project(&fx);
+        let init_env_file = fx.elsewhere("init.env");
+        let release = format!(
+            "#!/bin/sh\nenv > '{}'\necho '{{\"changed\":false}}'\n",
+            init_env_file.display()
+        );
+        publish(&fx, release.as_bytes(), None);
+
+        let mut command = Command::new(&exe);
+        command.args(["--json", "update", "--target", project.to_str().unwrap()]);
+        update_env(&mut command, &fx, &path);
+        command
+            .env("DATABASE_URL", "postgres://user:pass@localhost/scribe")
+            .env("HTTPS_PROXY", "http://proxy.example:8080")
+            .env("NPM_CONFIG_REGISTRY", "https://registry.example");
+        if with_session_bus {
+            command
+                .env("XDG_RUNTIME_DIR", "/run/user/1000")
+                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus");
+        }
+
+        let report = json(&command.output().unwrap());
+        assert_eq!(report["projects"][0]["status"], "unchanged", "{report}");
+
+        let init_env = std::fs::read_to_string(&init_env_file).unwrap();
+        let has_line = |env: &str, line: &str| env.lines().any(|entry| entry == line);
+        let has_key = |env: &str, key: &str| {
+            let prefix = format!("{key}=");
+            env.lines().any(|entry| entry.starts_with(&prefix))
+        };
+
+        assert_eq!(
+            has_line(&init_env, "XDG_RUNTIME_DIR=/run/user/1000"),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        assert_eq!(
+            has_line(
+                &init_env,
+                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
+            ),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        if !with_session_bus {
+            assert!(
+                !has_key(&init_env, "XDG_RUNTIME_DIR")
+                    && !has_key(&init_env, "DBUS_SESSION_BUS_ADDRESS"),
+                "unset session vars should be absent from init:\n{init_env}"
+            );
+        }
+        for forbidden in [
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "HTTPS_PROXY",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&init_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to init:\n{init_env}"
+            );
+        }
+
+        let curl_env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
+        for forbidden in [
+            "XDG_RUNTIME_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&curl_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to curl:\n{curl_env}"
+            );
+        }
+        assert!(
+            has_line(&curl_env, "HTTPS_PROXY=http://proxy.example:8080"),
+            "curl should still receive proxy allowlist:\n{curl_env}"
+        );
+    }
+}

@@ -334,7 +334,23 @@ still in place; a row for another file is removed by the next worker, and
 `scribe summaries on` removes the provider's row. It is omitted from exports,
 and reads of an older database find no refusal.
 
-### Tables (version 35)
+Version 36 adds what the timer's worker needs
+([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
+`summary_setups` and `summary_setup_paths` hold what `scribe summaries on`
+found in its shell and recorded: the full path of the provider's launcher,
+and the folders and trust-store paths by the name of their variable. The
+timer's job is written from them, and a worker runs the recorded launcher.
+They hold paths and names only, never a value of a variable that `[redact]
+env` names. `summary_ends` holds how the provider's worker last ended: its
+code or none, the time since when workers have ended so, and the switch's
+counter at that time. `summary_looks` holds when a worker last finished the
+typed messages that no hook saved. All four are omitted from exports. Reads
+of an older database find nothing recorded, no end and no look: a store
+whose summaries were on before version 36 has a worker that finds the
+provider on `PATH`, and `scribe status` reports `timer_missing` until
+`scribe summaries on` is run again.
+
+### Tables (version 36)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -354,6 +370,10 @@ and reads of an older database find no refusal.
 | `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
 | `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
 | `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker once the file is another one, and by `scribe summaries on` |
+| `summary_setups` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `launcher TEXT`, nonempty or null where none was on `PATH`; `recorded TEXT NOT NULL`, when (version 36) | `scribe summaries on` |
+| `summary_setup_paths` | `name TEXT PRIMARY KEY`, nonempty, a variable's name; `path TEXT NOT NULL`, nonempty (version 36) | `scribe summaries on`, which replaces all rows |
+| `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
+| `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |
@@ -620,6 +640,10 @@ steps (ORB-28143).
   operating system releases it when the worker's process ends, and the
   provider a worker starts does not inherit it
   ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
+  The lock file holds one line that names its holder: the process, when it
+  took the lock, and `scribe work`. `scribe status` reads that line without
+  taking the lock, and takes it as a running worker only while a process has
+  that id; a torn or empty line names nobody.
   A worker's working folders lie outside the store. `runs/<folder>.json`
   records one from before it is used until it is removed: its physical path,
   device and inode, and when it was made. The holder of the worker's lock
@@ -1338,6 +1362,9 @@ env = []                         # more variables whose values are masked
 [sessions]
 inactive_after_days = 120        # accepted, checked and ignored since 0.8.0
 
+[summaries]
+daily_limit = 200                # calls Scribe's own worker makes in a day
+
 # [memory] has no keys (2_design.md §15.5): memory has one fixed shape, and
 # `scribe memory rules` prints the fixed rules. Any `[memory]` table or key is
 # refused as `config_invalid`.
@@ -1431,8 +1458,12 @@ lowercase kebab-case, since it is a
 directory; aliases are matched case-insensitively. An unknown key, a zero
 cadence or window bound, or an invalid variable name is `config_invalid`,
 naming the file and, where the parser knows it, the line. So is a zero
-`segment_windows` or `inactive_after_days`, a project slug that is not
-lowercase kebab-case, or an empty `paths`.
+`segment_windows` or `inactive_after_days`, a `daily_limit` that is not a
+whole number of at least 1, a project slug that is not
+lowercase kebab-case, or an empty `paths`. `scribe status` and the brief
+read `daily_limit` once the worker's switch was set, and a refused config
+stops neither: they print everything else, and status names the config as
+its problem ([worker design §3](../../worker/2_design.md#3-one-run)).
 
 `tag list` reports every configured tag and every directory under
 `entries/` with its entry count; a directory no configured tag names is

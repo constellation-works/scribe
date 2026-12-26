@@ -51,7 +51,8 @@ help:
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
-	@echo "  make cleanup-branches  List every worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches; CONFIRM=1 force-removes them; do not run on a host where an Orbit drain is in progress (DESTRUCTIVE)"
+	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches"
+	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree before removal, keep worktrees with unsaved submodule work, then remove selected worktrees and branches; do not run during an Orbit drain"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -134,6 +135,7 @@ structure:
 	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 	./scripts/tests/check-cleanup-branches.sh
+	./scripts/tests/check-timer-real-load.sh
 
 # STD-09 R12, R17: every relative link, heading anchor and image path in README.md
 # and covered root and docs/ Markdown files resolves, in Markdown and in HTML
@@ -277,7 +279,12 @@ update-plugins:
 clean:
 	$(CARGO) clean
 
-# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work and ignored files are saved first).
+# Destructive with CONFIRM=1: saves uncommitted changes (.staged.patch/.patch)
+# and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output;
+# CLEANUP_BRANCHES_IGNORED_MAX_BYTES refuses 0) outside removed worktrees, pins
+# unmerged tips (missing worktrees included) under refs/cleanup-backups/,
+# rechecks each worktree before removal, keeps worktrees with unsaved submodule
+# work, then removes selected worktrees and branches.
 cleanup-branches:
 ifeq ($(CONFIRM),1)
 	./scripts/cleanup-branches.sh --confirm

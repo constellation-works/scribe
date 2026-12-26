@@ -4,6 +4,11 @@
 //! sign-in, the audit log's hook times and the ends of the waiting
 //! transcripts. It never needs a pass to have reported anything, because
 //! Orbit can refuse a pass before Scribe records a failure.
+//!
+//! Where summaries are on for the worker's provider it also reads the
+//! timer's job files, the record in the worker's lock file, the worker's
+//! last end and the day's calls. It asks no service manager and takes no
+//! lock, so it notices a worker that never starts.
 
 use scribe_store::HookRun;
 use scribe_tools::window;
@@ -11,9 +16,53 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use time::{Duration, OffsetDateTime};
 
+use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
+use super::timer::{self, TimerState};
 use crate::runtime::{Ctx, PortError};
 use crate::session::Summaries;
 use crate::{Provider, SessionId};
+
+/// A worker makes no call and writes nothing once it has run this long,
+/// by the wall clock (docs/design/worker/2_design.md §2).
+pub const WORKER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// How long after summaries were turned on an installed job may go without
+/// a worker that ended a run: one whole run and the timer's next start.
+const FIRST_RUN: Duration = Duration::minutes(35);
+
+/// The ends of a worker that say nothing is wrong: it ran out of work or
+/// time, was told to stop, or met a pause that the health check reads for
+/// itself.
+const ORDINARY_ENDS: &[&str] = &[
+    "window_limit",
+    "start_limit",
+    "step_limit",
+    "worker_deadline",
+    "summaries_changed",
+    "call_stopped",
+    "signin_expired",
+];
+
+/// The ends that every later worker meets until the user changes
+/// something, each under its own code. Any other end that is not ordinary
+/// is `worker_failed`.
+const BLOCKING_ENDS: &[&str] = &[
+    "daily_limit",
+    "signin_missing",
+    "signin_empty",
+    "signin_malformed",
+    "signin_api_key",
+    "signin_permissions",
+    "signin_link",
+    "signin_owner",
+    "signin_not_regular",
+    "signin_unreadable",
+    "sandbox_unavailable",
+    "provider_missing",
+    "call_not_started",
+    "provider_failing",
+    "redact_env_unset",
+];
 
 /// Activity a chat may wait through before the brief warns.
 pub const WAIT_LIMIT: Duration = Duration::hours(2);
@@ -35,8 +84,20 @@ const WORKER: Provider = Provider::ClaudeCode;
 pub enum Cause {
     /// The provider refused Scribe's sign-in, and is paused.
     SignIn,
+    /// A worker has held the worker's lock for longer than a worker may
+    /// run.
+    Stuck,
+    /// Summaries are on and the timer's job is not there as this scribe
+    /// writes it, or no worker has ended a run since they were turned on.
+    Timer,
+    /// Summaries are on and the config is refused, under the refusal's
+    /// code: no worker can read its limit, and none summarises.
+    Config(&'static str),
     /// Passes ran and failed.
     Failing,
+    /// The worker last ended for a reason that every later worker meets,
+    /// under this code.
+    Ended(&'static str),
     /// Chats waited and nothing succeeded or failed: no pass reached Scribe.
     NoPass,
 }
@@ -47,9 +108,90 @@ impl Cause {
     pub const fn code(self) -> &'static str {
         match self {
             Self::SignIn => "signin_expired",
+            Self::Stuck => "worker_stuck",
+            Self::Timer => "timer_missing",
+            Self::Config(code) => code,
             Self::Failing => "passes_failing",
+            Self::Ended(code) => code,
             Self::NoPass => "no_pass_ran",
         }
+    }
+}
+
+/// A worker that holds the worker's lock, as the lock file's record says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    /// Its process id.
+    pub pid: u32,
+    /// When it took the lock.
+    pub since: OffsetDateTime,
+    /// Whether that is longer ago than a worker may run.
+    pub stuck: bool,
+}
+
+/// How the worker last ended, since summaries were last turned on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    /// The end's code as the worker gave it, or `None` for an end without
+    /// one: no chat it could summarise was left.
+    pub code: Option<String>,
+    /// The first of the ends in a row that had this code.
+    pub since: OffsetDateTime,
+    /// The code this end is a problem under, when every later worker
+    /// meets it too.
+    pub blocks: Option<&'static str>,
+}
+
+/// A config that cannot be read. The worker's limit is in it, so nothing
+/// says what the limit is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigFault {
+    /// The refusal's code, `config_invalid` for a bad key or value.
+    pub code: &'static str,
+    /// The file, and what is wrong with it, with the line where known.
+    pub detail: String,
+}
+
+/// Scribe's own worker, where its provider's summaries were ever set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worker {
+    /// The provider whose chats it summarises.
+    pub provider: Provider,
+    /// Whether that provider's summaries are on; they are off otherwise.
+    pub on: bool,
+    /// When they were last turned on or off.
+    pub since: Option<OffsetDateTime>,
+    /// The timer's job, read while summaries are on.
+    pub timer: Option<TimerState>,
+    /// The worker that runs now.
+    pub running: Option<Running>,
+    /// How a worker last ended, while summaries are on.
+    pub ended: Option<Ended>,
+    /// Calls counted today, by every worker.
+    pub calls_today: u32,
+    /// The most calls in a day: the limit in force, or `None` while the
+    /// config that sets it is refused. No limit is in force then, and
+    /// none is shown.
+    pub daily_limit: Option<u32>,
+    /// Why the config is refused, where it is.
+    pub config: Option<ConfigFault>,
+}
+
+impl Worker {
+    /// What stands in the worker's way by itself, whether or not a chat
+    /// waits: it is stuck, or it has no timer.
+    fn cause(&self) -> Option<Cause> {
+        if self.running.is_some_and(|running| running.stuck) {
+            return Some(Cause::Stuck);
+        }
+        if let Some(fault) = self.config.as_ref().filter(|_| self.on) {
+            return Some(Cause::Config(fault.code));
+        }
+        let missing = |timer: &TimerState| timer.code == Some(timer::MISSING);
+        self.timer
+            .as_ref()
+            .is_some_and(missing)
+            .then_some(Cause::Timer)
     }
 }
 
@@ -73,7 +215,8 @@ pub struct FailingChat {
 pub struct Stall {
     /// The provider.
     pub provider: Provider,
-    /// When one of its passes last succeeded.
+    /// When one of its passes last succeeded, or, where none ever did,
+    /// when its summaries were turned on.
     pub since: OffsetDateTime,
     /// How many of its chats wait.
     pub waiting: usize,
@@ -108,11 +251,14 @@ impl Paused {
 /// What the store says about session summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Health {
-    /// Chats marked due, of providers whose passes worked before and whose
-    /// summaries are not off.
+    /// Chats marked due, of providers whose passes worked before or whose
+    /// summaries are on, and whose summaries are not off.
     pub waiting: Vec<SessionId>,
     /// When a pass last succeeded; `None` when none ever did.
     pub last_success: Option<OffsetDateTime>,
+    /// Whether a pass succeeded for a provider whose summaries are not
+    /// off: with every such provider off, nobody summarises.
+    pub works: bool,
     /// Waiting chats whose latest passes failed, most failures first.
     pub failing: Vec<FailingChat>,
     /// The provider whose chats waited past [`WAIT_LIMIT`], the one that
@@ -130,6 +276,12 @@ pub struct Health {
     /// Providers whose summaries are on: Scribe's own worker writes them,
     /// not Orbit's plugin, so a step for one of them names the worker.
     pub own: Vec<Provider>,
+    /// Scribe's own worker, where its provider's summaries were ever set.
+    pub worker: Option<Worker>,
+    /// What is wrong with Scribe's own sign-in file, where there is one and
+    /// it gives no sign-in: what is saved is then masked without its
+    /// value. Read for `scribe status` only.
+    pub sign_in: Option<SignInFault>,
 }
 
 impl Health {
@@ -156,12 +308,32 @@ impl Health {
         };
         let see = "Run `scribe status` for the cause and the fix.";
         match (self.cause()?, self.stall) {
+            (Cause::Stuck, _) => Some(format!(
+                "Scribe's worker is stuck (worker_stuck): it has run for longer than a worker \
+                 may, and no other can start. {see}"
+            )),
+            (Cause::Timer, _) => Some(format!(
+                "Scribe summaries are on, but no timer starts their worker (timer_missing). \
+                 {see}"
+            )),
+            (Cause::Config(code), _) => Some(format!(
+                "Scribe summaries are on, but Scribe's config is refused ({code}), so no \
+                 worker summarises. {see}"
+            )),
             (Cause::NoPass, Some(stall)) => Some(format!(
                 "Scribe summaries have stopped: {} and none was summarised since {}. {see}",
                 chats(stall.waiting),
                 short(stall.since),
             )),
-            (Cause::NoPass, None) | (Cause::SignIn, _) => None,
+            // The worker's own end is the cause that is named, once chats
+            // have waited through the user's activity.
+            (Cause::Ended(code), Some(stall)) => Some(format!(
+                "Scribe summaries have stopped ({code}): {} and none was summarised since {}. \
+                 {see}",
+                chats(stall.waiting),
+                short(stall.since),
+            )),
+            (Cause::NoPass | Cause::Ended(_), None) | (Cause::SignIn, _) => None,
             (Cause::Failing, _) => {
                 let code = self
                     .failing
@@ -184,12 +356,22 @@ impl Health {
         if self.paused.is_some() {
             return Some(Cause::SignIn);
         }
+        if let Some(cause) = self.worker.as_ref().and_then(Worker::cause) {
+            return Some(cause);
+        }
         if self
             .failing
             .first()
             .is_some_and(|chat| chat.failures >= FAILURE_LIMIT)
         {
             return Some(Cause::Failing);
+        }
+        let ended = self
+            .worker
+            .as_ref()
+            .and_then(|worker| worker.ended.as_ref()?.blocks);
+        if let Some(code) = ended {
+            return Some(Cause::Ended(code));
         }
         let stall = self.stall?;
         Some(
@@ -256,6 +438,17 @@ pub(crate) fn read<E: PortError>(
     for record in &loaded.records {
         updated.insert(&record.id, record.updated);
     }
+    // What a provider's chats have waited since: its last success, and
+    // where summaries are on and none ever succeeded, the time they were
+    // turned on. A provider with neither should not work, and none of
+    // its chats waits.
+    let mut bases = successes.clone();
+    for provider in &own {
+        if !successes.iter().any(|(known, _)| known == provider) {
+            let since = store.sessions().summaries_since(*provider)?;
+            bases.extend(since.map(|since| (*provider, since)));
+        }
+    }
     let waiting: Vec<Waiting<'_>> = loaded
         .control
         .sessions
@@ -264,7 +457,7 @@ pub(crate) fn read<E: PortError>(
             switch.on
                 && switch.due
                 && !off.contains(&switch.provider)
-                && successes
+                && bases
                     .iter()
                     .any(|(provider, _)| *provider == switch.provider)
                 && !loaded.forgotten.contains_key(*id)
@@ -296,7 +489,7 @@ pub(crate) fn read<E: PortError>(
 
     // Most starts stop here: nothing waits, or the last success is recent.
     let now = ctx.clock.now();
-    let suspects: Vec<_> = successes
+    let suspects: Vec<_> = bases
         .iter()
         .filter(|(provider, since)| {
             now - *since > WAIT_LIMIT && waiting.iter().any(|chat| chat.provider == *provider)
@@ -325,6 +518,9 @@ pub(crate) fn read<E: PortError>(
     Ok(Health {
         waiting: waiting.iter().map(|chat| chat.id.clone()).collect(),
         last_success: successes.iter().map(|(_, at)| *at).max(),
+        works: successes
+            .iter()
+            .any(|(provider, _)| !off.contains(provider)),
         failing,
         stall,
         last_hook: hooks.iter().map(|run| run.at).max(),
@@ -335,7 +531,117 @@ pub(crate) fn read<E: PortError>(
         },
         paused: paused(ctx, store)?,
         own,
+        worker: worker(ctx, store, now)?,
+        sign_in: if for_status {
+            usable_sign_in(ctx.store)
+                .err()
+                .filter(|fault| fault.code != SIGN_IN_MISSING)
+        } else {
+            None
+        },
     })
+}
+
+/// Scribe's own worker: its switch, its timer's job, the worker that runs
+/// and how the last one ended. `None` where its provider's summaries were
+/// never set: there is no worker to speak of.
+fn worker<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    store: &scribe_store::Snapshot<'_>,
+    now: OffsetDateTime,
+) -> crate::Result<Option<Worker>> {
+    let sessions = store.sessions();
+    let switch = sessions.summaries(WORKER)?;
+    if switch.position == Summaries::NeverSet {
+        return Ok(None);
+    }
+    let since = sessions.summaries_since(WORKER)?;
+    let calls_today = sessions.summary_calls(now.date())?;
+    // The limit in force: the one a worker reads when it counts a call.
+    // A config that is refused stops neither `scribe status` nor the
+    // brief: it is what they have to say.
+    let config = store.tags().config_text().and_then(crate::config::load);
+    let (daily_limit, config) = match config {
+        Ok(config) => (Some(config.daily_limit.get()), None),
+        Err(error) => (
+            None,
+            Some(ConfigFault {
+                code: error.code(),
+                detail: with_sources(&error),
+            }),
+        ),
+    };
+    let mut worker = Worker {
+        provider: WORKER,
+        on: switch.position == Summaries::On,
+        since,
+        timer: None,
+        running: None,
+        ended: None,
+        calls_today,
+        daily_limit,
+        config,
+    };
+    if !worker.on {
+        return Ok(Some(worker));
+    }
+    worker.running = ctx.store.worker_running()?.map(|running| Running {
+        pid: running.pid,
+        since: running.since,
+        stuck: now - running.since > WORKER_DEADLINE,
+    });
+    // An end kept from before summaries were last turned on says nothing
+    // of the worker now.
+    let ended = sessions
+        .worker_end(WORKER)?
+        .filter(|end| end.changes == switch.changes);
+    let stands = timer::stands(ctx.machine, ctx.store.root(), &sessions.worker_paths()?);
+    // An installed job says nothing of whether the service manager runs
+    // it. What can be read is that no worker has ended a run since
+    // summaries were turned on, long after one should have.
+    let never_ran = ended.is_none()
+        && worker.running.is_none()
+        && since.is_some_and(|since| now - since > FIRST_RUN);
+    worker.timer = Some(timer::found(stands, never_ran.then_some(since).flatten()));
+    worker.ended = ended.map(|end| Ended {
+        blocks: blocks(end.code.as_deref(), calls_today, daily_limit),
+        ..Ended {
+            code: end.code,
+            since: end.since,
+            blocks: None,
+        }
+    });
+    Ok(Some(worker))
+}
+
+/// An error with what caused it, in one line.
+fn with_sources(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(source) = cause {
+        text.push_str(": ");
+        text.push_str(&source.to_string());
+        cause = source.source();
+    }
+    text
+}
+
+/// The code an end with `code` is a problem under, or `None` for an end
+/// that says nothing is wrong. A day's limit that the worker met is over
+/// once the day's count is below it again.
+fn blocks(code: Option<&str>, calls_today: u32, daily_limit: Option<u32>) -> Option<&'static str> {
+    let code = code?;
+    let below = daily_limit.is_some_and(|limit| calls_today < limit);
+    if ORDINARY_ENDS.contains(&code) || (code == "daily_limit" && below) {
+        return None;
+    }
+    Some(
+        BLOCKING_ENDS
+            .iter()
+            .find(|known| **known == code)
+            .copied()
+            .unwrap_or("worker_failed"),
+    )
 }
 
 /// The worker's provider, when it refused the sign-in file that is still
@@ -359,15 +665,6 @@ fn paused<E: PortError>(
         since: refusal.at,
         fix: new_sign_in(&ctx.store.claude_sign_in_path()),
     }))
-}
-
-/// The step that replaces Scribe's Claude Code sign-in at `path`.
-#[must_use]
-pub fn new_sign_in(path: &Path) -> String {
-    format!(
-        "remove {} and save the token of `claude setup-token` there again",
-        path.display()
-    )
 }
 
 /// What a worker says of the provider it may not call: when the sign-in at

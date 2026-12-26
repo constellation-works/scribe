@@ -5,7 +5,7 @@ reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
 updated_date: 2026-12-23
-last_validated: 2026-12-23
+last_validated: 2026-12-25
 ---
 
 # `scribe` (binary)

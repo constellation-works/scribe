@@ -471,17 +471,98 @@ fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
 #[cfg(unix)]
 #[expect(
     clippy::disallowed_methods,
-    clippy::disallowed_types,
     reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 \
         R5)"
 )]
 pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.file_type().is_file() {
         return Err(io::Error::other("the file is a link or not a regular file"));
     }
+    stage_and_rename(path, bytes, mode)
+}
+
+/// Write `bytes` to the file at `path` and give it exactly `mode`, whether
+/// a regular file is there already or none is: how the job that starts
+/// Scribe's worker is written under the user's home. The bytes are staged
+/// beside `path` and renamed over it, as [`replace_file`] does. The folders
+/// above `path` that are missing are made first, each for the owner alone.
+/// A link or anything else that is not a regular file at `path` is refused
+/// before a byte is written, so the write cannot land in another file.
+///
+/// # Errors
+///
+/// When `path` holds something other than a regular file, or making a
+/// folder, staging, flushing or the rename fails.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the timer's job is a host file under the user's home: stat, stage, rename (STD-02 \
+        R5)"
+)]
+pub fn write_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => {}
+        Ok(_) => return Err(io::Error::other("the file is a link or not a regular file")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path
+                .parent()
+                .ok_or_else(|| io::Error::other("the file has no parent directory"))?;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(parent)?;
+        }
+        Err(error) => return Err(error),
+    }
+    stage_and_rename(path, bytes, mode)
+}
+
+/// Write the file at `path`: unsupported off Unix, where Scribe installs no
+/// job.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(unix))]
+pub fn write_file(_path: &Path, _bytes: &[u8], _mode: u32) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "writing the timer's job requires Unix",
+    ))
+}
+
+/// Remove the file at `path`. One that is gone already is fine. A link is
+/// removed itself, never what it points at.
+///
+/// # Errors
+///
+/// When the file is there and cannot be removed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the timer's job is a host file under the user's home (STD-02 R5)"
+)]
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        Ok(()) | Err(_) => Ok(()),
+    }
+}
+
+/// Stage `bytes` in a new file beside `path`, created exclusively with
+/// `mode` and flushed, and rename it over `path`. The staged file is
+/// removed on any failure.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the one staged write behind replace_file and write_file (STD-02 R5)"
+)]
+fn stage_and_rename(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("the file has no parent directory"))?;

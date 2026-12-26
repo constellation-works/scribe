@@ -1,21 +1,24 @@
 #![cfg(unix)]
-//! Regression tests for `typed::read_on` retry exhaustion across `session catch-up`
-//! and the Claude Code hooks (ORB-41105).
+//! What the Claude Code hooks do where the typed save cannot: retry
+//! exhaustion across `session catch-up` and the hooks (ORB-41105), a refused
+//! transcript, and the byte limit each hook reads to (ORB-41245).
 //!
 //! Admitted under STD-04 R23: exhausting all three TOCTOU retries (`ClaudeRead::Retry`
 //! or `message_places` advancing between read and write) is a deterministic
-//! interleaving fault that requires a `Transcripts` port seam.
+//! interleaving fault, a transcript that passes the check and is refused at
+//! the read is another, and a limit of 256 MB is not observable without a file
+//! of that size. All require a `Transcripts` port seam.
 
 use scribe_tools::transcript::ClaudeWindow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-use crate::app::hook::{self, PromptInput, StopInput};
+use crate::app::hook::{self, HookReply, PromptInput, SessionEndInput, StopInput};
 use crate::app::session::{self, NotCaughtUp};
 use crate::composition::Context;
-use crate::runtime::audit::{Audited, Line};
+use crate::runtime::audit::{Audited, HookOutcome, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{
     ClaudeRead, Clock, Ctx, Discovered, Touched, TranscriptState, Transcripts, Unreadable,
@@ -23,6 +26,9 @@ use crate::runtime::{
 use crate::session::{ControlState, SessionControl};
 use crate::testing::{Seed, private_tempdir, seed};
 use crate::{ClaudeCapturePosition, Label, Project, Provider, SessionId, Store};
+
+/// Why the fake refuses a transcript: chat text that no audit line may hold.
+const REFUSAL: &str = "Keep the queue short.";
 
 const NOW: OffsetDateTime = datetime!(2026-12-23 12:00 UTC);
 
@@ -47,6 +53,24 @@ enum ChangeMode {
     MovePlaceEveryTime,
     /// The first two reads retry, and the third succeeds.
     RetryTwiceThenSucceed,
+    /// The transcript passes the check, and the read refuses it.
+    RefusedAtRead,
+    /// The check and the read both refuse the transcript.
+    RefusedAlways,
+}
+
+/// The hooks that save, as they are run here.
+#[derive(Clone, Copy, Debug)]
+enum Hook {
+    Prompt,
+    ScribeLine,
+    SettlingLine,
+    Stop,
+    SessionEnd,
+}
+
+impl Hook {
+    const ALL: [Self; 4] = [Self::Prompt, Self::ScribeLine, Self::Stop, Self::SessionEnd];
 }
 
 struct ChangingTranscripts<'a> {
@@ -57,6 +81,8 @@ struct ChangingTranscripts<'a> {
     healthy_path: PathBuf,
     mode: ChangeMode,
     changing_calls: Cell<usize>,
+    /// The limit of each read of the changing chat.
+    limits: RefCell<Vec<Option<u64>>>,
 }
 
 impl Transcripts for ChangingTranscripts<'_> {
@@ -74,7 +100,13 @@ impl Transcripts for ChangingTranscripts<'_> {
     }
 
     fn check(&self, _: Provider, _: &Path, _: &SessionId) -> Result<TranscriptState, String> {
-        Ok(TranscriptState::Present)
+        match self.mode {
+            ChangeMode::RefusedAlways => Err(String::from(REFUSAL)),
+            ChangeMode::AlwaysRetry
+            | ChangeMode::MovePlaceEveryTime
+            | ChangeMode::RetryTwiceThenSucceed
+            | ChangeMode::RefusedAtRead => Ok(TranscriptState::Present),
+        }
     }
 
     fn read(&self, _: Provider, _: &Path) -> std::io::Result<Vec<u8>> {
@@ -150,7 +182,7 @@ impl Transcripts for ChangingTranscripts<'_> {
         _: &Path,
         session: &SessionId,
         _: Option<&ClaudeCapturePosition>,
-        _: Option<u64>,
+        limit: Option<u64>,
         _: Touched,
     ) -> Result<Option<ClaudeRead>, Unreadable> {
         if session == &self.healthy {
@@ -162,6 +194,7 @@ impl Transcripts for ChangingTranscripts<'_> {
             }))));
         }
         assert_eq!(session, &self.changing);
+        self.limits.borrow_mut().push(limit);
         let attempt = self.changing_calls.get() + 1;
         self.changing_calls.set(attempt);
         let step = i64::try_from(attempt).unwrap();
@@ -187,6 +220,9 @@ impl Transcripts for ChangingTranscripts<'_> {
                     position: position("changing", 100 + step),
                     bytes,
                 }))))
+            }
+            ChangeMode::RefusedAtRead | ChangeMode::RefusedAlways => {
+                Err(Unreadable::Refused(String::from(REFUSAL)))
             }
             ChangeMode::RetryTwiceThenSucceed => {
                 if attempt <= 2 {
@@ -231,6 +267,74 @@ fn switch_on() -> SessionControl {
     }
 }
 
+fn run_hook(
+    ctx: &Ctx<'_, CommandError>,
+    session: &SessionId,
+    path: &Path,
+    hook: Hook,
+) -> HookReply {
+    let mut read_past = |_: Provider, _: &SessionId, _: &Path| Ok(None);
+    let command = match hook {
+        Hook::Prompt | Hook::ScribeLine | Hook::SettlingLine => hook::Command::UserPromptSubmit {
+            input: PromptInput {
+                session,
+                transcript_path: path,
+                cwd: "/work",
+                prompt: match hook {
+                    Hook::ScribeLine => "/scribe status",
+                    Hook::SettlingLine => "#scribe approve p-1",
+                    Hook::Prompt | Hook::Stop | Hook::SessionEnd => "Keep the queue short.",
+                },
+                agent_originated: false,
+                provider: Provider::ClaudeCode,
+                host: Label::sanitized("host", "host"),
+            },
+            read_past: &mut read_past,
+        },
+        Hook::Stop => hook::Command::Stop(StopInput {
+            session,
+            transcript_path: path,
+            cwd: Some(String::from("/work")),
+            provider: Provider::ClaudeCode,
+            host: Label::sanitized("host", "host"),
+            hand_off: true,
+        }),
+        Hook::SessionEnd => hook::Command::SessionEnd(SessionEndInput {
+            session,
+            transcript_path: Some(path),
+        }),
+    };
+    let hook::Outcome::Replied(reply) = hook::run(ctx, command).expect("the hook succeeds");
+    *reply
+}
+
+/// The hook neither blocks nor tells anything because a save failed; a
+/// `/scribe` line blocks with its own answer only.
+fn assert_quiet(reply: &HookReply, hook: Hook) {
+    assert_eq!(reply.message, None, "{hook:?}");
+    assert_eq!(reply.context, None, "{hook:?}");
+    match hook {
+        Hook::ScribeLine => {
+            let answer = reply.block.as_deref().unwrap();
+            assert!(!answer.contains("save"), "{answer}");
+        }
+        Hook::Prompt | Hook::SettlingLine | Hook::Stop | Hook::SessionEnd => {
+            assert_eq!(reply.block, None, "{hook:?}");
+        }
+    }
+}
+
+/// The codes of the lines about `session`'s saved messages.
+fn save_lines(reply: &HookReply, session: &SessionId) -> Vec<Option<&'static str>> {
+    let target = Some(format!("messages:{session}"));
+    reply
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.target == target)
+        .map(|outcome| outcome.error_code)
+        .collect()
+}
+
 #[test]
 fn catch_up_fails_and_hooks_stay_silent_when_every_read_attempt_sees_a_change() {
     let changing: SessionId = "11111111-1111-4111-8111-111111111111".parse().unwrap();
@@ -260,6 +364,7 @@ fn catch_up_fails_and_hooks_stay_silent_when_every_read_attempt_sees_a_change() 
             healthy_path,
             mode,
             changing_calls: Cell::new(0),
+            limits: RefCell::default(),
         };
         let ctx = Ctx {
             clock: &FixedClock,
@@ -298,60 +403,134 @@ fn catch_up_fails_and_hooks_stay_silent_when_every_read_attempt_sees_a_change() 
             "{mode:?}: audit records failure code for unread chat"
         );
 
-        // Hooks meeting the same condition still answer without an error.
-        transcripts.changing_calls.set(0);
-        let stop = hook::run(
-            &ctx,
-            hook::Command::Stop(StopInput {
-                session: &changing,
-                transcript_path: &changing_path,
-                cwd: Some(String::from("/work")),
-                provider: Provider::ClaudeCode,
-                host: Label::sanitized("host", "host"),
-                hand_off: true,
-            }),
-        )
-        .expect("stop hook succeeds");
-        let hook::Outcome::Replied(reply) = stop;
-        assert_eq!(transcripts.changing_calls.get(), 3, "{mode:?}: stop hook");
-        assert_eq!(reply.message, None, "{mode:?}: stop hook has no message");
-        assert_eq!(reply.context, None, "{mode:?}: stop hook has no context");
-        assert_eq!(reply.block, None, "{mode:?}: stop hook does not block");
-        assert!(
-            reply.outcomes.is_empty(),
-            "{mode:?}: stop hook emits no error outcome: {:?}",
-            reply.outcomes
-        );
-
-        transcripts.changing_calls.set(0);
-        let mut read_past = |_: Provider, _: &SessionId, _: &Path| Ok(None);
-        let prompt = hook::run(
-            &ctx,
-            hook::Command::UserPromptSubmit {
-                input: PromptInput {
-                    session: &changing,
-                    transcript_path: &changing_path,
-                    cwd: "/work",
-                    prompt: "Keep the queue short.",
-                    agent_originated: false,
-                    provider: Provider::ClaudeCode,
-                    host: Label::sanitized("host", "host"),
-                },
-                read_past: &mut read_past,
-            },
-        )
-        .expect("prompt hook succeeds");
-        let hook::Outcome::Replied(reply) = prompt;
-        assert_eq!(transcripts.changing_calls.get(), 3, "{mode:?}: prompt hook");
-        assert_eq!(reply.message, None, "{mode:?}: prompt hook has no message");
-        assert_eq!(reply.context, None, "{mode:?}: prompt hook has no context");
-        assert_eq!(reply.block, None, "{mode:?}: prompt hook does not block");
-        assert!(
-            reply.outcomes.is_empty(),
-            "{mode:?}: prompt hook emits no error outcome: {:?}",
-            reply.outcomes
-        );
+        // Hooks meeting the same condition still answer without an error,
+        // and each leaves one line with that code.
+        for hook in Hook::ALL {
+            transcripts.changing_calls.set(0);
+            let reply = run_hook(&ctx, &changing, &changing_path, hook);
+            assert_eq!(transcripts.changing_calls.get(), 3, "{mode:?}: {hook:?}");
+            assert_quiet(&reply, hook);
+            assert_eq!(
+                save_lines(&reply, &changing),
+                [Some("transcript_changed")],
+                "{mode:?}: {hook:?}: {:?}",
+                reply.outcomes
+            );
+        }
     }
+}
+
+/// Run `test` with one recorded chat whose transcript behaves as `mode` says.
+fn with_one_chat(
+    mode: ChangeMode,
+    test: impl FnOnce(&Ctx<'_, CommandError>, &SessionId, &Path, &ChangingTranscripts<'_>),
+) {
+    let changing: SessionId = "11111111-1111-4111-8111-111111111111".parse().unwrap();
+    let healthy: SessionId = "22222222-2222-4222-8222-222222222222".parse().unwrap();
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let mut control = ControlState::default();
+    control.sessions.insert(changing.clone(), switch_on());
+    seed(
+        &root,
+        &Seed {
+            control,
+            ..Seed::default()
+        },
+    );
+    let host = Context::at(root, None);
+    let path = dir.path().join(format!("{changing}.jsonl"));
+    let transcripts = ChangingTranscripts {
+        store: host.store(),
+        changing: changing.clone(),
+        healthy: healthy.clone(),
+        changing_path: path.clone(),
+        healthy_path: dir.path().join(format!("{healthy}.jsonl")),
+        mode,
+        changing_calls: Cell::new(0),
+        limits: RefCell::default(),
+    };
+    let ctx = Ctx {
+        clock: &FixedClock,
+        transcripts: &transcripts,
+        ..host.core()
+    };
+    test(&ctx, &changing, &path, &transcripts);
+}
+
+#[test]
+fn a_refused_transcript_leaves_one_line_and_no_text() {
+    for mode in [ChangeMode::RefusedAtRead, ChangeMode::RefusedAlways] {
+        with_one_chat(mode, |ctx, session, path, _| {
+            for hook in [
+                Hook::Prompt,
+                Hook::ScribeLine,
+                Hook::SettlingLine,
+                Hook::Stop,
+                Hook::SessionEnd,
+            ] {
+                let reply = run_hook(ctx, session, path, hook);
+                let refusals: Vec<_> = reply
+                    .outcomes
+                    .iter()
+                    .filter(|outcome| outcome.error_code == Some("provenance_failed"))
+                    .collect();
+                // One line, whichever reports it: the save, or the hook's
+                // own check of the transcript.
+                assert_eq!(
+                    refusals.len(),
+                    1,
+                    "{mode:?}: {hook:?}: {:?}",
+                    reply.outcomes
+                );
+                for HookOutcome { target, .. } in &reply.outcomes {
+                    assert!(
+                        !target.as_deref().unwrap_or_default().contains("queue"),
+                        "{target:?}"
+                    );
+                }
+                if matches!(hook, Hook::Stop) {
+                    let message = reply.message.as_deref().unwrap();
+                    assert!(
+                        message.starts_with("scribe: could not check for #scribe markers — "),
+                        "{mode:?}: {message}"
+                    );
+                }
+                if matches!(hook, Hook::Prompt | Hook::SessionEnd) {
+                    assert_quiet(&reply, hook);
+                    assert_eq!(
+                        save_lines(&reply, session),
+                        [Some("provenance_failed")],
+                        "{mode:?}: {hook:?}"
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn a_prompt_reads_32_mb_and_the_end_of_a_turn_or_chat_256_mb() {
+    with_one_chat(
+        ChangeMode::RetryTwiceThenSucceed,
+        |ctx, session, path, transcripts| {
+            for (hook, limit) in [
+                (Hook::Prompt, 32 * 1024 * 1024),
+                (Hook::ScribeLine, 32 * 1024 * 1024),
+                (Hook::Stop, 256 * 1024 * 1024),
+                (Hook::SessionEnd, 256 * 1024 * 1024),
+            ] {
+                transcripts.limits.borrow_mut().clear();
+                run_hook(ctx, session, path, hook);
+                let limits = transcripts.limits.borrow();
+                assert!(!limits.is_empty(), "{hook:?} reads");
+                assert!(
+                    limits.iter().all(|read| *read == Some(limit)),
+                    "{hook:?}: {limits:?}"
+                );
+            }
+        },
+    );
 }
 
 #[test]
@@ -379,6 +558,7 @@ fn catch_up_counts_a_chat_that_succeeds_after_earlier_retries() {
         healthy_path: dir.path().join(format!("{healthy}.jsonl")),
         mode: ChangeMode::RetryTwiceThenSucceed,
         changing_calls: Cell::new(0),
+        limits: RefCell::default(),
     };
     let ctx = Ctx {
         clock: &FixedClock,

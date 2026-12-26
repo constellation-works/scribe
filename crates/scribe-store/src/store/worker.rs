@@ -10,11 +10,15 @@
 //! own. The holder of the lock removes what earlier workers left, and only
 //! what the record proves to be theirs (STD-03 R29).
 
+#[cfg(unix)]
 use serde::{Deserialize, Serialize};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::time::Duration;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::Store;
 use crate::driver::file;
@@ -31,13 +35,34 @@ const LABEL: &str = "scribe work";
 
 /// The folder under the root that holds one record for each working folder
 /// a worker has made and not yet removed.
+#[cfg(unix)]
 const RUNS_DIR: &str = "runs";
 
 /// What a record's file name ends with.
+#[cfg(unix)]
 const RUN_RECORD: &str = ".json";
 
 /// The most bytes of a record that are read: far above a path's length.
+#[cfg(unix)]
 const RUN_RECORD_CAP: cw_fs::Cap = cw_fs::Cap::bytes(16 * 1024);
+
+/// The kit's record in the lock file, as far as it is read here: who took
+/// the lock, and when.
+#[derive(Deserialize)]
+struct Record {
+    pid: u32,
+    time: String,
+    label: String,
+}
+
+/// A worker that holds the lock, as the lock file's record says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    /// Its process id.
+    pub pid: u32,
+    /// When it took the lock.
+    pub since: OffsetDateTime,
+}
 
 /// What became of the working folders on record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +79,7 @@ pub struct Swept {
 pub struct WorkerLock {
     _lock: cw_fs::Lock,
     /// The store's [`RUNS_DIR`].
+    #[cfg(unix)]
     runs: PathBuf,
 }
 
@@ -111,13 +137,13 @@ impl WorkerLock {
     /// Never.
     #[cfg(not(unix))]
     pub fn remove_left_workdirs(&self, _before: Option<OffsetDateTime>) -> Result<Swept> {
-        let _ = &self.runs;
         Ok(Swept::default())
     }
 }
 
 /// One working folder a worker made, as its record under [`RUNS_DIR`]
 /// holds it.
+#[cfg(unix)]
 #[derive(Debug, Serialize, Deserialize)]
 struct RunRecord {
     /// The folder's physical path.
@@ -129,6 +155,7 @@ struct RunRecord {
     made: OffsetDateTime,
 }
 
+#[cfg(unix)]
 impl RunRecord {
     fn read(record: &Path) -> Option<Self> {
         let bytes = cw_fs::read(record, RUN_RECORD_CAP).ok()?;
@@ -168,6 +195,7 @@ impl Store {
     ///
     /// Returns the error of creating the folder or of writing its record,
     /// before `work` is called.
+    #[cfg(unix)]
     pub fn with_recorded_workdir<T>(
         &self,
         made: OffsetDateTime,
@@ -184,6 +212,23 @@ impl Store {
             let _ = cw_fs::remove(&record);
         }
         Ok(done)
+    }
+
+    /// Nothing is recorded off Unix, so this runs `work` as
+    /// [`crate::with_private_workdir`] does without writing a record.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of creating or resolving the directory, before `work`
+    /// is called.
+    #[cfg(not(unix))]
+    pub fn with_recorded_workdir<T>(
+        &self,
+        _made: OffsetDateTime,
+        work: impl FnOnce(&Path) -> T,
+    ) -> io::Result<T> {
+        let _ = self;
+        file::with_private_workdir(work)
     }
 
     /// Take the worker's lock without waiting.
@@ -237,6 +282,7 @@ impl Store {
         match cw_fs::Lock::acquire(&dir.join(WORKER_LOCK), LABEL, wait) {
             Ok(lock) => Ok(WorkerTurn::Ours(WorkerLock {
                 _lock: lock,
+                #[cfg(unix)]
                 runs: root.join(RUNS_DIR),
             })),
             Err(cw_fs::Error::Locked { holder, .. }) => Ok(WorkerTurn::Taken {
@@ -255,6 +301,7 @@ impl Store {
     }
 
     /// Put `workdir` on record and return the record's path.
+    #[cfg(unix)]
     fn record_run(&self, workdir: &file::Workdir, made: OffsetDateTime) -> Result<PathBuf> {
         let runs = self.root().join(RUNS_DIR);
         if !cw_fs::inspect_dir(&runs)? {
@@ -277,6 +324,42 @@ impl Store {
     }
 }
 
+impl Store {
+    /// The worker that holds the lock now, found by reading alone: the
+    /// lock is not tried, so a look never makes a worker that starts at
+    /// that moment find it taken.
+    ///
+    /// The kit writes a record when the lock is taken and clears it when
+    /// the lock is released. A worker that was killed clears nothing, so
+    /// its record counts only while a process of this user has its id. A
+    /// later process that got the same id is therefore taken for the
+    /// worker, until the next worker writes its own record: what this says
+    /// is for telling the user, and nothing decides ownership from it.
+    ///
+    /// # Errors
+    ///
+    /// The store's errors when the folder or the lock file is not this
+    /// user's private file. A record that is empty, torn or another
+    /// program's is no worker.
+    pub fn worker_running(&self) -> Result<Option<Running>> {
+        let Some(bytes) = file::read_private(&self.root().join(LOCKS_DIR), WORKER_LOCK)? else {
+            return Ok(None);
+        };
+        let Ok(record) = serde_json::from_slice::<Record>(bytes.trim_ascii()) else {
+            return Ok(None);
+        };
+        let Ok(since) = OffsetDateTime::parse(&record.time, &Rfc3339) else {
+            return Ok(None);
+        };
+        Ok(
+            (record.label == LABEL && alive(record.pid)).then_some(Running {
+                pid: record.pid,
+                since,
+            }),
+        )
+    }
+}
+
 /// The records in `runs`, which is known to be this user's private folder.
 #[cfg(unix)]
 fn records(runs: &Path) -> Result<Vec<PathBuf>> {
@@ -285,4 +368,19 @@ fn records(runs: &Path) -> Result<Vec<PathBuf>> {
         .filter(|name| name.ends_with(RUN_RECORD))
         .map(|name| runs.join(name))
         .collect())
+}
+
+/// Whether a process of this user has the id `pid`. Another user's
+/// process is not the worker: the lock file is this user's alone.
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
+}
+
+#[cfg(not(unix))]
+fn alive(_pid: u32) -> bool {
+    false
 }

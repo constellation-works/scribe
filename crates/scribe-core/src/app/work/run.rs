@@ -34,10 +34,16 @@ pub const START_BY: Duration = Duration::from_secs(12 * 60);
 
 /// A worker makes no call and writes nothing once it has run this long, by
 /// the wall clock: time asleep counts.
-pub const DEADLINE: Duration = Duration::from_secs(30 * 60);
+pub const DEADLINE: Duration = session::WORKER_DEADLINE;
 
-/// The most calls in one UTC day.
-pub const DAILY_LIMIT: u32 = 200;
+/// The most calls in one UTC day where `[summaries] daily_limit` does not
+/// say.
+pub const DAILY_LIMIT: u32 = crate::config::DAILY_LIMIT.get();
+
+/// The calls in a row that the provider ends without an answer at which
+/// the worker ends (§3): the first such call is taken as its chat's own,
+/// which backs off; the next one in a row is taken as the provider's.
+const UNANSWERED: u32 = 2;
 
 /// The most steps of any kind in one worker: its windows, and the chats it
 /// passes over without a call.
@@ -45,6 +51,10 @@ const STEPS: usize = 64;
 
 /// The provider whose chats a worker summarises.
 const PROVIDER: Provider = Provider::ClaudeCode;
+
+/// How long a worker's reading of the typed messages that no hook saved
+/// holds: the next worker within it leaves them (§1, §2).
+const LOOK_EVERY: time::Duration = time::Duration::hours(1);
 
 /// What a worker says where summaries were never set.
 const NEVER_SET: &str = "summaries were never turned on for this provider; Orbit's plugin, where \
@@ -55,8 +65,14 @@ pub trait Host {
     /// The wall clock.
     fn now(&self) -> OffsetDateTime;
 
-    /// The most calls in one UTC day.
-    fn daily_limit(&self) -> u32;
+    /// The most calls in one UTC day: the limit in force, read when a
+    /// call is to be counted.
+    ///
+    /// # Errors
+    ///
+    /// The errors of reading the config that sets it. They end the worker
+    /// as any failure of a step does, with the end on record.
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError>;
 
     /// Whether a call can be made on this machine: the sign-in, the
     /// sandbox, the provider's program, and a working folder the
@@ -70,8 +86,8 @@ pub trait Host {
     /// Have every redactor of `ctx` mask Scribe's own sign-in for the
     /// provider, when the machine has a usable one. Called once, when the
     /// worker begins: after it took the sign-in file's identity and before
-    /// it prepares a window, so that every request and everything it
-    /// stores is masked with the value.
+    /// it reads a transcript or prepares a window, so that every request
+    /// and everything it stores is masked with the value.
     fn mask_sign_in(&self, ctx: &Context);
 
     /// Make one confined call and return its answer.
@@ -117,6 +133,20 @@ pub struct Report {
     pub calls_today: u32,
     /// Chats still waiting when it ended.
     pub waiting: u64,
+    /// What this worker's reading of the typed messages that no hook saved
+    /// came to, or `None` for a worker that left it to the one of the hour.
+    pub caught_up: Option<Looked>,
+}
+
+/// What a worker's hourly reading of typed messages came to (§1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Looked {
+    /// Recorded chats read to the end of their transcript.
+    pub chats: usize,
+    /// Typed messages it saved that no hook had.
+    pub messages: usize,
+    /// Chats that could not be read; the others were.
+    pub failed: usize,
 }
 
 /// What happens after a step.
@@ -146,6 +176,9 @@ struct Worker<'a> {
     /// during the worker is never the one a refusal pauses.
     sign_in: Option<String>,
     report: Report,
+    /// Calls in a row that the provider ended without an answer, since
+    /// the worker began or the provider last answered.
+    unanswered: u32,
 }
 
 impl Worker<'_> {
@@ -270,7 +303,7 @@ impl Worker<'_> {
             return Ok(Asked::Stop(failed.code(), Some(failed.plain())));
         }
         let day = self.host.now().date();
-        let limit = self.host.daily_limit();
+        let limit = self.host.daily_limit(self.ctx)?;
         let counted = self
             .ctx
             .core()
@@ -298,16 +331,39 @@ impl Worker<'_> {
             self.refused()?;
         }
         Ok(match answered {
-            Ok(answer) if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() => {
-                Asked::Answer(answer)
+            Ok(answer) => {
+                // The provider answers: what it ended before was not an
+                // outage.
+                self.unanswered = 0;
+                if serde_json::from_value::<ActivityAnswer<T>>(answer.clone()).is_ok() {
+                    Asked::Answer(answer)
+                } else {
+                    Asked::Failed(
+                        "model_malformed",
+                        String::from("the answer did not have the fields asked for"),
+                    )
+                }
             }
-            Ok(_) => Asked::Failed(
-                "model_malformed",
-                String::from("the answer did not have the fields asked for"),
-            ),
             Err(failed @ Failed::TimedOut(_)) => Asked::Failed("model_timeout", failed.plain()),
             Err(failed @ Failed::TooLarge(_)) => Asked::Failed("model_malformed", failed.plain()),
-            Err(failed @ Failed::Refused { .. }) => Asked::Failed("model_failed", failed.plain()),
+            Err(failed @ Failed::Refused { .. }) => {
+                self.unanswered += 1;
+                if self.unanswered < UNANSWERED {
+                    Asked::Failed("model_failed", failed.plain())
+                } else {
+                    // A busy provider, a used-up plan or a refused flag is
+                    // not this chat's: the worker ends, and the chat does
+                    // not back off as the one before it did.
+                    Asked::Stop(
+                        "provider_failing",
+                        Some(format!(
+                            "the provider ended {UNANSWERED} calls in a row without an answer; \
+                             the last: {}",
+                            failed.plain()
+                        )),
+                    )
+                }
+            }
             // Not the chat's fault: the worker ends and the chat does not
             // back off.
             Err(
@@ -440,17 +496,83 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
         }
         return Ok(report);
     }
+    // The worker takes its sign-in once, here, before anything it reads:
+    // first the file as it lies, which a refusal names, then the value,
+    // which every redactor of this worker masks from here on.
+    let sign_in = ctx.store().claude_sign_in_file();
+    host.mask_sign_in(ctx);
+    report.caught_up = look(ctx, began)?;
+    let done = worked(ctx, host, began, switch, sign_in, report);
+    // The end is kept for `scribe status`: its code and when ends began to
+    // have it, nothing else. An end like the one kept writes nothing, so a
+    // worker that finds nothing to do every five minutes writes once.
+    let code = match &done {
+        Ok(report) => report.code,
+        Err(error) => Some(error.code()),
+    };
+    let at = host.now();
+    let kept = ctx.store().write(|tx| {
+        tx.sessions()
+            .keep_worker_end(PROVIDER, code, at, switch.changes)
+    });
+    let report = done?;
+    kept?;
+    Ok(report)
+}
+
+/// Once an hour, finish the typed messages that no hook saved (§1): those
+/// of a chat that ended before its last message was read, and of chats no
+/// hook reached. It is `scribe session catch-up`, run as that command and
+/// audited as it. The hour counts from the worker that last did it, so of
+/// the timer's twelve workers an hour one reads and eleven leave it.
+///
+/// A reading that could not be made is left to the next worker and never
+/// ends this one.
+fn look(ctx: &Context, began: OffsetDateTime) -> Result<Option<Looked>, CommandError> {
+    let last = ctx.store().read().sessions().worker_look(PROVIDER)?;
+    // A time ahead of the clock holds nothing back: the clock was set back.
+    if last.is_some_and(|last| last <= began && began - last < LOOK_EVERY) {
+        return Ok(None);
+    }
+    let caught = match session::exec(ctx, session::Command::CatchUp) {
+        Ok(session::Outcome::CaughtUp(caught)) => caught,
+        Ok(_) => return Err(step_error("catch-up")),
+        Err(error) => {
+            tracing::warn!(
+                code = error.code(),
+                "the worker's hourly reading was not made"
+            );
+            return Ok(None);
+        }
+    };
+    ctx.store()
+        .write(|tx| tx.sessions().keep_worker_look(PROVIDER, began))?;
+    Ok(Some(Looked {
+        chats: caught.chats,
+        messages: caught.saved.iter().map(|(_, saved)| saved).sum(),
+        failed: caught.failed.len(),
+    }))
+}
+
+/// The steps of a worker that holds the lock and found summaries on.
+/// `sign_in` is the sign-in file as it lay when the worker took it.
+fn worked(
+    ctx: &Context,
+    host: &dyn Host,
+    began: OffsetDateTime,
+    switch: SummarySwitch,
+    sign_in: Option<String>,
+    report: Report,
+) -> Result<Report, CommandError> {
     let mut worker = Worker {
         ctx,
         host,
         began,
         switch,
-        sign_in: ctx.store().claude_sign_in_file(),
+        sign_in,
         report,
+        unanswered: 0,
     };
-    // Before the first request is prepared: the redactor of everything this
-    // worker sends and stores knows the sign-in's value from here on.
-    host.mask_sign_in(ctx);
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;
     // Whether a step since the last selection settled a chat, made one

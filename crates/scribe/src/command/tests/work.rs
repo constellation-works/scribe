@@ -13,7 +13,7 @@ use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
 use scribe_core::control::{self, Switch};
 use scribe_core::testing::{StoreTestReads as _, ViewTestReads as _};
-use scribe_core::{Provider, SessionId};
+use scribe_core::{CommandError, Provider, SessionId};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use time::macros::datetime;
@@ -33,8 +33,17 @@ impl Setup {
         let dir = private_tempdir();
         let home = dir.path().join("home");
         private_dir_all(&home.join(".claude/projects/-work"));
+        // A scribe in its build folder loads a job only through a
+        // stand-in: this one agrees to everything.
+        let manager = dir.path().join("service-manager");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&manager, "#!/bin/sh\nexit 0\n").unwrap();
+            std::fs::set_permissions(&manager, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let env = AppEnv {
             home: Some(home.into_os_string()),
+            service_manager: Some(manager.into_os_string()),
             ..Default::default()
         };
         let ctx = Context::resolve(Some(&dir.path().join("root")), &env).unwrap();
@@ -54,6 +63,11 @@ impl Setup {
 
     /// Write chat `chat`'s transcript, switch it on and mark it due.
     fn record(&self, chat: usize) {
+        self.record_saying(chat, &format!("Invented words of chat {chat}."));
+    }
+
+    /// [`Setup::record`] for a chat whose one typed message is `said`.
+    fn record_saying(&self, chat: usize, said: &str) {
         use std::os::unix::fs::PermissionsExt;
         let id = Self::id(chat);
         let path = self
@@ -63,7 +77,7 @@ impl Setup {
         let line = json!({
             "type": "user", "uuid": format!("u-{chat}"), "timestamp": "2026-11-03T06:00:00Z",
             "cwd": "/nonexistent/work/scribe",
-            "message": {"role": "user", "content": format!("Invented words of chat {chat}.")},
+            "message": {"role": "user", "content": said},
         });
         std::fs::write(&path, format!("{line}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -84,7 +98,15 @@ impl Setup {
 
     fn summaries(&self, on: bool) {
         let provider = Provider::ClaudeCode;
-        work::exec(&self.ctx, work::Command::Summaries { provider, on }).unwrap();
+        work::exec(
+            &self.ctx,
+            work::Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: false,
+            },
+        )
+        .unwrap();
     }
 
     /// How many chats have a record.
@@ -117,6 +139,9 @@ struct Fake<'a> {
     during: Option<&'a dyn Fn()>,
     /// Whether the provider refuses the sign-in.
     refuses: bool,
+    /// How the next calls end, in order: with a failure, or with an answer
+    /// for `None`. A call beyond them is answered.
+    ends: RefCell<std::collections::VecDeque<Option<Failed>>>,
 }
 
 impl Fake<'_> {
@@ -128,6 +153,7 @@ impl Fake<'_> {
             sent: RefCell::new(Vec::new()),
             during: None,
             refuses: false,
+            ends: RefCell::default(),
         }
     }
 
@@ -141,8 +167,8 @@ impl Host for Fake<'_> {
         self.now.get()
     }
 
-    fn daily_limit(&self) -> u32 {
-        self.limit
+    fn daily_limit(&self, _ctx: &Context) -> Result<u32, CommandError> {
+        Ok(self.limit)
     }
 
     fn ready(&self, _ctx: &Context) -> Result<(), Failed> {
@@ -163,6 +189,9 @@ impl Host for Fake<'_> {
         }
         if self.refuses {
             return Err(Failed::SignIn);
+        }
+        if let Some(Some(failed)) = self.ends.borrow_mut().pop_front() {
+            return Err(failed);
         }
         Ok(json!({
             "title": "An invented chat", "summary": "Invented words were said.",
@@ -210,8 +239,8 @@ impl Host for Noting<'_> {
         self.fake.now()
     }
 
-    fn daily_limit(&self) -> u32 {
-        self.fake.daily_limit()
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.fake.daily_limit(ctx)
     }
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
@@ -225,6 +254,46 @@ impl Host for Noting<'_> {
 
     fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         self.asked.borrow_mut().push('c');
+        self.fake.call(ctx, ask)
+    }
+}
+
+/// A host that takes the sign-in when the worker asks it to, as the real
+/// one does, and notes what the worker had done by then.
+struct Taking<'a> {
+    fake: Fake<'a>,
+    /// Whether the worker's hourly reading was on record when it asked.
+    looked: Cell<Option<bool>>,
+    /// Run right after the sign-in was taken.
+    then: &'a dyn Fn(),
+}
+
+impl Host for Taking<'_> {
+    fn now(&self) -> OffsetDateTime {
+        self.fake.now()
+    }
+
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.fake.daily_limit(ctx)
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.fake.ready(ctx)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        let look = ctx
+            .store()
+            .read()
+            .sessions()
+            .worker_look(Provider::ClaudeCode)
+            .unwrap();
+        self.looked.set(Some(look.is_some()));
+        scribe_core::testing::take_own_sign_in(ctx);
+        (self.then)();
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         self.fake.call(ctx, ask)
     }
 }
@@ -379,9 +448,10 @@ fn summaries_turned_off_after_a_window_was_prepared_send_no_call() {
         (0, 0, Some("summaries_changed")),
         "{report:?}"
     );
-    // Nothing was sent, and the worker did not even ask whether it could.
+    // Nothing was sent, and the worker did not even ask whether it could:
+    // after that reading it read the clock once more, for the end it keeps.
     assert!(fake.sent.borrow().is_empty());
-    assert_eq!(*noting.asked.borrow(), "n".repeat(last_reading + 1));
+    assert_eq!(*noting.asked.borrow(), "n".repeat(last_reading + 2));
     assert_eq!((setup.summarised(1), setup.backing_off()), (0, 0));
 }
 
@@ -398,8 +468,8 @@ fn run_late(setup: &Setup, fake: &Fake<'_>) -> Report {
             }
         }
 
-        fn daily_limit(&self) -> u32 {
-            self.0.daily_limit()
+        fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+            self.0.daily_limit(ctx)
         }
 
         fn ready(&self, ctx: &Context) -> Result<(), Failed> {
@@ -491,6 +561,65 @@ fn a_late_answer_of_scribes_own_run_is_refused_after_off_and_on() {
     assert_eq!((next.written, next.code), (2, None), "{next:?}");
 }
 
+/// A provider that ended a call without an answer.
+fn ended() -> Option<Failed> {
+    Some(Failed::Refused {
+        how: String::from("the provider ended with status 1"),
+        said: String::new(),
+    })
+}
+
+/// A call that ran into its time limit, which no test of the binary can
+/// wait for, backs its chat off under `model_timeout`, and the worker goes
+/// on to the next chat (§3). It is the chat's own: it neither counts as a
+/// call the provider ended without an answer nor starts that count again,
+/// so with one between two such calls the worker still ends at the second.
+#[test]
+fn a_call_that_timed_out_is_its_chats_own_and_the_worker_goes_on() {
+    let timed_out = || Some(Failed::TimedOut(work::DEADLINE));
+    let kept = |setup: &Setup| -> Vec<(usize, String)> {
+        let failures = setup.ctx.store().read().sessions().pass_failures().unwrap();
+        (0..4)
+            .filter_map(|chat| Some((chat, failures.get(&Setup::id(chat))?.code.clone())))
+            .collect()
+    };
+    let setup = Setup::new(2);
+    let fake = Fake::new();
+    fake.ends.borrow_mut().push_back(timed_out());
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.failed, report.written, report.code),
+        (2, 1, 1, None),
+        "{report:?}"
+    );
+    assert_eq!(kept(&setup), [(0, String::from("model_timeout"))]);
+    assert_eq!((setup.backing_off(), setup.summarised(2)), (1, 1));
+
+    let setup = Setup::new(4);
+    let fake = Fake::new();
+    fake.ends
+        .borrow_mut()
+        .extend([ended(), timed_out(), ended()]);
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.failed, report.written, report.code),
+        (3, 2, 0, Some("provider_failing")),
+        "{report:?}"
+    );
+    assert_eq!(
+        kept(&setup),
+        [
+            (0, String::from("model_failed")),
+            (1, String::from("model_timeout"))
+        ]
+    );
+    assert_eq!(setup.backing_off(), 2);
+}
+
 /// A refusal pauses the sign-in file the call was made with. A file that
 /// replaced it while the call was out is another sign-in: it is not paused,
 /// and the next worker calls with it.
@@ -540,4 +669,62 @@ fn a_sign_in_replaced_during_a_call_is_not_the_one_paused() {
         (0, Some("signin_expired")),
         "{paused:?}"
     );
+}
+
+/// A worker takes its sign-in once, before anything it reads: its hourly
+/// reading of typed messages comes after. From then on it is one sign-in
+/// for that worker, whatever becomes of the file: the value that is masked
+/// in what the worker sends, and the file that a refusal names.
+#[test]
+fn a_worker_takes_its_sign_in_once_before_anything_it_reads() {
+    use std::os::unix::fs::PermissionsExt;
+    let taken = "an-invented-sign-in-of-another-form-0123456789";
+    let later = "a-second-invented-sign-in-zyxwvutsrqponmlk-9876";
+    let setup = Setup::new(0);
+    setup.record_saying(0, &format!("The first was {taken}, the second {later}."));
+    let path = setup.ctx.store().claude_sign_in_path();
+    private_dir_all(path.parent().unwrap());
+    let save = |token: &str| {
+        let _ = std::fs::remove_file(&path);
+        std::fs::write(&path, format!("{token}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    save(taken);
+    let first_file = setup.ctx.store().claude_sign_in_file().unwrap();
+    let replace = || save(later);
+    let host = Taking {
+        fake: Fake {
+            refuses: true,
+            ..Fake::new()
+        },
+        looked: Cell::new(None),
+        then: &replace,
+    };
+
+    let report = run_with(&setup.ctx, &host).unwrap();
+
+    // Asked before the hourly reading, which this worker then made.
+    assert_eq!(host.looked.get(), Some(false));
+    assert!(report.caught_up.is_some(), "{report:?}");
+    assert_eq!(
+        (report.calls, report.code),
+        (1, Some("signin_expired")),
+        "{report:?}"
+    );
+    // What it sent masks the sign-in it took, and that one alone.
+    let sent = host.fake.sent.borrow();
+    assert!(!sent[0].contains(taken), "{}", sent[0]);
+    assert!(sent[0].contains("[redacted:CLAUDE_CODE_OAUTH_TOKEN]"));
+    assert!(sent[0].contains(later), "{}", sent[0]);
+    // The refusal names the file it took, not the one that lies there now.
+    let refusal = setup
+        .ctx
+        .store()
+        .read()
+        .sessions()
+        .sign_in_refusal(Provider::ClaudeCode)
+        .unwrap()
+        .unwrap();
+    assert_eq!(refusal.file, first_file);
+    assert_ne!(setup.ctx.store().claude_sign_in_file().unwrap(), first_file);
 }

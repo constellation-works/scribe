@@ -20,8 +20,8 @@ Scribe picks its data directory in this order: `--root <dir>`, else `$SCRIBE_ROO
 | `scribe.db` | SQLite database holding entries, proposals, tags, pickups, annotation marks, and session records. |
 | `audit.jsonl` | Write-ahead audit log of mutating commands, kept beside `scribe.db`. |
 | `memory/` | Memory files, kept on disk rather than in the database. |
-| `sign-in/` | Scribe's own sign-in for its summaries, which you create. It stays on this machine: an export never includes it, and you make a new one on another machine. |
-| `config.toml` | Configured tags, catalog cadence, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
+| `sign-in/` | Scribe's own sign-in for its summaries, which you create. It stays on this machine: an export never includes it, and you make a new one on another machine. `scribe summaries off --forget-sign-in` deletes it; that does not cancel the token. |
+| `config.toml` | Configured tags, catalog cadence, the daily limit of summaries, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
 
 The full directory layout and every config key are documented in the [store spec](../design/0-scribe/specs/store.md).
 
