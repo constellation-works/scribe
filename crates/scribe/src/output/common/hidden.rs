@@ -25,12 +25,14 @@
 //! acted. The read cannot switch the echo off again in between: it waits
 //! for the lock while the process ends.
 
-use nix::sys::signal::{SigSet, SigmaskHow, Signal, kill, raise};
+use nix::sys::pthread::pthread_kill;
+use nix::sys::signal::{SigSet, SigmaskHow, Signal, raise};
 use nix::sys::termios::{
     LocalFlags, SetArg, SpecialCharacterIndices, Termios, tcgetattr, tcsetattr,
 };
-use nix::unistd::{Pid, read};
+use nix::unistd::read;
 use std::io;
+use std::os::unix::thread::JoinHandleExt as _;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -166,8 +168,10 @@ impl Drop for Quiet {
             let _ = tcsetattr(io::stdin(), SetArg::TCSAFLUSH, &self.saved);
         }
         if let Some(watcher) = self.watcher.take() {
-            // Blocked here and waited for there: only the thread takes it.
-            let _ = kill(Pid::this(), Signal::SIGUSR1);
+            // To the thread itself, which waits for it. Sent to the
+            // process it would stay pending while the thread is not yet
+            // waiting, and end the command once the mask is put back.
+            let _ = pthread_kill(watcher.as_pthread_t(), Signal::SIGUSR1);
             let start = Instant::now();
             while !watcher.is_finished() && start.elapsed() < THREAD_END {
                 std::thread::sleep(Duration::from_millis(1));
