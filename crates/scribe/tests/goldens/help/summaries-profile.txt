@@ -1,0 +1,38 @@
+Choose which provider writes your profile, after asking
+
+Says what the writer reads, and asks: claude, codex or none. Without a terminal to ask on it changes nothing unless --writer is passed. No other provider ever writes the profile in the chosen one's place.
+
+Usage: scribe summaries profile [OPTIONS]
+
+Options:
+      --writer <WRITER>
+          The user's answer, without asking: claude-code, codex or none
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Global options:
+      --provider <NAME>
+          Chat app: claude-code, codex or antigravity [default: claude-code]
+
+      --root <DIR>
+          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+
+      --format <FORMAT>
+          auto, table or json [default: $SCRIBE_FORMAT, else auto]
+
+      --json
+          Same as --format json
+
+The profile is rebuilt once a week from all your recorded chats, so whoever
+writes it reads chats you had with the other provider. With none, chats are
+still summarised and the profile stays as it is. --provider has no meaning
+here and does not choose the writer.
+
+Examples:
+  scribe summaries profile
+  scribe summaries profile --writer claude-code
+  scribe summaries profile --writer none

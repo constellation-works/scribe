@@ -81,6 +81,7 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("status", &["status", "--help"]),
     ("summaries", &["summaries", "--help"]),
     ("summaries-on", &["summaries", "on", "--help"]),
+    ("summaries-profile", &["summaries", "profile", "--help"]),
     ("summaries-off", &["summaries", "off", "--help"]),
     ("work", &["work", "--help"]),
     ("export", &["export", "--help"]),

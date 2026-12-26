@@ -1,7 +1,9 @@
 //! Payload and rendering for `scribe status`.
 
 use cw_cli::Mode;
-use scribe_core::app::session::{Cause, Health, SignInFault, Worker};
+use scribe_core::app::session::{
+    Cause, Health, PROFILE_COMMAND, ProfileState, SignInFault, Worker,
+};
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -144,6 +146,52 @@ impl WorkerPayload {
     }
 }
 
+/// A worker's profile run that failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ProfileFailurePayload {
+    /// The failure's code.
+    pub(crate) code: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub(crate) at: Timestamp,
+}
+
+/// Who writes the profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ProfilePayload {
+    /// The user's answer to `scribe summaries profile`: `claude-code`,
+    /// `codex` or `none`; `null` while the question was never answered.
+    pub(crate) writer: Option<&'static str>,
+    /// Whether the profile waits for that answer: it could hold another
+    /// provider's words.
+    pub(crate) paused: bool,
+    /// The chosen provider, where nothing writes the profile for it now:
+    /// it has no run of Scribe's own yet, or its summaries are not on.
+    pub(crate) waits_for: Option<&'static str>,
+    /// When a worker's profile run last finished, or `null`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) last_run: Option<Timestamp>,
+    /// The last profile run that failed since one finished, or `null`.
+    pub(crate) last_failure: Option<ProfileFailurePayload>,
+}
+
+impl ProfilePayload {
+    fn new(profile: &ProfileState) -> Self {
+        Self {
+            writer: profile.choice.map(|writer| writer.as_str()),
+            paused: profile.paused,
+            waits_for: profile.waits_for.map(|provider| provider.as_str()),
+            last_run: profile.ran,
+            last_failure: profile
+                .failed
+                .as_ref()
+                .map(|(at, code)| ProfileFailurePayload {
+                    code: code.clone(),
+                    at: *at,
+                }),
+        }
+    }
+}
+
 /// A waiting chat whose latest passes failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct FailingPayload {
@@ -162,8 +210,9 @@ pub(crate) struct StatusPayload {
     /// `signin_expired`, `worker_stuck`, `timer_missing`, `passes_failing`,
     /// `no_pass_ran`, or the code the worker last ended with where every
     /// later worker meets it too (`daily_limit`, a code of `--check`,
-    /// `redact_env_unset`, or `worker_failed` for any other); `null` when
-    /// nothing needs attention.
+    /// `redact_env_unset`, or `worker_failed` for any other); last of all
+    /// `profile_paused`, which stops only the profile; `null` when nothing
+    /// needs attention.
     pub(crate) problem: Option<&'static str>,
     /// What the summaries line says: `working`, `off`, `on` where they
     /// are on and no chat was summarised yet, `never_ran`, or what the
@@ -188,6 +237,8 @@ pub(crate) struct StatusPayload {
     /// Scribe's own sign-in file, where one exists that gives no sign-in:
     /// what is saved is then masked without its value. `null` otherwise.
     pub(crate) sign_in: Option<SignInPayload>,
+    /// Who writes the profile; `null` while no provider's summaries are on.
+    pub(crate) profile: Option<ProfilePayload>,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
 }
@@ -219,6 +270,7 @@ impl StatusPayload {
             unfinished: health.unfinished,
             worker: health.worker.as_ref().map(WorkerPayload::new),
             sign_in: health.sign_in.as_ref().map(SignInPayload::new),
+            profile: health.profile.as_ref().map(ProfilePayload::new),
             next,
         }
     }
@@ -233,10 +285,11 @@ fn stands(health: &Health, problem: Option<Cause>) -> &'static str {
         Some(Cause::Timer) => "no_timer",
         Some(Cause::Failing) => "failing",
         Some(Cause::NoPass | Cause::Ended(_) | Cause::Config(_)) => "stopped",
-        None if health.works => "working",
-        None if !health.own.is_empty() => "on",
-        None if health.worker.is_some() => "off",
-        None => "never_ran",
+        // A paused profile says nothing of the summaries.
+        Some(Cause::Profile) | None if health.works => "working",
+        Some(Cause::Profile) | None if !health.own.is_empty() => "on",
+        Some(Cause::Profile) | None if health.worker.is_some() => "off",
+        Some(Cause::Profile) | None => "never_ran",
     }
 }
 
@@ -288,7 +341,7 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
         // A sign-in file or a sandbox that is not in order: the check
         // reads the same file and tries the same confinement.
         Cause::Ended(_) => vec![String::from(CHECK)],
-        Cause::SignIn | Cause::Failing | Cause::NoPass => Vec::new(),
+        Cause::SignIn | Cause::Failing | Cause::NoPass | Cause::Profile => Vec::new(),
     }
 }
 
@@ -310,6 +363,12 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
     if health.unfinished > 0 {
         steps.push(String::from(
             "Save the typed messages no hook saved: scribe session catch-up",
+        ));
+    }
+    // Whatever else is wrong: the profile waits for this answer only.
+    if health.profile_paused() {
+        steps.push(format!(
+            "Choose which provider writes your profile, or none: {PROFILE_COMMAND}"
         ));
     }
     steps
@@ -360,10 +419,14 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
         }
         // Only where no chat waits: chats that wait with nothing wrong are
         // recorded already, and the worker has them next.
-        None if health.last_success.is_none() && health.waiting.is_empty() => vec![String::from(
-            "No chat was ever summarised here. Type /scribe on in a chat to record it.",
-        )],
-        None => Vec::new(),
+        Some(Cause::Profile) | None
+            if health.last_success.is_none() && health.waiting.is_empty() =>
+        {
+            vec![String::from(
+                "No chat was ever summarised here. Type /scribe on in a chat to record it.",
+            )]
+        }
+        Some(Cause::Profile) | None => Vec::new(),
     }
 }
 
@@ -431,6 +494,37 @@ fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::
     }
 }
 
+/// The profile's lines: who writes it, and the last run that failed.
+fn write_profile(out: &mut impl std::fmt::Write, profile: &ProfilePayload) -> std::fmt::Result {
+    let ran = profile
+        .last_run
+        .map_or_else(String::new, |at| format!(" · last run {}", short(at)));
+    match (profile.writer, profile.waits_for) {
+        _ if profile.paused => writeln!(
+            out,
+            "profile:      paused · it could hold another provider's words, and nobody was \
+             chosen to write it"
+        )?,
+        (Some("none"), _) => writeln!(out, "profile:      nobody writes it, as chosen")?,
+        (Some(writer), Some(_)) => writeln!(
+            out,
+            "profile:      {writer} was chosen, and nothing writes it until {writer} has a \
+             run of Scribe's own with its summaries on"
+        )?,
+        (Some(writer), None) => writeln!(out, "profile:      written by {writer}{ran}")?,
+        (None, _) => writeln!(out, "profile:      written by the worker{ran}")?,
+    }
+    if let Some(failure) = &profile.last_failure {
+        writeln!(
+            out,
+            "profile run:  failed ({}) on {} · the next is tried a day later",
+            one_line_code(&failure.code),
+            short(failure.at)
+        )?;
+    }
+    Ok(())
+}
+
 /// A stored code as it is printed: itself when it reads as a code.
 fn one_line_code(code: &str) -> &str {
     let plain = !code.is_empty()
@@ -474,6 +568,9 @@ pub(crate) fn show<O: Write, E: Write>(
                 sign_in.code,
                 one_line(&sign_in.detail)
             )?;
+        }
+        if let Some(profile) = &status.profile {
+            write_profile(out, profile)?;
         }
         writeln!(out, "last success: {}", at(status.last_success))?;
         writeln!(out, "waiting:      {}", status.waiting)?;
@@ -531,6 +628,20 @@ pub(crate) fn show_summaries<O: Write, E: Write>(
         if mode != Mode::Json {
             let stands = switched.summaries.replace('_', " ");
             writeln!(out, "{}\t{stands}", switched.provider)?;
+        }
+        Ok(())
+    })
+}
+
+/// Render who writes the profile.
+pub(crate) fn show_profile_writer<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    chosen: &scribe_core::app::work::Chosen,
+) -> Result {
+    emit_detail(sink, now, chosen, |out, mode| {
+        if mode != Mode::Json {
+            writeln!(out, "profile\t{}", chosen.profile)?;
         }
         Ok(())
     })
@@ -625,6 +736,10 @@ pub(crate) fn show_worked<O: Write, E: Write>(
                 looked.failed,
                 looked.chats + looked.failed
             )?;
+        }
+        // Only the worker of the week writes the profile, and says so.
+        if let Some(profile) = report.profile {
+            writeln!(out, "{:<13} {}", "profile:", profile.replace('_', " "))?;
         }
         match (report.code, &report.detail) {
             // The detail of a pause names the sign-in's path.

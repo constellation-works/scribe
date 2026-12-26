@@ -204,7 +204,8 @@ pub mod message {
 pub mod models {
     pub use crate::app::group::CloseEvidence;
     pub use scribe_tools::memory_refresh::{
-        HEADINGS, PROFILE_CHARS, ProfileAnswer, ProfileMilestoneAnswer, ProfileSession,
+        HEADINGS, PROFILE_CHARS, PROFILE_SCHEMA, ProfileAnswer, ProfileMilestoneAnswer,
+        ProfileSession,
     };
     pub use scribe_tools::session_distill::*;
 }
@@ -272,9 +273,10 @@ pub(crate) mod session {
     #[cfg(test)]
     pub use scribe_store::session::check_log;
     pub use scribe_store::session::{
-        ControlState, LinkError, LinkType, PassFailure, Segment, SegmentOrigin, SegmentState,
-        SessionControl, SessionFilter, SessionId, SessionLink, SessionOrder, SessionRecord,
-        SessionStatus, ShortIds, Summaries, SummarySwitch, Term, WorkerSetup,
+        ControlState, LinkError, LinkType, PassFailure, ProfileTurn, ProfileWriter, Segment,
+        SegmentOrigin, SegmentState, SessionControl, SessionFilter, SessionId, SessionLink,
+        SessionOrder, SessionRecord, SessionStatus, ShortIds, Summaries, SummarySwitch, Term,
+        WorkerSetup,
     };
 }
 

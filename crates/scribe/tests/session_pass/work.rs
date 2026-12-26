@@ -63,6 +63,9 @@ fn provider(setup: &Setup, lines: &str) {
 
 /// A sign-in, and the `ON` chat recorded and due. `false`, after saying so,
 /// when this machine cannot confine a run: there is nothing to run.
+///
+/// Nobody writes the profile, so a worker makes the calls of its windows
+/// and no other. The tests of the weekly profile choose otherwise.
 #[expect(clippy::print_stderr, reason = "a test that could not run says so")]
 fn work_ready(setup: &Setup) -> bool {
     if !support::confines() {
@@ -84,7 +87,14 @@ fn work_ready(setup: &Setup) -> bool {
     setup.scribe("/scribe on");
     std::fs::write(setup.transcript(ON), &seeded).unwrap();
     make_private(&setup.transcript(ON));
+    profile_writer(setup, "none");
     true
+}
+
+/// `scribe summaries profile --writer <writer>`.
+fn profile_writer(setup: &Setup, writer: &str) {
+    let out = switched(setup, &["summaries", "profile", "--writer", writer]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
 }
 
 /// `scribe work --json`, not yet started.
@@ -257,6 +267,7 @@ fn a_due_chat_gets_the_summary_the_orbit_pass_would_store() {
             "provider": "claude-code", "status": "done", "code": null, "detail": null,
             "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
             "waiting": 0, "caught_up": {"chats": 1, "messages": 1, "failed": 0},
+            "profile": null,
         })
     );
     // The same answer through Orbit's plugin, in a store whose switch was
@@ -295,7 +306,7 @@ fn a_worker_makes_no_call_unless_summaries_are_on() {
     let idle = json!({
         "provider": "claude-code", "status": "off", "code": null, "detail": null,
         "windows": 0, "written": 0, "failed": 0, "calls": 0, "calls_today": 0, "waiting": 0,
-        "caught_up": null,
+        "caught_up": null, "profile": null,
     });
 
     // Never set is not off: Orbit's plugin may still be summarising.
@@ -667,7 +678,7 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
             json!({
                 "provider": "claude-code", "status": "done", "code": "signin_expired",
                 "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
-                "calls_today": 1, "waiting": 1, "caught_up": null,
+                "calls_today": 1, "waiting": 1, "caught_up": null, "profile": null,
             })
         );
         outputs.push_str(&text(&paused.stdout));
@@ -1764,7 +1775,7 @@ fn a_request_holds_no_words_of_another_providers_chat() {
             json!({
                 "provider": "claude-code", "status": "done", "code": null, "detail": null,
                 "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-                "waiting": 0, "caught_up": report["caught_up"],
+                "waiting": 0, "caught_up": report["caught_up"], "profile": null,
             }),
             "{other}"
         );
@@ -1814,7 +1825,7 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
         json!({
             "provider": "claude-code", "status": "done", "code": null, "detail": null,
             "windows": 1, "written": 1, "failed": 0, "calls": 1, "calls_today": 1,
-            "waiting": 6, "caught_up": {"chats": 1, "messages": 1, "failed": 0},
+            "waiting": 6, "caught_up": {"chats": 1, "messages": 1, "failed": 0}, "profile": null,
         })
     );
     assert_eq!(said(&setup)["title"], "Defining crew levels");
@@ -1957,6 +1968,7 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
                     "provider": "claude-code", "status": "done", "code": code,
                     "detail": detail, "windows": 0, "written": 0, "failed": 0, "calls": 0,
                     "calls_today": 0, "waiting": 1, "caught_up": report["caught_up"],
+                    "profile": null,
                 }),
                 "{case}"
             );

@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
 use super::rule::{self as memory, profile};
+use super::writer::{self, Caller, NotNow, Words, WriterTurn};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
@@ -157,6 +158,23 @@ pub trait MemoryVerbs {
     /// A session or entry file that does not parse, and store failures.
     fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs>;
 
+    /// [`MemoryVerbs::profile_inputs`] for Scribe's own worker
+    /// (docs/design/worker/2_design.md §6), or why it writes no profile
+    /// now. Whether `worker` still stands, whose words the request can
+    /// hold, the user's choice of a writer and when the profile was last
+    /// written are read in the one write that reads the inputs, so nothing
+    /// recorded in between is sent unasked.
+    ///
+    /// # Errors
+    ///
+    /// As [`MemoryVerbs::profile_inputs`].
+    fn profile_inputs_for(
+        &self,
+        now: OffsetDateTime,
+        redactor: &Redactor,
+        worker: &WriterTurn,
+    ) -> Result<std::result::Result<ProfileInputs, NotNow>>;
+
     /// Check a prepared refresh apply request against the live store and commit
     /// it (§15.6, §19.3.5): re-checks `Basis`, forgotten sessions,
     /// `profile::check`, milestone bounds and sensitive gates under the write
@@ -165,16 +183,18 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `memory_changed`, `invalid_id`, a `profile_*` refusal, or store failures;
-    /// for the plugin's `routine`, `summaries_changed` once any provider's
-    /// summary switch has been set.
+    /// `memory_changed`, `invalid_id`, a `profile_*` refusal, or store failures.
+    /// `summaries_changed` for the plugin's routine once any provider's
+    /// summary switch has been set, and for a worker once what its run
+    /// began with no longer stands or the rule no longer names its
+    /// provider.
     fn write_refresh_prepared(
         &self,
         request: &ApplyRefreshRequest,
         redactor: &Redactor,
         guard: &memory::Guard,
         now: OffsetDateTime,
-        routine: bool,
+        by: Caller,
     ) -> Result<RefreshWritten>;
 }
 
@@ -340,166 +360,20 @@ impl MemoryVerbs for Store {
     }
 
     fn profile_inputs(&self, now: OffsetDateTime, redactor: &Redactor) -> Result<ProfileInputs> {
-        self.write(|tx| {
-            let config = tx.tags().config()?;
-            let (entries, skipped) = tx.entries().all()?;
-            if let Some(bad) = skipped.into_iter().next() {
-                return Err(bad.error);
-            }
-            let mut loaded = tx.sessions().loaded()?;
-            if let Some((_, bad)) = loaded.skipped.pop() {
-                return Err(bad.error);
-            }
-            let records = loaded.records;
-            let today = now.date();
-            let (inputs, _) = tx.memory().commit(now, |rows, files| {
-                let (latest, closed) = rows.revisions()?;
-                let cursor = rows.cursor()?;
-                let file_sha = files.profile.as_deref().map(|text| rows.digest(text));
-                let current = files
-                    .profile
-                    .clone()
-                    .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
-                    .unwrap_or_else(profile::template);
-                // Whether the user edited is read from the raw text, so an edit
-                // only to masked text still counts; the diff the model reads is
-                // taken between the masked documents, before its prefixes and
-                // bound can split a value the redactor would mask.
-                let corrections = match (&files.profile, &closed) {
-                    (Some(file), Some(closed))
-                        if closed.file_sha256.as_deref() != file_sha.as_deref()
-                            && !profile::diff(&closed.content, file).is_empty() =>
-                    {
-                        Some(profile::diff(
-                            &redactor.mask(&closed.content),
-                            &redactor.mask(file),
-                        ))
-                    }
-                    _ => None,
-                };
-                let pinned = profile::pinned(&current)
-                    .or_else(|| {
-                        closed
-                            .as_ref()
-                            .and_then(|revision| profile::pinned(&revision.content))
-                    })
-                    .unwrap_or_default()
-                    .to_owned();
-                let hints = if latest.is_none() {
-                    rows.history(&["profile", "projects"])?
-                        .into_iter()
-                        .map(|row| {
-                            let text = redactor.mask(&row.text);
-                            let first = text.lines().next().unwrap_or_default();
-                            format!("{} ({}): {first}", row.kind, row.item)
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let mut due: Vec<&crate::SessionRecord> = records
-                    .iter()
-                    .filter(|record| record.active && after_cursor(record, cursor.as_ref()))
-                    .collect();
-                due.sort_by(|left, right| {
-                    (left.updated, left.id.as_str()).cmp(&(right.updated, right.id.as_str()))
-                });
-                let backlog = due.len().saturating_sub(REFRESH_SESSIONS);
-                due.truncate(REFRESH_SESSIONS);
-                let signals = rows.signals()?;
-                let mut texts = Vec::new();
-                for session_record in &due {
-                    texts.push(rows.user_text(session_record.id.as_str())?);
-                }
-                let mut ranked: Vec<usize> = (0..due.len()).collect();
-                ranked.sort_by(|&left, &right| {
-                    let sa = signals.get(due[left].id.as_str()).copied().unwrap_or(0);
-                    let sb = signals.get(due[right].id.as_str()).copied().unwrap_or(0);
-                    sb.cmp(&sa).then_with(|| {
-                        texts[right]
-                            .chars()
-                            .count()
-                            .cmp(&texts[left].chars().count())
-                    })
-                });
-                let verbatim: BTreeSet<usize> = ranked
-                    .into_iter()
-                    .filter(|&index| !texts[index].is_empty())
-                    .take(REFRESH_VERBATIM_SESSIONS)
-                    .collect();
-                let sessions = due
-                    .iter()
-                    .enumerate()
-                    .map(|(index, record)| ProfileSession {
-                        id: record.id.to_string(),
-                        project: record.project.to_string(),
-                        date: scribe_store::record::nullable_date::format(record.updated.date()),
-                        title: record.title.clone(),
-                        summary: cut(
-                            &redactor.mask(&format!(
-                                "{}\nGoals: {}",
-                                record.summary.trim(),
-                                record.goals.trim()
-                            )),
-                            REFRESH_SUMMARY_CHARS,
-                        ),
-                        verbatim: verbatim
-                            .contains(&index)
-                            .then(|| cut(&redactor.mask(&texts[index]), REFRESH_VERBATIM_CHARS)),
-                    })
-                    .collect();
-                let cursor_to = due.last().map(|record| (record.updated, record.id.clone()));
-                let (passed, ahead): (Vec<NowItem>, Vec<NowItem>) = files
-                    .now
-                    .iter()
-                    .cloned()
-                    .partition(|item| memory::settles(item, today));
-                let preferences = entries
-                    .iter()
-                    // Only preferences the user backs (`entry list --user-backed`,
-                    // §16.6): an agent note never reaches the profile or `brief`.
-                    .filter(|entry| {
-                        entry.status == EntryStatus::Active
-                            && entry.tag.as_str() == "preferences"
-                            && entry.is_user_backed()
-                    })
-                    // The statement, not `said`: an approved claim's `said`
-                    // is its approval command (ORB-38133).
-                    .map(|entry| {
-                        let content = one_line(&redactor.mask(&entry.content));
-                        (entry.id.to_string(), cut(&content, 160))
-                    })
-                    .collect();
-                let inputs = ProfileInputs {
-                    profile: current,
-                    pinned,
-                    corrections,
-                    hints,
-                    sessions,
-                    backlog,
-                    now: ahead,
-                    passed,
-                    milestones: files.milestones.clone(),
-                    preferences,
-                    tags: config
-                        .tags
-                        .tags()
-                        .iter()
-                        .map(|tag| tag.name.to_string())
-                        .collect(),
-                    known: entries.iter().map(|entry| entry.id.to_string()).collect(),
-                    cursor_to,
-                    basis: Basis {
-                        latest: latest.map(|revision| revision.number),
-                        file: file_sha,
-                        cursor,
-                        now: files.now.iter().map(|item| item.stem.clone()).collect(),
-                    },
-                };
-                Ok((MemoryCommit::default(), inputs))
-            })?;
-            Ok(inputs)
-        })
+        match read_profile_inputs(self, now, redactor, None)? {
+            Ok(inputs) => Ok(inputs),
+            // Only a worker's read is ever refused.
+            Err(_) => Err(crate::Error::ProfileWriterChanged),
+        }
+    }
+
+    fn profile_inputs_for(
+        &self,
+        now: OffsetDateTime,
+        redactor: &Redactor,
+        worker: &WriterTurn,
+    ) -> Result<std::result::Result<ProfileInputs, NotNow>> {
+        read_profile_inputs(self, now, redactor, Some(worker))
     }
 
     fn write_refresh_prepared(
@@ -508,26 +382,251 @@ impl MemoryVerbs for Store {
         redactor: &Redactor,
         guard: &memory::Guard,
         now: OffsetDateTime,
-        routine: bool,
+        by: Caller,
     ) -> Result<RefreshWritten> {
-        let cursor_to = match &request.cursor_to {
-            Some(cursor) => {
-                let id: SessionId = cursor.session.parse().map_err(|err| {
-                    refusal(
-                        WriteRefusal::InvalidId,
-                        format!("cursor_to.session is not a valid session id: {err}"),
-                    )
-                })?;
-                Some((cursor.at, id))
+        write_refresh(self, request, redactor, guard, now, by)
+    }
+}
+
+/// [`MemoryVerbs::profile_inputs`], and for a `worker` its turn and the
+/// rule, all in one write.
+fn read_profile_inputs(
+    store: &Store,
+    now: OffsetDateTime,
+    redactor: &Redactor,
+    worker: Option<&WriterTurn>,
+) -> Result<std::result::Result<ProfileInputs, NotNow>> {
+    store.write(|tx| {
+        // The turn first: a run whose switch or choice changed reads
+        // nothing more.
+        let gate = match worker {
+            Some(began) => {
+                let switch = tx.sessions().summaries_now(began.provider)?;
+                let turn = tx.sessions().profile_turn_now()?;
+                if !writer::stands(began, switch, &turn) {
+                    return Ok(Err(NotNow::Changed));
+                }
+                Some((began.provider, turn))
             }
             None => None,
         };
-        self.write(|tx| {
-            // The turn first: once a provider's summary switch has been set
-            // the plugin's routine writes no profile, whatever else matches.
-            if routine && tx.sessions().summaries_set_now()? {
-                return Err(crate::Error::ProfileSummariesSet);
+        let config = tx.tags().config()?;
+        let (entries, skipped) = tx.entries().all()?;
+        if let Some(bad) = skipped.into_iter().next() {
+            return Err(bad.error);
+        }
+        let mut loaded = tx.sessions().loaded()?;
+        if let Some((_, bad)) = loaded.skipped.pop() {
+            return Err(bad.error);
+        }
+        let forgotten = std::mem::take(&mut loaded.forgotten);
+        let control = std::mem::take(&mut loaded.control);
+        let records = loaded.records;
+        let today = now.date();
+        let (inputs, _) = tx.memory().commit(now, |rows, files| {
+            let (latest, closed) = rows.revisions()?;
+            if let Some((provider, turn)) = &gate {
+                let first = rows.revision(1)?.map(|first| first.created);
+                let since = writer::since(first, files.profile.is_some());
+                let words = Words::of(&entries, &records, &control, &forgotten, since);
+                let written = latest.as_ref().map(|revision| revision.created);
+                let not_now = writer::refused(*provider, turn, &words)
+                    .or_else(|| (!writer::due(now, turn, written)).then_some(NotNow::Young));
+                if let Some(not_now) = not_now {
+                    return Ok((MemoryCommit::default(), Err(not_now)));
+                }
             }
+            let cursor = rows.cursor()?;
+            let file_sha = files.profile.as_deref().map(|text| rows.digest(text));
+            let current = files
+                .profile
+                .clone()
+                .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
+                .unwrap_or_else(profile::template);
+            // Whether the user edited is read from the raw text, so an edit
+            // only to masked text still counts; the diff the model reads is
+            // taken between the masked documents, before its prefixes and
+            // bound can split a value the redactor would mask.
+            let corrections = match (&files.profile, &closed) {
+                (Some(file), Some(closed))
+                    if closed.file_sha256.as_deref() != file_sha.as_deref()
+                        && !profile::diff(&closed.content, file).is_empty() =>
+                {
+                    Some(profile::diff(
+                        &redactor.mask(&closed.content),
+                        &redactor.mask(file),
+                    ))
+                }
+                _ => None,
+            };
+            let pinned = profile::pinned(&current)
+                .or_else(|| {
+                    closed
+                        .as_ref()
+                        .and_then(|revision| profile::pinned(&revision.content))
+                })
+                .unwrap_or_default()
+                .to_owned();
+            let hints = if latest.is_none() {
+                rows.history(&["profile", "projects"])?
+                    .into_iter()
+                    .map(|row| {
+                        let text = redactor.mask(&row.text);
+                        let first = text.lines().next().unwrap_or_default();
+                        format!("{} ({}): {first}", row.kind, row.item)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut due: Vec<&crate::SessionRecord> = records
+                .iter()
+                .filter(|record| record.active && after_cursor(record, cursor.as_ref()))
+                .collect();
+            due.sort_by(|left, right| {
+                (left.updated, left.id.as_str()).cmp(&(right.updated, right.id.as_str()))
+            });
+            let backlog = due.len().saturating_sub(REFRESH_SESSIONS);
+            due.truncate(REFRESH_SESSIONS);
+            let signals = rows.signals()?;
+            let mut texts = Vec::new();
+            for session_record in &due {
+                texts.push(rows.user_text(session_record.id.as_str())?);
+            }
+            let mut ranked: Vec<usize> = (0..due.len()).collect();
+            ranked.sort_by(|&left, &right| {
+                let sa = signals.get(due[left].id.as_str()).copied().unwrap_or(0);
+                let sb = signals.get(due[right].id.as_str()).copied().unwrap_or(0);
+                sb.cmp(&sa).then_with(|| {
+                    texts[right]
+                        .chars()
+                        .count()
+                        .cmp(&texts[left].chars().count())
+                })
+            });
+            let verbatim: BTreeSet<usize> = ranked
+                .into_iter()
+                .filter(|&index| !texts[index].is_empty())
+                .take(REFRESH_VERBATIM_SESSIONS)
+                .collect();
+            let sessions = due
+                .iter()
+                .enumerate()
+                .map(|(index, record)| ProfileSession {
+                    id: record.id.to_string(),
+                    project: record.project.to_string(),
+                    date: scribe_store::record::nullable_date::format(record.updated.date()),
+                    title: record.title.clone(),
+                    summary: cut(
+                        &redactor.mask(&format!(
+                            "{}\nGoals: {}",
+                            record.summary.trim(),
+                            record.goals.trim()
+                        )),
+                        REFRESH_SUMMARY_CHARS,
+                    ),
+                    verbatim: verbatim
+                        .contains(&index)
+                        .then(|| cut(&redactor.mask(&texts[index]), REFRESH_VERBATIM_CHARS)),
+                })
+                .collect();
+            let cursor_to = due.last().map(|record| (record.updated, record.id.clone()));
+            let (passed, ahead): (Vec<NowItem>, Vec<NowItem>) = files
+                .now
+                .iter()
+                .cloned()
+                .partition(|item| memory::settles(item, today));
+            let preferences = entries
+                .iter()
+                // Only preferences the user backs (`entry list --user-backed`,
+                // §16.6): an agent note never reaches the profile or `brief`.
+                .filter(|entry| {
+                    entry.status == EntryStatus::Active
+                        && entry.tag.as_str() == "preferences"
+                        && entry.is_user_backed()
+                })
+                // The statement, not `said`: an approved claim's `said`
+                // is its approval command (ORB-38133).
+                .map(|entry| {
+                    let content = one_line(&redactor.mask(&entry.content));
+                    (entry.id.to_string(), cut(&content, 160))
+                })
+                .collect();
+            let inputs = ProfileInputs {
+                profile: current,
+                pinned,
+                corrections,
+                hints,
+                sessions,
+                backlog,
+                now: ahead,
+                passed,
+                milestones: files.milestones.clone(),
+                preferences,
+                tags: config
+                    .tags
+                    .tags()
+                    .iter()
+                    .map(|tag| tag.name.to_string())
+                    .collect(),
+                known: entries.iter().map(|entry| entry.id.to_string()).collect(),
+                cursor_to,
+                basis: Basis {
+                    latest: latest.map(|revision| revision.number),
+                    file: file_sha,
+                    cursor,
+                    now: files.now.iter().map(|item| item.stem.clone()).collect(),
+                },
+            };
+            Ok((MemoryCommit::default(), Ok(inputs)))
+        })?;
+        Ok(inputs)
+    })
+}
+
+/// [`MemoryVerbs::write_refresh_prepared`].
+fn write_refresh(
+    store: &Store,
+    request: &ApplyRefreshRequest,
+    redactor: &Redactor,
+    guard: &memory::Guard,
+    now: OffsetDateTime,
+    by: Caller,
+) -> Result<RefreshWritten> {
+    let cursor_to = match &request.cursor_to {
+        Some(cursor) => {
+            let id: SessionId = cursor.session.parse().map_err(|err| {
+                refusal(
+                    WriteRefusal::InvalidId,
+                    format!("cursor_to.session is not a valid session id: {err}"),
+                )
+            })?;
+            Some((cursor.at, id))
+        }
+        None => None,
+    };
+    store.write(|tx| {
+            // The turn first: once a provider's summary switch has been set
+            // the plugin's routine writes no profile, whatever else matches,
+            // and a worker writes none once what its run began with no
+            // longer stands.
+            let gate = match by {
+                Caller::Hand => None,
+                Caller::Routine => {
+                    if tx.sessions().summaries_set_now()? {
+                        return Err(crate::Error::ProfileSummariesSet);
+                    }
+                    None
+                }
+                Caller::Worker(began) => {
+                    let switch = tx.sessions().summaries_now(began.provider)?;
+                    let turn = tx.sessions().profile_turn_now()?;
+                    if !writer::stands(&began, switch, &turn) {
+                        return Err(crate::Error::ProfileWriterChanged);
+                    }
+                    Some((began.provider, turn))
+                }
+            };
             let forgotten = tx.sessions().forgotten_ids()?;
             if request
                 .session_ids
@@ -556,10 +655,23 @@ impl MemoryVerbs for Store {
             if let Some((_, bad)) = loaded.skipped.pop() {
                 return Err(bad.error);
             }
+            let forgotten_at = std::mem::take(&mut loaded.forgotten);
+            let control = std::mem::take(&mut loaded.control);
             let records = loaded.records;
             let mask = |text: &str| redactor.mask(text);
             let (written, journal) = tx.memory().commit(now, |rows, files| {
                 let (latest, closed) = rows.revisions()?;
+                if let Some((provider, turn)) = &gate {
+                    // The rule again, over the store as it now is: a chat of
+                    // another provider recorded since the request was read
+                    // takes the answer's turn away.
+                    let first = rows.revision(1)?.map(|first| first.created);
+                    let since = writer::since(first, files.profile.is_some());
+                    let words = Words::of(&entries, &records, &control, &forgotten_at, since);
+                    if writer::refused(*provider, turn, &words).is_some() {
+                        return Err(crate::Error::ProfileWriterChanged);
+                    }
+                }
                 let basis = Basis {
                     latest: latest.as_ref().map(|revision| revision.number),
                     file: files.profile.as_deref().map(|text| rows.digest(text)),
@@ -612,9 +724,13 @@ impl MemoryVerbs for Store {
             })?;
             let mut written = written;
             written.revision = journal.revision();
+            if gate.is_some() {
+                // With the profile, in the one write: the next run is due a
+                // week from this one.
+                tx.sessions().keep_profile_run(now)?;
+            }
             Ok(written)
         })
-    }
 }
 
 /// The refusal for an apply request whose derived fields fall outside what

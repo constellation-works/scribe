@@ -10,6 +10,11 @@
 //! day's count, and before the worker's own limits. A provider that refused
 //! the sign-in is paused: no worker calls it again until the sign-in file
 //! is replaced (§4).
+//!
+//! After its windows a worker writes the profile, once a week and only
+//! when the profile is its provider's to write (§6): `run/profile.rs`.
+
+mod profile;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -136,6 +141,10 @@ pub struct Report {
     /// What this worker's reading of the typed messages that no hook saved
     /// came to, or `None` for a worker that left it to the one of the hour.
     pub caught_up: Option<Looked>,
+    /// What this worker's profile run came to (§6): `written`, `unchanged`
+    /// when the answer was the profile as it is, `nothing_new` when there
+    /// was nothing to send, `failed`; `None` for a worker that made none.
+    pub profile: Option<&'static str>,
 }
 
 /// What a worker's hourly reading of typed messages came to (§1).
@@ -179,6 +188,10 @@ struct Worker<'a> {
     /// Calls in a row that the provider ended without an answer, since
     /// the worker began or the provider last answered.
     unanswered: u32,
+    /// The counter of the user's choice of the profile's writer when the
+    /// profile run began; `None` during the windows, which it does not
+    /// govern. Any change ends the profile run.
+    choice: Option<u32>,
 }
 
 impl Worker<'_> {
@@ -284,7 +297,10 @@ impl Worker<'_> {
     }
 
     /// Make one call, unless the worker must stop first: past its deadline,
-    /// the switch changed, the machine is not ready, or the day is full.
+    /// the switch changed, or during the profile run the user's choice of
+    /// its writer, the machine is not ready, or the day is full. A profile
+    /// call reads the switch and the choice once more in the write that
+    /// counts it.
     /// The call is counted before it is sent. A refused sign-in is put on
     /// record before the worker ends, so no later one calls with it.
     fn ask<T: DeserializeOwned>(
@@ -299,16 +315,32 @@ impl Worker<'_> {
         if summaries(self.ctx)? != self.switch {
             return Ok(Asked::Stop("summaries_changed", None));
         }
+        if let Some(choice) = self.choice
+            && self.ctx.store().read().sessions().profile_turn()?.changes != choice
+        {
+            return Ok(Asked::Stop("summaries_changed", None));
+        }
         if let Err(failed) = self.host.ready(self.ctx) {
             return Ok(Asked::Stop(failed.code(), Some(failed.plain())));
         }
         let day = self.host.now().date();
         let limit = self.host.daily_limit(self.ctx)?;
-        let counted = self
-            .ctx
-            .core()
-            .store
-            .write(|tx| tx.sessions().count_summary_call(day, limit))?;
+        let (switch, choice) = (self.switch, self.choice);
+        let counted = self.ctx.core().store.write(|tx| {
+            // The profile's call holds another provider's words by the
+            // user's choice: the choice and the switch once more, in the
+            // write that counts the call, the last thing before it goes.
+            if let Some(choice) = choice
+                && (tx.sessions().summaries_now(PROVIDER)? != switch
+                    || tx.sessions().profile_turn_now()?.changes != choice)
+            {
+                return Ok(None);
+            }
+            tx.sessions().count_summary_call(day, limit).map(Some)
+        })?;
+        let Some(counted) = counted else {
+            return Ok(Asked::Stop("summaries_changed", None));
+        };
         let Some(today) = counted else {
             self.report.calls_today = limit;
             return Ok(Asked::Stop(
@@ -572,6 +604,7 @@ fn worked(
         sign_in,
         report,
         unanswered: 0,
+        choice: None,
     };
     let mut cursor: Option<Value> = None;
     let mut steps = 0_usize;
@@ -651,6 +684,15 @@ fn worked(
                 break;
             }
         }
+    }
+    // The profile comes after the windows, so that it reads their
+    // summaries, and only from a worker that ran out of work or of windows
+    // while it may still start a call.
+    let may_start =
+        matches!(worker.report.code, None | Some("window_limit")) && host.now() - began < START_BY;
+    if may_start && let Some((code, detail)) = worker.profile()? {
+        worker.report.code = Some(code);
+        worker.report.detail = detail;
     }
     Ok(worker.report)
 }

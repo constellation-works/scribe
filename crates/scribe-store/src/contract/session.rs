@@ -803,6 +803,43 @@ pub struct WorkerEnd {
     pub changes: u32,
 }
 
+/// Who the user chose to write the profile
+/// (docs/design/worker/2_design.md §6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileWriter {
+    /// This provider's run of Scribe's own, and no other.
+    Provider(crate::Provider),
+    /// Nobody: the profile stays as it is.
+    Nobody,
+}
+
+impl ProfileWriter {
+    /// The stable spelling: a provider's, or `none`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Provider(provider) => provider.as_str(),
+            Self::Nobody => "none",
+        }
+    }
+}
+
+/// The user's choice of a profile writer and what the worker's profile
+/// runs came to. A profile run carries `changes`, so an answer that comes
+/// back after the choice changed is refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileTurn {
+    /// The user's answer, or `None` while the question was never answered.
+    pub choice: Option<ProfileWriter>,
+    /// How often the answer changed: 0 while never answered.
+    pub changes: u32,
+    /// When a worker's profile run last finished.
+    pub ran: Option<OffsetDateTime>,
+    /// The last profile run that failed since one finished: when, and the
+    /// failure's code.
+    pub failed: Option<(OffsetDateTime, String)>,
+}
+
 /// What `#scribe forget s-<n>` did (`ProposalVerbs::settle` in scribe-core).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionForget {

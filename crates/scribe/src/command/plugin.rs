@@ -743,7 +743,7 @@ fn optional_root(config: &Value, key: &str, help: &str) -> Result<Option<PathBuf
 }
 
 fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
-    use scribe_core::app::memory::{self, Command, Outcome};
+    use scribe_core::app::memory::{self, Caller, Command, Outcome};
     if let Err(reply) = routine_input("scribe.memory-refresh-prepare", input) {
         return reply;
     }
@@ -751,7 +751,12 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
         Ok(routine) => routine,
         Err(reply) => return reply,
     };
-    match memory::exec(&routine, Command::Prepare { routine: true }) {
+    match memory::exec(
+        &routine,
+        Command::Prepare {
+            by: Caller::Routine,
+        },
+    ) {
         Ok(Outcome::Prepared(prepared)) => match serde_json::to_value(prepared) {
             Ok(mut value) => {
                 value["crew"] = serde_json::json!(crew_setting(config, "profile_refresh_crew"));
@@ -774,7 +779,8 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
 
 fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     use scribe_core::app::memory::{
-        self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome, masked_parse_error,
+        self, ApplyRefreshOutcome, ApplyRefreshRequest, Caller, Command, Outcome,
+        masked_parse_error,
     };
     // Classify the input before refusing an unset store root, so a malformed
     // input is `invalid_input` whether or not the root is set. Masking needs
@@ -813,7 +819,7 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     };
     let command = Command::Apply {
         request: Box::new(request),
-        routine: true,
+        by: Caller::Routine,
     };
     match memory::exec(&routine, command) {
         Ok(Outcome::Applied(outcome)) => match *outcome {

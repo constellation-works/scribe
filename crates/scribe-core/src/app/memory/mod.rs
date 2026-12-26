@@ -15,6 +15,7 @@ mod show;
 mod tests;
 mod verb;
 mod window;
+mod writer;
 
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
@@ -35,6 +36,9 @@ pub(crate) use rule::named;
 pub(crate) use rule::{ElementKind, Guard, MAX_PER_PASS, check, drafts, route_next};
 pub use show::Shown;
 pub use window::{WindowMemory, plan_window};
+pub use writer::{
+    Caller, NotNow, PROFILE_EVERY, PROFILE_RETRY, Words, WriterTurn, due, refused, since,
+};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use verb::MemoryVerbs;
@@ -84,19 +88,21 @@ pub enum Command {
     /// `memory prepare` / `scribe.memory-refresh-prepare`: replays any open
     /// `memory_journal` and returns bounded inputs and optimistic [`Basis`].
     Prepare {
-        /// Whether the plugin's routine tool runs it: it then has nothing to
-        /// do once a provider's summary switch has been set.
-        routine: bool,
+        /// Who runs it: the plugin's routine has nothing to do once a
+        /// provider's summary switch has been set, and Scribe's own worker
+        /// only prepares a request it may send.
+        by: Caller,
     },
     /// `memory apply` / `scribe.memory-refresh-apply`: verifies and commits a
     /// supplied `ProfileAnswer` against its prepared [`Basis`].
     Apply {
         /// The prepared basis/cursor/stems and unchecked answer.
         request: Box<ApplyRefreshRequest>,
-        /// Whether the plugin's routine tool runs it: its audit lines then
-        /// name no subject, as the routine's always have, and it is refused
-        /// once a provider's summary switch has been set.
-        routine: bool,
+        /// Who runs it. The plugin's routine names no subject in its
+        /// audit lines, as it always has, and is refused once a provider's
+        /// summary switch has been set; Scribe's own worker is refused once
+        /// its turn no longer stands.
+        by: Caller,
     },
 }
 
@@ -145,16 +151,22 @@ impl Command {
             author: Some(author.as_str().to_owned()),
         };
         match self {
-            Self::Show { .. } | Self::Prepare { .. } | Self::Apply { routine: true, .. } => {
-                AuditSubject::default()
-            }
+            Self::Show { .. }
+            | Self::Prepare { .. }
+            | Self::Apply {
+                by: Caller::Routine,
+                ..
+            } => AuditSubject::default(),
             Self::Ack { id, author, .. } | Self::Forget { id, author, .. } => of(id, author),
-            Self::Restore { .. } | Self::Refresh | Self::Apply { routine: false, .. } => {
-                AuditSubject {
-                    target: Some(String::from("memory:profile")),
-                    author: None,
-                }
-            }
+            Self::Restore { .. }
+            | Self::Refresh
+            | Self::Apply {
+                by: Caller::Hand | Caller::Worker(_),
+                ..
+            } => AuditSubject {
+                target: Some(String::from("memory:profile")),
+                author: None,
+            },
         }
     }
 }
@@ -173,8 +185,19 @@ pub enum Outcome {
     RefreshedNothingNew,
     /// Prepared refresh inputs and basis.
     Prepared(Box<PreparedRefresh>),
+    /// Why Scribe's own worker writes no profile now.
+    NotNow(NotNow),
     /// Result of `memory apply`.
     Applied(Box<ApplyRefreshOutcome>),
+}
+
+impl From<refresh::Prepared> for Outcome {
+    fn from(prepared: refresh::Prepared) -> Self {
+        match prepared {
+            refresh::Prepared::Request(request) => Self::Prepared(request),
+            refresh::Prepared::NotNow(not_now) => Self::NotNow(not_now),
+        }
+    }
 }
 
 /// A write names its item (`memory:<id>`) or the profile when it changed
@@ -192,7 +215,7 @@ impl Audited for Outcome {
             }
             Self::Forgotten(shown) => vec![Line::success(item(shown))],
             Self::Restored(shown, written) => Line::written(item(shown), *written),
-            Self::RefreshedNothingNew | Self::Prepared(_) => Vec::new(),
+            Self::RefreshedNothingNew | Self::Prepared(_) | Self::NotNow(_) => Vec::new(),
             Self::Applied(outcome) => match &**outcome {
                 ApplyRefreshOutcome::Written(_) => {
                     Line::written(Some(String::from("memory:profile")), true)
@@ -278,8 +301,8 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     enum Ready {
-        Prepared(refresh::PreparedRefresh),
-        Due(refresh::ProfileInputs),
+        Prepared(refresh::Prepared),
+        Due(Box<refresh::ProfileInputs>),
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
@@ -292,10 +315,10 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             let ((ready, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
                 // `memory refresh` only counts what is due and sends nothing,
                 // so only `memory prepare` builds the masked model inputs.
-                let ready = if let Command::Prepare { routine } = command {
-                    Ready::Prepared(refresh::prepare(&ctx.core(), routine)?)
+                let ready = if let Command::Prepare { by } = command {
+                    Ready::Prepared(refresh::prepare(&ctx.core(), by)?)
                 } else {
-                    Ready::Due(refresh::due(&ctx.core())?)
+                    Ready::Due(Box::new(refresh::due(&ctx.core())?))
                 };
                 let batch = if ctx.store().pending_recovery() {
                     Some(handle.admit([cw_app::Item::wrote(None)])?)
@@ -309,7 +332,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             }
             cleanup?;
             return match ready {
-                Ready::Prepared(prepared) => Ok(Outcome::Prepared(Box::new(prepared))),
+                Ready::Prepared(prepared) => Ok(prepared.into()),
                 Ready::Due(due) => {
                     refresh::check_deterministic(&ctx.core(), &due)?;
                     Ok(Outcome::RefreshedNothingNew)
@@ -348,11 +371,9 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             refresh::refresh_deterministic(ctx)?;
             Outcome::RefreshedNothingNew
         }
-        Command::Prepare { routine } => {
-            Outcome::Prepared(Box::new(refresh::prepare(ctx, routine)?))
-        }
-        Command::Apply { request, routine } => {
-            Outcome::Applied(Box::new(refresh::apply(ctx, &request, routine)?))
+        Command::Prepare { by } => refresh::prepare(ctx, by)?.into(),
+        Command::Apply { request, by } => {
+            Outcome::Applied(Box::new(refresh::apply(ctx, &request, by)?))
         }
     })
 }
