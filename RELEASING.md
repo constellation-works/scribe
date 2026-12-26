@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-21
+updated_date: 2026-12-26
 last_validated: 2026-12-13
 ---
 
@@ -83,7 +83,7 @@ Leave other `0.X.Y` strings alone.
 ### 4. Run the validation gate
 
 ```sh
-make ci          # ci-fast, ci-lint, test, goldens
+make ci          # ci-fast, ci-lint, check-bin, test, goldens
 sh docs/standards/check.sh
 ```
 

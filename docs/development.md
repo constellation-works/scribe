@@ -41,7 +41,7 @@ Each Makefile target covers one slice of CI:
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
 
-`make check-bin` is the one gate that builds no tests: it checks only the `scribe` binary target, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. Every other gate builds `--all-targets`, where those features are on; without this check, binary code that names something public only under `test-support` passes `ci-lint` and the suite and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
+`make check-bin` builds only the `scribe` binary target, with production features, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. The gates that compile scribe also build test targets, where those dev-dependency features are on: `make ci-lint` (`clippy --all-targets`), `make test` and `make goldens`. `make ci-fast` builds no scribe crate. Without this check, binary code that names something public only under `test-support` passes `ci-lint`, `test` and `goldens` and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
 
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
 

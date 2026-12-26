@@ -2,12 +2,12 @@
 type: policy
 summary: Setup prerequisites, required validation gates, regeneration commands, and rules for agent contributors working on scribe.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-26
 ---
 
 # Contributing to scribe
 
-Install Rust 1.89 or newer with `rustfmt` and `clippy`, make your change on `agent-main`, and run `make ci-fast`, `make ci-lint`, and `make goldens` before review.
+Install Rust 1.89 or newer with `rustfmt` and `clippy`, make your change on `agent-main`, and run `make ci-fast`, `make ci-lint`, `make check-bin`, and `make goldens` before review.
 
 Read [the development guide](docs/development.md) for repository layout and gate details, and [AGENTS.md](AGENTS.md) for the working rules every change follows.
 
@@ -25,11 +25,12 @@ Install these tools before building or running the gates:
 
 ## Required checks
 
-Run these three gates before review:
+Run these four gates before review:
 
 ```sh
 make ci-fast          # format checks, structure gates, links, docs index, feature board, standards
 make ci-lint          # clippy -D warnings and cargo-deny
+make check-bin        # cargo check of the scribe binary alone, production features only
 make goldens          # compare --help and output goldens against the built binary
 ```
 
