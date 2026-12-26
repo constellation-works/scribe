@@ -8562,8 +8562,24 @@ A malformed JSONL row refuses the entire read. Conversation keeps only
 `USER_EXPLICIT`/`USER_INPUT` request bodies and `MODEL`/`PLANNER_RESPONSE`
 content. Only a top-level `<USER_REQUEST>` confers human provenance.
 Metadata, settings changes and skill wrappers are stripped. Thinking,
-tool calls and generic tool output do not enter the conversation. Step
-indices identify messages within the conversation.
+tool calls and generic tool output do not enter the conversation.
+
+A step number identifies one row of the log (ORB-41309). A typed input
+whose step number stands on more than one row, whatever the other row's
+source and type and also where that row holds no text, is kept as the
+user's words and is no proof of what the user typed. It is never among the
+conversation's messages: no quote, approval, instruction, `/scribe` line,
+marker, group capture or session pass reads it, and it is not shown to the
+pass's model. This holds for every text of that step, the first included,
+from the moment the second row is written. What Scribe did for a text while
+it stood alone stays done, and a message saved then keeps its row and id.
+The first text of a step has the id `antigravity-<step>` and the n-th has
+`antigravity-<step>-<n>`, counted in file order, so an id stays the same
+as the log grows. A planner response whose step number comes again is the
+agent's in every copy and stays a message under such an id. A session
+record whose last summarised message became a text without standing
+resumes after that text's row. Every other row counts as before, and the
+other refusals of a whole log stay.
 
 Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
@@ -8605,7 +8621,26 @@ is anchored to the last existing typed turn, or an empty sentinel when the
 transcript is missing or has no typed turns. The sentinel replays from the
 first typed turn; without a start or cursor only the last turn is processed,
 so pre-install history is not replayed. A missing non-empty cursor refuses a
-rewritten transcript. Typed `@[/scribe]` and `@[/scribe:scribe]` control
+rewritten transcript.
+
+The cursor walks every typed input in file order, also a text kept
+without standing because its step number was written twice (**Antigravity
+transcript provider**), and a start anchors after the last of them. Such
+a text runs no `/scribe` line, no settling line and no marker echo, and
+the cursor moves past it. The hook that passes the last such text of a
+step tells the agent once, as a system message that names the step and
+quotes nothing of the chat: what Scribe did for a text of that step before
+stays done, a text it had not handled by then did nothing, and no text of
+the step counts as typed from now on. A prompt that a `/scribe` line ends
+never reaches the agent, so the user reads the notice in that answer.
+Where the cursor already stands on or past a typed step when its number
+comes again on a row that is no typed input, no hook passes it again and
+nobody is told, since nothing was refused. With the chat switched on, the
+hook saves every such text with the chat's messages, as it saves a typed
+turn; a saved text gives no standing. A group member whose capture last
+stored a text that then lost its standing goes on from that text's place.
+
+Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
 A `/scribe` control line (or a blocked reply) answers as an
 `injectSteps` `errorMessage` step (`userMessage`) with
@@ -8619,9 +8654,12 @@ its state. The new continues link retains the Antigravity provider.
 
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes
-`{"decision": "continue", "reason": <hand-over>}`; with
+`{"decision": "continue", "reason": <hand-over>}`, and the notice of a
+step written twice is a reason of the same kind; with
 `continuationActive: true` nothing is handed over, so the continuation never
-asks for another. `Stop` never prints `injectSteps`, which its parser rejects
+asks for another, and the replay stops before a text whose notice is due
+and leaves the cursor there, so the next hook tells it. `Stop` never prints
+`injectSteps`, which its parser rejects
 (`unknown field "injectSteps"`): any other Stop message (a refusal such as a
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.

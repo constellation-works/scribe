@@ -7,10 +7,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
 
 use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
 use crate::{SessionId, Speaker, fs};
-use time::OffsetDateTime;
 
 const REQUEST: &str = "USER_REQUEST";
 
@@ -32,6 +32,34 @@ pub struct Log {
     pub messages: Vec<Message>,
     /// The typed inputs kept without standing.
     pub unproven: Vec<Unproven>,
+}
+
+impl Log {
+    /// Whether `kept` is the last text of its step kept without standing.
+    #[must_use]
+    pub fn closes_step(&self, kept: &Unproven) -> bool {
+        self.unproven
+            .iter()
+            .rfind(|other| other.step == kept.step)
+            .is_some_and(|last| last.id == kept.id)
+    }
+
+    /// Every typed input in file order, with and without standing.
+    #[must_use]
+    pub fn inputs(&self) -> Vec<Input<'_>> {
+        let mut kept = self.unproven.iter().peekable();
+        let mut inputs = Vec::new();
+        for (index, message) in self.messages.iter().enumerate() {
+            while let Some(unproven) = kept.next_if(|unproven| unproven.before <= index) {
+                inputs.push(Input::Unproven(unproven));
+            }
+            if message.role == Speaker::User {
+                inputs.push(Input::Typed(message));
+            }
+        }
+        inputs.extend(kept.map(Input::Unproven));
+        inputs
+    }
 }
 
 /// A typed input whose step number stands on more than one row. It is kept
@@ -76,34 +104,6 @@ impl Input<'_> {
             Self::Typed(message) => message.text(),
             Self::Unproven(kept) => kept.text.clone(),
         }
-    }
-}
-
-impl Log {
-    /// Whether `kept` is the last text of its step kept without standing.
-    #[must_use]
-    pub fn closes_step(&self, kept: &Unproven) -> bool {
-        self.unproven
-            .iter()
-            .rfind(|other| other.step == kept.step)
-            .is_some_and(|last| last.id == kept.id)
-    }
-
-    /// Every typed input in file order, with and without standing.
-    #[must_use]
-    pub fn inputs(&self) -> Vec<Input<'_>> {
-        let mut kept = self.unproven.iter().peekable();
-        let mut inputs = Vec::new();
-        for (index, message) in self.messages.iter().enumerate() {
-            while let Some(unproven) = kept.next_if(|unproven| unproven.before <= index) {
-                inputs.push(Input::Unproven(unproven));
-            }
-            if message.role == Speaker::User {
-                inputs.push(Input::Typed(message));
-            }
-        }
-        inputs.extend(kept.map(Input::Unproven));
-        inputs
     }
 }
 
