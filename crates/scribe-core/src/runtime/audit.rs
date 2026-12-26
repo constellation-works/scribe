@@ -16,8 +16,6 @@ pub struct InstructionNote {
 pub enum Mode {
     /// Exactly one mutation, with a start before dispatch.
     Single,
-    /// One audited operation with independently committed store writes.
-    Independent,
     /// Zero or many resolved effects in one database transaction.
     Items,
     /// One provider event, including a standalone failure before admission.

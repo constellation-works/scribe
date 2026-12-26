@@ -35,10 +35,7 @@ fn locate<E: PortError>(
 
 /// Refuse a quote that is not verbatim in the user's typed turns of a session
 /// the entry names (`--related session:<id>`), or whose transcript cannot be
-/// read on this host (docs/design/0-scribe/2_design.md §4.6). When
-/// `require_all_sessions` is true (used for `handoff`, §16.1), every
-/// `session:` reference in `related` must parse as a `SessionId` and verify
-/// the quote against its transcript.
+/// read on this host (docs/design/0-scribe/2_design.md §4.6).
 ///
 /// # Errors
 ///
@@ -48,32 +45,12 @@ pub(crate) fn quote<E: PortError>(
     provider: Provider,
     related: &[Related],
     quote: &str,
-    require_all_sessions: bool,
 ) -> Result<(), WriteError<E>> {
-    let session_refs: Vec<&Related> = related
+    let sessions: Vec<SessionId> = related
         .iter()
         .filter(|related| related.kind() == RelatedKind::Session)
+        .filter_map(|related| related.target().parse().ok())
         .collect();
-    let sessions: Vec<SessionId> = if require_all_sessions {
-        let mut parsed = Vec::with_capacity(session_refs.len());
-        for rel in &session_refs {
-            let Ok(id) = rel.target().parse::<SessionId>() else {
-                return Err(refusal(
-                    WriteRefusal::QuoteNotFound,
-                    format!("cannot verify quote for invalid session reference '{rel}'"),
-                ));
-            };
-            if !parsed.contains(&id) {
-                parsed.push(id);
-            }
-        }
-        parsed
-    } else {
-        session_refs
-            .iter()
-            .filter_map(|related| related.target().parse().ok())
-            .collect()
-    };
     if sessions.is_empty() {
         return Err(refusal(
             WriteRefusal::QuoteRequired,
@@ -110,14 +87,6 @@ pub(crate) fn quote<E: PortError>(
             ),
         )
     };
-    if require_all_sessions {
-        for id in &sessions {
-            if !check_one(id)? {
-                return Err(not_found());
-            }
-        }
-        return Ok(());
-    }
     for id in &sessions {
         if check_one(id)? {
             return Ok(());

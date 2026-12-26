@@ -248,13 +248,7 @@ impl NewHandoff<'_> {
                 self.current_session,
             )),
             Some(quote) if session_named && !quote.trim().is_empty() => {
-                checks.push(entry_verify::quote(
-                    ctx,
-                    self.provider,
-                    self.related,
-                    quote,
-                    true,
-                ));
+                checks.push(entry_verify::quote(ctx, self.provider, self.related, quote));
             }
             Some(_) => {}
         }
@@ -354,7 +348,7 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
                 decision.reason_quote.as_deref(),
             )?;
         } else {
-            entry_verify::quote(ctx, provider, &draft.related, quote, handoff)?;
+            entry_verify::quote(ctx, provider, &draft.related, quote)?;
         }
     }
     let redactor = redactor(ctx)?;
