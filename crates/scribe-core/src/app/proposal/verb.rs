@@ -10,7 +10,7 @@ use super::rule::{self, Settle};
 #[cfg(any(test, feature = "test-support"))]
 use super::rule::{CoveredCandidate, Draft, Reapplied, ReapplyReport};
 use crate::app::entry::Settled;
-use crate::app::entry::{required_message, required_reason};
+use crate::app::entry::{check_reason, required_message};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::claim::covering_claim;
@@ -137,7 +137,7 @@ impl ProposalVerbs for Store {
             author,
         } = input;
         check_agent_author(&author)?;
-        required_reason(reason)?;
+        check_reason(reason)?;
         self.write(|tx| {
             let older = tx.entries().resolve(older)?;
             let newer = newer.map(|id| tx.entries().resolve(id)).transpose()?;
@@ -233,7 +233,7 @@ impl ProposalVerbs for Store {
         } = input;
         check_agent_author(&author)?;
         if let Some(reason) = reason {
-            required_reason(reason)?;
+            check_reason(reason)?;
         }
         self.write(|tx| {
         let mut proposals = tx.proposals().all()?;
