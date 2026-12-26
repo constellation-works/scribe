@@ -393,7 +393,7 @@ only once its transcript was read.
 |---|---|
 | `window_limit` | it had started 10 windows |
 | `start_limit` | 12 minutes had passed, and work was left |
-| `step_limit` | it had taken 64 steps, each a chat settled, made to wait or given a window, and had not seen the end of its work |
+| `step_limit` | it had taken 64 steps, each a chat settled, made to wait, given a window, or the end of a five-chat selection before a new one was made, and had not seen the end of its work |
 | `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
 | `daily_limit` | the day's calls are used up |
 | `summaries_changed` | the switch changed since it began |
