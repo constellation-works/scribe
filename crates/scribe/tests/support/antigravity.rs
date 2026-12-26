@@ -127,8 +127,27 @@ impl Agy {
         self.push("MODEL", "PLANNER_RESPONSE", text.to_owned());
     }
 
+    /// A typed turn under a step number the log has used: it went back and
+    /// wrote the number again.
+    pub(super) fn typed_at(&mut self, step: usize, text: &str) {
+        self.push_at(
+            step,
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            json!(format!("<USER_REQUEST>{text}</USER_REQUEST>")),
+        );
+    }
+
+    /// An agent row without text under a step number the log has used.
+    pub(super) fn blank_at(&mut self, step: usize) {
+        self.push_at(step, "MODEL", "PLANNER_RESPONSE", Value::Null);
+    }
+
     fn push(&mut self, source: &str, kind: &str, content: String) {
-        let step = self.rows.len() + 1;
+        self.push_at(self.rows.len() + 1, source, kind, json!(content));
+    }
+
+    fn push_at(&mut self, step: usize, source: &str, kind: &str, content: Value) {
         self.rows.push(json!({
             "step_index": step, "source": source, "type": kind, "status": "DONE",
             "created_at": "2026-11-28T10:00:00Z", "content": content

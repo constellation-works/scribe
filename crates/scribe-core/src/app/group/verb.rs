@@ -27,6 +27,7 @@ use crate::{
     WriteRefusal,
 };
 
+pub use capture::LostTurn;
 pub use close::CloseEvidence;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -116,10 +117,12 @@ pub trait GroupVerbs {
     /// Store previously unprocessed turns from a verified transcript, in its
     /// order. The membership and cursor are rechecked inside the write.
     /// Returns how many new message rows were persisted.
+    /// A cursor on one of `lost` resumes at that turn's place.
     fn capture_group_turns(
         &self,
         session: &SessionId,
         messages: &[NewMessage],
+        lost: &[LostTurn],
         redactor: &Redactor,
     ) -> Result<usize>;
 
@@ -530,9 +533,10 @@ impl GroupVerbs for Store {
         &self,
         session: &SessionId,
         messages: &[NewMessage],
+        lost: &[LostTurn],
         redactor: &Redactor,
     ) -> Result<usize> {
-        capture::capture_group_turns(self, session, messages, redactor)
+        capture::capture_group_turns(self, session, messages, lost, redactor)
     }
 
     fn claude_group_capture(&self, session: &SessionId) -> Result<Option<ClaudeGroupCapture>> {

@@ -6,6 +6,13 @@ use std::path::{Path, PathBuf};
 use crate::transcript::{self, Scope, TranscriptState, Unreadable, antigravity};
 use crate::{SessionId, Speaker};
 
+/// What a log holds: its messages as `(id, speaker, text)` and its texts
+/// without standing as `(step, id, text, messages before it)`.
+type Held = (
+    Vec<(String, Speaker, String)>,
+    Vec<(u64, String, String, usize)>,
+);
+
 fn log(root: &Path, id: &str) -> PathBuf {
     root.join("brain")
         .join(id)
@@ -341,13 +348,6 @@ fn blank(step: u64) -> Value {
         "created_at": "2026-11-28T10:00:00Z", "thinking": "private"
     })
 }
-
-/// What a log holds: its messages as `(id, speaker, text)` and its texts
-/// without standing as `(step, id, text, messages before it)`.
-type Held = (
-    Vec<(String, Speaker, String)>,
-    Vec<(u64, String, String, usize)>,
-);
 
 fn held(rows: &[Value]) -> Held {
     let log = antigravity::read(jsonl(rows).as_bytes()).unwrap();
