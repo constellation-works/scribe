@@ -340,8 +340,8 @@ fn a_worker_that_uses_up_its_steps_says_so() {
     let report = Fake::new().run(&setup);
 
     assert_eq!(
-        (report.windows, report.calls, report.code),
-        (0, 0, Some("step_limit")),
+        (report.windows, report.calls, report.code, report.waiting),
+        (0, 0, Some("step_limit"), 60),
         "{report:?}"
     );
     assert_eq!(setup.backing_off(), 54);
@@ -531,6 +531,24 @@ fn the_daily_limit_holds_until_midnight_utc() {
         (1, 1, 1, None),
         "{next_day:?}"
     );
+
+    // Unread chats made to wait before an early stop in the same selection
+    // still count in `waiting`.
+    let mixed = Setup::new(0);
+    mixed.unread(0);
+    mixed.unread(1);
+    mixed.record(2);
+    let stopped = Fake {
+        limit: 0,
+        ..Fake::new()
+    }
+    .run(&mixed);
+    assert_eq!(
+        (stopped.calls, stopped.code, stopped.waiting),
+        (0, Some("daily_limit"), 3),
+        "{stopped:?}"
+    );
+    assert_eq!(mixed.backing_off(), 2);
 }
 
 /// An answer of Scribe's own run is refused when the switch changed while
