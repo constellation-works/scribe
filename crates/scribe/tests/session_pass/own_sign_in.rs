@@ -32,6 +32,9 @@ fn unusable_sign_in(setup: &Setup, case: &str) {
         "empty" => {
             save_sign_in(setup, "");
         }
+        "an API key" => {
+            save_sign_in(setup, &format!("{}\n", api_key()));
+        }
         "open to others" => {
             let file = save_sign_in(setup, &format!("{token}\n"));
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -70,7 +73,7 @@ fn unusable_sign_in(setup: &Setup, case: &str) {
 /// or log holds it either.
 #[test]
 fn every_writer_masks_the_sign_in_wherever_text_quotes_it() {
-    for token in [work_token(), plain_sign_in()] {
+    for token in [work_token(), plain_sign_in(), api_key()] {
         let setup = Setup::new();
         save_sign_in(&setup, &format!("{token}\n"));
         let said = quoting(token);
@@ -156,6 +159,7 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
     let cases = [
         ("two lines", "signin_malformed"),
         ("empty", "signin_empty"),
+        ("an API key", "signin_api_key"),
         ("open to others", "signin_permissions"),
         ("a link", "signin_link"),
         ("a pipe", "signin_not_regular"),
@@ -231,6 +235,7 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
             "{case}: {found}"
         );
         assert!(!found.to_string().contains(plain_sign_in()), "{case}");
+        assert!(!found.to_string().contains(api_key()), "{case}");
         let shown = setup.fx.check(Cli(&["status"]), Capture);
         assert!(
             text(&shown.stdout).contains(&format!("sign-in:      not usable ({code}) · ")),
@@ -244,5 +249,142 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
         let _ = std::fs::remove_file(setup.fx.elsewhere("second-name"));
         save_sign_in(&setup, &format!("{}\n", plain_sign_in()));
         assert_eq!(status(&setup)["sign_in"], Value::Null, "{case}: repaired");
+    }
+}
+
+/// `scribe summaries off --forget-sign-in` deletes Scribe's own sign-in
+/// file and nothing else (docs/design/worker/2_design.md §4): the folder
+/// and a file beside it stay. It says that the token itself is not
+/// cancelled, and succeeds where there is no file. Without the flag the
+/// file stays. Nothing of the file is printed, stored or logged.
+#[test]
+fn summaries_off_forgets_the_sign_in_only_when_asked() {
+    let setup = Setup::new();
+    let token = plain_sign_in();
+    let file = save_sign_in(&setup, &format!("{token}\n"));
+    let beside = file.with_file_name("a-note-of-the-users");
+    std::fs::write(&beside, "kept").unwrap();
+    set_summaries(&setup, &["on"]);
+    let off = |args: &[&str]| {
+        let out = switched(&setup, args);
+        let printed: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
+        assert!(!all.contains(token), "{all}");
+        (out.status.code(), printed, text(&out.stderr))
+    };
+
+    let (code, said, _) = off(&["summaries", "off", "--json"]);
+    assert_eq!((code, &said["sign_in"]), (Some(0), &Value::Null), "{said}");
+    assert!(file.exists(), "off alone deleted the sign-in");
+
+    // Scribe keeps no sign-in for another provider, and says that: not
+    // that it holds none, while Claude Code's lies there.
+    let (code, said, told) = off(&[
+        "summaries",
+        "off",
+        "--forget-sign-in",
+        "--provider",
+        "codex",
+        "--json",
+    ]);
+    assert_eq!((code, &said["sign_in"]["state"]), (Some(0), &json!("none")));
+    assert!(
+        told.contains("Scribe keeps no sign-in for codex, so none was deleted"),
+        "{told}"
+    );
+    assert!(!told.contains("the token"), "{told}");
+    assert!(file.exists(), "another provider's off deleted the sign-in");
+
+    // Nothing may stand in the way of an off, a config that is refused
+    // included. Summaries are off already: the file goes all the same, and
+    // that is a change.
+    let config = setup.fx.root().join("config.toml");
+    std::fs::write(&config, "[summaries]\ndaily_limit = 0\n").unwrap();
+    make_private(&config);
+    let (code, said, told) = off(&["summaries", "off", "--forget-sign-in", "--json"]);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        said["sign_in"],
+        json!({"state": "removed", "code": null, "detail": null, "fix": null}),
+        "{said}"
+    );
+    assert_eq!(said["summaries"], "off", "{said}");
+    assert!(file.symlink_metadata().is_err(), "the sign-in is left");
+    assert_eq!(std::fs::read_to_string(&beside).unwrap(), "kept");
+    assert!(told.contains("does not cancel the token"), "{told}");
+    assert!(!told.contains("nothing changed"), "{told}");
+
+    // None is left: a success that says so, and still what holds for the
+    // token.
+    let (code, said, told) = off(&["summaries", "off", "--forget-sign-in", "--json"]);
+    assert_eq!((code, &said["sign_in"]["state"]), (Some(0), &json!("none")));
+    assert!(told.contains("nothing changed"), "{told}");
+    assert!(told.contains("does not cancel the token"), "{told}");
+    // One line for the off that changed the switch and one for the
+    // removal, with the provider's name and nothing else.
+    assert_eq!(
+        switch_audit(&setup)
+            .iter()
+            .filter(|(command, target, _)| command == "summaries off" && target == "claude-code")
+            .count(),
+        2
+    );
+    assert!(!kept(&setup).contains(token), "the store holds the sign-in");
+}
+
+/// A sign-in that is not Scribe's own file is not deleted, and nothing is
+/// deleted through a link: with a link at the file's place or at the
+/// folder's, the link and what it leads to stay, and the command ends with
+/// `signin_not_removed` after it said that summaries are off.
+#[test]
+fn forgetting_the_sign_in_deletes_nothing_that_is_not_scribes_own_file() {
+    for place in ["the file", "the folder"] {
+        let setup = Setup::new();
+        set_summaries(&setup, &["on"]);
+        let folder = setup.fx.root().join("sign-in");
+        let outside = setup.fx.elsewhere("outside");
+        support::private_dir_all(&outside);
+        let other = outside.join("claude-code");
+        std::fs::write(&other, "another file\n").unwrap();
+        make_private(&other);
+        let link = if place == "the file" {
+            support::private_dir_all(&folder);
+            folder.join("claude-code")
+        } else {
+            let _ = std::fs::remove_dir_all(&folder);
+            folder.clone()
+        };
+        let leads_to = if place == "the file" {
+            &other
+        } else {
+            &outside
+        };
+        std::os::unix::fs::symlink(leads_to, &link).unwrap();
+
+        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{place}: {told}");
+        assert_eq!(
+            (
+                &said["summaries"],
+                &said["sign_in"]["state"],
+                &said["sign_in"]["code"]
+            ),
+            (&json!("off"), &json!("left"), &json!("signin_not_removed")),
+            "{place}: {said}"
+        );
+        let detail = said["sign_in"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains(link.to_str().unwrap()) && detail.contains("link"),
+            "{place}: {detail}"
+        );
+        assert!(told.contains("signin_not_removed"), "{place}: {told}");
+        assert_eq!(std::fs::read_link(&link).unwrap(), *leads_to, "{place}");
+        assert_eq!(
+            std::fs::read_to_string(&other).unwrap(),
+            "another file\n",
+            "{place}"
+        );
     }
 }

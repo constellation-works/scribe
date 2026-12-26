@@ -1324,7 +1324,8 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
 "waiting", "failing", "last_hook", "unfinished", "summaries", "worker",
-"sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`, `timer_missing`,
+"sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`,
+`config_invalid`, `timer_missing`,
 `passes_failing`, a code of the worker's last end, `no_pass_ran` or `null`,
 in that order of rank; `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
@@ -1339,7 +1340,11 @@ if `scribe status --check` finds every part in order, and the text shows
 worked before. `worker` is `null` while nobody has set the worker's switch,
 and otherwise `{"provider", "summaries", "since", "timer", "running",
 "last_end", "calls_today", "daily_limit"}`: `summaries` is `on` or `off` and
-`since` when it was set; `timer` is `{"state", "code", "detail", "fix"}` with
+`since` when it was set; `daily_limit` is the limit in force, `[summaries]
+daily_limit` of the config or 200, and `null` while the config is refused:
+no limit is in force then, the text says `limit unknown`, and with summaries
+on `problem` is the refusal's code, `config_invalid` for a bad key or value,
+with the file, the line and what is wrong as the step; `timer` is `{"state", "code", "detail", "fix"}` with
 `state` `installed`, `none`, `differs`, `other_store` or `unavailable`, and
 `null` with summaries off; `running` is `{"pid", "since", "stuck"}` for a
 worker that holds the lock; `last_end` is `{"code", "since"}` for the end
@@ -1424,8 +1429,19 @@ failed is one audit line with the target `messages:<id>`.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
-"recorded", "timer_lacks", "timer_stops_at_logout"}`, with `summaries` `"on"`,
-`"off"` or `"never_set"`. `timer` is the job that starts the worker after the
+"recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with
+`summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null` unless
+`summaries off --forget-sign-in` asked for Scribe's own sign-in file to be
+deleted, and then `{"state", "code", "detail", "fix"}`: `removed`; `none`
+where there was no file, as for a provider Scribe keeps no sign-in for,
+which the notice then says of the provider; or
+`left` with `signin_not_removed`, what was found and the step, for a link at
+the file's place or the folder's or a file that could not be removed. The
+switch is set first; with `left` the command prints where it stands and exits
+1 with `signin_not_removed`. A removal is a change and is audited, also where
+the switch was off already. A notice says what became of the file and that
+deleting Scribe's copy does not cancel the token
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)). `timer` is the job that starts the worker after the
 command, `{"state", "code", "detail", "fix"}`: `loaded` when the service
 manager loaded it, `none` when there is none for this store, `installed`
 when it was left in place, and otherwise what stands in the way with a code:

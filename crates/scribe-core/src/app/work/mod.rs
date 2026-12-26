@@ -39,9 +39,13 @@ use crate::runtime::error::CommandError;
 use crate::session::{Summaries, WorkerSetup};
 use crate::store::{Error as StoreError, SignIn, WorkerTurn};
 
-pub use crate::app::session::TimerState;
+pub use crate::app::session::{NOT_CANCELLED, TimerState};
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
+
+/// The code of a sign-in file that `summaries off --forget-sign-in` could
+/// not remove.
+pub const SIGN_IN_LEFT: &str = "signin_not_removed";
 
 /// The request the check sends. Invented text: it holds nothing of the
 /// user's.
@@ -145,8 +149,8 @@ impl Host for Machine<'_> {
         OffsetDateTime::now_utc()
     }
 
-    fn daily_limit(&self) -> u32 {
-        DAILY_LIMIT
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        daily_limit(ctx)
     }
 
     fn ready(&self, ctx: &Context) -> Result<(), Failed> {
@@ -188,6 +192,9 @@ pub enum Command {
         provider: Provider,
         /// On: Scribe's own runs summarise them. Off: nobody does.
         on: bool,
+        /// Also delete Scribe's own sign-in for the provider, once the
+        /// switch is set (docs/design/worker/2_design.md §4).
+        forget_sign_in: bool,
     },
 }
 
@@ -249,6 +256,25 @@ pub struct Switched {
     /// Whether the job this command loaded stops when the account's last
     /// session on this machine ends: Linux without lingering (§2).
     pub timer_stops_at_logout: bool,
+    /// What became of Scribe's own sign-in, or `None` for a command that
+    /// was not asked to delete it (§4).
+    pub sign_in: Option<Box<Forgotten>>,
+}
+
+/// What `summaries off --forget-sign-in` did about Scribe's own sign-in
+/// file. Nothing of what the file held is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Forgotten {
+    /// `removed`; `none` when there was no file to remove, as for a
+    /// provider Scribe keeps no sign-in for; or `left` when the file could
+    /// not be removed.
+    pub state: &'static str,
+    /// [`SIGN_IN_LEFT`] for a file that was left.
+    pub code: Option<&'static str>,
+    /// Why it was left, with the file's path.
+    pub detail: Option<String>,
+    /// The step that removes it.
+    pub fix: Option<String>,
 }
 
 /// What `summaries on` recorded for the worker's runs: paths and names
@@ -351,15 +377,20 @@ enum Done {
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
-/// when it changed or ended a pause, and writes no line when it did
-/// neither.
+/// when it changed, ended a pause or removed the sign-in, and writes no
+/// line when it did none of these.
 impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Checked(_) => vec![Line::success(None)],
             Self::Set(switched, _) => Line::written(
                 Some(switched.provider.to_owned()),
-                switched.changed || switched.pause_ended,
+                switched.changed
+                    || switched.pause_ended
+                    || switched
+                        .sign_in
+                        .as_ref()
+                        .is_some_and(|sign_in| sign_in.state == "removed"),
             ),
         }
     }
@@ -382,8 +413,17 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let done = execute(ctx, audit, |_handle| {
         Ok(match command {
             Command::Check => Done::Checked(Box::new(check(ctx))),
-            Command::Summaries { provider, on } => {
-                let (switched, follow) = switch(ctx, provider, on)?;
+            Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: forget,
+            } => {
+                let (mut switched, follow) = switch(ctx, provider, on)?;
+                // After the switch's own write: off stands whatever
+                // becomes of the file.
+                if forget {
+                    switched.sign_in = Some(forget_sign_in(ctx, provider));
+                }
                 Done::Set(Box::new(switched), follow)
             }
         })
@@ -397,6 +437,17 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             Outcome::Switched(*switched)
         }
     })
+}
+
+/// The most calls Scribe's own worker makes in one UTC day: `[summaries]
+/// daily_limit` of the store's config, or the default.
+///
+/// # Errors
+///
+/// The errors of reading the config, a refused value among them.
+pub fn daily_limit(ctx: &Context) -> Result<u32, CommandError> {
+    let config = crate::config::load(ctx.store().read().tags().config_text()?)?;
+    Ok(config.daily_limit.get())
 }
 
 /// Run one worker on this machine: summarise the Claude Code chats that are
@@ -542,8 +593,48 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<(Switched, Foll
         }),
         timer_lacks,
         timer_stops_at_logout: false,
+        sign_in: None,
     };
     Ok((switched, follow))
+}
+
+/// Delete Scribe's own sign-in for `provider` and say what became of it.
+/// Nothing here is an error: the switch is set, and what could not be done
+/// is in the answer.
+fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<Forgotten> {
+    let done = |state| {
+        Box::new(Forgotten {
+            state,
+            code: None,
+            detail: None,
+            fix: None,
+        })
+    };
+    if provider != Provider::ClaudeCode {
+        return done("none");
+    }
+    match ctx.store().forget_claude_sign_in() {
+        Ok(true) => done("removed"),
+        Ok(false) => done("none"),
+        Err(error) => Box::new(Forgotten {
+            state: "left",
+            code: Some(SIGN_IN_LEFT),
+            // The kit's step for a link is to put the file in its place,
+            // which is not what whoever removes a sign-in wants.
+            detail: Some(if let StoreError::Symlink { path } = &error {
+                format!(
+                    "{} is a link, and Scribe deletes only a file of its own",
+                    path.display()
+                )
+            } else {
+                error.to_string()
+            }),
+            fix: Some(format!(
+                "remove {} yourself",
+                ctx.store().claude_sign_in_path().display()
+            )),
+        }),
+    }
 }
 
 /// After `summaries off`: remove what a worker's run left in the temporary

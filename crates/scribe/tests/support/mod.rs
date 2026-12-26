@@ -308,6 +308,7 @@ pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json
         },
         "timer_lacks": [],
         "timer_stops_at_logout": stops_at_logout(),
+        "sign_in": null,
     })
 }
 

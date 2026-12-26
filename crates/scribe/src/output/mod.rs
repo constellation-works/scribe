@@ -318,7 +318,9 @@ impl RenderOutput for Output {
             Self::Written {
                 record: Record::Summaries(switched),
                 ..
-            } => status::timer_failure(switched).map_or(Ok(()), Err),
+            } => status::timer_failure(switched)
+                .or_else(|| status::sign_in_left(switched))
+                .map_or(Ok(()), Err),
             Self::Messages { .. }
             | Self::Init(_)
             | Self::Update(_)

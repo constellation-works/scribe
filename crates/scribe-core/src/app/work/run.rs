@@ -36,8 +36,9 @@ pub const START_BY: Duration = Duration::from_secs(12 * 60);
 /// the wall clock: time asleep counts.
 pub const DEADLINE: Duration = session::WORKER_DEADLINE;
 
-/// The most calls in one UTC day.
-pub const DAILY_LIMIT: u32 = session::DAILY_CALLS;
+/// The most calls in one UTC day where `[summaries] daily_limit` does not
+/// say.
+pub const DAILY_LIMIT: u32 = crate::config::DAILY_LIMIT.get();
 
 /// The calls in a row that the provider ends without an answer at which
 /// the worker ends (§3): the first such call is taken as its chat's own,
@@ -64,8 +65,14 @@ pub trait Host {
     /// The wall clock.
     fn now(&self) -> OffsetDateTime;
 
-    /// The most calls in one UTC day.
-    fn daily_limit(&self) -> u32;
+    /// The most calls in one UTC day: the limit in force, read when a
+    /// call is to be counted.
+    ///
+    /// # Errors
+    ///
+    /// The errors of reading the config that sets it. They end the worker
+    /// as any failure of a step does, with the end on record.
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError>;
 
     /// Whether a call can be made on this machine: the sign-in, the
     /// sandbox, the provider's program, and a working folder the
@@ -296,7 +303,7 @@ impl Worker<'_> {
             return Ok(Asked::Stop(failed.code(), Some(failed.plain())));
         }
         let day = self.host.now().date();
-        let limit = self.host.daily_limit();
+        let limit = self.host.daily_limit(self.ctx)?;
         let counted = self
             .ctx
             .core()

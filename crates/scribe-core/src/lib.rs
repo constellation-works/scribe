@@ -373,8 +373,13 @@ pub mod testing {
     /// of a worker does when the worker begins: for a test's substitute
     /// host, which has no sign-in of its own to hand over.
     pub fn take_own_sign_in(ctx: &crate::composition::Context) {
-        if let Ok(crate::store::SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() {
-            ctx.mask_also(crate::composition::OWN_SIGN_IN, &sign_in);
+        if let Some(secret) = ctx
+            .store()
+            .claude_sign_in()
+            .ok()
+            .and_then(crate::store::SignInFile::secret)
+        {
+            ctx.mask_also(crate::composition::OWN_SIGN_IN, &secret);
         }
     }
 }

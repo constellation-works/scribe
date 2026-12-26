@@ -30,6 +30,11 @@ fn work_token() -> &'static str {
     "sk-ant-oat01-invented-for-tests-0123456789abcdefghij"
 }
 
+/// An invented line in the form of an API key, which is no sign-in.
+fn api_key() -> &'static str {
+    "sk-ant-api03-invented-for-tests-0123456789abcdefghij"
+}
+
 /// The summary of the `ON` chat's one window.
 fn work_answer() -> Value {
     let mut body = answer();
@@ -1850,8 +1855,9 @@ fn chats_without_a_transcript_do_not_block_the_one_behind_them() {
 /// A problem of the machine that is found before the provider starts uses
 /// up none of the day's calls: a `TMPDIR` inside the home folder, a
 /// `TMPDIR` that is not there, so no working folder can be made, a sign-in
-/// file that is missing or gives no sign-in, and on macOS a hidden folder
-/// that a run could read. The worker ends with the cause as its code,
+/// file that is missing, gives no sign-in or holds an API key, and on
+/// macOS a hidden folder that a run could read. Nothing of an API key is
+/// printed or stored. The worker ends with the cause as its code,
 /// starts no window, makes no call and counts nothing, however often it
 /// runs; the chat does not back off, and is summarised once the cause is
 /// gone.
@@ -1862,6 +1868,7 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         ("gone", "call_not_started", "no working folder"),
         ("no sign-in", "signin_missing", "does not exist"),
         ("two lines", "signin_malformed", "is not one line of text"),
+        ("an API key", "signin_api_key", "holds an API key"),
     ];
     if cfg!(target_os = "macos") {
         cases.push(("readable", "sandbox_unavailable", "which a run can read"));
@@ -1882,11 +1889,15 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         match case {
             "no sign-in" => std::fs::remove_file(&sign_in).unwrap(),
             "two lines" => save(2),
+            "an API key" => {
+                std::fs::write(&sign_in, format!("{}\n", api_key())).unwrap();
+                make_private(&sign_in);
+            }
             _ => {}
         }
         let in_case = |mut command: std::process::Command| {
             match case {
-                "no sign-in" | "two lines" => {}
+                "no sign-in" | "two lines" | "an API key" => {}
                 "home" => {
                     let inside = setup.fx.home().join("tmp");
                     support::private_dir_all(&inside);
@@ -1935,6 +1946,8 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
             let report: Value = serde_json::from_slice(&out.stdout).unwrap();
             let detail = report["detail"].as_str().unwrap_or_default().to_owned();
             assert!(detail.contains(why), "{case}: {report}");
+            let printed = format!("{}{}", text(&out.stdout), text(&out.stderr));
+            assert!(!printed.contains(api_key()), "{case}: {printed}");
             // Only the first worker of the hour reads the typed messages
             // on, which needs no provider.
             assert_eq!(report["caught_up"].is_null(), !first, "{case}: {report}");
@@ -1951,10 +1964,11 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         assert_eq!(calls_counted(&setup), 0, "{case}");
         assert_eq!(setup.control()["retry_after"], Value::Null, "{case}");
         assert!(setup.record(ON).is_none(), "{case}");
+        assert!(!kept(&setup).contains(api_key()), "{case}");
 
         match case {
             "readable" => set_summaries(&setup, &["on"]),
-            "no sign-in" | "two lines" => save(1),
+            "no sign-in" | "two lines" | "an API key" => save(1),
             _ => {}
         }
         let report = work(&setup);
@@ -1969,6 +1983,83 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
             "{case}: {report}"
         );
     }
+}
+
+/// The day's limit a worker holds itself to is the one in force
+/// (docs/design/worker/2_design.md §3): `[summaries] daily_limit` of the
+/// config. At the limit it makes no call and says the number; with the
+/// limit raised it goes on the same day. A config that is refused fails a
+/// worker that has a window to summarise, with the end on record as for any
+/// failed step, and leaves one whose summaries are off to say so.
+#[test]
+fn a_worker_holds_itself_to_the_daily_limit_of_the_config() {
+    let setup = Setup::new();
+    if !work_ready(&setup) {
+        return;
+    }
+    set_summaries(&setup, &["on"]);
+    provider(&setup, &printed(&work_answer()));
+    let config = setup.fx.root().join("config.toml");
+    let limit = |calls: u32| {
+        std::fs::write(&config, format!("[summaries]\ndaily_limit = {calls}\n")).unwrap();
+        make_private(&config);
+    };
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "INSERT INTO summary_calls (day, calls) VALUES ('{}', 3)",
+            time::OffsetDateTime::now_utc().date()
+        ),
+    );
+
+    limit(3);
+    let report = work(&setup);
+    assert_eq!(
+        (&report["code"], &report["calls"], &report["calls_today"]),
+        (&json!("daily_limit"), &json!(0), &json!(3)),
+        "{report}"
+    );
+    assert!(
+        report["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("3 calls were made today"),
+        "{report}"
+    );
+    assert_eq!(calls_counted(&setup), 3);
+
+    limit(4);
+    let report = work(&setup);
+    assert_eq!(
+        (&report["code"], &report["calls"], &report["calls_today"]),
+        (&Value::Null, &json!(1), &json!(4)),
+        "{report}"
+    );
+
+    limit(0);
+    setup.append(
+        ON,
+        &[
+            line("user", "u-more", "And one more request."),
+            line("assistant", "a-more", "Done as well."),
+        ],
+    );
+    set_sessions(&setup, "sw_due = 1");
+    let failed = work_command(&setup).output().unwrap();
+    assert_eq!(failed.status.code(), Some(1), "{}", text(&failed.stdout));
+    let told = text(&failed.stderr);
+    assert!(
+        told.contains("config_invalid") && told.contains("daily_limit must be"),
+        "{told}"
+    );
+    assert_eq!(calls_counted(&setup), 4);
+    assert_eq!(
+        status(&setup)["worker"]["last_end"]["code"],
+        "config_invalid"
+    );
+    set_summaries(&setup, &["off"]);
+    let off = work(&setup);
+    assert_eq!((&off["status"], &off["calls"]), (&json!("off"), &json!(0)));
 }
 
 /// Scribe's own sign-in is in no request and in nothing the worker stores

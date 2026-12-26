@@ -22,7 +22,7 @@ use time::OffsetDateTime;
 
 use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
 use crate::runtime::error::CommandError;
-use crate::store::{SignIn, SignInFile};
+use crate::store::SignIn;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
@@ -793,9 +793,9 @@ impl Context {
     fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
         self.own_sign_in
             .0
-            .get_or_init(|| match self.store.claude_sign_in() {
-                Ok(SignInFile::Ready(sign_in)) => Some((OWN_SIGN_IN, sign_in)),
-                Ok(_) | Err(_) => None,
+            .get_or_init(|| {
+                let secret = self.store.claude_sign_in().ok()?.secret()?;
+                Some((OWN_SIGN_IN, secret))
             })
             .as_ref()
     }

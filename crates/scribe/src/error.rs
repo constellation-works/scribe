@@ -54,6 +54,11 @@ pub(crate) enum CliError {
     /// code is the first field.
     #[error("{1}")]
     TimerFailed(&'static str, String),
+    /// `summaries off --forget-sign-in` could not delete Scribe's own
+    /// sign-in file; where the switch stands is printed first. Its code is
+    /// the first field.
+    #[error("{1}")]
+    SignInLeft(&'static str, String),
     /// `session catch-up` could not read some chats; the report is printed
     /// first.
     #[error("{0}")]
@@ -73,7 +78,7 @@ impl CliError {
             Self::Command(error) => error.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
-            Self::TimerFailed(code, _) => code,
+            Self::TimerFailed(code, _) | Self::SignInLeft(code, _) => code,
             Self::CatchUpFailed(_) => "session_catch_up_failed",
             Self::Output(_) => "output_error",
         }

@@ -17,6 +17,7 @@ Summaries are available for Claude Code only.
 Examples:
   scribe summaries on
   scribe summaries off
+  scribe summaries off --forget-sign-in
   scribe summaries off --provider codex";
 
 /// What `summaries on` says, before it asks and among its notices, on a
@@ -27,15 +28,6 @@ const EARLIER: &str = "\
 Summaries that Orbit's plugin wrote earlier are sent on with their chat. If
 the plugin was ever set to another provider's crew for these chats, they may
 hold words of other providers' chats.";
-
-/// What `summaries on` tells the user before it asks. It says only what
-/// this build does.
-const NOTICE: &str = "\
-Scribe can summarise the chats you record with /scribe on. It sends their
-text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to 200 times a day. It counts toward your plan. A timer that Scribe
-installs for your account starts `scribe work` every five minutes. Turn it
-off any time with `scribe summaries off`.";
 
 /// The question itself, after the notice.
 const QUESTION: &str = "Summarise recorded chats? [y/N] ";
@@ -90,7 +82,14 @@ pub(crate) enum SummariesCommand {
     /// Also stops Orbit's plugin from summarising this provider's chats. A request Orbit already
     /// holds may still go out.
     #[command(after_help = EXAMPLES)]
-    Off,
+    Off(OffArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct OffArgs {
+    /// Also delete Scribe's copy of the provider sign-in; the token itself is not cancelled
+    #[arg(long)]
+    pub(super) forget_sign_in: bool,
 }
 
 #[derive(Debug, Args)]
@@ -117,27 +116,38 @@ pub(super) fn run_asking(
     // What holds for summaries written earlier is read once, before the
     // question and before the switch: it only words a text, and a read
     // error after the switch would hide that the switch was set.
+    let forget_sign_in = matches!(command, SummariesCommand::Off(args) if args.forget_sign_in);
     let (on, earlier) = match command {
-        SummariesCommand::Off => (false, false),
+        SummariesCommand::Off(_) => (false, false),
         // A provider Scribe cannot summarise is refused below, with its
         // line in the audit log: nothing is read for it and nobody is asked.
         SummariesCommand::On(_) if !work::available(provider) => (true, false),
         SummariesCommand::On(args) => {
             let earlier = earlier(ctx)?;
-            if !args.yes && !agreed(earlier, ask)? {
+            if !args.yes && !agreed(&question(earlier, work::daily_limit(ctx)?), ask)? {
                 return unchanged(ctx);
             }
             (true, earlier)
         }
     };
-    let Outcome::Switched(switched) = exec(ctx, Command::Summaries { provider, on })? else {
+    let command = Command::Summaries {
+        provider,
+        on,
+        forget_sign_in,
+    };
+    let Outcome::Switched(switched) = exec(ctx, command)? else {
         unreachable!("a switch returns its own outcome")
     };
     // After the switch's own write has returned: a worker in a call sees
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
     Ok(Output::Written {
-        changed: switched.changed || switched.pause_ended,
+        changed: switched.changed
+            || switched.pause_ended
+            || switched
+                .sign_in
+                .as_ref()
+                .is_some_and(|sign_in| sign_in.state == "removed"),
         notices: notices(on, earlier, folder_left, &switched),
         record: Record::Summaries(Box::new(switched)),
     })
@@ -179,12 +189,33 @@ pub(super) fn notices(
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
+    let removed = switched.sign_in.as_ref().map(|sign_in| sign_in.state) == Some("removed");
     if switched.pause_ended {
         notices.push(String::from(PAUSE_ENDED));
-    } else if !switched.changed {
+    } else if !switched.changed && !removed {
         notices.insert(0, String::from("nothing changed"));
     }
+    if let Some(sign_in) = &switched.sign_in {
+        notices.push(forgotten_notice(switched.provider, sign_in));
+    }
     notices
+}
+
+/// What `summaries off --forget-sign-in` says of Scribe's own sign-in:
+/// what became of the file, and that the token itself is not cancelled.
+fn forgotten_notice(provider: &str, sign_in: &work::Forgotten) -> String {
+    let file = match sign_in.state {
+        "removed" => "Scribe's copy of the sign-in is deleted",
+        // The failure this command ends with says why and what to do.
+        "left" => "Scribe's copy of the sign-in is not deleted",
+        // There is no token of this provider to speak of: another
+        // provider's sign-in may lie there, untouched.
+        _ if provider != scribe_core::Provider::ClaudeCode.as_str() => {
+            return format!("Scribe keeps no sign-in for {provider}, so none was deleted");
+        }
+        _ => "Scribe holds no sign-in, so none was deleted",
+    };
+    format!("{file}. {}", work::NOT_CANCELLED)
 }
 
 /// What stands in a timer's way and what to do, in one line.
@@ -243,13 +274,27 @@ fn earlier(ctx: &Context) -> Result<bool, CliError> {
     Ok(work::summarised(ctx, ctx.provider())?)
 }
 
+/// What `summaries on` tells the user before it asks, with the daily
+/// limit in force. It says only what this build does.
+fn notice(daily_limit: u32) -> String {
+    format!(
+        "\
+Scribe can summarise the chats you record with /scribe on. It sends their
+text to Anthropic with a sign-in you create for Scribe, using a small model,
+up to {daily_limit} times a day. It counts toward your plan. A timer that Scribe
+installs for your account starts `scribe work` every five minutes. Turn it
+off any time with `scribe summaries off`."
+    )
+}
+
 /// What is printed before the answer is read: the notice, what holds for
 /// summaries written `earlier` where the store has one, and the question.
-pub(super) fn question(earlier: bool) -> String {
+pub(super) fn question(earlier: bool, daily_limit: u32) -> String {
+    let notice = notice(daily_limit);
     if earlier {
-        format!("{NOTICE}\n{EARLIER}\n{QUESTION}")
+        format!("{notice}\n{EARLIER}\n{QUESTION}")
     } else {
-        format!("{NOTICE}\n{QUESTION}")
+        format!("{notice}\n{QUESTION}")
     }
 }
 
@@ -257,10 +302,10 @@ pub(super) fn question(earlier: bool) -> String {
 /// nothing is asked and the command is refused, naming the flag that
 /// answers (STD-01 R27).
 fn agreed(
-    earlier: bool,
+    question: &str,
     ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
 ) -> Result<bool, CliError> {
-    let answer = ask(&question(earlier))
+    let answer = ask(question)
         .map_err(|source| CliError::Read {
             what: "the answer".into(),
             source,
@@ -302,6 +347,7 @@ pub(super) fn unchanged(ctx: &Context) -> Result<Output, CliError> {
             recorded: None,
             timer_lacks: Vec::new(),
             timer_stops_at_logout: false,
+            sign_in: None,
         })),
         notices: vec![String::from("nothing changed"), String::from(stands)],
     })

@@ -1,7 +1,8 @@
 //! Scribe's own provider sign-in (docs/design/worker/2_design.md §4): one
 //! private file under the root that the user creates. It is read here and
-//! nowhere else. Nothing that copies the store names this folder: an export
-//! writes only the files it lists, and a snapshot only the database.
+//! nowhere else, and deleted here when the user asks for that. Nothing that
+//! copies the store names this folder: an export writes only the files it
+//! lists, and a snapshot only the database.
 
 use std::path::{Path, PathBuf};
 
@@ -16,6 +17,10 @@ pub const SIGN_IN_DIR: &str = "sign-in";
 /// The Claude Code sign-in's file name in [`SIGN_IN_DIR`]: the token
 /// `claude setup-token` prints, and a newline.
 const CLAUDE_CODE: &str = "claude-code";
+
+/// How an Anthropic API key begins. A key is no sign-in: Scribe signs in
+/// with the token of `claude setup-token` only.
+const API_KEY_START: &str = "sk-ant-api";
 
 /// A provider sign-in. It is a secret: it has no `Debug` and no `Display`,
 /// so it reaches a log, an error or an output only where code asks for it by
@@ -45,8 +50,23 @@ pub enum SignInFile {
     /// redactor masks, or with a quote or a backslash, which a JSON text
     /// writes differently, so a mask would not find it there.
     NotAToken,
+    /// One line in the form of an API key, which is no sign-in. Its value
+    /// is kept for the redactor alone: nothing signs in with it.
+    ApiKey(SignIn),
     /// A sign-in.
     Ready(SignIn),
+}
+
+impl SignInFile {
+    /// The secret the file holds, whether or not it is a sign-in, for the
+    /// redactor that masks it.
+    #[must_use]
+    pub fn secret(self) -> Option<SignIn> {
+        match self {
+            Self::ApiKey(secret) | Self::Ready(secret) => Some(secret),
+            Self::Missing | Self::Empty | Self::NotOneLine | Self::NotAToken => None,
+        }
+    }
 }
 
 impl Store {
@@ -104,7 +124,28 @@ impl Store {
         if line.len() < MIN_SECRET_CHARS || line.contains(['"', '\\']) {
             return Ok(SignInFile::NotAToken);
         }
-        Ok(SignInFile::Ready(SignIn(line.to_owned())))
+        let secret = SignIn(line.to_owned());
+        if line.starts_with(API_KEY_START) {
+            return Ok(SignInFile::ApiKey(secret));
+        }
+        Ok(SignInFile::Ready(secret))
+    }
+
+    /// Delete the Claude Code sign-in file, and say whether there was one.
+    /// Only that file: the folder stays. The file is not opened.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::Symlink`] when the sign-in's folder or the file is
+    /// a link: neither is followed or removed. The errors of removing a
+    /// file otherwise.
+    pub fn forget_claude_sign_in(&self) -> Result<bool> {
+        let path = self.claude_sign_in_path();
+        // A link at the folder is refused by the removal itself, before
+        // anything is removed; this only says whether there is a file.
+        let found = file::symlink_metadata(&path)?.is_some();
+        file::remove(&self.root, &path)?;
+        Ok(found)
     }
 }
 

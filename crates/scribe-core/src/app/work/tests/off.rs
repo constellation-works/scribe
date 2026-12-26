@@ -30,7 +30,15 @@ fn what_a_run_left_goes_after_an_off_once_the_lock_is_free() {
     let ctx = Context::at(dir.path().join("root"), None);
     let provider = Provider::ClaudeCode;
     let set = |on| {
-        exec(&ctx, Command::Summaries { provider, on }).unwrap();
+        exec(
+            &ctx,
+            Command::Summaries {
+                provider,
+                on,
+                forget_sign_in: false,
+            },
+        )
+        .unwrap();
     };
     // Another thread, as another process would be, while this one holds
     // the lock.
