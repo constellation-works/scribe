@@ -42,6 +42,11 @@ fn a_well_formed_handoff_passes_including_fenced_headings_inside_sections() {
     );
     assert!(handoff::check(&with_fence).is_ok());
     assert!(handoff::is_handoff(&with_fence));
+
+    // A fence mark followed by text does not close the block.
+    let nested = valid_body().replace("## State\n", "## State\n```\n```rust\n## State\n```\n");
+    assert!(handoff::check(&nested).is_ok());
+    assert!(handoff::is_handoff(&nested));
 }
 
 #[test]
