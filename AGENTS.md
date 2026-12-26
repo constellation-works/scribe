@@ -19,7 +19,7 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - Complete the four [test evidence fields](.github/pull_request_template.md) in the PR body or, for direct commits, in the change record. CI checks the fields on ready PRs. Reviewers check the substance.
 - Start at the public boundary. Extend an existing table for another input to the same invariant. Justify a unit test under STD-04 §R23. Keep sole security and incident guards under §R25. Compare test times on like runners and use no count ceiling.
 
-- `make ci-fast`, `make ci-lint`, and `make goldens` must pass before review.
+- `make ci-fast`, `make ci-lint`, `make check-bin`, and `make goldens` must pass before review.
 - After changing help or output, run `make goldens UPDATE=1` and review the diff as a contract change.
 - `make ci` runs the full test and doctest suite in CI on Linux and macOS.
 - [docs/development.md](docs/development.md) lists each gate target, the optional local tools and the layout of the tree.
