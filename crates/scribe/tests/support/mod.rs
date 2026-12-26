@@ -12,6 +12,8 @@
 pub mod command;
 pub mod pass;
 pub mod schema;
+#[cfg(unix)]
+pub mod terminal;
 
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -296,9 +298,27 @@ pub fn timer_loaded() -> serde_json::Value {
 
 /// The whole JSON of `summaries on` in `fx` once the service manager loaded
 /// the job: what it recorded is the fixture's home folder and the stand-in
-/// for the provider in the fixture's `bin`, where there is one.
+/// for the provider in the fixture's `bin`, where there is one. Without a
+/// terminal nothing asks for the token, so a store with no sign-in file
+/// is told `signin_missing` and the step, word for word.
 pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
     let launcher = fx.elsewhere("bin").join("claude");
+    let file = fx.root().join("sign-in/claude-code");
+    let sign_in = if file.symlink_metadata().is_ok() {
+        serde_json::Value::Null
+    } else {
+        let file = file.display();
+        serde_json::json!({
+            "state": "unusable", "code": "signin_missing",
+            "detail": format!("{file} does not exist"),
+            "fix": format!(
+                "run `scribe summaries on` at a terminal: it asks for the token of \
+                 `claude setup-token` and saves it in {file}; or save it there by hand, mode \
+                 600, in a folder of mode 700. Deleting Scribe's copy does not cancel the token: \
+                 it stays valid until it ends, and we know of no documented way to cancel it early"
+            ),
+        })
+    };
     serde_json::json!({
         "provider": "claude-code", "summaries": "on", "changed": changed,
         "pause_ended": pause_ended, "timer": timer_loaded(),
@@ -308,7 +328,7 @@ pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json
         },
         "timer_lacks": [],
         "timer_stops_at_logout": stops_at_logout(),
-        "sign_in": null,
+        "sign_in": sign_in,
     })
 }
 

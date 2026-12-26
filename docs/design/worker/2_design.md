@@ -22,11 +22,11 @@ systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
 section 5; `scribe summaries on`, `off` and `profile` of section 6 and its
 weekly profile run for Claude Code; section 7; and section 9's switch. Of
-section 4's setup steps: `--forget-sign-in`, the refusal of an API key, and
-what whoever sets up or removes the sign-in is told about cancelling the
-token. Not built: `scribe init`'s question and `--summaries`, a run of
-Scribe's own for Codex and Antigravity, and of section 4 the hidden prompt
-for the token and the notice before a token ends.
+section 4's setup steps: the hidden prompt for the token at `scribe
+summaries on`, `--forget-sign-in`, the refusal of an API key, and what
+whoever sets up or removes the sign-in is told about cancelling the token.
+Not built: `scribe init`'s question and `--summaries`, a run of Scribe's own
+for Codex and Antigravity, and of section 4 the notice before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -554,8 +554,8 @@ user out of their own chats.
 Deleting Scribe's copy of the Claude token does not cancel the token. The
 documentation we read gives a token a year and does not say how to cancel one
 early; setup says that.
-Until the hidden prompt is built, setup is the step that `signin_missing`
-names, and it carries the sentence; `--forget-sign-in` says it as well.
+Setup is `scribe summaries on` at a terminal, and its prompt carries the
+sentence; `--forget-sign-in` says it as well.
 The token needs a paid Claude plan. An API key is not supported at first, and
 setup says so instead of failing later: a sign-in file whose line begins as an
 Anthropic API key does, with `sk-ant-api`, is refused by that form under
@@ -563,9 +563,80 @@ Anthropic API key does, with `sk-ant-api`, is refused by that form under
 check and `scribe status` name it with its step, and nothing of the line is
 printed or stored.
 
+**The prompt.** `scribe summaries on` asks for the token after the yes, where
+the store has no sign-in: no file, or a file that gives none by what it holds
+(empty, an API key, a line that is no token). Everything that can refuse the
+command by reading is checked first, the provider, the configuration and the
+timer's plan, so nobody pastes a token into a command that then refuses. It
+asks for nothing where a usable sign-in exists, and that file is not touched.
+It asks for nothing where the place holds something that is not the user's own
+private file, a link or a file open to others: that stays as it is, the switch
+is set, and a notice gives the sign-in's code and the step. Without a terminal
+nothing is asked and stdin is not read. `--yes` answers the notice about what
+is sent and nothing else; the answer then names `signin_missing` and the step
+by hand, which stays valid: save the token in the file, mode 600, in a folder
+of mode 700.
+
+The prompt names `claude setup-token`, says that what is pasted is not shown,
+that the token is valid for a year with no documented way to cancel it early,
+that it needs a paid Claude plan, that an API key is not accepted, where the
+token is saved or which file it replaces, and that Ctrl-C stops there and
+changes nothing. The terminal's echo is off for that one line. So are the keys
+that stop a program, Ctrl-Z and, where the system has it, Ctrl-Y: a stopped
+program would leave the terminal without its echo. The echo is on again when
+the line is read, at the end of input, and when an interrupt, a hang-up or a
+request to end stops the command, which then ends by that signal as it would
+have without the prompt. The echo is back before the prompt lets go of those
+signals, so one that arrives as the prompt ends finds it on. Two things cannot
+be restored: a kill that no program can catch, and a stop sent from outside
+(SIGTSTP, SIGSTOP). `stty echo` brings the echo back after either. The prompt
+ends whatever signals were ignored when it began, and a signal the command
+ignores does not hold up the line being read.
+
+One line is read, and nothing is asked twice. The end of input is an error and
+never an empty token. After the line Scribe waits a fifth of a second with the
+echo still off: a token copied from a wrapped line arrives as two lines, and
+its first half can have a token's form. Anything more than one line is refused
+whole under `signin_malformed`, and what is left of it is discarded before the
+echo returns, so it reaches neither the terminal nor the shell. Spaces around
+the paste are dropped. What is left goes through the classifier the file's
+reader uses, so what the prompt saves is what the reader accepts, and a
+refusal carries the reader's code:
+`signin_empty`, `signin_malformed`, `signin_api_key`. A refused paste saves
+nothing and leaves the switch where it stood.
+
+**The save.** The token is saved before the switch is set. Scribe writes a new
+private file in the sign-in folder and renames it into place, so the file is
+whole or absent, then reads it back through the reader. The place is checked
+again at that moment and no link is followed: a link at the file or at the
+folder, a folder open to others, a file with a second name, or something that
+is no file is refused with the reader's code for it, and nothing is written. A
+write that fails is `signin_not_saved`, and what was there stays whole. An
+existing file is replaced in one case only: it gives no sign-in by what it
+holds. The save looks at that once more, right before it writes: a usable
+sign-in that appeared while the prompt waited stays, the pasted token is not
+saved, and the command ends with `signin_not_saved`. To replace a token, run
+`scribe summaries off --forget-sign-in`, then `scribe summaries on`; the step
+of `signin_expired` names the two. A switch or a timer that fails after the
+save leaves the token saved, and the output says so. A switch that fails so has
+no audit line of its own for the save: the line is the failed `summaries on`
+with its code. A saved sign-in is a change: it is audited with the provider's
+name, as its removal is, also where the switch was on already.
+
+A command killed during the save can leave its temporary file, with the token,
+in the private folder. The next save and `--forget-sign-in` remove such files:
+only the user's own regular files whose name has the exact form the write
+gives them, never through a link. Two commands that save at the same moment,
+or one that saves and one that forgets, leave one whole file or none, never a
+mix, and no token under another name: a save whose temporary file was removed
+under it fails with `signin_not_saved`.
+
 `scribe summaries off --forget-sign-in` sets the switch off first and then
-deletes Scribe's own sign-in file, and nothing else: the folder stays, with
-whatever else lies in it. It succeeds where there is no file, and says so. A
+deletes Scribe's own sign-in file and what an interrupted save left of one,
+and nothing else: the folder stays, with whatever else lies in it. It succeeds
+where there is no file, and says so. What a save left is never passed over:
+where it cannot be removed, as in a folder or with a mode open to others, the
+command names it and exits 1 with `signin_not_removed`. A
 link at the file's place or at the folder's is neither followed nor removed:
 the command says what it found and the step, and exits 1 with
 `signin_not_removed` after it said that summaries are off. For a provider
@@ -906,6 +977,7 @@ is found by reading:
 | Part of the check | Codes |
 |---|---|
 | Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_api_key`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
+| Saving the sign-in (`scribe summaries on`) | the codes above for what was pasted or for the place, and `signin_not_saved` |
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |

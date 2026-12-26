@@ -1453,13 +1453,24 @@ writer's name as its target.
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
 "recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with
-`summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null` unless
-`summaries off --forget-sign-in` asked for Scribe's own sign-in file to be
-deleted, and then `{"state", "code", "detail", "fix"}`: `removed`; `none`
+`summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null`, or
+`{"state", "code", "detail", "fix"}`. After `summaries on` for Claude Code it
+is `saved`, with where, when the token was asked for at a terminal and saved;
+`unusable`, with the sign-in's code, what was found and the step, when the
+store has no usable sign-in and none was saved, as without a terminal; and
+`null` with a usable sign-in. The token is asked for on the terminal, never on
+stdout, and no field holds it or its length. A paste that is refused exits 1
+with its code (`signin_empty`, `signin_malformed`, `signin_api_key`, a place
+code, or `signin_not_saved`) before anything is saved or switched. A saved
+sign-in is a change and is audited, also where the switch was on already; a
+switch or timer that fails after it leaves the token saved, and the error says
+so. After `summaries off --forget-sign-in`, which asks for Scribe's own
+sign-in file to be deleted, it is `removed`; `none`
 where there was no file, as for a provider Scribe keeps no sign-in for,
 which the notice then says of the provider; or
 `left` with `signin_not_removed`, what was found and the step, for a link at
-the file's place or the folder's or a file that could not be removed. The
+the file's place or the folder's, or a file, or what an interrupted save left
+beside it, that could not be removed. The
 switch is set first; with `left` the command prints where it stands and exits
 1 with `signin_not_removed`. A removal is a change and is audited, also where
 the switch was off already. A notice says what became of the file and that
