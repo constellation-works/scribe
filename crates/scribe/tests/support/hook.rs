@@ -384,53 +384,7 @@ pub(super) fn write_titled_session(
     active: bool,
     title: &str,
 ) {
-    let active = if active { "true" } else { "false" };
-    let body = format!(
-        "---
-format: 33
-kind: session
-id: {id}
-status: open
-active: {active}
-keep_active: false
-active_change: null
-cataloged_by: null
-rebuilt_by: null
-project: {project}
-topics: []
-related: []
-links: []
-terms: []
-provider: claude-code
-host: host
-created: {started}
-updated: {updated}
-title: {title}
-cwd: /work/scribe
-started: {started}
-on_since: {started}
-scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
-passes: 1
-next_open: 0
-log:
-  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
-last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
-state: open, windows: 1, origin: pass, topics: [], related: []}}
----
-## Summary
-Recorded work.
-
-## Goals
-Keep going.
-
-## Next
-- keep recording
-
-## Log
-### 1. Continue the work
-Recorded work.
-"
-    );
+    let body = support::session_text(id, project, started, updated, active, title);
     support::seed_records(&fx.root(), &[&body]);
 }
 
