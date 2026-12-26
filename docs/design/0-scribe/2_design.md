@@ -1391,7 +1391,9 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   it. A session named by hand, or by a catalog, gets no wait and ignores
   one, as it ignores backoff. An ended session that is still unread seven
   days or more after the first pass that found it so stops waiting
-  ([worker design §3](../worker/2_design.md#3-one-run)).
+  ([worker design §3](../worker/2_design.md#3-one-run)). It is then at rest:
+  no automatic selection takes it or probes for its transcript until a hook
+  marks it due, and a pass that names it reads it.
 - The conversation drops tool payloads, thinking, turns that open with a
   synthetic tag (`<task-notification>`, `<system-reminder>`,
   `<command-name>` and the like, except a slash command's `<command-args>`,

@@ -1136,7 +1136,9 @@ did; `due` and the wait are cleared without a model call, the session stays on,
 and no record is written, changed or marked final. A pass counts toward it only
 where the provider's transcripts are listed with at least one in them and no
 entry named for the session is there that cannot be read; one that does not
-count waits, and the seven days start again) or `failed` (the previous record kept with retry
+count waits, and the seven days start again. No automatic selection takes or
+probes the session after that until a hook marks it due; `--session <id>` reads
+it) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to

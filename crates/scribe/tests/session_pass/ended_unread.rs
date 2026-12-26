@@ -124,12 +124,13 @@ fn ended_line(setup: &Setup) -> Option<String> {
 /// than seven days later keeps that time and waits again. The look seven
 /// days after the first ends the wait: the switch is settled and stays on,
 /// no record is written, the store keeps when, and the pass says so under
-/// its own word. Nothing counts the chat as waiting any more, and status
-/// names it on a line that is no problem and no step.
+/// its own word. Nothing counts the chat as waiting any more, no automatic
+/// pass takes it or names it, and status names it on a line that is no
+/// problem and no step. A pass by hand is the way back.
 #[test]
 fn an_ended_chat_still_unread_seven_days_after_it_was_first_found_so_stops_waiting() {
     let setup = Setup::new();
-    ended_without_a_transcript(&setup);
+    let said = ended_without_a_transcript(&setup);
     assert_eq!(kept_unread(&setup), None);
 
     assert_eq!(look(&setup), "waiting");
@@ -205,7 +206,22 @@ fn an_ended_chat_still_unread_seven_days_after_it_was_first_found_so_stops_waiti
         (&json!([]), &json!(0)),
         "{report}"
     );
-    assert!(!text(&by_hand.stderr).contains("waiting"));
+    let notice = text(&by_hand.stderr);
+    assert!(!notice.contains("waiting"), "{notice}");
+    assert!(!notice.contains(ON), "{notice}");
+
+    // It is at rest: with its transcript there again and no hook, no
+    // automatic pass takes it. Named by hand it is read at once, and
+    // nothing says any longer that it ended unread.
+    put_back(&setup, &said);
+    let automatic = setup.run_any(&["session", "pass", "--json"], b"");
+    let report: Value = serde_json::from_slice(&automatic.stdout).unwrap();
+    assert_eq!(report["passes"], json!([]), "{report}");
+    let named = setup.pass_session(ON);
+    let report: Value = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    assert_eq!(kept_unread(&setup), None);
+    assert_eq!(status(&setup)["ended_unread"], 0);
 }
 
 /// Only an ended chat with no transcript, or none with a message, where
