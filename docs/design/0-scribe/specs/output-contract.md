@@ -1450,6 +1450,16 @@ is none of the three words, and no terminal without `--writer`, change
 nothing and exit 2. A change is audited as `summaries profile` with the
 writer's name as its target.
 
+`init --json` carries, beside its own fields, `summaries`: `{"asked",
+"state", "changed", "switch"}`. `asked` is whether the user was asked at a
+terminal, `state` is where the provider's switch stands after init (`"on"`,
+`"off"` or `"never_set"`), and `changed` is whether init changed anything
+about summaries. `switch` is present only where init set the switch, after a
+yes or with `--summaries`, and is the object `summaries on` prints, below.
+What init says about summaries goes to stderr. A timer that cannot be loaded
+after a yes is init's error after this report, with the timer's code
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)).
+
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
 "recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with

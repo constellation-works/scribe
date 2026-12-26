@@ -4,7 +4,7 @@ summary: Component architecture for the scribe binary crate, covering CLI parsin
 reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-26
 last_validated: 2026-12-25
 ---
 
@@ -43,7 +43,7 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summaries` and `work` to `work`).
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summaries` and `work` to `work`). `init` is the one command that calls two: its own app, and after a yes to its question about summaries the `work` app's switch, joined in the `summaries` command module.
 
 | Command | App |
 |---|---|
@@ -62,7 +62,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `message` | `message` |
 | `brief` | `brief` |
 | `hook` | `hook` |
-| `init` | `init` |
+| `init` | `init` (after a yes to its question about summaries, also `work`) |
 | `update` | `update` |
 | `store`, `export` | `store` |
 

@@ -2,7 +2,7 @@
 type: guide
 summary: Write scribe's skill and hooks into an existing project with scribe init.
 created_date: 2026-12-09
-updated_date: 2026-12-18
+updated_date: 2026-12-26
 reader: someone who has a project and wants scribe's skill and hooks in it
 question: how do I set up scribe in a project with scribe init?
 ---
@@ -24,7 +24,13 @@ scribe init --provider claude-code --target /absolute/path/to/project
 
 ## Finish setup after init
 
-`scribe init` does not grant hook trust, turn cataloging on, or enable a scheduler. Restart the provider after running it.
+`scribe init` does not grant hook trust or turn cataloging on. Restart the provider after running it.
+
+## Summaries
+
+For Claude Code, `scribe init` at a terminal says what summaries send and where, and asks `Summarise recorded chats? [y/N]`. Only `y` or `yes` turns them on. It then does what [`scribe summaries on`](commands.md) does: it installs the timer that starts `scribe work` every five minutes, and asks for Scribe's own sign-in at a prompt that does not show what you paste. Enter or any other answer changes nothing, and you can run `scribe summaries on` later.
+
+Without a terminal `scribe init` asks nothing and changes nothing about summaries. A script passes `--summaries` to say yes for a user who has read the notice and agreed. `scribe init` also asks nothing where summaries were turned on or off before, or where the data directory already holds summaries. For Codex it says that summaries are not available yet, and refuses `--summaries`.
 
 In Codex, review the hooks in **Settings > Hooks** (desktop) or `/hooks` (CLI). A changed package needs that review again.
 

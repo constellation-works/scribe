@@ -47,7 +47,7 @@ scribe entry list --tag preferences --status active --user-backed
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
-2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)).
+2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)). For Claude Code it asks at a terminal whether Scribe may summarise the chats you record; only a yes turns that on.
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.

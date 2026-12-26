@@ -20,13 +20,14 @@ related_artifacts: [ORB-40393, ORB-40381]
 Built so far: section 1; section 2, the timer, whose real load by launchd and
 systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
-section 5; `scribe summaries on`, `off` and `profile` of section 6 and its
-weekly profile run for Claude Code; section 7; and section 9's switch. Of
+section 5; section 6: `scribe init`'s question and `--summaries`, `scribe
+summaries on`, `off` and `profile`, and the weekly profile run for Claude
+Code; section 7; and section 9's switch. Of
 section 4's setup steps: the hidden prompt for the token at `scribe
 summaries on`, `--forget-sign-in`, the refusal of an API key, and what
 whoever sets up or removes the sign-in is told about cancelling the token.
-Not built: `scribe init`'s question and `--summaries`, a run of Scribe's own
-for Codex and Antigravity, and of section 4 the notice before a token ends.
+Not built: a run of Scribe's own for Codex and Antigravity, and of section 4
+the notice before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -756,7 +757,8 @@ itself:
 > text to Anthropic with a sign-in you create for Scribe, using a small model,
 > up to 200 times a day. It counts toward your plan. Once a week it also sends
 > your profile, saved preferences and recent summaries, with some of your
-> messages. Turn it off any time with `scribe summaries off`.
+> messages. A timer that Scribe installs for your account starts `scribe work`
+> every five minutes. Turn it off any time with `scribe summaries off`.
 > Summarise recorded chats? [y/N]
 
 The names follow the provider. Only a yes turns summaries on. A script passes
@@ -764,14 +766,27 @@ The names follow the provider. Only a yes turns summaries on. A script passes
 not available yet, until step 5 of the plan. Saving typed messages sends
 nothing anywhere and needs no answer.
 
+Init asks before its own work, and the question writes nothing. Its own work
+follows, and no answer undoes it. After a yes the switch is set by the same
+command as `scribe summaries on`: the timer is installed, and a missing
+sign-in is asked for at the hidden prompt (§4). By then nothing of init can
+refuse any more, so nobody pastes a token into a command that then refuses.
+The number of calls in the notice is the daily limit in force (§3). Enter,
+any other word, the end of input and no terminal to ask on leave the switch
+as it was, and init names `scribe summaries on`. It asks nothing where the
+switch was set before or where the store holds a summary of one of the
+provider's chats (§9). For a provider that has no run of Scribe's own,
+`--summaries` is refused before anything is installed. A timer that cannot be
+loaded after a yes is init's error after its report, as it is for `scribe
+summaries on`. `scribe update` starts init with its output kept, so that init
+has no terminal and asks nothing.
+
 **`scribe summaries on`** asks the same question outside `scribe init`. On a
 terminal it prints the notice and waits, and only `y` or `yes` turns summaries
 on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
 the flag by which a caller states that the user has read the notice and agreed.
 An agent passes it only when the user's own turn says to turn summaries on.
-Its notice has the sentence on the weekly profile as above, and after it
-says what this build does: "A timer that Scribe installs for your account
-starts `scribe work` every five minutes." After a yes it says
+Its notice is the one above. After a yes it says
 where the timer stands and what it recorded for it (§2). The number of calls
 in the notice is the daily limit in force (§3). `scribe summaries
 off` asks nothing; with `--forget-sign-in` it also deletes Scribe's copy of
@@ -1106,6 +1121,8 @@ its write, under the store lock.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
 Enter there must not change what works. It names `scribe summaries on` instead.
+Nor does it ask where the switch was set before: off, it names `scribe
+summaries on`; on, it says nothing.
 
 The tests turn a provider on and then off with the old routine still installed,
 and check that nothing is prepared, sent or stored for it afterwards.
