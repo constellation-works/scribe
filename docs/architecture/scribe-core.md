@@ -4,7 +4,7 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-25
+updated_date: 2026-12-26
 last_validated: 2026-12-25
 ---
 
@@ -51,7 +51,7 @@ app/<app>/
   verb.rs                the app's private store verbs (*Verbs)
 runtime/
   mod.rs                 Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes, Machine)
-  resolve.rs             id and session resolution
+  resolve.rs             id, session and transcript path resolution
   error.rs               CommandError, read and write error mapping
   audit.rs               command audit declarations, ordered effects and instruction notes
 composition.rs           Env, Context: selected config/log values, process snapshot for terminal decisions, resolved roots, store, provider, caller sessions, and interactivity

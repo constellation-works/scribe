@@ -3,9 +3,9 @@
 
 use super::rule::GroupConsent;
 use super::verb::GroupVerbs;
-use super::{Error as GroupError, locate, resolve_relateds, typed_turns};
+use super::{Error as GroupError, resolve_relateds, typed_turns};
 use crate::app::tag::config_and_redactor;
-use crate::runtime::{Ctx, PortError};
+use crate::runtime::{Ctx, PortError, resolve};
 use crate::store::NewGroup;
 use crate::{Project, Provider, Related, SessionId, WriteRefusal};
 
@@ -68,7 +68,7 @@ pub fn run<E: PortError>(
             kind: WriteRefusal::QuoteRequired,
             message: "pass --quote with the user's own words from this session".into(),
         })?;
-    let path = locate(ctx, provider, &session)?;
+    let path = resolve::transcript_path(ctx, provider, &session).map_err(GroupError::Port)?;
     let bytes = path
         .and_then(|path| {
             ctx.transcripts
