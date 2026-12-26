@@ -43,6 +43,7 @@ use crate::app::session;
 use crate::app::session::Change;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
+use crate::runtime::resolve;
 use crate::{Author, Provider, SessionControl, SessionId, SessionLink, SessionRecord};
 
 /// The hook event this replies to.
@@ -313,13 +314,7 @@ fn run_link<E: HookPortError>(
     let target = || Some(format!("session:{session}"));
     // A unique prefix of the target is stored, and reported, as the full id,
     // across the store and the provider transcripts on disk.
-    let extra: Vec<String> = ctx
-        .transcripts
-        .files(provider)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, _)| id.to_string())
-        .collect();
+    let extra = resolve::transcript_session_ids(ctx, provider);
     let resolved = match ctx
         .store
         .read()

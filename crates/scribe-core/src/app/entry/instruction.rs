@@ -68,14 +68,8 @@ pub fn check<E: PortError>(
             ),
         })
     };
-    let path = ctx
-        .transcripts
-        .files(provider)
-        .map_err(WriteError::Port)?
-        .into_iter()
-        .find(|(found, _)| found == session)
-        .map(|(_, path)| path);
-    let Some(path) = path else {
+    let Some(path) = resolve::transcript_path(ctx, provider, session).map_err(WriteError::Port)?
+    else {
         return Err(not_found(format!(
             "no transcript of session {session} on this host"
         )));
