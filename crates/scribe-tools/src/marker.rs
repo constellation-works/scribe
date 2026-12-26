@@ -34,6 +34,8 @@ use scribe_store::session::SessionId;
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::text::Fence;
+
 /// The marker that opens a `#scribe` line, or marks a turn anywhere in a
 /// sentence (§14.1).
 pub const MARKER: &str = "#scribe";
@@ -352,30 +354,21 @@ pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
 }
 
 fn scan_lines<'a>(prompt: &'a str, mut visit: impl FnMut(ScannedLine<'a>)) {
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     let mut pasting = false;
     for (index, raw) in prompt.split('\n').enumerate() {
         let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
         else {
-            if fence.is_none() {
+            if !fence.is_open() {
                 let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
                 visit(ScannedLine::PasteTagOnly(number));
             }
             continue;
         };
+        if fence.holds(&line) {
+            continue;
+        }
         let trimmed = line.trim_start();
-        if let Some((mark, len)) = fence {
-            if fence_marker(trimmed).is_some_and(|(ch, other_len)| ch == mark && other_len >= len)
-                && trimmed.trim_start_matches(mark).trim().is_empty()
-            {
-                fence = None;
-            }
-            continue;
-        }
-        if let Some(open) = fence_marker(trimmed) {
-            fence = Some(open);
-            continue;
-        }
         if trimmed.starts_with('>') {
             continue;
         }
@@ -436,16 +429,6 @@ fn without_paste_tags<'a>(line: &'a str, inside: &mut bool) -> Option<std::borro
     }
     out.push_str(rest);
     (!out.trim().is_empty()).then_some(std::borrow::Cow::Owned(out))
-}
-
-/// A fence opener or closer: three or more backticks or tildes.
-fn fence_marker(trimmed: &str) -> Option<(char, usize)> {
-    let mark = trimmed
-        .chars()
-        .next()
-        .filter(|ch| matches!(ch, '`' | '~'))?;
-    let len = trimmed.chars().take_while(|&ch| ch == mark).count();
-    (len >= 3).then_some((mark, len))
 }
 
 fn is_instruction(trimmed: &str) -> bool {

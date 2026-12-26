@@ -20,7 +20,7 @@
 //! No I/O (STD-02 R5): the store redacts and writes what the session app's
 //! `window` selects.
 
-use scribe_tools::text::{finance_word, sensitive_word};
+use scribe_tools::text::{Fence, finance_word, sensitive_word};
 
 use crate::SessionId;
 use crate::entry::Speaker;
@@ -60,32 +60,12 @@ pub fn keeps(text: &str) -> bool {
 #[must_use]
 pub fn typed_text(text: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     for line in text.lines() {
-        let trimmed = line.trim_start();
-        let opener = trimmed.chars().next().filter(|ch| *ch == '`' || *ch == '~');
-        let run = opener.map_or(0, |other_ch| {
-            trimmed.chars().take_while(|ch| *ch == other_ch).count()
-        });
-        match fence {
-            Some((other_ch, count)) => {
-                if opener == Some(other_ch)
-                    && run >= count
-                    && trimmed.trim_start_matches(other_ch).trim().is_empty()
-                {
-                    fence = None;
-                }
-            }
-            None => match opener {
-                Some(ch) if run >= 3 => fence = Some((ch, run)),
-                Some(_) | None => {
-                    if !(line.trim().is_empty()
-                        && out.last().is_some_and(|line| line.trim().is_empty()))
-                    {
-                        out.push(line);
-                    }
-                }
-            },
+        if !(fence.holds(line)
+            || line.trim().is_empty() && out.last().is_some_and(|line| line.trim().is_empty()))
+        {
+            out.push(line);
         }
     }
     out.join("\n").trim().to_owned()
