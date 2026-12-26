@@ -580,24 +580,26 @@ of mode 700.
 
 The prompt names `claude setup-token`, says that what is pasted is not shown,
 that the token is valid for a year with no documented way to cancel it early,
-that it needs a paid Claude plan, that an API key is not accepted, and where
-the token is saved or which file it replaces. The terminal's echo is off for
-that one line. So are the keys that stop a program, Ctrl-Z and, where the
+that it needs a paid Claude plan, that an API key is not accepted, where the
+token is saved or which file it replaces, and that Ctrl-C stops there and
+changes nothing. The terminal's echo is off for that one line. So are the keys that stop a program, Ctrl-Z and, where the
 system has it, Ctrl-Y: a stopped program would leave the terminal without its
 echo. The echo is on again when the line is read, at the end of input, and
 when an interrupt, a hang-up or a request to end stops the command, which then
 ends by that signal as it would have without the prompt. Two things cannot be
 restored: a kill that no program can catch, and a stop sent from outside
-(SIGTSTP, SIGSTOP). `stty echo` brings the echo back after either.
+(SIGTSTP, SIGSTOP). `stty echo` brings the echo back after either. The prompt
+ends whatever signals were ignored when it began.
 
 One line is read, and nothing is asked twice. The end of input is an error and
 never an empty token. After the line Scribe waits a fifth of a second with the
 echo still off: a token copied from a wrapped line arrives as two lines, and
 its first half can have a token's form. Anything more than one line is refused
 whole under `signin_malformed`, and what is left of it is discarded before the
-echo returns, so it reaches neither the terminal nor the shell. The line goes
-through the classifier the file's reader uses, so the prompt accepts exactly
-what the reader accepts, and a refusal carries the reader's code:
+echo returns, so it reaches neither the terminal nor the shell. Spaces around
+the paste are dropped. What is left goes through the classifier the file's
+reader uses, so what the prompt saves is what the reader accepts, and a
+refusal carries the reader's code:
 `signin_empty`, `signin_malformed`, `signin_api_key`. A refused paste saves
 nothing and leaves the switch where it stood.
 
@@ -612,7 +614,8 @@ existing file is replaced in one case only: it gives no sign-in by what it
 holds. To replace a token, run `scribe summaries off --forget-sign-in`, then
 `scribe summaries on`; the step of `signin_expired` names the two. A switch or
 a timer that fails after the save leaves the token saved, and the output says
-so. A saved sign-in is a change: it is audited with the provider's name, as
+so. A switch that fails so has no audit line of its own for the save: the line
+is the failed `summaries on` with its code. A saved sign-in is a change: it is audited with the provider's name, as
 its removal is, also where the switch was on already.
 
 A command killed during the save can leave its temporary file, with the token,
@@ -626,7 +629,9 @@ under it fails with `signin_not_saved`.
 `scribe summaries off --forget-sign-in` sets the switch off first and then
 deletes Scribe's own sign-in file and what an interrupted save left of one,
 and nothing else: the folder stays, with whatever else lies in it. It succeeds
-where there is no file, and says so. A
+where there is no file, and says so. What a save left is never passed over:
+where it cannot be removed, as in a folder or with a mode open to others, the
+command names it and exits 1 with `signin_not_removed`. A
 link at the file's place or at the folder's is neither followed nor removed:
 the command says what it found and the step, and exits 1 with
 `signin_not_removed` after it said that summaries are off. For a provider

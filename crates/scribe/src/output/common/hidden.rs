@@ -9,6 +9,15 @@
 //! restores the terminal and then lets the signal end the process as it
 //! would have. No handler is installed and no disposition changes. Nothing
 //! restores the echo after SIGKILL or a stop from outside.
+//!
+//! The prompt needs a process with no other thread: a thread started
+//! before it has these signals open, takes one first and ends the process
+//! with the echo off. Scribe starts none before it asks.
+//!
+//! Once the read is over the thread never sets the terminal again: it only
+//! passes on a signal it took, which then acts as it would without the
+//! thread. So the prompt ends whatever signals were ignored when it began,
+//! also where the signal that wakes the thread never arrives.
 
 use nix::sys::signal::{SigSet, SigmaskHow, Signal, kill, raise};
 use nix::sys::termios::{
@@ -16,9 +25,9 @@ use nix::sys::termios::{
 };
 use nix::unistd::{Pid, read};
 use std::io;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 /// The most bytes one line may have. A terminal gives no longer one.
 const LINE_CAP: usize = 4096;
@@ -28,11 +37,18 @@ const LINE_CAP: usize = 4096;
 /// lines, and the first half alone has a token's form.
 const SETTLE_TENTHS: u8 = 2;
 
+/// How long the end of the prompt waits for its thread to end. The thread
+/// ends at once where its wake-up arrives. macOS discards a signal that is
+/// ignored, also while it is blocked, so there the thread stays, and does
+/// no more than pass a signal on.
+const THREAD_END: Duration = Duration::from_millis(100);
+
 /// The terminal with its echo off, and the thread that brings it back if
-/// a signal ends the process. Dropping it ends and joins the thread, restores
-/// the terminal, and only then restores the signal mask: the thread
-/// can neither take a later signal nor restore old settings later, and
-/// nothing after the prompt inherits a blocked signal.
+/// a signal ends the process. Dropping it tells the thread that the read
+/// is over, after which the thread never sets the terminal, wakes and
+/// joins it, restores the terminal, and only then restores the signal
+/// mask: nothing sets the terminal after the drop, and nothing after the
+/// prompt inherits a blocked signal.
 struct Quiet {
     /// The terminal's settings as they were.
     saved: Termios,
@@ -40,8 +56,9 @@ struct Quiet {
     hidden: Termios,
     /// The signal mask as it was.
     mask: SigSet,
-    /// Set once the read is over, so the thread takes its wake-up for one.
-    done: Arc<AtomicBool>,
+    /// Set once the read is over. The thread sets the terminal only while
+    /// it holds this and finds it unset, so never after the drop set it.
+    done: Arc<Mutex<bool>>,
     /// The waiting thread, once it runs.
     watcher: Option<JoinHandle<()>>,
     /// Ends the prompt's line where no Enter did.
@@ -61,7 +78,7 @@ impl Quiet {
             saved,
             hidden,
             mask,
-            done: Arc::new(AtomicBool::new(false)),
+            done: Arc::new(Mutex::new(false)),
             watcher: None,
             end_line,
         };
@@ -110,17 +127,21 @@ impl Quiet {
 
 impl Drop for Quiet {
     fn drop(&mut self) {
+        // From here on the thread leaves the terminal alone.
+        *self.done.lock().unwrap_or_else(PoisonError::into_inner) = true;
         if let Some(watcher) = self.watcher.take() {
-            self.done.store(true, Ordering::SeqCst);
             // Blocked here and waited for there: only the thread takes it.
-            if kill(Pid::this(), Signal::SIGUSR1).is_ok() {
+            let _ = kill(Pid::this(), Signal::SIGUSR1);
+            let start = Instant::now();
+            while !watcher.is_finished() && start.elapsed() < THREAD_END {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if watcher.is_finished() {
                 let _ = watcher.join();
             }
         }
-        // After the thread is gone, so nothing sets the terminal after
-        // this. Whatever is still unread is discarded before the echo
-        // returns: the rest of a paste reaches neither the screen nor the
-        // shell.
+        // Whatever is still unread is discarded before the echo returns:
+        // the rest of a paste reaches neither the screen nor the shell.
         let _ = tcsetattr(io::stdin(), SetArg::TCSAFLUSH, &self.saved);
         let _ = self.mask.thread_set_mask();
     }
@@ -185,20 +206,31 @@ fn watched() -> SigSet {
 }
 
 /// Wait for one of `signals`. The wake-up after the read ends this
-/// thread. Any other, a SIGUSR1 from outside among them, restores the
-/// terminal and is then raised again with nothing in its way, so the
-/// process ends by it as it would have without the prompt.
-fn watch(signals: &SigSet, saved: &Termios, hidden: &Termios, done: &AtomicBool, end_line: fn()) {
+/// thread. Any other, a SIGUSR1 from outside among them, is raised again
+/// with nothing in its way, so the process ends by it as it would have
+/// without the prompt. While the read goes on, the terminal is restored
+/// first, and hidden again if the process ignores the signal and reads on.
+/// Once the read is over the terminal is not touched here.
+fn watch(signals: &SigSet, saved: &Termios, hidden: &Termios, done: &Mutex<bool>, end_line: fn()) {
+    // Set the terminal to `to`, unless the read is over.
+    let set = |to: &Termios, how: SetArg| {
+        let over = done.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*over {
+            let _ = tcsetattr(io::stdin(), how, to);
+        }
+        !*over
+    };
     loop {
         let Ok(signal) = signals.wait() else {
             return;
         };
-        if signal == Signal::SIGUSR1 && done.load(Ordering::SeqCst) {
+        let over = *done.lock().unwrap_or_else(PoisonError::into_inner);
+        if signal == Signal::SIGUSR1 && over {
             return;
         }
-        let stdin = io::stdin();
-        let _ = tcsetattr(&stdin, SetArg::TCSAFLUSH, saved);
-        end_line();
+        if set(saved, SetArg::TCSAFLUSH) {
+            end_line();
+        }
         let mut one = SigSet::empty();
         one.add(signal);
         let _ = one.thread_unblock();
@@ -206,8 +238,6 @@ fn watch(signals: &SigSet, saved: &Termios, hidden: &Termios, done: &AtomicBool,
         // Still here: this process ignores the signal, so the read goes
         // on, hidden as before, unless it is over.
         let _ = one.thread_block();
-        if !done.load(Ordering::SeqCst) {
-            let _ = tcsetattr(&stdin, SetArg::TCSANOW, hidden);
-        }
+        set(hidden, SetArg::TCSANOW);
     }
 }

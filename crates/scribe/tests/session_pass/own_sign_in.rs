@@ -468,6 +468,7 @@ fn summaries_on_asks_for_the_token_at_a_terminal_and_shows_nothing_of_it() {
         "no documented way to cancel it",
         "a paid Claude plan",
         "An API key is not accepted",
+        "Ctrl-C stops here and changes nothing.",
         &format!("It is saved in {}.", file.display()),
     ] {
         let said = shown.0.replace('\n', " ");
@@ -1087,4 +1088,97 @@ fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
     assert_eq!(shown.exit(), 0, "{}", shown.0);
     assert!(!shown.0.contains(token_prompt()), "{}", shown.0);
     assert!(shown.0.contains("claude-code\ton"), "{}", shown.0);
+}
+
+/// The prompt ends whatever signals were ignored when it began. The
+/// thread that waits for a signal is woken by one after the read, and
+/// macOS discards an ignored signal even while it is blocked: the command
+/// must not wait for that thread for ever, with the echo off.
+#[test]
+fn the_prompt_ends_where_the_signal_that_wakes_its_thread_is_ignored() {
+    use support::terminal::Terminal;
+
+    let setup = Setup::new();
+    let token = work_token();
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summaries on --yes"#);
+    terminal.wait_for(token_prompt());
+    terminal.send(format!("{token}\n").as_bytes());
+    let shown = terminal.finish();
+
+    assert_eq!(shown.exit(), 0, "{}", shown.0);
+    assert!(shown.echo_is_on(), "{}", shown.0);
+    assert_eq!(
+        std::fs::read_to_string(setup.fx.root().join("sign-in/claude-code")).unwrap(),
+        format!("{token}\n")
+    );
+}
+
+/// After `--forget-sign-in` no file of the user's own with the name form
+/// of an interrupted save is passed over with a token in it: it is gone,
+/// or the answer is `left` with `signin_not_removed` and names it. The
+/// kit removes no file that is open to others or lies in a folder that
+/// is, the sign-in file included, and says which mode to set. The switch
+/// is off either way.
+#[test]
+fn forgetting_the_sign_in_leaves_no_token_in_what_a_save_left() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (case, gone, named) in [
+        ("a private leftover", true, ""),
+        ("a folder open to others", false, "chmod -- 700 "),
+        (
+            "a leftover open to others",
+            false,
+            ".cw-fs-tmp-Ab12Cd: mode 644",
+        ),
+        ("a folder that takes no change", false, ".cw-fs-tmp-Ab12Cd"),
+    ] {
+        let setup = Setup::new();
+        let token = plain_sign_in();
+        set_summaries(&setup, &["on"]);
+        let folder = setup.fx.root().join("sign-in");
+        support::private_dir_all(&folder);
+        let leftover = folder.join(".cw-fs-tmp-Ab12Cd");
+        std::fs::write(&leftover, format!("{token}\n")).unwrap();
+        make_private(&leftover);
+        let mode = |path: &std::path::Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        match case {
+            "a private leftover" => {}
+            "a folder open to others" => mode(&folder, 0o755),
+            "a leftover open to others" => mode(&leftover, 0o644),
+            "a folder that takes no change" => mode(&folder, 0o500),
+            other => panic!("no such case: {other}"),
+        }
+
+        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        mode(&folder, 0o700);
+
+        let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(said["summaries"], "off", "{case}: {said}");
+        assert_eq!(
+            leftover.symlink_metadata().is_err(),
+            gone,
+            "{case}: {said} {}",
+            text(&out.stderr)
+        );
+        if gone {
+            assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
+            assert_eq!(said["sign_in"]["state"], "removed", "{case}: {said}");
+            assert!(holding(&setup, token).is_empty(), "{case}");
+        } else {
+            assert_eq!(out.status.code(), Some(1), "{case}: {}", text(&out.stderr));
+            assert_eq!(
+                (&said["sign_in"]["state"], &said["sign_in"]["code"]),
+                (&json!("left"), &json!("signin_not_removed")),
+                "{case}: {said}"
+            );
+            let detail = said["sign_in"]["detail"].as_str().unwrap_or_default();
+            let fix = said["sign_in"]["fix"].as_str().unwrap_or_default();
+            assert!(detail.contains(named), "{case}: {said}");
+            assert!(fix.contains("`.cw-fs-tmp-`"), "{case}: {said}");
+            assert!(!said.to_string().contains(token), "{case}: {said}");
+        }
+    }
 }

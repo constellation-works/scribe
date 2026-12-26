@@ -179,25 +179,26 @@ impl Store {
         }
     }
 
-    /// Delete the Claude Code sign-in file, and say whether there was one.
-    /// Only that file, and what an interrupted save left of one: the folder
-    /// stays. Neither is opened.
+    /// Delete the Claude Code sign-in file and what an interrupted save
+    /// left of one, and say whether there was something. Only those: the
+    /// folder stays. Neither is opened.
     ///
     /// # Errors
     ///
     /// [`crate::Error::Symlink`] when the sign-in's folder or the file is
     /// a link: neither is followed or removed. The errors of removing a
-    /// file otherwise.
+    /// file otherwise, also for what a save left: the error names the
+    /// file that is still there.
     pub fn forget_claude_sign_in(&self) -> Result<bool> {
         let path = self.claude_sign_in_path();
         // A link at the folder is refused by the removal itself, before
         // anything is removed; this only says whether there is a file.
         let found = file::symlink_metadata(&path)?.is_some();
         file::remove(&self.root, &path)?;
-        // What a save left is removed where the folder is the user's own
-        // private one; elsewhere it is left, as the file's removal decided.
-        let left = file::resolve_root(&self.root)?
-            .is_some_and(|root| file::remove_unfinished(&root.join(SIGN_IN_DIR)).unwrap_or(false));
+        let left = match file::resolve_root(&self.root)? {
+            Some(root) => file::remove_unfinished(&root.join(SIGN_IN_DIR))?,
+            None => false,
+        };
         Ok(found || left)
     }
 }

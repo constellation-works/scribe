@@ -508,8 +508,9 @@ fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
 }
 
 /// Why `summaries on` would ask for the token at its prompt for
-/// `provider`, or `None` where it would not: the sign-in is usable, or its
-/// place is not the user's own private file.
+/// `provider`, with the file the token is saved as, or `None` where it
+/// would not: the sign-in is usable, or its place is not the user's own
+/// private file.
 ///
 /// Everything that can refuse `summaries on` by reading is read here
 /// first, so nobody pastes a token into a command that then refuses: the
@@ -521,7 +522,7 @@ fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
 pub fn token_to_ask_for(
     ctx: &Context,
     provider: Provider,
-) -> Result<Option<SignInFault>, CommandError> {
+) -> Result<Option<(SignInFault, std::path::PathBuf)>, CommandError> {
     if provider != Provider::ClaudeCode || !available(provider) {
         return Ok(None);
     }
@@ -530,7 +531,8 @@ pub fn token_to_ask_for(
     crate::app::session::timer_plan(ctx, &setup.paths)?;
     Ok(crate::app::session::usable_sign_in(ctx.store())
         .err()
-        .filter(crate::app::session::asks_for_token))
+        .filter(crate::app::session::asks_for_token)
+        .map(|fault| (fault, ctx.store().claude_sign_in_path())))
 }
 
 /// The most calls Scribe's own worker makes in one UTC day: `[summaries]
@@ -716,8 +718,10 @@ fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<OwnSignIn> {
             } else {
                 error.to_string()
             }),
+            // An interrupted save can have left the token beside it.
             fix: Some(format!(
-                "remove {} yourself",
+                "remove {} yourself, with any file beside it whose name begins with \
+                 `.cw-fs-tmp-`",
                 ctx.store().claude_sign_in_path().display()
             )),
         }),

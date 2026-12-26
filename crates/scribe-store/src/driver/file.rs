@@ -192,16 +192,34 @@ pub(crate) fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> 
     cw_fs::write_atomic(&path, bytes).map_err(Error::from)
 }
 
-/// Remove from the private directory `dir` what a write that never
-/// finished left there, and say whether there was something. Only this
-/// user's own private regular file whose name has the kit's exact form,
-/// [`UNFINISHED_START`] and [`UNFINISHED_RANDOM`] letters or digits: a link
-/// of that name, or anything else, is left as it is and never followed.
-/// `Ok(false)` where there is no directory.
+/// Remove from the directory `dir` what a write that never finished left
+/// there, and say whether there was something: every regular file of this
+/// user's own whose name has the kit's exact form, [`UNFINISHED_START`]
+/// and [`UNFINISHED_RANDOM`] letters or digits. It may hold what was
+/// being written, so none is passed over: one the kit's removal refuses,
+/// because it or the directory is open to others, is an error that names
+/// it. A link of that name, another user's file or anything else is left
+/// as it is and never followed. `Ok(false)` where there is no directory.
+///
+/// # Errors
+///
+/// [`Error::Symlink`] when `dir` is a link, which is not followed; the
+/// error of the listing, or of a removal, which names the file that is
+/// left.
+#[cfg(unix)]
 pub(crate) fn remove_unfinished(dir: &Path) -> Result<bool> {
-    if !cw_fs::inspect_dir(dir)? {
-        return Ok(false);
+    use std::os::unix::fs::MetadataExt as _;
+    match symlink_metadata(dir)? {
+        None => return Ok(false),
+        Some(meta) if meta.file_type().is_symlink() => {
+            return Err(Error::Symlink {
+                path: dir.to_path_buf(),
+            });
+        }
+        Some(meta) if !meta.is_dir() => return Ok(false),
+        Some(_) => {}
     }
+    let own = rustix::process::geteuid().as_raw();
     let mut removed = false;
     for name in list_all(dir)? {
         let Some(text) = name.to_str() else { continue };
@@ -213,12 +231,21 @@ pub(crate) fn remove_unfinished(dir: &Path) -> Result<bool> {
             continue;
         }
         let path = dir.join(&name);
-        if matches!(cw_fs::inspect_file(&path), Ok(true)) {
+        let Some(meta) = symlink_metadata(&path)? else {
+            continue;
+        };
+        if meta.file_type().is_file() && meta.uid() == own {
             cw_fs::remove(&path)?;
             removed = true;
         }
     }
     Ok(removed)
+}
+
+/// Nothing is staged under that name form here.
+#[cfg(not(unix))]
+pub(crate) fn remove_unfinished(_dir: &Path) -> Result<bool> {
+    Ok(false)
 }
 
 /// Names that can be records: not hidden. A writer stages its temporary file

@@ -261,6 +261,7 @@ in another terminal and paste the token here. What you paste is not shown.
 The token is valid for a year, and we know of no documented way to cancel it
 early. It needs a paid Claude plan. An API key is not accepted.
 It is saved in /data/sign-in/claude-code.
+Ctrl-C stops here and changes nothing.
 Token: "
     );
     let replaced = token_question(
@@ -269,7 +270,8 @@ Token: "
     );
     assert!(
         replaced.ends_with(
-            "\n/data/sign-in/claude-code is empty: the token you paste replaces it.\nToken: "
+            "\n/data/sign-in/claude-code is empty: the token you paste replaces it.\n\
+             Ctrl-C stops here and changes nothing.\nToken: "
         ),
         "{replaced}"
     );

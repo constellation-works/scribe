@@ -1446,7 +1446,8 @@ sign-in file to be deleted, it is `removed`; `none`
 where there was no file, as for a provider Scribe keeps no sign-in for,
 which the notice then says of the provider; or
 `left` with `signin_not_removed`, what was found and the step, for a link at
-the file's place or the folder's or a file that could not be removed. The
+the file's place or the folder's, or a file, or what an interrupted save left
+beside it, that could not be removed. The
 switch is set first; with `left` the command prints where it stands and exits
 1 with `signin_not_removed`. A removal is a change and is audited, also where
 the switch was off already. A notice says what became of the file and that

@@ -73,8 +73,8 @@ in another terminal and paste the token here. What you paste is not shown.
 The token is valid for a year, and we know of no documented way to cancel it
 early. It needs a paid Claude plan. An API key is not accepted.";
 
-/// The prompt itself, after the notice.
-const TOKEN_PROMPT: &str = "Token: ";
+/// The way out, and the prompt itself, after the notice and the place.
+const TOKEN_PROMPT: &str = "Ctrl-C stops here and changes nothing.\nToken: ";
 
 const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
 
@@ -145,10 +145,7 @@ pub(super) fn run_asking(
             // then refuses. What would refuse it does so below, with its
             // line in the audit log.
             let sign_in = match work::token_to_ask_for(ctx, provider) {
-                Ok(Some(fault)) => {
-                    let file = ctx.store().claude_sign_in_path();
-                    token(&token_question(&fault, &file), ask_token)?
-                }
+                Ok(Some((fault, file))) => token(&token_question(&fault, &file), ask_token)?,
                 Ok(None) | Err(_) => None,
             };
             (true, earlier, sign_in)
@@ -344,7 +341,7 @@ pub(super) fn question(earlier: bool, daily_limit: u32) -> String {
 }
 
 /// What is printed before the token is read: the notice, where the token
-/// is saved or what it replaces at `file`, and the prompt. `fault` is why
+/// is saved or what it replaces at `file`, the way out, and the prompt. `fault` is why
 /// there is no sign-in yet.
 pub(super) fn token_question(fault: &work::SignInFault, file: &std::path::Path) -> String {
     let place = if fault.code == "signin_missing" {
