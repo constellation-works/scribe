@@ -47,6 +47,21 @@ pub const HEADINGS: [&str; 7] = [
 /// The longest profile the job writes, in characters.
 pub const PROFILE_CHARS: usize = 6000;
 
+/// The JSON schema of a [`ProfileAnswer`], as the plugin's
+/// `scribe_profile_refresh` activity states it word for word. Scribe's own
+/// worker gives it to the provider with the call.
+pub const PROFILE_SCHEMA: &str = concat!(
+    r#"{"type":"object","properties":{"profile":{"type":"string","description":"the whole "#,
+    r#"profile.md: the seven sections in order, each a '## ' heading, Pinned copied exactly; "#,
+    r#"at most 6000 characters"},"milestones":{"type":"array","items":{"type":"object","#,
+    r#""properties":{"now":{"type":["string","null"],"description":"the stem of the passed "#,
+    r#"now item this promotes, or null for a profile change"},"date":{"type":"string","#,
+    r#""description":"YYYY-MM-DD"},"title":{"type":"string","maxLength":80},"text":{"type":"#,
+    r#""string","maxLength":400}},"required":["now","date","title","text"],"#,
+    r#""additionalProperties":false}}},"required":["profile","milestones"],"#,
+    r#""additionalProperties":false}"#,
+);
+
 /// One session the profile job reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

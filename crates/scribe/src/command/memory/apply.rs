@@ -1,5 +1,5 @@
 use clap::Args;
-use scribe_core::app::memory::{ApplyRefreshRequest, Command, exec, masked_parse_error};
+use scribe_core::app::memory::{ApplyRefreshRequest, Caller, Command, exec, masked_parse_error};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
@@ -44,7 +44,7 @@ pub(super) fn run(ApplyArgs {}: ApplyArgs, ctx: &Context) -> Result<Output, CliE
     })?;
     let command = Command::Apply {
         request: Box::new(request),
-        routine: false,
+        by: Caller::Hand,
     };
     Ok(output(exec(ctx, command)?, ctx))
 }
