@@ -1,7 +1,7 @@
 //! Scribe's own sign-in as the commands meet it: usable, or what is wrong
-//! with its file and the step that repairs it
-//! (docs/design/worker/2_design.md §4). The file itself is read by the
-//! store's one reader.
+//! with its file and the step that repairs it; and saving the token the
+//! user pasted at Scribe's prompt (docs/design/worker/2_design.md §4). The
+//! file itself is read and written by the store's one place for it.
 
 use std::path::Path;
 
@@ -18,6 +18,27 @@ pub const NOT_CANCELLED: &str = "Deleting Scribe's copy does not cancel the toke
 /// The code of a sign-in file that holds an API key.
 pub const SIGN_IN_API_KEY: &str = "signin_api_key";
 
+/// The code of a pasted token that could not be saved as the sign-in file.
+pub const SIGN_IN_NOT_SAVED: &str = "signin_not_saved";
+
+/// What the user pasted at Scribe's prompt. It may be a secret: it has no
+/// `Debug` and no `Display`, and nothing but [`save_typed`] reads it.
+pub struct Typed(Option<String>);
+
+impl Typed {
+    /// One line as it was read, with its line end or without.
+    #[must_use]
+    pub const fn line(text: String) -> Self {
+        Self(Some(text))
+    }
+
+    /// More than one line was pasted: none of it is kept.
+    #[must_use]
+    pub const fn more_than_one_line() -> Self {
+        Self(None)
+    }
+}
+
 /// Why the sign-in file gives no sign-in. Nothing of what the file holds is
 /// in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,13 +51,134 @@ pub struct SignInFault {
     pub fix: Option<String>,
 }
 
-/// The step that replaces Scribe's Claude Code sign-in at `path`.
+/// The step that replaces Scribe's Claude Code sign-in at `path` with a
+/// new token, for a sign-in the provider refused.
 #[must_use]
 pub fn new_sign_in(path: &Path) -> String {
     format!(
-        "remove {} and save the token of `claude setup-token` there again",
+        "run `scribe summaries off --forget-sign-in`, then `scribe summaries on` at a terminal, \
+         which asks for a new token of `claude setup-token`; or replace {} by hand",
         path.display()
     )
+}
+
+/// The step for a sign-in file at `path` that holds no token: the prompt
+/// replaces it.
+fn paste_again(path: &Path) -> String {
+    format!(
+        "run `scribe summaries on` at a terminal: it asks for the token of `claude setup-token` \
+         and replaces {}; or save the token there by hand",
+        path.display()
+    )
+}
+
+/// The step for something at `path` that is not the user's own file:
+/// Scribe writes nothing there.
+fn clear_the_place(path: &Path) -> String {
+    format!(
+        "remove {} yourself, then run `scribe summaries on` at a terminal, which asks for the \
+         token of `claude setup-token`",
+        path.display()
+    )
+}
+
+/// Whether `summaries on` may ask for the token at its prompt: the place
+/// is empty or holds the user's own file without a token in it. A usable
+/// sign-in is not asked for, and where the place is not the user's own
+/// private file nothing is asked or written.
+#[must_use]
+pub fn asks_for_token(fault: &SignInFault) -> bool {
+    matches!(
+        fault.code,
+        SIGN_IN_MISSING | SIGN_IN_API_KEY | "signin_empty" | "signin_malformed"
+    )
+}
+
+/// Save what the user pasted at Scribe's prompt as the Claude Code sign-in
+/// of `store`, when it has a token's form.
+///
+/// # Errors
+///
+/// Why nothing was saved, by the codes of the file's reader for what was
+/// pasted and for the place, or [`SIGN_IN_NOT_SAVED`]. Nothing of what was
+/// pasted is in the fault.
+pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
+    let again = || {
+        Some(String::from(
+            "run `scribe summaries on` again and paste the token that `claude setup-token` prints, \
+             as one line",
+        ))
+    };
+    let refused = |code, detail: &str| SignInFault {
+        code,
+        detail: format!("{detail}; nothing was saved"),
+        fix: again(),
+    };
+    let Typed(Some(text)) = typed else {
+        return Err(refused(
+            "signin_malformed",
+            "what was pasted is more than one line",
+        ));
+    };
+    let token = match SignInFile::of_line(text.trim()) {
+        SignInFile::Ready(token) => token,
+        SignInFile::Missing | SignInFile::Empty => {
+            return Err(refused("signin_empty", "nothing was pasted"));
+        }
+        SignInFile::NotOneLine => {
+            return Err(refused(
+                "signin_malformed",
+                "what was pasted is not one line of text",
+            ));
+        }
+        SignInFile::NotAToken => {
+            return Err(SignInFault {
+                code: "signin_malformed",
+                detail: format!(
+                    "what was pasted is not a token: a token has at least {MIN_SECRET_CHARS} \
+                     characters and no quote or backslash; nothing was saved"
+                ),
+                fix: again(),
+            });
+        }
+        SignInFile::ApiKey(_) => {
+            return Err(refused(
+                SIGN_IN_API_KEY,
+                "what was pasted is an API key: Scribe signs in with the token of `claude \
+                 setup-token` only, and makes no call with a key",
+            ));
+        }
+    };
+    store.save_claude_sign_in(&token).map_err(|error| {
+        let path = store.claude_sign_in_path();
+        match place_code(&error) {
+            Some((code, fix)) => SignInFault {
+                code,
+                detail: format!("{error}; nothing was saved"),
+                fix: fix.or_else(|| Some(clear_the_place(&path))),
+            },
+            None => SignInFault {
+                code: SIGN_IN_NOT_SAVED,
+                detail: format!("{error}; the token was not saved"),
+                fix: Some(format!(
+                    "see that {} can be written, then run `scribe summaries on` again",
+                    path.parent().unwrap_or(&path).display()
+                )),
+            },
+        }
+    })
+}
+
+/// The code of a place that is not the user's own private file or folder,
+/// and the step where the error itself names one.
+fn place_code(error: &StoreError) -> Option<(&'static str, Option<String>)> {
+    Some(match error.code() {
+        "store_permissions" => ("signin_permissions", loosened(error)),
+        "store_symlink" => ("signin_link", None),
+        "store_foreign_owner" => ("signin_owner", None),
+        "store_not_regular" => ("signin_not_regular", None),
+        _ => return None,
+    })
 }
 
 /// The Claude Code sign-in of `store`, or why its file gives none.
@@ -46,7 +188,7 @@ pub fn new_sign_in(path: &Path) -> String {
 /// What is wrong with the file, [`SIGN_IN_MISSING`] included.
 pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
     let path = store.claude_sign_in_path();
-    let again = new_sign_in(&path);
+    let again = paste_again(&path);
     let fault = |code, detail: String, fix| SignInFault { code, detail, fix };
     Err(match store.claude_sign_in() {
         Ok(SignInFile::Ready(token)) => return Ok(token),
@@ -65,8 +207,9 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
             SIGN_IN_MISSING,
             format!("{} does not exist", path.display()),
             Some(format!(
-                "run `claude setup-token` and save its token in {}, mode 600, in a folder of \
-                 mode 700. {NOT_CANCELLED}",
+                "run `scribe summaries on` at a terminal: it asks for the token of `claude \
+                 setup-token` and saves it in {}; or save it there by hand, mode 600, in a \
+                 folder of mode 700. {NOT_CANCELLED}",
                 path.display()
             )),
         ),
@@ -90,12 +233,9 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
             Some(again),
         ),
         Err(error) => {
-            let (code, fix) = match error.code() {
-                "store_permissions" => ("signin_permissions", loosened(&error)),
-                "store_symlink" => ("signin_link", Some(again)),
-                "store_foreign_owner" => ("signin_owner", Some(again)),
-                "store_not_regular" => ("signin_not_regular", Some(again)),
-                _ => ("signin_unreadable", None),
+            let (code, fix) = match place_code(&error) {
+                Some((code, fix)) => (code, fix.or_else(|| Some(clear_the_place(&path)))),
+                None => ("signin_unreadable", None),
             };
             fault(code, error.to_string(), fix)
         }

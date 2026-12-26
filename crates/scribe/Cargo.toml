@@ -24,6 +24,14 @@ thiserror = { workspace = true }
 time = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+# Unix only: the prompt that asks for Scribe's sign-in without showing it
+# (output/common/hidden.rs). `term` switches the terminal's echo off and on;
+# `signal` waits for a signal during the prompt (sigwait), so that the echo
+# is back before the process ends. rustix has termios but no sigwait, and the
+# kit has neither. scribe-core already builds nix for its worker.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["signal", "term"] }
+
 [dev-dependencies]
 # Tests stage entries and session records in `scribe.db` with
 # `Store::seed_records`.
