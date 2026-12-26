@@ -432,11 +432,12 @@ fn a_job_that_is_missing_or_not_this_scribes_is_timer_missing() {
     quiet(&setup, "installed again");
 
     // Installed, and no worker has ended a run long after summaries were
-    // turned on: the service manager may not run the job. A worker's end
-    // settles it.
+    // turned on and the worker's setup was recorded: the service manager
+    // may not run the job. A worker's end settles it.
     support::sql(
         &setup.fx.root(),
-        "UPDATE summary_switches SET changed = '2026-12-22T09:00:00Z'",
+        "UPDATE summary_switches SET changed = '2026-12-22T09:00:00Z';
+         UPDATE summary_setups SET recorded = '2026-12-22T09:00:00Z';",
     );
     let never_ran = status(&setup);
     assert_eq!(
@@ -484,7 +485,8 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
     }
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
+        "UPDATE summary_switches SET changed = '2026-12-22T09:00:00Z';
+         DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; PRAGMA user_version = 35;",
     );
     let version = || -> i64 {
@@ -514,7 +516,24 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
 
     set_summaries(&setup, &["on"]);
     assert_eq!(version(), 36);
+    // Summaries were already on more than 35 minutes earlier, so `changed`
+    // is unchanged; recording the setup restarts the grace window.
     quiet(&setup, "turned on again");
+
+    // Once both `changed` and `recorded` are older than 35 minutes with no
+    // worker end, `timer_missing` is reported from the later timestamp.
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE summary_setups SET recorded = '2026-12-22T10:00:00Z'",
+    );
+    let stale = status(&setup);
+    assert_eq!(
+        (&stale["problem"], &stale["worker"]["timer"]["state"]),
+        (&json!("timer_missing"), &json!("installed")),
+        "{stale}"
+    );
+    let detail = stale["worker"]["timer"]["detail"].as_str().unwrap();
+    assert!(detail.contains("10:00Z on 2026-12-22"), "{detail}");
 }
 
 /// A worker that has held the lock for longer than a worker may run is
