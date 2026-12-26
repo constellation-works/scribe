@@ -339,7 +339,8 @@ fn nothing_else_ends_a_chat_that_was_found_unread_long_ago() {
 /// The time does not run while the provider's transcripts as a whole
 /// cannot be found. A folder that was away for longer than the seven days
 /// ends no wait when it is back: the first look with it back is a first
-/// look, and the chat ends seven days after that one.
+/// look, and the chat ends seven days after that one. A chat that a
+/// hook ends once more after that starts its seven days anew as well.
 #[test]
 fn the_seven_days_start_again_once_the_transcripts_folder_is_back() {
     let setup = Setup::new();
@@ -357,6 +358,14 @@ fn the_seven_days_start_again_once_the_transcripts_folder_is_back() {
     assert_eq!(ended, None);
     first_found_unread(&setup, time::Duration::days(7));
     assert_eq!(look(&setup), "ended_unread");
+
+    // A hook ends the chat once more, still without a transcript: the look
+    // that ended its wait does not count again.
+    setup.hook("session-end", &setup.payload("SessionEnd"));
+    assert_eq!(look(&setup), "waiting", "ended once more");
+    let (since, ended) = kept_unread(&setup).expect("a first look");
+    assert!((time::OffsetDateTime::now_utc() - since).whole_seconds() < 60);
+    assert_eq!(ended, None);
 }
 
 /// The pass of Scribe's own worker is the same code: a worker that meets
