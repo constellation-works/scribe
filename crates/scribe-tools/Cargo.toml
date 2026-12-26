@@ -11,7 +11,7 @@ repository.workspace = true
 name = "scribe_tools"
 path = "src/lib.rs"
 
-# Prompt builders, schema string constants and `Voice::instructions`.
+# Prompt builders, prompt constants and `Voice::instructions`.
 # Production sends `SessionWindowInput` and `SessionHeaderRequest` as JSON
 # and leaves the model prompt to the Orbit activity YAML. Only
 # dev-dependencies turn this on: `scribe-core`'s `test-support` forwards it.
