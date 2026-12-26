@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-11
+updated_date: 2026-12-26
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -10,6 +10,9 @@ question: how do I install the Antigravity package, and how does scribe read an 
 # Antigravity
 
 Install the native package with `agy plugin install ./plugin/antigravity`, and read Antigravity transcripts by passing `--provider antigravity`.
+
+- [Antigravity package](#antigravity-package)
+- [Antigravity transcripts](#antigravity-transcripts)
 
 ## Antigravity package
 
@@ -83,7 +86,9 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 Each row of the log has a step number. When the number of a turn you typed stands on a second row, Scribe cannot tell which text you typed. It keeps every text of that step and takes none of them as typed by you: a `/scribe` line, an approval, an instruction or a `#scribe` marker in it does nothing, and an agent cannot quote it.
 
-What Scribe did for the first text before the number came again stays done. The agent is told once, with the step number and none of the text. Send the message again if it mattered. Every other turn counts as before.
+What Scribe did for the first text before the number came again stays done. When Scribe meets such a turn, it tells the agent once, with the step number and none of the text; if the same prompt is ended by a `/scribe` line, you read it in that answer. If the turn was already handled, nobody is told. Send the message again if it mattered. Every other turn counts as before.
+
+In a recorded chat every text of the step is saved, so `scribe message list` shows it; that is no proof either.
 
 ### Orbit jobs and settings
 

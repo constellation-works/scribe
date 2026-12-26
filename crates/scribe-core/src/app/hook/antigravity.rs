@@ -133,7 +133,7 @@ fn repeated_step(step: u64) -> String {
         "scribe: step {step} of this chat was written more than once, so no text of that step \
          counts as typed by the user from now on. What Scribe did for a text of that step before \
          stays done. A text it had not handled by then did nothing: no approval, instruction or \
-         /scribe line in it had an effect. If it mattered, ask the user to send it again."
+         /scribe line in it had an effect. If it mattered, it has to be typed again."
     )
 }
 
