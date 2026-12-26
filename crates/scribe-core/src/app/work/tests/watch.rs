@@ -14,6 +14,7 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Instant;
 use time::{Duration, OffsetDateTime};
 
@@ -33,6 +34,37 @@ const UNCONFINED: &str = "watched worker: this machine cannot confine";
 /// What the worker says when its call came back: the watchdog did not fire.
 const NOT_STOPPED: &str = "watched worker: the call came back";
 
+/// What the worker says when the provider did not start before the wait bound.
+const NOT_REACHED: &str = "watched worker: the provider did not start before the wait bound";
+
+/// Prefix for the milliseconds between the provider starting and the watchdog firing.
+const FIRED_AFTER: &str = "watched worker: fired after ms=";
+
+/// File the substitute provider creates inside its working folder once it is running.
+const STARTED: &str = "started";
+
+/// How often the watcher checks whether the substitute provider has started.
+const POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Generous upper bound for the substitute provider to reach its working folder
+/// and start, even on a heavily loaded machine.
+const WAIT_FOR_PROVIDER: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// How short of the 30-minute deadline the watcher sets `began` once the
+/// substitute provider is running.
+const AFTER_START: Duration = Duration::seconds(1);
+
+/// The call's own wall-clock limit, far above `WAIT_FOR_PROVIDER` and the
+/// watchdog's stop.
+const CALL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// Outcome of waiting for the substitute provider to start inside its working folder.
+enum ProviderWait {
+    Started,
+    Ended,
+    TimedOut(std::time::Duration),
+}
+
 fn write(path: &Path, content: &str, mode: u32) {
     std::fs::write(path, content).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -45,6 +77,54 @@ fn alive(marker: &str) -> bool {
         .output()
         .unwrap();
     !found.stdout.is_empty()
+}
+
+/// Whether the substitute provider has created its start marker inside a
+/// working folder under `tmp`.
+fn provider_started(tmp: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(tmp) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.path().join(STARTED).is_file())
+}
+
+/// Wait in-process until the substitute provider signals it is running,
+/// the call ends on its own, or `WAIT_FOR_PROVIDER` elapses.
+fn wait_for_provider(tmp: &Path, ended: &Receiver<()>) -> ProviderWait {
+    let began = Instant::now();
+    loop {
+        if provider_started(tmp) {
+            return ProviderWait::Started;
+        }
+        let elapsed = began.elapsed();
+        if elapsed >= WAIT_FOR_PROVIDER {
+            return ProviderWait::TimedOut(elapsed);
+        }
+        match ended.recv_timeout(POLL) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return ProviderWait::Ended,
+        }
+    }
+}
+
+/// Send SIGTERM to this worker process alone so `cw-supervise` sweeps any
+/// stuck confined child before the worker ends.
+fn stop_self() {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    if let Ok(pid) = i32::try_from(std::process::id()) {
+        let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+    }
+}
+
+/// Parse the post-start elapsed duration reported by the watcher before stopping.
+fn fired_after(said: &str) -> Option<std::time::Duration> {
+    said.lines()
+        .find_map(|line| line.strip_prefix(FIRED_AFTER))
+        .and_then(|millis| millis.trim().parse::<u64>().ok())
+        .map(std::time::Duration::from_millis)
 }
 
 #[test]
@@ -90,41 +170,66 @@ fn the_watcher_stops_a_worker_at_its_deadline_or_when_the_switch_changes_in_a_ca
 }
 
 /// The worker of the test below; it does nothing when run with the others.
-/// It began three seconds short of its deadline, and makes one confined
-/// call to a provider that never answers. Only the watchdog ends it.
+/// It makes one confined call to a provider that marks its working folder
+/// and never answers; once the provider is running, the worker's deadline
+/// passes and only the watchdog ends it.
 #[test]
 fn a_worker_whose_deadline_passes_during_a_call() {
     let Some(dir) = std::env::var_os(AS_WORKER) else {
         return;
     };
     let dir = Path::new(&dir);
+    let tmp = dir.join("tmp");
     let ctx = Context::at(dir.join("root"), None);
     let Ok(SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() else {
         panic!("the staged sign-in is not ready");
     };
     let calling = Calling::new();
-    let watch = Watch {
-        root: dir.join("root"),
-        provider: Provider::ClaudeCode,
-        began: OffsetDateTime::now_utc() - DEADLINE + Duration::seconds(3),
-        calling: &calling,
-        warn: &|why| {
-            let _ = writeln!(std::io::stderr(), "{why}");
-        },
-    };
+    let calling_ref = &calling;
+    let watch_root = dir.join("root");
     let request = Request {
         program: &dir.join("claude"),
         sign_in: &sign_in,
         stdin: b"invented\n",
         schema: r#"{"type":"object"}"#,
-        deadline: std::time::Duration::from_secs(60),
+        deadline: CALL_DEADLINE,
         cap: 1024,
         worker: Some(OffsetDateTime::now_utc()),
     };
-    let (_done, ended) = std::sync::mpsc::sync_channel::<()>(1);
+    let (done, ended) = std::sync::mpsc::sync_channel::<()>(1);
     let outcome = std::thread::scope(|scope| {
-        scope.spawn(move || watch.run(&ended));
-        call(&ctx, &request)
+        scope.spawn(move || match wait_for_provider(&tmp, &ended) {
+            ProviderWait::Started => {
+                let reached = Instant::now();
+                let watch = Watch {
+                    root: watch_root,
+                    provider: Provider::ClaudeCode,
+                    began: OffsetDateTime::now_utc() - DEADLINE + AFTER_START,
+                    calling: calling_ref,
+                    warn: &|why| {
+                        let _ = writeln!(std::io::stderr(), "{why}");
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "{FIRED_AFTER}{}",
+                            reached.elapsed().as_millis()
+                        );
+                    },
+                };
+                watch.run(&ended);
+            }
+            ProviderWait::Ended => {}
+            ProviderWait::TimedOut(elapsed) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "{NOT_REACHED} (waited {elapsed:?}, limit {WAIT_FOR_PROVIDER:?})"
+                );
+                let _ = std::io::stderr().flush();
+                stop_self();
+            }
+        });
+        let outcome = call(&ctx, &request);
+        drop(done);
+        outcome
     });
     let came_to = match outcome {
         Err(Failed::Unconfined(..)) => UNCONFINED,
@@ -133,9 +238,9 @@ fn a_worker_whose_deadline_passes_during_a_call() {
     let _ = writeln!(std::io::stderr(), "{came_to}");
 }
 
-/// A real watcher fires by time: when the deadline passes during a call it
-/// says why, the provider is stopped, and the worker ends by the stop
-/// signal.
+/// A real watcher fires by time: once the provider is running, the deadline
+/// passes during its call, the watcher says why, the provider is stopped,
+/// and the worker ends by the stop signal.
 #[test]
 fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
     let dir = tempfile::tempdir().unwrap();
@@ -155,10 +260,11 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
     let marker = format!("scribe-watched-call-{}", std::process::id());
     write(
         &dir.join("claude"),
-        &format!("#!/bin/sh\nexec /bin/sh -c 'sleep 60; :' {marker} >/dev/null 2>&1\n"),
+        &format!(
+            "#!/bin/sh\nexec /bin/sh -c ': > {STARTED}; sleep 120; :' {marker} >/dev/null 2>&1\n"
+        ),
         0o700,
     );
-    let started = Instant::now();
 
     let worker = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
@@ -181,8 +287,13 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
             std::env::var("CI").as_deref() != Ok("true"),
             "this machine cannot confine a run, and on hosted CI the watchdog's test must run"
         );
+        #[expect(clippy::print_stderr, reason = "a test that could not run says so")]
+        {
+            eprintln!("SKIPPED: this machine cannot confine a run (sandbox_unavailable)");
+        }
         return;
     }
+    assert!(!said.contains(NOT_REACHED), "{said}");
     assert_eq!(
         worker.status.signal(),
         Some(nix::sys::signal::Signal::SIGTERM as i32),
@@ -202,6 +313,11 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
         .map(|entry| entry.unwrap().path())
         .collect();
     assert_eq!(left.len(), 1, "{left:?}");
+    assert!(
+        left[0].join(STARTED).is_file(),
+        "the provider never wrote its start marker in {}",
+        left[0].display()
+    );
     let mode = std::fs::metadata(&left[0]).unwrap().permissions().mode();
     assert_eq!(mode & 0o7777, 0o700, "{mode:o}");
     let WorkerTurn::Ours(lock) = Store::open(&root).lock_worker().unwrap() else {
@@ -214,11 +330,11 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
     let old = lock.remove_left_workdirs(Some(now)).unwrap();
     assert_eq!((old.removed, old.left), (1, 0));
     assert!(!left[0].exists());
-    // It fired by time, three seconds on, and not at once or at the call's
-    // own limit.
-    let took = started.elapsed();
+    // Once the provider ran, the watchdog fired by time rather than at once
+    // or at the call's own limit.
+    let took = fired_after(&said).unwrap_or_else(|| panic!("missing {FIRED_AFTER}: {said}"));
     assert!(
-        (std::time::Duration::from_secs(2)..std::time::Duration::from_secs(30)).contains(&took),
+        (std::time::Duration::from_secs(1)..std::time::Duration::from_secs(30)).contains(&took),
         "{took:?}"
     );
 }

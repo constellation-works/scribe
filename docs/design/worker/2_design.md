@@ -169,9 +169,9 @@ without it. That is one call with no tools, and its answer has no way to reach
 This limit is accepted. On Linux systemd ends it with the job.
 
 Tests with a fake clock cover an orderly timeout and waking past the deadline.
-One test lets a real watchdog fire by time during a confined call: the worker
-began three seconds short of its deadline, and ends by the signal with its
-provider stopped.
+One test lets a real watchdog fire by time during a confined call: once the
+provider is running in its working folder, the worker's deadline passes, and
+the worker ends by the signal with its provider stopped.
 One test kills a real worker during a call and shows that the next one starts,
 runs the same window, and still counts the lost call.
 
