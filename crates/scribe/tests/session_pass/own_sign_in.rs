@@ -468,7 +468,7 @@ fn summaries_on_asks_for_the_token_at_a_terminal_and_shows_nothing_of_it() {
         "no documented way to cancel it",
         "a paid Claude plan",
         "An API key is not accepted",
-        &format!("{} is where Scribe keeps it", file.display()),
+        &format!("It is saved in {}.", file.display()),
     ] {
         let said = shown.0.replace('\n', " ");
         assert!(said.contains(promised), "{promised}: {}", shown.0);
@@ -782,6 +782,14 @@ fn nothing_is_asked_where_scribe_would_not_save() {
             .ok()
             .map(|meta| (meta.ino(), meta.mtime(), meta.mtime_nsec()));
         assert_eq!(before, after, "{case}: the file is another one");
+        if exit == 1 {
+            // A refusal keeps its line in the audit log.
+            assert_eq!(
+                switch_audit(&setup).last().map(|line| line.2.as_str()),
+                Some(said),
+                "{case}"
+            );
+        }
         if exit == 0 && !said.is_empty() {
             assert!(
                 shown.0.contains("Scribe has no usable sign-in"),

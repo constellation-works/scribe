@@ -249,20 +249,24 @@ fn the_token_is_asked_for_with_what_setup_promises() {
         detail: detail.to_owned(),
         fix: None,
     };
+    let file = std::path::Path::new("/data/sign-in/claude-code");
     assert_eq!(
-        token_question(&fault(
-            "signin_missing",
-            "/data/sign-in/claude-code does not exist"
-        )),
+        token_question(
+            &fault("signin_missing", "/data/sign-in/claude-code does not exist"),
+            file
+        ),
         "\
 Scribe signs in to Claude Code with a token of its own. Run `claude setup-token`
 in another terminal and paste the token here. What you paste is not shown.
 The token is valid for a year, and we know of no documented way to cancel it
 early. It needs a paid Claude plan. An API key is not accepted.
-/data/sign-in/claude-code is where Scribe keeps it: the token is saved there.
+It is saved in /data/sign-in/claude-code.
 Token: "
     );
-    let replaced = token_question(&fault("signin_empty", "/data/sign-in/claude-code is empty"));
+    let replaced = token_question(
+        &fault("signin_empty", "/data/sign-in/claude-code is empty"),
+        file,
+    );
     assert!(
         replaced.ends_with(
             "\n/data/sign-in/claude-code is empty: the token you paste replaces it.\nToken: "

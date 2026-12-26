@@ -142,10 +142,14 @@ pub(super) fn run_asking(
             }
             // After the yes, and after everything that can refuse the
             // switch by reading: nobody pastes a token into a command that
-            // then refuses.
-            let sign_in = match work::token_to_ask_for(ctx, provider)? {
-                Some(fault) => token(&token_question(&fault), ask_token)?,
-                None => None,
+            // then refuses. What would refuse it does so below, with its
+            // line in the audit log.
+            let sign_in = match work::token_to_ask_for(ctx, provider) {
+                Ok(Some(fault)) => {
+                    let file = ctx.store().claude_sign_in_path();
+                    token(&token_question(&fault, &file), ask_token)?
+                }
+                Ok(None) | Err(_) => None,
             };
             (true, earlier, sign_in)
         }
@@ -340,16 +344,11 @@ pub(super) fn question(earlier: bool, daily_limit: u32) -> String {
 }
 
 /// What is printed before the token is read: the notice, where the token
-/// is saved and what lies there now, and the prompt. `fault` is why there
-/// is no sign-in yet.
-pub(super) fn token_question(fault: &work::SignInFault) -> String {
+/// is saved or what it replaces at `file`, and the prompt. `fault` is why
+/// there is no sign-in yet.
+pub(super) fn token_question(fault: &work::SignInFault, file: &std::path::Path) -> String {
     let place = if fault.code == "signin_missing" {
-        format!(
-            "{}: the token is saved there",
-            fault
-                .detail
-                .replace(" does not exist", " is where Scribe keeps it")
-        )
+        format!("It is saved in {}", file.display())
     } else {
         format!("{}: the token you paste replaces it", fault.detail)
     };
