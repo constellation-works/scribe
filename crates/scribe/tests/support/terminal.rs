@@ -57,7 +57,7 @@ impl Terminal {
             .env("PATH", "/usr/bin:/bin")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
         let mut child = command
             .spawn()
             .expect("`script` gives the test its terminal: it is part of macOS and util-linux");
@@ -190,10 +190,5 @@ impl Shown {
             "stty names the echo: {report}"
         );
         words.contains(&"echo")
-    }
-
-    /// What the terminal showed before the shell's report.
-    pub fn before_report(&self) -> &str {
-        self.0.split("exit=").next().unwrap_or_default()
     }
 }

@@ -635,7 +635,7 @@ fn a_paste_that_is_no_token_is_refused_and_nothing_is_saved() {
         terminal.wait_for(token_prompt());
         if case == "a second line later" {
             terminal.send(format!("{first}\n").as_bytes());
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            std::thread::sleep(std::time::Duration::from_millis(20));
             terminal.send(format!("{second}\n").as_bytes());
         } else {
             terminal.send(keys.as_bytes());
@@ -1033,4 +1033,58 @@ fn a_save_that_cannot_write_leaves_the_old_file_whole() {
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1);
     assert!(holding(&setup, token).is_empty());
     assert_eq!(after_prompt(&setup).1, "never_set");
+}
+
+/// A switch that fails after the save leaves the token saved, and the
+/// error says so in one sentence before it gives its own cause
+/// (docs/design/worker/2_design.md §4): the next `summaries on` does not
+/// ask again. Here the store's database takes no write, which nothing
+/// that `summaries on` reads beforehand can tell.
+#[test]
+fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use support::terminal::Terminal;
+
+    let setup = Setup::new();
+    let token = work_token();
+    let file = setup.fx.root().join("sign-in/claude-code");
+    set_summaries(&setup, &["on", "off"]);
+    let db = setup.fx.root().join("scribe.db");
+    let lines_before = switch_audit(&setup).len();
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
+
+    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes"#);
+    terminal.wait_for(token_prompt());
+    terminal.send(format!("{token}\n").as_bytes());
+    let shown = terminal.finish();
+    std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    assert_eq!(shown.exit(), 1, "{}", shown.0);
+    assert!(
+        shown.0.contains(
+            "the token you pasted is saved, so `scribe summaries on` will not ask for it again, \
+             but summaries were not turned on"
+        ),
+        "{}",
+        shown.0
+    );
+    assert!(!shown.0.contains(token), "the terminal showed the token");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        format!("{token}\n")
+    );
+    assert_eq!(after_prompt(&setup).1, "off");
+    // The audit log has the failed command with its code, and no success.
+    let audit = switch_audit(&setup);
+    assert_eq!(audit.len(), lines_before + 1, "{audit:?}");
+    let (command, _, code) = audit.last().unwrap();
+    assert_eq!(command, "summaries on");
+    assert!(!code.is_empty(), "{audit:?}");
+
+    // The next one asks for nothing and turns summaries on.
+    let terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes"#);
+    let shown = terminal.finish();
+    assert_eq!(shown.exit(), 0, "{}", shown.0);
+    assert!(!shown.0.contains(token_prompt()), "{}", shown.0);
+    assert!(shown.0.contains("claude-code\ton"), "{}", shown.0);
 }
