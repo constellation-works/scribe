@@ -305,31 +305,32 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
         "{said}"
     );
     assert!(!alive(&marker), "the provider outlived the worker");
-    // Ended by its signal, the worker could not remove its working folder.
-    // It is its owner's alone and on record, and the next holder of the
-    // worker's lock removes it once it is older than the limit it names.
+    // The signal goes to the whole process, so the worker may still get to
+    // remove its working folder, or part of it, before it ends. What is left
+    // is its owner's alone and on record, and the next holder of the worker's
+    // lock removes it once it is older than the limit it names.
     let left: Vec<_> = std::fs::read_dir(&tmp)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect();
-    assert_eq!(left.len(), 1, "{left:?}");
-    assert!(
-        left[0].join(STARTED).is_file(),
-        "the provider never wrote its start marker in {}",
-        left[0].display()
-    );
-    let mode = std::fs::metadata(&left[0]).unwrap().permissions().mode();
-    assert_eq!(mode & 0o7777, 0o700, "{mode:o}");
+    assert!(left.len() <= 1, "{left:?}");
+    for folder in &left {
+        let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o700, "{mode:o}");
+    }
     let WorkerTurn::Ours(lock) = Store::open(&root).lock_worker().unwrap() else {
         panic!("the ended worker still holds its lock");
     };
     let now = OffsetDateTime::now_utc();
     let young = lock.remove_left_workdirs(Some(now - DEADLINE)).unwrap();
-    assert_eq!((young.removed, young.left), (0, 1));
-    assert!(left[0].is_dir());
+    assert_eq!(young.removed, 0);
+    for folder in &left {
+        assert_eq!(young.left, 1, "a folder that is left is on record");
+        assert!(folder.is_dir());
+    }
     let old = lock.remove_left_workdirs(Some(now)).unwrap();
-    assert_eq!((old.removed, old.left), (1, 0));
-    assert!(!left[0].exists());
+    assert_eq!((old.removed, old.left), (left.len(), 0));
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
     // Once the provider ran, the watchdog fired by time rather than at once
     // or at the call's own limit.
     let took = fired_after(&said).unwrap_or_else(|| panic!("missing {FIRED_AFTER}: {said}"));
