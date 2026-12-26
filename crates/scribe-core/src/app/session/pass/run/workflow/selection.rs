@@ -55,6 +55,17 @@ pub(super) fn automatic<E: PortError>(
         .iter()
         .filter_map(|(id, _)| id.as_ref())
         .collect();
+    // An ended session that stopped waiting for its transcript is at rest
+    // until a hook marks it due or a pass by hand reads it: it is not
+    // probed, which would warn of its missing transcript in every run.
+    let rested: BTreeSet<_> = ctx
+        .store
+        .read()
+        .sessions()
+        .unread()?
+        .into_iter()
+        .filter_map(|(id, unread)| unread.ended.map(|_| id))
+        .collect();
     let now = ctx.clock.now();
     let priority = |id, switch: &SessionControl, record: Option<&SessionRecord>| {
         (record.map(|record| record.updated).or(switch.since), id)
@@ -68,7 +79,7 @@ pub(super) fn automatic<E: PortError>(
             continue;
         }
         let record = records.get(id).copied();
-        if !switch.due && (switch.final_pass || is_final(record)) {
+        if !switch.due && (switch.final_pass || is_final(record) || rested.contains(id)) {
             continue;
         }
         // Bound to providers: a session whose provider has no crew waits,

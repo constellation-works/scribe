@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::codec::log::check_log;
+use crate::driver::sqlite::schema::UNREAD_VERSION;
 use crate::driver::sqlite::{
     Col, Conn, OptionalExtension, SqlResult, SqlRow, SqlValue as Sql, columns, db_error, from_sql,
     object, params_from_iter, quoted, stamp,
@@ -185,6 +186,48 @@ pub(crate) fn read_pass_waiting_scan(context: ReadContext<'_>) -> Result<Option<
             |row| row.get(0),
         )
         .map_err(|err| db_error("read", path, err))
+    })?;
+    Ok(found)
+}
+
+/// Each ended session that passes found unread, read-only; empty before
+/// schema 37.
+pub(crate) fn read_unread(
+    context: ReadContext<'_>,
+) -> Result<BTreeMap<SessionId, crate::session::Unread>> {
+    let (found, _) = context.read_with(|conn, version, path| {
+        let mut found = BTreeMap::new();
+        if version < UNREAD_VERSION {
+            return Ok(found);
+        }
+        let err = |source| db_error("read unread sessions from", path, source);
+        let corrupt = |error: String| Error::corrupt(path, format!("session_unread: {error}"));
+        let time =
+            |at: &str| OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339);
+        let mut select = conn
+            .prepare("SELECT session, since, ended FROM session_unread ORDER BY session")
+            .map_err(err)?;
+        let rows = select
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(err)?;
+        for row in rows {
+            let (session, since, ended) = row.map_err(err)?;
+            let session =
+                SessionId::try_from(session).map_err(|error| corrupt(error.to_string()))?;
+            let since = time(&since).map_err(|error| corrupt(error.to_string()))?;
+            let ended = ended
+                .map(|at| time(&at))
+                .transpose()
+                .map_err(|error| corrupt(error.to_string()))?;
+            found.insert(session, crate::session::Unread { since, ended });
+        }
+        Ok(found)
     })?;
     Ok(found)
 }

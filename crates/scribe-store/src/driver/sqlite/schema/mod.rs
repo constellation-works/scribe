@@ -28,6 +28,7 @@ use session::{V3, V4, V8, V10, V25};
 pub(crate) use init_target::INIT_TARGETS_VERSION;
 pub(crate) use message::CATALOG_VERSION;
 pub(crate) use place::PLACES_VERSION;
+pub(crate) use session::UNREAD_VERSION;
 pub(crate) use summary::{REFUSALS_VERSION, SUMMARIES_VERSION, WORKER_VERSION};
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
@@ -73,4 +74,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::sql(summary::V34),
     Step::sql(summary::V35),
     Step::sql(summary::V36),
+    Step::sql(session::V37),
 ];

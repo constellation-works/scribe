@@ -736,11 +736,11 @@ fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
         report["detail"].as_str().unwrap().contains("on PATH"),
         "{report}"
     );
-    assert_eq!(recorded(), (36, 0));
+    assert_eq!(recorded(), (37, 0));
 
     let report = work(&setup);
     assert_eq!(report["written"], 1, "{report}");
-    assert_eq!(recorded(), (36, 0));
+    assert_eq!(recorded(), (37, 0));
 }
 
 /// The switch is written before the service manager is asked for anything:

@@ -364,7 +364,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(
         version_and_summary_tables(&setup),
         (
-            36,
+            37,
             vec![
                 String::from("summary_calls"),
                 String::from("summary_ends"),
@@ -435,7 +435,7 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     set_summaries(&setup, &["off"]);
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 36);
+    assert_eq!(version, 37);
     assert!(
         tables.contains(&String::from("summary_refusals")),
         "{tables:?}"

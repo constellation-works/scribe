@@ -2076,6 +2076,9 @@ fn record_failure<E: PortError>(
             retry_after = state.sessions.get(id).and_then(|switch| switch.retry_after);
         })?;
         tx.sessions().record_pass_failure(id, code, now)?;
+        // A transcript that is there and cannot be read is not an unread
+        // one: an ended session's time starts again.
+        tx.sessions().set_unread(id, None)?;
         Ok(Some(retry_after.unwrap_or(now)))
     })
 }

@@ -232,6 +232,16 @@ impl<A: Access> Sessions<'_, A> {
         row::read_pass_failures(self.read_context())
     }
 
+    /// Each ended session that passes found unread (schema 37); empty for
+    /// an older database or a store with none. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn unread(&self) -> Result<BTreeMap<SessionId, crate::session::Unread>> {
+        row::read_unread(self.read_context())
+    }
+
     /// Whether `#scribe forget` erased `id`. Reads only.
     pub fn is_forgotten(&self, id: &SessionId) -> Result<bool> {
         row::read_is_forgotten(self.read_context(), id)

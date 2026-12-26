@@ -150,6 +150,32 @@ impl Sessions<'_, ReadWrite> {
         })
     }
 
+    /// Keep what passes found of the ended session `id`: `Some` replaces
+    /// its row, `None` removes it. Only times: nothing of the session.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn set_unread(&self, id: &SessionId, unread: Option<crate::session::Unread>) -> Result<()> {
+        self.sessions_tx(|tx, path| {
+            let stamp = crate::driver::sqlite::stamp;
+            let written = match unread {
+                Some(unread) => tx.execute(
+                    "INSERT INTO session_unread (session, since, ended) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (session) DO UPDATE
+                     SET since = excluded.since, ended = excluded.ended",
+                    (id.as_str(), stamp(unread.since), unread.ended.map(stamp)),
+                ),
+                None => tx.execute(
+                    "DELETE FROM session_unread WHERE session = ?1",
+                    [id.as_str()],
+                ),
+            };
+            written.map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
+            Ok(())
+        })
+    }
+
     /// Remember the end of this batch when the scan position is still current.
     ///
     /// # Errors

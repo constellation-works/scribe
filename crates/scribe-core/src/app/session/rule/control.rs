@@ -15,7 +15,16 @@ use time::OffsetDateTime;
 use super::activity::CatalogedBy;
 use super::session::check_link;
 use crate::Author;
+use crate::session::Unread;
 use crate::{Cadence, ControlState, LinkError, SessionControl, SessionId, SessionLink};
+
+/// How long after the first pass that found an ended session unread a pass
+/// that still finds it so ends its wait ([`unread_look`]). The promise is
+/// two looks at least this far apart, the second at the moment it ends,
+/// and not a number of looks: a machine that slept for eight days looks
+/// twice. It is the seven days for which `scribe status` then says so, and
+/// far above [`WAIT_MAX`], so a transcript that is only late is read first.
+pub const UNREAD_END: time::Duration = time::Duration::days(7);
 
 /// The longest a due session with nothing to read waits for its next
 /// automatic look, and the wait of one whose switch has no time.
@@ -102,6 +111,18 @@ pub enum LinkSwitch {
     },
     /// The verified handoff identifies a parent even if it was never on.
     Inherit,
+}
+
+/// What a pass does about the end of an ended session it found unread
+/// ([`unread_look`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnreadLook {
+    /// It waits. The store keeps this time as the first such look, or no
+    /// time where the look does not count.
+    Wait(Option<OffsetDateTime>),
+    /// It stops waiting: the first such look, kept, is [`UNREAD_END`] or
+    /// more ago.
+    End(Unread),
 }
 
 /// Add `link` to `session` at `now`, switching it on first when `on`.
@@ -409,6 +430,39 @@ pub fn wait_until(control: &SessionControl, now: OffsetDateTime) -> OffsetDateTi
         .since
         .map_or(WAIT_MAX, |since| (now - since).clamp(WAIT_MIN, WAIT_MAX));
     now.saturating_add(wait)
+}
+
+/// What a pass at `now` does about the end of the ended session of
+/// `control`, which it found unread. `kept` is what the store holds of
+/// earlier looks. `counts` says whether the look may count: the provider's
+/// transcripts as a whole were found, and nothing named for this session
+/// is there that cannot be read. A look that does not count clears the
+/// time, so [`UNREAD_END`] starts again with the next one that does. An
+/// earlier look counts only from after the switch was last turned on, and
+/// not once it has ended a wait: a session that a hook made due again
+/// starts anew.
+#[must_use]
+pub fn unread_look(
+    control: &SessionControl,
+    kept: Option<Unread>,
+    counts: bool,
+    now: OffsetDateTime,
+) -> UnreadLook {
+    if !counts {
+        return UnreadLook::Wait(None);
+    }
+    let first = kept
+        .filter(|kept| kept.ended.is_none())
+        .map(|kept| kept.since)
+        .filter(|first| control.since.is_none_or(|on| *first >= on));
+    match first {
+        Some(since) if now - since >= UNREAD_END => UnreadLook::End(Unread {
+            since,
+            ended: Some(now),
+        }),
+        Some(since) => UnreadLook::Wait(Some(since)),
+        None => UnreadLook::Wait(Some(now)),
+    }
 }
 
 /// Whether the session waits for something to read, and not after a failure.
