@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::app::memory;
+use crate::app::session::rule::control::UnreadLook;
 use crate::app::session::rule::{control, pass};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
@@ -652,6 +653,39 @@ impl<E: PortError> Job<'_, E> {
         })
     }
 
+    /// What this pass does about the end of the session it found unread
+    /// ([`control::unread_look`]), or `None` for a session that has not
+    /// ended, which waits without an end. The look counts only where the
+    /// provider's transcripts can be listed and at least one is there, so
+    /// a home that is not mounted or a moved folder ends no wait, and only
+    /// where nothing named for this session is there: an entry that is
+    /// refused, or one of several with its id, cannot be read and is not
+    /// missing.
+    fn unread_look(&self, now: time::OffsetDateTime) -> Result<Option<UnreadLook>, PassError> {
+        if !self.switch.final_pass {
+            return Ok(None);
+        }
+        let counts = self
+            .ctx
+            .transcripts
+            .listed(self.provider)
+            .is_ok_and(|found| {
+                !found.files.is_empty()
+                    && !found.refused.iter().any(|(id, _)| id == self.id)
+                    && !found.ambiguous.contains(self.id)
+            });
+        let kept = self
+            .ctx
+            .store
+            .read()
+            .sessions()
+            .unread()
+            .map_err(|err| PassError::new(err.code(), err.to_string()))?
+            .get(self.id)
+            .copied();
+        Ok(Some(control::unread_look(self.switch, kept, counts, now)))
+    }
+
     /// Copy this invocation's window/memory tallies onto `payload`.
     fn populate_tallies(&self, payload: &mut PassPayload) {
         payload.dropped_terms = self.dropped_terms;
@@ -1046,17 +1080,22 @@ impl<E: PortError> Job<'_, E> {
             // automatic selection, in front of the sessions that can be
             // read. A session named by hand, as a catalog's is, has no
             // queue.
+            let mut result = "waiting";
             if matches!(found, Nothing::Unread { queued: true }) {
-                let until = control::wait_until(self.switch, self.ctx.clock.now());
+                let now = self.ctx.clock.now();
+                let until = control::wait_until(self.switch, now);
+                let write = match self.unread_look(now)? {
+                    None => super::PassWrite::Wait(until),
+                    Some(UnreadLook::Wait(since)) => super::PassWrite::WaitEnded(until, since),
+                    Some(UnreadLook::End(unread)) => {
+                        result = "ended_unread";
+                        super::PassWrite::EndUnread(unread)
+                    }
+                };
                 let expected = previous.map(|record| record.updated);
-                self.settle(
-                    None,
-                    expected,
-                    super::PassWrite::Wait(until),
-                    "cannot make the session wait",
-                )?;
+                self.settle(None, expected, write, "cannot make the session wait")?;
             }
-            return Ok(self.payload("waiting", previous));
+            return Ok(self.payload(result, previous));
         }
         if self.catalog.is_none() {
             let expected = previous.map(|record| record.updated);

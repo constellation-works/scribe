@@ -1,7 +1,7 @@
 //! Payload and rendering for `scribe status`.
 
 use cw_cli::Mode;
-use scribe_core::app::session::{Cause, Health, SignInFault, Worker};
+use scribe_core::app::session::{Cause, ENDED_SHOWN, Health, SignInFault, Worker};
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -182,6 +182,9 @@ pub(crate) struct StatusPayload {
     pub(crate) last_hook: Option<Timestamp>,
     /// Chats no longer in use whose typed messages are not all saved.
     pub(crate) unfinished: usize,
+    /// Chats that ended, were never read, and stopped waiting for a
+    /// transcript in the last seven days. No problem and no step.
+    pub(crate) ended_unread: usize,
     /// Scribe's own worker; `null` where its provider's summaries were
     /// never set.
     pub(crate) worker: Option<WorkerPayload>,
@@ -217,6 +220,7 @@ impl StatusPayload {
                 .collect(),
             last_hook: health.last_hook,
             unfinished: health.unfinished,
+            ended_unread: health.ended_unread,
             worker: health.worker.as_ref().map(WorkerPayload::new),
             sign_in: health.sign_in.as_ref().map(SignInPayload::new),
             next,
@@ -490,6 +494,15 @@ pub(crate) fn show<O: Write, E: Write>(
         }
         if status.unfinished > 0 {
             writeln!(out, "unfinished:   {}", status.unfinished)?;
+        }
+        if status.ended_unread > 0 {
+            writeln!(
+                out,
+                "ended unread: {} in the last {} days: no transcript came back; records and \
+                 saved messages are as they were",
+                status.ended_unread,
+                ENDED_SHOWN.whole_days()
+            )?;
         }
         // A step can name a path: one line each, whatever the path holds.
         for step in &status.next {

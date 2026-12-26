@@ -395,6 +395,8 @@ include!("session_pass/summaries_switch.rs");
 
 include!("session_pass/unread.rs");
 
+include!("session_pass/ended_unread.rs");
+
 include!("session_pass/work.rs");
 
 include!("session_pass/timer.rs");
