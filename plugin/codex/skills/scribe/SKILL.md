@@ -134,7 +134,10 @@ answer it first and do this right after.
    has no user-only display channel.
 
    A handoff is marked `[handoff: <entry-id>]`.
-   An off session appears only through its handoff as `no session record`.
+   An off session appears only through its handoff, with what the handoff
+   is about in place of a title, or `no session record`. One older than 14
+   days is left out; a line under the list counts those and names the
+   command that lists them.
 3. For the first listed session in this project, run `scribe session show <id>
    --json`. Read its newest handoff first (`handoffs[0]`, if present), then
    scribe's `summary`, `goals` and `next` (a session that was not switched

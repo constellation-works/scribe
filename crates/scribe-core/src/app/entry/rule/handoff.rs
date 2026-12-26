@@ -215,6 +215,19 @@ pub fn is_handoff(text: &str) -> bool {
     false
 }
 
+/// What a handoff body holds under `## State`, its first heading, read as
+/// [`check`] reads it: a `## ` line inside a fenced code block is no
+/// heading. `None` for a body without that heading, which a store from
+/// before the headings were required can hold.
+#[must_use]
+pub fn state_section(text: &str) -> Option<&str> {
+    let (_, sections) = parse_sections(text);
+    sections
+        .into_iter()
+        .find(|(heading, _)| *heading == HEADINGS[0])
+        .map(|(_, body)| body)
+}
+
 /// Active `handoff` entries referencing `session:<id>`, newest first (by
 /// `created`, then highest entry id).
 #[must_use]
