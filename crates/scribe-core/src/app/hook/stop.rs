@@ -118,20 +118,30 @@ pub fn run<E: PortError>(
         });
         return Ok(reply);
     }
-    let mut outcomes: Vec<HookOutcome> = if provider == Provider::ClaudeCode {
-        group::claude_turns(ctx, provider, &session, transcript_path)?
-            .into_iter()
-            .chain(typed::claude(
-                ctx,
-                &session,
-                transcript_path,
-                typed::STOP_BYTES,
-            ))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let mut outcomes: Vec<HookOutcome> = Vec::new();
+    let mut refusal: Option<String> = None;
+    if provider == Provider::ClaudeCode {
+        outcomes.extend(group::claude_turns(
+            ctx,
+            provider,
+            &session,
+            transcript_path,
+        )?);
+        let save = typed::claude(ctx, &session, transcript_path, typed::STOP_BYTES);
+        refusal = save.refusal;
+        outcomes.extend(save.outcome);
+    }
     outcomes.extend(fill_cites(ctx, provider, transcript_path, &session)?);
+    // The path check above passed, but the save's checked read refused the
+    // transcript (a link inside the root, or a file swapped since the
+    // check): the hand-off below is skipped for that refusal, so tell the
+    // user, as the check's own refusal does. The save's outcome is the one
+    // audit line; this adds none.
+    if let Some(reason) = &refusal {
+        reply.message = Some(format!(
+            "scribe: could not check for #scribe markers — {reason}"
+        ));
+    }
     if hand_off
         && !outcomes
             .iter()

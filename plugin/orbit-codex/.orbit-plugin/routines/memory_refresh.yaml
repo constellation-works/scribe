@@ -3,14 +3,16 @@
 # prepare bounded inputs -> scribe_profile_refresh -> apply (with one
 # conditional retry), rebuilding the profile from the week's sessions,
 # keeping Pinned byte for byte, and settling now items past their 14 days
-# into milestones or history. Installing (enabling) it is the user's.
+# into milestones or history. `missed_run: catch_up_once` runs one catch-up
+# pass after a missed Sunday (for example, when the host was asleep) instead
+# of skipping the week. Installing (enabling) it is the user's.
 schemaVersion: 1
 name: memory-refresh
 description: Rebuild the scribe profile weekly and settle passed now items.
 enabled: false
 trigger:
   cron: "0 5 * * 0"
-  missed_run: skip
+  missed_run: catch_up_once
 target: job:scribe-memory-refresh
 policy:
   timeout_minutes: 6

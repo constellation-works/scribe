@@ -385,7 +385,7 @@ pub mod testing {
 }
 
 pub(crate) use app::entry::rule::handoff::{HandoffError, HandoffSessionError};
-pub(crate) use app::entry::rule::{check_handoff_related, check_reason, check_unsettled_item};
+pub(crate) use app::entry::rule::{check_reason, check_unsettled_item};
 pub use app::session::rule::activity;
 pub(crate) use app::session::{SessionList, SessionView};
 pub use app::tag::TagList;

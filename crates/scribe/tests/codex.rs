@@ -212,6 +212,10 @@ fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
             "contradictory",
             "invalid alias",
         ] {
+            // A subagent's `session_id` names its parent: the next test's.
+            if case == "contradictory" && source.is_object() {
+                continue;
+            }
             let fixture = Fixture::new();
             let mut codex = Codex::new(&fixture);
             let meta = &mut codex.rows[0]["payload"];
@@ -246,6 +250,156 @@ fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
             assert!(!support::has_control(&fixture.root()));
         }
     }
+}
+
+/// Whether the audit log holds a `provenance_failed` line for each of `count`
+/// refused hooks, and nothing else.
+fn refusals(fixture: &Fixture, count: usize) -> bool {
+    let audit = support::audit_lines(&fixture.root());
+    audit.len() == count
+        && audit
+            .iter()
+            .all(|line| line["status"] == "failure" && line["error_code"] == "provenance_failed")
+}
+
+#[test]
+fn a_subagent_that_names_its_parent_is_silent_and_a_users_own_chat_is_told() {
+    // The child thread, its parent and a third session.
+    const KID: &str = "22222222-2222-4222-8222-222222222222";
+    const TOP: &str = ID;
+    const ODD: &str = "33333333-3333-4333-8333-333333333333";
+    let agent = json!({"subagent": {"thread_spawn": {"parent_thread_id": TOP}}});
+    let (exec, user) = (json!("exec"), json!("vscode"));
+    // (case, source, [the metadata's id, its session_id, the id the file is
+    // named for, the hook's session_id], silent)
+    let cases = [
+        ("own id", &agent, [KID, TOP, KID, KID], true),
+        ("parent's id", &agent, [KID, TOP, KID, TOP], true),
+        ("unrelated id", &agent, [KID, TOP, KID, ODD], false),
+        ("another parent", &agent, [KID, ODD, KID, TOP], false),
+        ("invalid parent", &agent, [KID, "a/b", KID, KID], false),
+        ("not its file", &agent, [KID, TOP, ODD, TOP], false),
+        ("shared file", &agent, [KID, TOP, KID, TOP], false),
+        ("exec, own id", &exec, [KID, TOP, KID, KID], false),
+        ("exec, parent's id", &exec, [KID, TOP, KID, TOP], false),
+        ("chat, wrong identity", &user, [KID, TOP, KID, KID], false),
+        ("chat, not its file", &user, [KID, KID, KID, TOP], false),
+        ("chat, parent's id", &user, [KID, TOP, KID, TOP], false),
+    ];
+    for (case, source, [id, session_id, named, hook_id], silent) in cases {
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.path = codex
+            .path
+            .with_file_name(format!("rollout-2026-11-12T00-00-00-{named}.jsonl"));
+        let meta = &mut codex.rows[0]["payload"];
+        meta["source"] = source.clone();
+        meta["id"] = json!(id);
+        meta["session_id"] = json!(session_id);
+        codex.typed("on", "t", "/scribe on");
+        codex.typed("marked", "t-2", MARKED);
+        codex.typed("plain", "t-3", "Ordinary work");
+        codex.write();
+        if case == "shared file" {
+            let writable = std::os::unix::fs::PermissionsExt::from_mode(0o620);
+            std::fs::set_permissions(&codex.path, writable).unwrap();
+        }
+        let runs = [
+            ("UserPromptSubmit", "t", "/scribe on"),
+            ("UserPromptSubmit", "t-2", MARKED),
+            ("UserPromptSubmit", "t-3", "Ordinary work"),
+            ("Stop", "t-2", ""),
+            ("SessionEnd", "t-3", ""),
+        ];
+        for (event, turn, prompt) in runs {
+            let mut payload = codex.payload(event, turn, prompt);
+            payload["session_id"] = json!(hook_id);
+            let out = text(&Codex::send(&fixture, event, &payload).stdout);
+            if silent {
+                assert!(out.is_empty(), "{case}: {event} {prompt}: {out}");
+            } else {
+                assert!(out.contains("not recorded"), "{case}: {event}: {out}");
+            }
+        }
+        let told = if silent { 0 } else { runs.len() };
+        assert!(refusals(&fixture, told), "{case}");
+        assert!(!support::has_control(&fixture.root()), "{case}");
+        assert!(marks_json(&fixture).is_empty(), "{case}");
+    }
+}
+
+#[test]
+fn a_run_without_a_transcript_is_told_only_what_it_misses() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    let send = |codex: &Codex, transcript: Option<Value>, event: &str, prompt: &str| {
+        let mut payload = codex.payload(event, "t", prompt);
+        match transcript {
+            Some(value) => payload["transcript_path"] = value,
+            None => {
+                payload.as_object_mut().unwrap().remove("transcript_path");
+            }
+        }
+        text(&Codex::send(&fixture, event, &payload).stdout)
+    };
+    let quiet = [
+        ("UserPromptSubmit", "Ordinary work"),
+        ("Stop", ""),
+        ("SessionEnd", ""),
+    ];
+    for (event, prompt) in quiet {
+        for transcript in [Some(json!(null)), None] {
+            let out = send(&codex, transcript, event, prompt);
+            assert!(out.is_empty(), "{event}: {out}");
+        }
+    }
+    assert!(refusals(&fixture, 0));
+    assert!(!support::has_control(&fixture.root()));
+
+    let asked = ["/scribe on", "$scribe on", "#scribe reject p-1", MARKED];
+    for prompt in asked {
+        let out = send(&codex, Some(json!(null)), "UserPromptSubmit", prompt);
+        assert!(out.contains("supplied no transcript"), "{prompt}: {out}");
+        assert!(!out.contains("marked"), "{prompt}: {out}");
+    }
+    // A path of another type is a malformed payload, not a missing transcript.
+    for (event, prompt) in quiet {
+        let out = send(&codex, Some(json!(7)), event, prompt);
+        assert!(out.contains("supplied no transcript"), "{event}: {out}");
+    }
+    assert!(refusals(&fixture, asked.len() + quiet.len()));
+    assert!(!support::has_control(&fixture.root()));
+
+    // Switched on, the ends are told; the ordinary prompt still is not.
+    codex.typed("on", "t", "/scribe on");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    for (event, prompt) in quiet {
+        let before = support::audit_lines(&fixture.root()).len();
+        let out = send(&codex, Some(json!(null)), event, prompt);
+        let audit = support::audit_lines(&fixture.root());
+        if event == "UserPromptSubmit" {
+            assert!(out.is_empty(), "{out}");
+            assert_eq!(audit.len(), before);
+        } else {
+            assert!(out.contains("supplied no transcript"), "{event}: {out}");
+            assert_eq!(audit.len(), before + 1, "{event}");
+        }
+    }
+    // Switched off again, they are silent.
+    support::set_switch(&fixture.root(), ID, "on", "0");
+    let state = || {
+        (
+            support::control(&fixture.root()),
+            support::audit_lines(&fixture.root()),
+        )
+    };
+    let before = state();
+    for event in ["Stop", "SessionEnd"] {
+        let out = send(&codex, Some(json!(null)), event, "");
+        assert!(out.is_empty(), "{event}: {out}");
+    }
+    assert_eq!(state(), before);
 }
 
 #[test]
@@ -1778,4 +1932,28 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     let claude_reply: Value = serde_json::from_slice(&claude.stdout).unwrap();
     assert_eq!(claude_reply["ok"], false, "{claude_reply}");
     assert_eq!(claude_reply["error"]["code"], "transcript_not_found");
+}
+
+/// Codex's `SessionEnd` saves too: a message typed in a turn that never ended
+/// is in the rollout it reads.
+#[test]
+fn the_end_of_a_session_saves_what_no_stop_did() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "/scribe on");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    codex.typed("last", "t-2", "Typed, then the chat closed.");
+    codex.write();
+    let out = codex.hook(&fixture, "SessionEnd", "t-2", "");
+    assert!(out.stdout.is_empty(), "{}", text(&out.stdout));
+    let typed: Value = fixture.check(Cli(&["message", "list", "--session", ID, "--json"]), Json);
+    let typed = typed.to_string();
+    assert!(typed.contains("Typed, then the chat closed."), "{typed}");
+    let saves = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["command"] == "hook session-end")
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .count();
+    assert_eq!(saves, 1);
 }

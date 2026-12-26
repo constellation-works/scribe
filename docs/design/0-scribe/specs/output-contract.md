@@ -752,7 +752,9 @@ the message lists up to ten candidates, sorted, and how many more; for a `messag
 `migrate_blocked`, `export_target_exists` (phases 6–7 also had
 `export_needs_migrate`, removed in phase 8), `session_forgotten` (a record write to a forgotten session, or switching it
 on), `handoff_shape` and `handoff_too_long` (a `handoff` entry whose body
-violates the six fixed headings in order or exceeds 3,000 characters),
+violates the six fixed headings in order or exceeds 3,000 characters; the
+`error` text of a refused handoff names every fault known by then and `code` is
+the first one's),
 `handoff_session` (a `handoff` entry with an invalid or multiple distinct
 `session:` references, or an `entry update` that adds, removes or replaces
 a handoff's `session:` reference),
@@ -893,7 +895,12 @@ change writes one audit line whose `target` is the proposal or entry id (a
 session forget's is `s-<n>`); a
 refusal one line with `target` `session:<id>` and its code. A hook that saved
 typed messages writes one line with `target` `messages:<id>`; a repeat or an
-already-covered approval none. A covered approval is a change: one audit
+already-covered approval none. The hooks of a prompt (a `/scribe` line that
+does not switch the chat off included), of a turn's end and of a chat's end
+save; one whose save failed writes that line as a failure, with
+`transcript_changed`, `provenance_failed` (no second line where the hook
+already reports the refusal), a store code or `message_save_failed`, and
+replies as it would have. A covered approval is a change: one audit
 line, target the proposal id, and no error code. Replaying it is a refusal.
 A forgotten session is absent from session listings. `session show`
 returns its ids and `forgotten` timestamp with empty content and no log.
@@ -1101,7 +1108,8 @@ Code omits `provider`; once the provider's summary switch is set the rest follow
 <message>` with the code `session catalog` would give
 (`session_cataloged`, `transcript_not_found`, `id_ambiguous`, …). A switch,
 a new link or a new catalog writes one audit line (`target` `session:<id>`); a refusal
-one line with its code; a no-op or a status writes none.
+one line with its code; a no-op or a status writes none. A save of typed
+messages adds its own `messages:<id>` line.
 
 ## Session pass report
 

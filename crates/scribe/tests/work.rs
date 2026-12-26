@@ -1016,6 +1016,9 @@ fn an_export_never_carries_the_sign_in() {
 
 /// `--check` reads the sign-in file and nothing else of the store: it works
 /// whatever the database holds, and leaves the root byte for byte as it was.
+/// Where the machine cannot confine a run, the provider-answer assertion is
+/// skipped (after confirming `sandbox_unavailable` and `not_run`), while the
+/// database and root-unchanged assertions still run.
 #[test]
 fn the_check_never_opens_the_database_and_leaves_the_root_as_it_was() {
     let setup = Setup {
@@ -1024,6 +1027,12 @@ fn the_check_never_opens_the_database_and_leaves_the_root_as_it_was() {
     setup.sign_in(&format!("{TOKEN}\n"));
     private_dir_all(&setup.fx.elsewhere("tmp"));
     let database = setup.fx.root().join("scribe.db");
+    let initial = support::snapshot(&setup.fx.root());
+    let skipped = skipped_without_a_sandbox(&setup);
+    assert!(
+        support::snapshot(&setup.fx.root()) == initial,
+        "the sandbox check changed the root"
+    );
     for (case, stage) in [
         ("a store as it is", None),
         (
@@ -1043,16 +1052,62 @@ fn the_check_never_opens_the_database_and_leaves_the_root_as_it_was() {
             let mut command = setup.command("#!/bin/sh\necho ready\n");
             let out = command.args(format).output().unwrap();
             assert!(out.status.success(), "{case}: {}", text(&out.stderr));
-            assert!(
-                text(&out.stdout).contains("the provider answered"),
-                "{case}"
-            );
+            let stdout = text(&out.stdout);
+            if skipped {
+                if format == ["--json"] {
+                    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+                    assert_eq!(found["sandbox"]["code"], "sandbox_unavailable", "{found}");
+                    assert_eq!(found["answer"]["code"], "not_run", "{found}");
+                } else {
+                    assert!(stdout.contains("sandbox_unavailable"), "{case}: {stdout}");
+                    assert!(stdout.contains("not_run"), "{case}: {stdout}");
+                }
+            } else {
+                assert!(stdout.contains("the provider answered"), "{case}");
+            }
         }
         assert!(
             support::snapshot(&setup.fx.root()) == before,
             "{case}: the root changed"
         );
     }
+}
+
+/// `support::confines` reads Scribe's own `sandbox.code` and fails when
+/// `CI=true` cannot confine. An unset, empty or relative `HOME` yields
+/// `sandbox_unavailable` on any machine, so agreement is checked everywhere.
+#[test]
+fn the_confines_helper_agrees_with_scribe_and_fails_on_ci() {
+    let fx = Fixture::new();
+    let mut command = fx.cmd(&["status", "--check", "--json"]);
+    command.env("PATH", "/usr/bin:/bin");
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let code = &found["sandbox"]["code"];
+    let expected = if code.is_null() {
+        true
+    } else if code.as_str() == Some("sandbox_unavailable") {
+        false
+    } else {
+        panic!("unexpected sandbox.code: {code}");
+    };
+    assert_eq!(support::confines_with(&mut command), expected);
+
+    for home in [None, Some(""), Some(".")] {
+        let mut command = fx.cmd(&["status", "--check", "--json"]);
+        command.env("PATH", "/usr/bin:/bin");
+        match home {
+            None => command.env_remove("HOME"),
+            Some(value) => command.env("HOME", value),
+        };
+        assert!(!support::confines_with(&mut command), "HOME={home:?}");
+    }
+
+    support::assert_confines(true, true);
+    support::assert_confines(false, false);
+    let panicked = std::panic::catch_unwind(|| support::assert_confines(false, true));
+    assert!(panicked.is_err(), "CI=true must fail when unconfined");
 }
 
 /// A path is written into a confinement by the sandbox crate, which escapes

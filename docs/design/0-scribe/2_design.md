@@ -1254,6 +1254,9 @@ any other argument is refused with `unknown_scribe_command` and the usage.
 Each change of the switch, a link or a catalog is one audit line (`target`
 `session:<id>`), and a refusal is one failure line with its code; a no-op or a
 status writes none ([4_decisions.md](./4_decisions.md#one-audit-line-per-hook-outcome-none-for-a-no-op)).
+Unless the line switches the chat off, the hook then saves the typed messages of
+a recorded chat that are not stored yet, which has a `messages:<id>` line of its
+own ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
 A status reports the switch, whether a pass is due, and the record's status,
 pass count and last write. The reply wording is in
 [specs/output-contract.md](./specs/output-contract.md#hook-replies).
@@ -1287,8 +1290,10 @@ already due. The last pass is the
 record's `updated`, else `since`; the minutes rule is checked before the
 transcript is read, and the turns rule counts Daniel's turns after
 `scribed_through` in the conversation [§5.3](#53-a-pass) builds.
-`session-end` sets `due` and `final` only for a session that is on. Both
-write only when the state changes, and neither calls a model. The
+`session-end` sets `due` and `final` only for a session that is on, and then
+saves its typed messages that are not stored yet
+([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
+Both write only when there is something to change, and neither calls a model. The
 `scribe-session-pass` routine and the Orbit job are S5's (the Orbit plugin
 tree); until then `scribe session pass` runs by hand or from cron.
 Historical S5 session-pass tool, superseded: [the session-pass tool as built in S5](./references/as-built-history.md#the-session-pass-tool-as-built-in-s5).
@@ -6432,7 +6437,8 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
 items. The rebuild is the Orbit job `scribe-memory-refresh`
 ([§19.3.5](#1935-memory-refresh-scribe-memory-refresh-job-and-routine)),
-which the seeded routine runs weekly (disabled until the user enables it) and
+which the seeded routine runs weekly (disabled until the user enables it, with
+`missed_run: catch_up_once` so a missed Sunday is caught up once) and
 a user can start with `orbit run job scribe-memory-refresh`. The command
 itself is deterministic: it replays an open journal and archives legacy items,
 and when a model rebuild is due it exits with a usage error naming the job.
@@ -6645,7 +6651,7 @@ with phase 4):
   profile job is the reader these messages serve.
 - **When.**
   - **Since schema 32,** a hook stores a typed turn as the user sends it, or at
-    the turn's end, without a model
+    the turn's or the chat's end, without a model
     ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
     A pass then adds the turn's position and what a hook never saw.
   - **From phase 6,** when the session row and its `scribed_through` are in
@@ -7301,6 +7307,12 @@ by `scribe_core::handoff::check`:
   `## State`, or out-of-order headings is refused with code `handoff_shape`
   naming the exact fault. Empty sections are allowed (the skill recommends
   `(none)` when nothing applies).
+- **One refusal names every fault.** A body with several faults names each, and
+  a refused `entry add` also names the handoff's other faults known by then
+  (quote, session reference, evidence, record flags), reading the transcript for
+  the quote or self-refresh check. The code is the first fault's, in the order
+  the checks run. This runs only on a refusal, so it changes nothing that is
+  accepted or refused.
 
 ### 16.3 Reading handoffs: `session show`, `brief`, `ask`, `search` and the skill
 
@@ -8254,7 +8266,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 #### 19.3.5 `memory refresh` (`scribe-memory-refresh` job and routine)
 
-The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`):
+The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_once`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`). When a Sunday 05:00 run is missed (for example, while the computer is asleep), Orbit runs one catch-up pass on the next clock tick instead of skipping the week, without stacking multiple missed Sundays. An existing routine copy in a user's workspace is theirs and is not changed or replaced by a plugin upgrade; a user with an older copy changes `missed_run: skip` to `missed_run: catch_up_once` in their workspace's routine YAML under `.orbit/routines/` (check with `orbit routine show scribe-memory-refresh`). The job steps are:
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
    - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
@@ -8426,6 +8438,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
 - [ORB-37612] — kept Codex rollouts past 64 MiB recorded and passed by
   streaming the records the rollout parser reads, within fixed bounds.
+- [ORB-41291] — left Codex subagents that name their parent, and runs without
+  a transcript, out of the hooks silently.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -8464,17 +8478,36 @@ replay. On the Codex ingestion events `UserPromptSubmit`, `Stop` and
 `SessionEnd`, an explicit rollout whose single `session_meta` names source
 `exec` or `codex_exec`, or a source object carrying a `subagent` key, is
 silently excluded without an audit failure — no memory, capture, audit line
-or reply — only when its session identity is valid and matches the hook's
-`session_id` (the `id` parses, and any `session_id` alias agrees with it).
+or reply — only when its identity fits the hook's `session_id`:
+
+- `exec` and `codex_exec`: the `id` parses and is the hook's `session_id`,
+  and any `session_id` alias agrees with it.
+- A subagent, when the hook names the subagent: the `id` is the hook's
+  `session_id`, and any `session_id` in the metadata is a valid id. Codex
+  0.179 and later write the parent's id there ([ORB-41291]).
+- A subagent, when the hook names its parent: the file is named for the
+  metadata's own `id`, and the metadata's `session_id` is the hook's. The
+  file is read under its own id with the same ownership and path checks. Any
+  other file not named for the hook's `session_id` is refused.
+
 `SessionStart` is dispatched through the common startup handler before Codex
 ingestion and does not run this rollout classifier. Checked transcript reads
 refuse these explicit sources even when their identity matches; they do not
 apply the hook's silent exclusion. When the identity check fails (a missing,
-unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
-ingestion event instead returns a nonblocking, audited `provenance_failed`
-refusal; unsupported or missing metadata does the same. Descriptor-rooted
-no-follow reads validate the opened file before parsing. A rollout up to
-64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
+unparsable or mismatched `id`, or a `session_id` that breaks the rules
+above), the ingestion event instead returns a nonblocking, audited
+`provenance_failed` refusal; unsupported or missing metadata does the same,
+so a user's own chat with a wrong identity is always told.
+
+A run Codex keeps no transcript of (`transcript_path` null or absent) is
+silent, with no audit line, for a prompt without a `/scribe` or `#scribe`
+line and for a `Stop` or `SessionEnd` of a session that is not switched on
+([ORB-41291]). A prompt with such a line, and either end of a session that is
+on, gets the audited refusal. A path that names a file not written yet is not
+such a run: it is refused as pending, and Stop retries.
+
+Descriptor-rooted no-follow reads validate the opened file before parsing. A
+rollout up to 64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
 exceeds 64 MiB" before [ORB-37612], is streamed from its start one record at a
 time, and only the records the rollout parser reads (`session_meta` and
 `response_item` messages) are kept, unchanged and in order. One record and the

@@ -345,3 +345,138 @@ fn a_recorded_chat_that_waits_is_not_shown_as_failing() {
         "{health}"
     );
 }
+
+/// In a store where one provider's summary switch is `on` or `off` and
+/// another's is `never_set`, `scribe session pass` leaves out both the
+/// other provider's sessions and forgotten sessions when counting unread
+/// waits and formatting retry backoff notices.
+#[test]
+fn mixed_provider_switches_and_forgotten_sessions_keep_notices_scoped() {
+    let claude_fail = "00000000-0000-4000-8000-000000000101";
+    let codex_fail = "00000000-0000-4000-8000-000000000102";
+    let codex_unread = "00000000-0000-4000-8000-000000000103";
+    let forgotten_unread = "00000000-0000-4000-8000-000000000104";
+    let forgotten_fail = "00000000-0000-4000-8000-000000000105";
+    let retry_at = "2099-01-01T00:00:00Z";
+    let copy_session = |root: &std::path::Path, id: &str, assignments: &str| {
+        support::sql(
+            root,
+            &format!(
+                "CREATE TEMP TABLE copy AS SELECT * FROM sessions WHERE provider_session = '{ON}';
+                 UPDATE copy SET id = (SELECT max(id) + 1 FROM sessions),
+                     provider_session = '{id}', {assignments};
+                 INSERT INTO sessions SELECT * FROM copy; DROP TABLE copy;"
+            ),
+        );
+    };
+    let record_failure = |root: &std::path::Path, id: &str, code: &str| {
+        support::sql(
+            root,
+            &format!(
+                "INSERT INTO pass_failures (session, code, at)
+                 VALUES ('{id}', '{code}', '2026-12-20T00:00:00Z');"
+            ),
+        );
+    };
+
+    for steps in [&["on"][..], &["off"][..]] {
+        let setup = Setup::new();
+        setup.scribe("/scribe on");
+        let root = setup.fx.root();
+        // Claude Code: one waiting unread session (`ON`) and one failing session.
+        support::set_switch(&root, ON, "consecutive_failures", "0");
+        support::set_switch(&root, ON, "retry_after", &format!("'{retry_at}'"));
+        copy_session(
+            &root,
+            claude_fail,
+            &format!("sw_consecutive_failures = 2, sw_retry_after = '{retry_at}'"),
+        );
+        record_failure(&root, claude_fail, "claude_backoff");
+        // Codex (`never_set`): one active failing session, plus two forgotten sessions.
+        copy_session(
+            &root,
+            codex_fail,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 1,
+                 sw_retry_after = '{retry_at}'"
+            ),
+        );
+        record_failure(&root, codex_fail, "model_failed");
+        copy_session(
+            &root,
+            forgotten_unread,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 0,
+                 sw_retry_after = '{retry_at}', forgotten = '2026-12-01T00:00:00Z'"
+            ),
+        );
+        copy_session(
+            &root,
+            forgotten_fail,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 3,
+                 sw_retry_after = '{retry_at}', forgotten = '2026-12-01T00:00:00Z'"
+            ),
+        );
+        record_failure(&root, forgotten_fail, "forgotten_backoff");
+        set_summaries(&setup, steps);
+
+        // Only the active Codex failing session is in scope.
+        let out = setup.run_any(&["session", "pass", "--json"], b"");
+        assert!(out.status.success(), "{steps:?}: {}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&report["passes"], &report["remaining"]),
+            (&json!([]), &json!(1)),
+            "{steps:?}: {report}"
+        );
+        let notice = text(&out.stderr);
+        assert!(
+            notice.contains(&format!(
+                "1 due session pass(es) waiting for retry backoff: \
+                 {codex_fail} model_failed after 1 failure(s), retry at {retry_at}"
+            )),
+            "{steps:?}: {notice}"
+        );
+        assert!(
+            !notice.contains("transcript with a message"),
+            "{steps:?}: {notice}"
+        );
+        assert!(!notice.contains(claude_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("claude_backoff"), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_unread), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("forgotten_backoff"), "{steps:?}: {notice}");
+
+        // Add one active Codex unread session: unread must be 1, not 3.
+        copy_session(
+            &root,
+            codex_unread,
+            &format!(
+                "provider = 'codex', sw_provider = 'codex', sw_consecutive_failures = 0,
+                 sw_retry_after = '{retry_at}'"
+            ),
+        );
+        let out = setup.run_any(&["session", "pass", "--json"], b"");
+        assert!(out.status.success(), "{steps:?}: {}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            (&report["passes"], &report["remaining"]),
+            (&json!([]), &json!(2)),
+            "{steps:?}: {report}"
+        );
+        let notice = text(&out.stderr);
+        assert!(
+            notice.contains(&format!(
+                "2 due session pass(es) waiting, 1 of them for a transcript with a message; \
+                 retry backoff: {codex_fail} model_failed after 1 failure(s), retry at {retry_at}"
+            )),
+            "{steps:?}: {notice}"
+        );
+        assert!(!notice.contains(claude_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("claude_backoff"), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_unread), "{steps:?}: {notice}");
+        assert!(!notice.contains(forgotten_fail), "{steps:?}: {notice}");
+        assert!(!notice.contains("forgotten_backoff"), "{steps:?}: {notice}");
+    }
+}

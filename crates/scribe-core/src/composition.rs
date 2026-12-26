@@ -397,11 +397,8 @@ impl Context {
                 .release_public_key_file_ack
                 .as_deref()
                 .is_some_and(|value| value == "1"),
-            service_manager: env
-                .service_manager
-                .as_deref()
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
+            // Preserve empty values: any set SCRIBE_SERVICE_MANAGER stops an installed scribe.
+            service_manager: env.service_manager.as_deref().map(PathBuf::from),
             home: env
                 .home
                 .as_deref()

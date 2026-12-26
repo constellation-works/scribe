@@ -631,3 +631,5 @@ include!("handoff/session_reference.rs");
 include!("handoff/refresh.rs");
 
 include!("handoff/prefix.rs");
+
+include!("handoff/faults.rs");

@@ -86,6 +86,9 @@ pub struct SessionStartPayload {
 pub struct SessionEndPayload {
     /// The session id.
     pub session_id: String,
+    /// The transcript, to save the last typed messages from.
+    #[serde(default)]
+    pub transcript_path: Option<PathBuf>,
 }
 
 /// The fields of the `Stop` payload scribe uses. `scribe mark retry` builds

@@ -1053,12 +1053,7 @@ fn select<E: PortError>(
     if named.is_empty() && input.catalog.is_none() {
         // A provider whose chats are not this caller's to summarise is left
         // out whole: neither selected nor counted as waiting.
-        let mut ours = Vec::new();
-        for provider in Provider::ALL {
-            if turn(ctx, input.worker, provider)?.is_some() {
-                ours.push(provider);
-            }
-        }
+        let ours = our_providers(ctx, input.worker)?;
         selection::automatic(
             ctx,
             max,
@@ -1079,6 +1074,20 @@ fn select<E: PortError>(
         cursor.sessions = chosen.into_iter().take(max).map(|(id, _)| id).collect();
     }
     Ok(cursor)
+}
+
+/// The providers whose chats are this caller's to summarise now.
+fn our_providers<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    worker: Option<Provider>,
+) -> crate::Result<Vec<Provider>> {
+    let mut ours = Vec::new();
+    for provider in Provider::ALL {
+        if turn(ctx, worker, provider)?.is_some() {
+            ours.push(provider);
+        }
+    }
+    Ok(ours)
 }
 
 /// Whose turn `provider`'s chats are for this caller, as the write gate of a
@@ -1159,7 +1168,15 @@ pub(crate) fn settle_only<E: PortError>(
     }
     let remaining = cursor.pending() + pending;
     let (deferred, unread) = if selection.sessions.is_empty() {
-        (deferred(ctx)?, unread(ctx)?)
+        let ours = our_providers(ctx, selection.worker)?;
+        let read = ctx.store.read();
+        let loaded = read.sessions().loaded()?;
+        let failures = read.sessions().pass_failures()?;
+        let now = ctx.clock.now();
+        (
+            deferred(&loaded, &failures, &ours, now),
+            unread(&loaded, &ours, now),
+        )
     } else {
         (String::new(), 0)
     };
@@ -1206,16 +1223,23 @@ pub(crate) fn settle_only<E: PortError>(
 /// The switched-on sessions whose failures defer their next automatic pass,
 /// soonest retry first: each with its last error, failure count and retry
 /// time. Empty when none is deferred.
-fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
-    let read = ctx.store.read();
-    let control = read.sessions().control()?;
-    let failures = read.sessions().pass_failures()?;
-    let now = ctx.clock.now();
-    let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = control
+fn deferred(
+    loaded: &scribe_store::LoadedSessions,
+    failures: &std::collections::BTreeMap<SessionId, crate::session::PassFailure>,
+    ours: &[Provider],
+    now: OffsetDateTime,
+) -> String {
+    let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = loaded
+        .control
         .sessions
         .iter()
         // A session that waits for something to read has not failed.
-        .filter(|(_, switch)| switch.on && switch.consecutive_failures > 0)
+        .filter(|(id, switch)| {
+            switch.on
+                && switch.consecutive_failures > 0
+                && !loaded.forgotten.contains_key(*id)
+                && ours.contains(&switch.provider)
+        })
         .filter_map(|(id, switch)| {
             switch
                 .retry_after
@@ -1243,19 +1267,22 @@ fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
     if waiting.len() > MAX_DEFERRED_NAMED {
         named.push(format!("and {} more", waiting.len() - MAX_DEFERRED_NAMED));
     }
-    Ok(named.join("; "))
+    named.join("; ")
 }
 
 /// How many switched-on sessions wait for something to read: no failure,
 /// only no transcript, or none with a message, when a pass last looked.
-fn unread<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<usize> {
-    let control = ctx.store.read().sessions().control()?;
-    let now = ctx.clock.now();
-    Ok(control
+fn unread(loaded: &scribe_store::LoadedSessions, ours: &[Provider], now: OffsetDateTime) -> usize {
+    loaded
+        .control
         .sessions
-        .values()
-        .filter(|switch| control::waits(switch, now))
-        .count())
+        .iter()
+        .filter(|(id, switch)| {
+            !loaded.forgotten.contains_key(*id)
+                && ours.contains(&switch.provider)
+                && control::waits(switch, now)
+        })
+        .count()
 }
 
 fn prepare_one<E: PortError>(

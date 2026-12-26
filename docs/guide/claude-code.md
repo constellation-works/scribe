@@ -2,7 +2,7 @@
 type: guide
 summary: Install the Claude Code package for scribe and see what its four hooks do.
 created_date: 2026-12-09
-updated_date: 2026-12-17
+updated_date: 2026-12-24
 reader: someone who uses Claude Code and wants scribe in it
 question: how do I install scribe for Claude Code, and what do its hooks do?
 ---
@@ -48,7 +48,7 @@ Orbit (the job runner for scribe's background passes) installs its copy of the p
 | `SessionStart` | `scribe hook session-start` | Shows open proposal and open-item counts when nonzero; injects the brief in interactive sessions. |
 | `UserPromptSubmit` | `scribe hook user-prompt-submit` | Echoes `#scribe` markers, runs whole-line settling commands, and replies with what it marked, settled or refused. In a recorded chat it saves what you typed. |
 | `Stop` | `scribe hook stop` | Saves what you typed in a recorded chat, hands open markers to the agent, fills older entry cite IDs, and marks switched-on passes due. |
-| `SessionEnd` | `scribe hook session-end` | Marks the last pass due and final for a switched-on session. |
+| `SessionEnd` | `scribe hook session-end` | Marks the last pass due and final for a switched-on session. In a recorded chat it also saves the typed messages not stored yet. |
 
 ### SessionStart: counts and the brief
 
