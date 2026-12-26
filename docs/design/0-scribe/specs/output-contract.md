@@ -1324,10 +1324,24 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
 "waiting", "failing", "last_hook", "unfinished", "summaries", "worker",
-"sign_in", "next"}`. `problem` is `signin_expired`, `worker_stuck`,
+"sign_in", "profile", "next"}`. `problem` is `signin_expired`, `worker_stuck`,
 `config_invalid`, `timer_missing`,
-`passes_failing`, a code of the worker's last end, `no_pass_ran` or `null`,
-in that order of rank; `failing` lists `{"session", "failures",
+`passes_failing`, a code of the worker's last end, `no_pass_ran`,
+`profile_paused` or `null`,
+in that order of rank. `profile_paused` stops only the profile, so `summaries`
+is what it would be without it, and `next` names `scribe summaries profile`
+whenever the profile is paused, whatever `problem` is. `profile` is `null`
+while no provider's summaries are on, and otherwise `{"writer", "paused",
+"waits_for", "last_run", "last_failure"}`: `writer` is the user's answer to
+`scribe summaries profile` (`claude-code`, `codex` or `none`) or `null` while
+it was never answered; `paused` is whether the profile waits for that answer
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told));
+`waits_for` is the chosen provider where nothing writes the profile for it
+now, because it has no run of Scribe's own yet or its summaries are not on,
+and `null` otherwise; `last_run` is when a worker's profile run last finished;
+`last_failure` is `{"code", "at"}` for the last run that failed since, or
+`null`. The text has a `profile:` line for it and a `profile run:` line for
+the failure. `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in
@@ -1427,6 +1441,15 @@ place changed, or a store or port code). When a chat failed, the report is
 printed and the run exits 1 with `session_catch_up_failed`. Each chat saved or
 failed is one audit line with the target `messages:<id>`.
 
+`summaries profile` records who writes the profile and prints it. JSON:
+`{"profile", "changed", "detail"}`: `profile` is `claude-code`, `codex` or
+`none`; `detail` is `null`, or says that nothing writes the profile yet
+because the chosen provider has no run of Scribe's own or its summaries are
+not on. It asks at a terminal and takes `--writer` otherwise; an answer that
+is none of the three words, and no terminal without `--writer`, change
+nothing and exit 2. A change is audited as `summaries profile` with the
+writer's name as its target.
+
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
 "recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with
@@ -1514,10 +1537,15 @@ cannot summarise <provider> chats yet`.
 `work` prints what one worker did and exits 0 whatever it found
 ([worker design §3](../../worker/2_design.md#3-one-run)). JSON: `{"provider",
 "status", "code", "detail", "windows", "written", "failed", "calls",
-"calls_today", "waiting", "caught_up"}`. `caught_up` is `{"chats", "messages",
+"calls_today", "waiting", "caught_up", "profile"}`. `caught_up` is `{"chats", "messages",
 "failed"}` for the first worker of an hour, which saves the typed messages
 that no hook saved as `session catch-up` does and is audited as it, and
-`null` for every other worker. `status` is `"done"`, `"off"` (summaries are off;
+`null` for every other worker. `profile` is what became of the weekly profile
+run of a worker that made one
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)):
+`"written"`, `"unchanged"` (the answer changed nothing), `"nothing_new"`
+(nothing to send, no call) or `"failed"`, and `null` for every other worker;
+its calls are in `calls`, and it is audited as `memory refresh`. `status` is `"done"`, `"off"` (summaries are off;
 nothing was read), `"never_set"` (nobody has set them, so Orbit's plugin,
 where installed, goes on as before; `detail` says so) or `"busy"` (another
 worker holds the lock; `detail` names it). `code` is null when it ran out of work, and otherwise why it ended:
