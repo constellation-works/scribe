@@ -72,7 +72,8 @@ pub struct Words {
     pub providers: Vec<Provider>,
     /// Whether a text says no provider the store knows: a chat that was
     /// forgotten after a profile was there, which may still hold its
-    /// words, or a preference whose chat was forgotten.
+    /// words, a preference whose chat was forgotten or has no switch, or
+    /// one that quotes the user and names no chat.
     pub unknown: bool,
 }
 
@@ -88,7 +89,10 @@ impl Words {
     /// One that names a chat the store knows no provider of says nobody's
     /// name: forgetting a chat leaves the preferences it is the source of
     /// and puts a marker where they named it. One that names no chat was
-    /// typed at the command line and counts for no provider.
+    /// typed at the command line and counts for no provider, unless it
+    /// quotes the user: a quote is of a chat, and `scribe entry update
+    /// --remove-related` can take that chat's name away, so it says
+    /// nobody's name either.
     ///
     /// A chat counts whether or not it is still active. The profile is
     /// rebuilt from the one before it and may hold what an earlier
@@ -127,10 +131,14 @@ impl Words {
                 words.add(provider(label));
                 continue;
             }
-            let named = entry
+            let mut named = entry
                 .related
                 .iter()
-                .filter(|related| related.kind() == RelatedKind::Session);
+                .filter(|related| related.kind() == RelatedKind::Session)
+                .peekable();
+            if named.peek().is_none() && entry.quote.is_some() {
+                words.unknown = true;
+            }
             for chat in named {
                 let switch = chat.target().parse().ok().and_then(|id| control.get(&id));
                 words.add(switch.map(|switch| switch.provider));

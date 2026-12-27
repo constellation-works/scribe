@@ -237,7 +237,8 @@ fn a_worker_writes_the_profile_once_a_week() {
 /// sends it unasked. A chat of another provider on record pauses the
 /// profile; so does a preference from another provider's chat that was
 /// never recorded, in a store with only Claude Code chats on record, also
-/// once that chat was forgotten and the preference names none; and so
+/// once that chat was forgotten and the preference names none, or once
+/// the chat's name was taken off the preference and its quote stays; and so
 /// does a chat that was forgotten while a profile is there, which may
 /// still hold its words and no longer says whose they were, and a
 /// preference forgotten then, which still names its chat. The answer
@@ -248,6 +249,7 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
         "a Codex chat on record",
         "a Codex preference",
         "a Codex preference whose chat was forgotten",
+        "a Codex preference that no longer names its chat",
         "a forgotten Codex chat and a profile",
         "a Codex preference forgotten since a profile",
     ] {
@@ -273,6 +275,18 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
                     the_entry(&setup),
                     (json!("cli"), json!(["session:deleted"]))
                 );
+            }
+            "a Codex preference that no longer names its chat" => {
+                // The quote stays, and nothing says whose chat it is of.
+                let (_, related) = codex_preference(&setup);
+                let args = ["entry", "update", "preferences-1", "--author", "gpt"];
+                let updated =
+                    setup.run_any(&[&args[..], &["--remove-related", &related]].concat(), b"");
+                assert!(updated.status.success(), "{}", text(&updated.stderr));
+                assert_eq!(the_entry(&setup), (json!("cli"), json!([])));
+                let shown = setup.run(&["entry", "show", "preferences-1", "--json"], b"");
+                let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+                assert_eq!(shown["quote"], "We prefer compact widgets.", "{shown}");
             }
             "a forgotten Codex chat and a profile" => {
                 // The profile is written first, from Claude Code's chat.
