@@ -1975,6 +1975,9 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > 300-second activities and `scribe-session-pass` has `timeout_minutes: 35`; see
 > [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry).
 
+> **Updated (2026-12-27, [ORB-42250]):** The profile job's model steps are 360 s around
+> the 300-second activity too, and `scribe-memory-refresh` has `timeout_minutes: 16`.
+
 ### Context
 
 [2_design.md §1](./2_design.md#1-boundary-and-surfaces) sizes the backend at
