@@ -1068,7 +1068,11 @@ Summaries have one switch for each provider, with three positions:
 | On | Scribe only | The user says yes |
 | Off | Nobody | The user runs `scribe summaries off` |
 
-A no at the question leaves the switch as it was.
+A no at the question leaves the switch as it was. An off names its provider and
+says what goes on: other providers, as their own switches say, and the weekly
+profile where the user chose another provider to write it and that one is on. It
+is written from all recorded chats, so it still sends some text of these, and the
+notice names `scribe summaries profile`, which stops it (§6).
 
 **Off means off.** The plugin's `prepare` skips every provider that is on or
 off, so a routine still installed cannot start sending chats again. With nothing

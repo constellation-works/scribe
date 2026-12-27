@@ -1163,10 +1163,11 @@ pub(crate) fn settle_only<E: PortError>(
         }
         if prepared.needs_model {
             pending += 1;
-            if let Some(id) = cursor.sessions.get(cursor.next)
-                && let Some(control) = loaded.control.get(id)
-            {
-                let provider = control.provider;
+            if let Some(id) = cursor.sessions.get(cursor.next) {
+                let provider = loaded
+                    .control
+                    .get(id)
+                    .map_or(provider, |control| control.provider);
                 if let Some((_, ids)) = ready.iter_mut().find(|(item, _)| *item == provider) {
                     if !selection.sessions.is_empty() {
                         ids.push(id.clone());

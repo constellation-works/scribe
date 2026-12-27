@@ -621,11 +621,67 @@ fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
             said.contains(&format!("summaries are off for {provider}")),
             "{said}"
         );
-        assert!(said.contains("other providers continue"), "{said}");
+        assert!(said.contains("nothing more is prepared or sent"), "{said}");
+        assert!(said.contains("Other providers go on"), "{said}");
         let config = pass::claude_config(&setup.fx);
         let prepared =
             pass::plugin_tool(&setup.fx, &[], "memory-refresh-prepare", json!({}), &config)
                 .unwrap();
         assert_eq!(prepared["nothing_new"], true, "{provider}: {prepared}");
     }
+}
+
+/// The profile is written from all recorded chats
+/// (docs/design/worker/2_design.md §6), so the off of one provider does not
+/// promise that nothing of its chats is sent while another provider, chosen
+/// to write the profile, is on: it names that provider and what stops it.
+/// Where nobody is chosen, or the chosen provider is the one turned off or
+/// is off itself, nothing of these chats is sent and the notice says so.
+#[test]
+fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
+    for (writer, claude, off, reads) in [
+        ("claude-code", "on", "codex", true),
+        ("claude-code", "off", "codex", false),
+        ("none", "on", "codex", false),
+        ("claude-code", "on", "claude-code", false),
+    ] {
+        let case = format!("{writer} writes, claude-code {claude}, {off} is turned off");
+        let setup = Setup::new();
+        set_summaries(&setup, &[claude]);
+        let chosen = switched(&setup, &["summaries", "profile", "--writer", writer]);
+        assert!(chosen.status.success(), "{case}: {}", text(&chosen.stderr));
+
+        let out = switched(&setup, &["--provider", off, "summaries", "off"]);
+
+        assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        let said = text(&out.stderr);
+        assert_eq!(
+            said.contains("claude-code still reads some of their text")
+                && said.contains("scribe summaries profile --writer none"),
+            reads,
+            "{case}: {said}"
+        );
+        assert_eq!(
+            said.contains("nothing more is prepared or sent"),
+            !reads,
+            "{case}: {said}"
+        );
+    }
+}
+
+/// Orbit's profile job has nothing to do once any provider's switch has
+/// been set, so `memory refresh` does not send the user to it, also for
+/// Antigravity, whose own switch was never set.
+#[test]
+fn a_refresh_for_antigravity_names_no_orbit_job_once_another_switch_is_set() {
+    let refresh = |setup: &Setup| {
+        let out = setup.run_any(&["--provider", "antigravity", "memory", "refresh"], b"");
+        text(&out.stdout) + &text(&out.stderr)
+    };
+    let setup = Setup::new();
+    let before = refresh(&setup);
+    assert!(before.contains("scribe-memory-refresh"), "{before}");
+    set_summaries(&setup, &["off"]);
+    let after = refresh(&setup);
+    assert!(!after.contains("scribe-memory-refresh"), "{after}");
 }
