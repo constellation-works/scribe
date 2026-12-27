@@ -306,7 +306,12 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
-        if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
+        if matches!(command, Command::Refresh)
+            && ctx.provider() == Provider::Antigravity
+            // Once any provider's switch has been set, Orbit's profile job
+            // has nothing to do.
+            && !ctx.store().read().sessions().summaries_set()?
+        {
             return Err(CommandError::Usage(
                 crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
             ));

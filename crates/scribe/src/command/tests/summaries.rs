@@ -111,6 +111,7 @@ fn an_off_that_left_a_working_folder_says_so() {
             false,
             false,
             folder_left,
+            None,
             &work::Switched {
                 provider: "claude-code",
                 summaries: "off",

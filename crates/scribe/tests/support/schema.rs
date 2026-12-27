@@ -71,6 +71,14 @@ fn check(schema: &Value, value: &Value, path: &str, found: &mut Vec<String>) {
                     object_rule(keyword, rule, keywords, object, path, found);
                 }
             }
+            "maxItems" => {
+                let most = rule.as_u64().expect("maxItems is a number");
+                if let Some(items) = value.as_array()
+                    && (items.len() as u64) > most
+                {
+                    found.push(format!("{path}: more than {most} items"));
+                }
+            }
             "items" => {
                 if let Some(items) = value.as_array() {
                     for (index, item) in items.iter().enumerate() {
