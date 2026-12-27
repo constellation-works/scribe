@@ -102,8 +102,8 @@ stops the prompt. A save's audit target is `messages:<id>`: the health check
 takes `session:<id>` from a hook as a summary that became due. The line holds a
 code and no text of the chat: `transcript_changed` when every attempt found the
 transcript or its saved place changed, `provenance_failed` when the transcript
-is refused (a hook that already reports that refusal adds no second line), a
-store code, or `message_save_failed`.
+is refused (a hook that already reports that refusal adds no second line),
+`redact_env_unset`, a store code, or `message_save_failed`.
 
 This needs a database migration, and an older Scribe refuses a newer store. By
 our release rules that is a breaking change, so it ships in one.

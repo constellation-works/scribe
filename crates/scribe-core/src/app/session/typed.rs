@@ -104,7 +104,7 @@ fn outcome(session: &SessionId, error_code: Option<&'static str>) -> HookOutcome
 
 /// The audit outcome of a save that wrote or failed; none when it wrote
 /// nothing. A refusal also gives its reason, for the hook that reports it.
-fn settled<E>(
+fn settled<E: PortError>(
     session: &SessionId,
     saved: Result<usize, ReadError<E>>,
 ) -> (Option<HookOutcome>, Option<String>) {
@@ -118,8 +118,8 @@ fn settled<E>(
         Err(error) => {
             let code = match &error {
                 ReadError::Core(error) => error.code(),
-                ReadError::Port(_)
-                | ReadError::Read { .. }
+                ReadError::Port(error) => error.code(),
+                ReadError::Read { .. }
                 | ReadError::TranscriptRefused { .. }
                 | ReadError::TranscriptNotFound { .. }
                 | ReadError::SegmentNotFound { .. }

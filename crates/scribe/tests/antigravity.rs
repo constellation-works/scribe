@@ -1399,4 +1399,148 @@ fn an_antigravity_pass_resumes_after_a_mark_the_parser_no_longer_keeps() {
     assert_eq!(sent, ["antigravity-9"]);
 }
 
+/// A recorded Antigravity chat outside any group saves its typed messages
+/// through its hooks (`PreInvocation` / `Stop`) without running a summary,
+/// drops injected/excluded turns, and saves nothing before `/scribe on` or
+/// after `/scribe off`.
+#[test]
+fn a_recorded_antigravity_chat_outside_a_group_saves_its_typed_messages() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("Before switching on.");
+    agy.write();
+
+    // Not recorded: hooks keep no messages (only the ingestion cursor moves).
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Before switching on.", 1),
+    );
+    Agy::hook(&fixture, "stop", &agy.stop("Before switching on.", false));
+    assert!(saved(&fixture).is_empty());
+    assert!(
+        !support::audit_lines(&fixture.root())
+            .iter()
+            .any(|line| line["target"] == format!("messages:{ID}"))
+    );
+
+    // Switch on outside any group; earlier and new typed turns save without a
+    // summary.
+    agy.typed("/scribe on");
+    agy.write();
+    let on = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert_eq!(on["terminationBehavior"], "terminate", "{on}");
+    assert_eq!(
+        saved(&fixture),
+        [(
+            String::from("antigravity-1"),
+            String::from("Before switching on."),
+        )]
+    );
+
+    // Skill-wrapped requests, assistant replies, finance turns and fenced code
+    // follow the same rules as other providers.
+    agy.injected("Skill-injected text never saved.");
+    agy.reply("Assistant reply never saved.");
+    agy.typed("My salary is 100 a month.");
+    agy.typed("Run this:\n```\nrm notes\n```\nthen stop.");
+    agy.write();
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Run this:\n```\nrm notes\n```\nthen stop.", 1),
+    );
+    // A repeat hook adds no duplicate or extra audit line.
+    let saves_before = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .count();
+    assert_eq!(saves_before, 2);
+    Agy::hook(
+        &fixture,
+        "stop",
+        &agy.stop("Run this:\n```\nrm notes\n```\nthen stop.", false),
+    );
+    assert_eq!(
+        support::audit_lines(&fixture.root())
+            .into_iter()
+            .filter(|line| line["target"] == format!("messages:{ID}"))
+            .count(),
+        saves_before
+    );
+
+    // A turn that reaches only Stop still saves.
+    agy.typed("Saved by Stop.");
+    agy.write();
+    Agy::hook(&fixture, "stop", &agy.stop("Saved by Stop.", false));
+
+    assert_eq!(
+        saved(&fixture),
+        [
+            (
+                String::from("antigravity-1"),
+                String::from("Before switching on."),
+            ),
+            (
+                String::from("antigravity-6"),
+                String::from("Run this:\nthen stop."),
+            ),
+            (
+                String::from("antigravity-7"),
+                String::from("Saved by Stop.")
+            ),
+        ]
+    );
+    // Stored outside any group, without a session summary.
+    let groups: Value = fixture.check(&["group", "list", "--json"][..], Json);
+    assert_eq!(groups["total"], 0, "{groups}");
+    let show = fixture.check(&["session", "show", ID, "--json"][..], Capture);
+    assert!(!show.status.success(), "no summary was written");
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let group_only: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM messages WHERE session = ?1 AND group_only != 0",
+            [ID],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(group_only, 0);
+
+    let saves: Vec<_> = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .map(|line| (line["command"].clone(), line["status"].clone()))
+        .collect();
+    assert_eq!(
+        saves,
+        [
+            (json!("hook user-prompt-submit"), json!("success")),
+            (json!("hook user-prompt-submit"), json!("success")),
+            (json!("hook stop"), json!("success")),
+        ]
+    );
+
+    // Switched off: later typed turns are not saved.
+    agy.typed("/scribe off");
+    agy.write();
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe off", 1),
+    );
+    agy.typed("Typed while off.");
+    agy.write();
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Typed while off.", 1),
+    );
+    Agy::hook(&fixture, "stop", &agy.stop("Typed while off.", false));
+    assert_eq!(saved(&fixture).len(), 3);
+}
+
 include!("antigravity/step_twice.rs");
