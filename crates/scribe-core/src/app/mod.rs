@@ -21,3 +21,4 @@ pub mod store;
 pub mod tag;
 pub mod transcript;
 pub mod update;
+pub mod work;

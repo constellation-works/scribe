@@ -90,7 +90,7 @@ pub type Error = crate::Error;
 /// executable path that cannot be read or is not UTF-8.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
-    execute(ctx, audit, |handle| {
+    let Outcome::Initialized(mut report) = execute(ctx, audit, |handle| {
         Ok(match command {
             Command::Init {
                 target,
@@ -139,7 +139,12 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                 Outcome::Initialized(Box::new(report))
             }
         })
-    })
+    })?;
+    // `scribe update` runs this command of the new binary in each project.
+    // It is the first run of that binary, and so where the timer's job is
+    // brought up to it. After init's own work, which it can never undo.
+    report.timer = crate::app::session::refresh_timer(ctx);
+    Ok(Outcome::Initialized(report))
 }
 
 /// Test seam at the init-target insert. `wait` runs after the project lock

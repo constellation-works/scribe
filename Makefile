@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
+.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -43,6 +43,7 @@ help:
 	@echo ""
 	@echo "  make ci-fast          Pre-handoff gate: fmt (Rust, Python, shell), structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
+	@echo "  make check-bin        cargo check -p scribe --bin scribe (production features only; no test-support)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
 	@echo "  make goldens UPDATE=1 Regenerate goldens after an intended surface change"
@@ -51,7 +52,8 @@ help:
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
-	@echo "  make cleanup-branches  List every worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches; CONFIRM=1 force-removes them; do not run on a host where an Orbit drain is in progress (DESTRUCTIVE)"
+	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches"
+	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree before removal, keep worktrees with unsaved submodule work, then remove selected worktrees and branches; do not run during an Orbit drain"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -134,6 +136,7 @@ structure:
 	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 	./scripts/tests/check-cleanup-branches.sh
+	./scripts/tests/check-timer-real-load.sh
 
 # STD-09 R12, R17: every relative link, heading anchor and image path in README.md
 # and covered root and docs/ Markdown files resolves, in Markdown and in HTML
@@ -155,6 +158,16 @@ feature-board:
 
 clippy:
 	$(CARGO) clippy --workspace --all-targets $(LOCKED) -- -D warnings
+
+# The binary alone, production features only. The gates that compile scribe
+# (ci-lint, test and goldens) also build test targets, where the
+# dev-dependencies turn on scribe-core/test-support; feature unification lends
+# it to the binary too: code in the binary that names something public only
+# under that feature passes those gates and fails first at a release or
+# cargo install. Checking only the bin target of the one package keeps
+# dev-dependencies (and their features) out of the build.
+check-bin:
+	$(CARGO) check $(LOCKED) -p $(BINARY) --bin $(BINARY)
 
 # Supply chain (STD-02 R23, STD-05 R23/R24): advisories, licenses, sources.
 deny:
@@ -226,8 +239,8 @@ ci-fast: fmt-check structure readme-links docs-index-check feature-board-check s
 
 ci-lint: clippy deny
 
-# Full pass. Keep aligned with .github/workflows/ci.yml.
-ci: ci-fast ci-lint test goldens
+# Full pass. Keep aligned with .github/workflows/ci.yml (via test-cost.sh).
+ci: ci-fast ci-lint check-bin test goldens
 
 # ---------------------------------------------------------------------------
 # Install
@@ -277,7 +290,12 @@ update-plugins:
 clean:
 	$(CARGO) clean
 
-# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work and ignored files are saved first).
+# Destructive with CONFIRM=1: saves uncommitted changes (.staged.patch/.patch)
+# and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output;
+# CLEANUP_BRANCHES_IGNORED_MAX_BYTES refuses 0) outside removed worktrees, pins
+# unmerged tips (missing worktrees included) under refs/cleanup-backups/,
+# rechecks each worktree before removal, keeps worktrees with unsaved submodule
+# work, then removes selected worktrees and branches.
 cleanup-branches:
 ifeq ($(CONFIRM),1)
 	./scripts/cleanup-branches.sh --confirm

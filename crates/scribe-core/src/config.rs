@@ -50,6 +50,9 @@
 //! [sessions]
 //! inactive_after_days = 120  # accepted, checked and ignored since 0.8.0
 //!
+//! [summaries]
+//! daily_limit = 200  # calls Scribe's own worker makes in a day
+//!
 //! [redact]
 //! env = ["GITHUB_TOKEN"]
 //!
@@ -115,6 +118,10 @@ const DEFAULT_REDACT_ENV: [EnvVar; 3] =
 /// uses; it and every other value are refused (§12.5).
 pub const INTERACTIVE_ENTRYPOINTS: &[&str] = &["cli", "claude-desktop"];
 
+/// The calls Scribe's own worker makes in a day where `[summaries]
+/// daily_limit` does not say (docs/design/worker/2_design.md §3).
+pub const DAILY_LIMIT: NonZeroU32 = NonZeroU32::new(200).unwrap();
+
 pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; \
     use the native Antigravity plugin (plugin/antigravity/)";
 
@@ -165,6 +172,9 @@ pub struct Config {
     pub catalog_window: WindowLimits,
     /// Windows before scribe seals an open segment (default 3).
     pub segment_windows: NonZeroU32,
+    /// `[summaries] daily_limit`: the calls Scribe's own worker makes in a
+    /// day ([`DAILY_LIMIT`] by default).
+    pub daily_limit: NonZeroU32,
     /// Explicit `[redact] env` names, required to be set for writes.
     pub redact_env: Vec<String>,
     /// Path fragments per project slug, for transcript attribution. None
@@ -222,6 +232,7 @@ impl Config {
                 chars: raw.catalog.window_chars.unwrap_or(window.chars),
             },
             segment_windows: raw.catalog.segment_windows.unwrap_or(SEGMENT_WINDOWS),
+            daily_limit: raw.summaries.daily_limit.unwrap_or(DAILY_LIMIT),
             redact_env: raw.redact.env,
             projects: projects_from(text, raw.projects)?,
             user: match raw.user.name {
@@ -276,6 +287,7 @@ impl Default for Config {
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
             segment_windows: SEGMENT_WINDOWS,
+            daily_limit: DAILY_LIMIT,
             redact_env: Vec::new(),
             projects: BTreeMap::new(),
             user: crate::config::voice::UserName::default(),
@@ -293,6 +305,8 @@ struct RawConfig {
     catalog: RawCatalog,
     #[serde(default)]
     sessions: RawSessions,
+    #[serde(default)]
+    summaries: RawSummaries,
     #[serde(default)]
     redact: RawRedact,
     #[serde(default)]
@@ -378,6 +392,14 @@ struct RawSessions {
     inactive_after_days: Option<NonZeroU32>,
 }
 
+/// `[summaries]`: Scribe's own worker.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSummaries {
+    #[serde(default, deserialize_with = "daily_limit")]
+    daily_limit: Option<NonZeroU32>,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawRedact {
@@ -390,6 +412,25 @@ struct RawRedact {
 struct RawProject {
     #[serde(default)]
     paths: Vec<String>,
+}
+
+/// `[summaries] daily_limit`: a whole number of at least one, refused in
+/// words that name the key.
+fn daily_limit<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<NonZeroU32>, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    value
+        .as_integer()
+        .and_then(|calls| u32::try_from(calls).ok())
+        .and_then(NonZeroU32::new)
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "daily_limit must be a whole number from 1 to {}",
+                u32::MAX
+            ))
+        })
 }
 
 fn line_of(text: &str, offset: usize) -> usize {

@@ -58,6 +58,9 @@ pub use record::{
 /// 2_design.md, "Findings"). A write past it is refused and names it.
 pub const MAX_FINDINGS_PER_SESSION: usize = 3;
 
+/// Joins the faults one refusal names.
+pub(super) const FAULT_SEPARATOR: &str = "; also: ";
+
 /// How long after it is written an agent-written action entry stays
 /// cancellable: no consumer picks it up before then
 /// (4_decisions.md, "Agent entries have a five-minute cancel window").
@@ -354,8 +357,11 @@ pub fn quote_found(messages: &[Message], quote: &str) -> bool {
 /// # Errors
 ///
 /// [`WriteRefusal::InvalidText`] when `text` is empty or only whitespace.
-pub fn check_content(text: &str) -> Result<()> {
-    required(text)
+pub(crate) fn check_content(text: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(refusal(WriteRefusal::InvalidText, "text must not be empty"));
+    }
+    Ok(())
 }
 
 /// Refuse a blank reason, or one over 300 characters.
@@ -363,8 +369,15 @@ pub fn check_content(text: &str) -> Result<()> {
 /// # Errors
 ///
 /// [`WriteRefusal::InvalidText`] for either.
-pub fn check_reason(reason: &str) -> Result<()> {
-    required_reason(reason)
+pub(crate) fn check_reason(reason: &str) -> Result<()> {
+    check_content(reason)?;
+    if reason.chars().count() > 300 {
+        return Err(refusal(
+            WriteRefusal::InvalidText,
+            "reason must contain at most 300 characters",
+        ));
+    }
+    Ok(())
 }
 
 /// The refusal for a tag that is not in the table.
@@ -373,26 +386,6 @@ pub fn unknown_tag() -> Error {
         WriteRefusal::TagNotFound,
         "unknown tag; run 'scribe entry tag list'",
     )
-}
-
-/// Refuse empty text.
-pub fn required(text: &str) -> Result<()> {
-    if text.trim().is_empty() {
-        return Err(refusal(WriteRefusal::InvalidText, "text must not be empty"));
-    }
-    Ok(())
-}
-
-/// Refuse an empty reason, or one over 300 characters.
-pub fn required_reason(reason: &str) -> Result<()> {
-    required(reason)?;
-    if reason.chars().count() > 300 {
-        return Err(refusal(
-            WriteRefusal::InvalidText,
-            "reason must contain at most 300 characters",
-        ));
-    }
-    Ok(())
 }
 
 /// Refuse an instruction without the message id of the turn that backs
@@ -499,22 +492,29 @@ pub fn check_spoken_quote(quote: Option<&str>) -> Result<()> {
 }
 
 /// A handoff entry's body must carry the six fixed headings in order and fit
-/// within [`scribe_store::handoff::MAX_CHARS`] (2_design.md §16).
+/// within [`scribe_store::handoff::MAX_CHARS`] (2_design.md §16). A refusal
+/// names every fault of the body, under the first one's code.
 pub fn check_handoff(tag: &TagName, content: &str) -> Result<()> {
     if tag.as_str() != crate::HANDOFF_TAG {
         return Ok(());
     }
-    handoff::check(content).map(|_| ()).map_err(|err| {
-        let kind = match err {
-            crate::HandoffError::TooLong { .. } => WriteRefusal::HandoffTooLong,
-            crate::HandoffError::Preamble
-            | crate::HandoffError::MissingHeadings(_)
-            | crate::HandoffError::DuplicateHeading(_)
-            | crate::HandoffError::UnknownHeading(_)
-            | crate::HandoffError::OutOfOrder(_) => WriteRefusal::HandoffShape,
-        };
-        refusal(kind, err.to_string())
-    })
+    let Err(first) = handoff::check(content) else {
+        return Ok(());
+    };
+    let kind = match first {
+        crate::HandoffError::TooLong { .. } => WriteRefusal::HandoffTooLong,
+        crate::HandoffError::Preamble
+        | crate::HandoffError::MissingHeadings(_)
+        | crate::HandoffError::DuplicateHeading(_)
+        | crate::HandoffError::UnknownHeading(_)
+        | crate::HandoffError::OutOfOrder(_) => WriteRefusal::HandoffShape,
+    };
+    let messages: Vec<String> = handoff::inspect(content)
+        .1
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    Err(refusal(kind, messages.join(FAULT_SEPARATOR)))
 }
 
 /// Refuse a new `handoff` entry whose `related` references do not name

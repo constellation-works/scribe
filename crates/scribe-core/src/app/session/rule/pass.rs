@@ -46,7 +46,7 @@ use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::app::proposal::candidate;
-use crate::{Label, Project};
+use crate::{Label, Project, Provider};
 use crate::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
 };
@@ -123,13 +123,21 @@ pub struct RequestInput<'a> {
 
 /// The latest records of the sessions `links` point at, as pass context,
 /// in link order; a link whose session has no record in `records` is left
-/// out.
+/// out. With `only`, so is a link to a session another provider wrote: its
+/// title and summary are that provider's chat.
 #[must_use]
-pub fn linked_context(links: &[SessionLink], records: &[SessionRecord]) -> Vec<LinkedRecord> {
+pub fn linked_context(
+    links: &[SessionLink],
+    records: &[SessionRecord],
+    only: Option<Provider>,
+) -> Vec<LinkedRecord> {
     links
         .iter()
         .filter_map(|link| {
             let record = records.iter().find(|record| record.id == link.session)?;
+            if only.is_some_and(|provider| record.provider.as_str() != provider.as_str()) {
+                return None;
+            }
             Some(LinkedRecord {
                 kind: link.kind,
                 session: record.id.to_string(),

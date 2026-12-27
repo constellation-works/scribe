@@ -27,8 +27,10 @@ mod search;
 mod session;
 mod status;
 mod store;
+mod summaries;
 mod transcript;
 mod update;
+mod work;
 
 use clap::{Args, Subcommand};
 use scribe_core::composition::Context;
@@ -141,9 +143,22 @@ pub(crate) enum Command {
     /// Whether chats are still being summarised, and what to do if not
     ///
     /// Shows the chats waiting for a summary, the last one that succeeded, recent failures, when a
-    /// hook last ran and the next step. It reads only and starts nothing.
+    /// hook last ran and the next step. It reads only and starts nothing. With --check it makes
+    /// one small confined run with Scribe's own sign-in instead and reports that.
     #[command(after_help = status::EXAMPLES)]
-    Status,
+    Status(status::StatusArgs),
+    /// Turn Scribe's own summaries of recorded chats on or off
+    ///
+    /// Each provider has its own switch. On sends chat text to the provider and needs a yes; off
+    /// stops it, and stops Orbit's plugin from summarising that provider's chats too.
+    #[command(subcommand)]
+    Summaries(summaries::SummariesCommand),
+    /// Summarise the recorded chats that are due, then stop
+    ///
+    /// One worker: it sends each due window of a Claude Code chat to Anthropic with Scribe's own
+    /// sign-in, from a sandbox, and stores the summary. It does nothing unless summaries are on.
+    #[command(after_help = work::EXAMPLES)]
+    Work(work::WorkArgs),
     /// Called by Claude Code, Codex and Antigravity as you chat
     ///
     /// Runs a provider hook to record #scribe lines and settle proposals, switch /scribe on and
@@ -350,7 +365,9 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
             entry::tag::run(command, ctx)
         }
         Command::Hook(command) => hook::run(command, ctx),
-        Command::Status => status::run(ctx),
+        Command::Status(args) => status::run(&args, ctx),
+        Command::Summaries(command) => summaries::run(&command, ctx),
+        Command::Work(args) => work::run(&args, ctx),
         Command::Brief(args) => brief::run(&args, ctx),
         Command::Plugin(command) => plugin::run(command),
     }

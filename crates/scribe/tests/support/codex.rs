@@ -44,6 +44,24 @@ impl Codex {
         }
     }
 
+    /// Run the `event` hook on `payload` as it is.
+    pub(super) fn send(fixture: &Fixture, event: &str, payload: &Value) -> Output {
+        let verb = match event {
+            "UserPromptSubmit" => "user-prompt-submit",
+            "Stop" => "stop",
+            "SessionEnd" => "session-end",
+            _ => panic!("fixture event"),
+        };
+        fixture.check(
+            with_env(
+                &["--provider", "codex", "hook", verb],
+                "GITHUB_TOKEN",
+                "synthetic-fixture-token-value",
+            ),
+            Success.stdin(payload.to_string().as_bytes()),
+        )
+    }
+
     pub(super) fn write(&self) {
         std::fs::write(
             &self.path,
@@ -68,20 +86,7 @@ impl Codex {
     }
 
     pub(super) fn hook(&self, fixture: &Fixture, event: &str, turn: &str, prompt: &str) -> Output {
-        let verb = match event {
-            "UserPromptSubmit" => "user-prompt-submit",
-            "Stop" => "stop",
-            "SessionEnd" => "session-end",
-            _ => panic!("fixture event"),
-        };
-        fixture.check(
-            with_env(
-                &["--provider", "codex", "hook", verb],
-                "GITHUB_TOKEN",
-                "synthetic-fixture-token-value",
-            ),
-            Success.stdin(self.payload(event, turn, prompt).to_string().as_bytes()),
-        )
+        Self::send(fixture, event, &self.payload(event, turn, prompt))
     }
 
     /// Mark the rollout as a Codex Desktop tab another thread created.

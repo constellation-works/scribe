@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-24
 last_validated: 2026-11-26
 ---
 
@@ -139,6 +139,8 @@ user's file could pass for one of Daniel's records.
 ├── control.json                         0600, optional; after the move only the format stamp
 ├── pre-sqlite-<yyyy-mm-dd>/             0700, the files the phase 6–7 move took in (`sessions/`, `entries/`, the JSON documents, `audit.jsonl`, `.codex-<id>.lock`); imported into the archive tables and removed by the next write (phase 8)
 ├── locks/codex-<id>.lock                0600, the Codex ingestion lock of a session (phase 6)
+├── locks/worker.lock                    0600, the lock one `scribe work` holds from start to end; never deleted
+├── runs/<folder>.json                   0600, one record for each working folder a `scribe work` made outside the store and has not yet removed
 ├── proposals.json                       0600, optional until the move (formats 1–26); after it an empty format stamp
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
@@ -151,6 +153,8 @@ user's file could pass for one of Daniel's records.
 ├── scribe.db                            0600, SQLite in WAL mode, created by the first write that needs it (phase 4)
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
 ├── audit.jsonl                          0600, kit audit starts and outcomes
+├── sign-in/                             0700, Scribe's own provider sign-ins, made by the user ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); never exported
+├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read only for a run, refused unread when it is a link, another user's or open to others
 ├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
@@ -314,7 +318,56 @@ Version 33 drops the index of the removed `scribe context`: `anchors`,
 `catalog_generations`, the `anchor_sources` view and `messages_fts_stemmed`. Every
 row was derived from messages and entries or copied from a manifest the user keeps.
 
-### Tables (version 33)
+Version 34 adds `summary_switches` and `summary_calls`: who summarises each
+provider's chats, and how many calls Scribe's own worker counted on each UTC
+day ([worker design §3 and §9](../../worker/2_design.md#9-moving-over)). A
+provider without a row was never set, and a row is never deleted, so a switch
+that was set does not return to that. Both are omitted from exports, and reads
+of an older database find every switch never set and no call counted.
+
+Version 35 adds `summary_refusals`: the provider that refused Scribe's own
+sign-in, when, and which sign-in file that was
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)). The
+file is named by its device and inode numbers and its change and modification
+times, never by anything it holds. The provider is paused while that file is
+still in place; a row for another file is removed by the next worker, and
+`scribe summaries on` removes the provider's row. It is omitted from exports,
+and reads of an older database find no refusal.
+
+Version 36 adds what the timer's worker needs
+([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
+`summary_setups` and `summary_setup_paths` hold what `scribe summaries on`
+found in its shell and recorded: the full path of the provider's launcher,
+and the folders and trust-store paths by the name of their variable. The
+timer's job is written from them, and a worker runs the recorded launcher.
+They hold paths and names only, never a value of a variable that `[redact]
+env` names. `summary_ends` holds how the provider's worker last ended: its
+code or none, the time since when workers have ended so, and the switch's
+counter at that time. `summary_looks` holds when a worker last finished the
+typed messages that no hook saved. All four are omitted from exports. Reads
+of an older database find nothing recorded, no end and no look: a store
+whose summaries were on before version 36 has a worker that finds the
+provider on `PATH`, and `scribe status` reports `timer_missing` until
+`scribe summaries on` is run again.
+
+Version 37 adds `summary_profile`, one row for who writes the profile
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)): the
+user's answer to `scribe summaries profile` with a counter that every change
+of the answer raises, when a worker's profile run last finished, and the time
+and code of the last run that failed since. It is omitted from exports, as
+the switches are. Reads of an older database find no choice, no run and no
+failure, and no read upgrades it.
+
+Version 38 adds `session_unread`: when a pass first found an ended session
+unread, and when that session stopped waiting for its transcript
+([worker design §3](../../worker/2_design.md#3-one-run)). It holds two times
+for a session id and nothing of the session. A pass that reads the session
+or fails on its transcript removes the row, a pass that cannot find the
+provider's transcripts as a whole removes it too, and `#scribe forget` does.
+It is omitted from exports, and reads of an older database find no such
+session.
+
+### Tables (version 38)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -331,6 +384,14 @@ row was derived from messages and entries or copied from a manifest the user kee
 | `init_targets` | `provider TEXT NOT NULL`, one of `claude-code`, `codex`, `antigravity`; `target BLOB NOT NULL`, nonempty, the canonical project directory's path bytes; `PRIMARY KEY (provider, target)` (version 31) | `scribe init`, after it scaffolds the project; read by `scribe update` |
 | `message_places` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `reader INTEGER`, positive, the version of what a hook keeps; `file_id TEXT`, `offset INTEGER`, positive, `modified TEXT` and `boundary TEXT`, as in `group_claude_progress` (version 32) | a hook of a recorded Claude chat, with the messages it saves |
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
+| `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
+| `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
+| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker once the file is another one, and by `scribe summaries on` |
+| `summary_setups` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `launcher TEXT`, nonempty or null where none was on `PATH`; `recorded TEXT NOT NULL`, when (version 36) | `scribe summaries on` |
+| `summary_setup_paths` | `name TEXT PRIMARY KEY`, nonempty, a variable's name; `path TEXT NOT NULL`, nonempty (version 36) | `scribe summaries on`, which replaces all rows |
+| `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
+| `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
+| `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summaries profile`, and a worker after its profile run; one row |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |
@@ -344,6 +405,7 @@ row was derived from messages and entries or copied from a manifest the user kee
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
 | `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
+| `session_unread` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `since TEXT NOT NULL`, when a pass first found the ended session unread; `ended TEXT`, when it stopped waiting, null while it waits | an automatic session pass that finds an ended session unread; removed by a pass that reads the session or fails on its transcript, and by `#scribe forget` (version 38) |
 | `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | the `session rebuild` removed in ORB-38973 (no current command writes a row); dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |
@@ -592,6 +654,25 @@ steps (ORB-28143).
 - **Locks.** The Codex ingestion lock is `locks/codex-<id>.lock`, created
   `0600` in a `0700` directory and kept after release. The phase 6 rebuild
   lock (`locks/rebuild-<id>.lock`) was retired with the job (ORB-28143).
+  The worker's lock is `locks/worker.lock`: one `scribe work` holds it from
+  start to end without waiting for it, so a second worker ends at once. The
+  operating system releases it when the worker's process ends, and the
+  provider a worker starts does not inherit it
+  ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
+  The lock file holds one line that names its holder: the process, when it
+  took the lock, and `scribe work`. `scribe status` reads that line without
+  taking the lock, and takes it as a running worker only while a process has
+  that id; a torn or empty line names nobody.
+  A worker's working folders lie outside the store. `runs/<folder>.json`
+  records one from before it is used until it is removed: its physical path,
+  device and inode, and when it was made. The holder of the worker's lock
+  removes a recorded folder that an earlier worker left once it is older than
+  the worker's limit, and only when the path still holds that directory, owned
+  by this user; anything else at the path is left and only the record goes.
+  `scribe summaries off` that leaves no provider's summaries on takes that lock,
+  waiting a few seconds for a worker that is ending, and removes every recorded
+  folder by the same rule, whatever its age
+  ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
 - **`scribe export <dir>`** writes every session to a missing or empty
   directory, created `0700`, reading the store only (no lock, no write):
   `--as markdown` (the default) as `sessions/<yyyy>/<mm>/<id>.md` record
@@ -1172,8 +1253,10 @@ editing it outside Pinned.
   `since` and `retry_after` are RFC 3339 timestamps or `null`; the failure
   count is a saturating unsigned integer. After a failed pass, the next
   automatic attempt waits 5, 10, 20, 40, then at most 60 minutes.
-  A catch-up failure sets the retry fields and leaves `due` clear. Success
-  or switching off resets both retry fields. Explicit `--session` bypasses
+  A catch-up failure sets the retry fields and leaves `due` clear. A due
+  session that an automatic pass found with no transcript or message has
+  `retry_after` set and the failure count unchanged: it waits, and has not
+  failed. Success or switching off resets both retry fields. Explicit `--session` bypasses
   the delay.
 - `proposals.json` (written at format 22; through phase 7 an older file upgraded on read): `{"proposals": [{"id": "p-<n>", "kind":
   "supersedes"|"stale", "older", "newer", "reason", "quotes": [{"entry",
@@ -1298,6 +1381,9 @@ env = []                         # more variables whose values are masked
 [sessions]
 inactive_after_days = 120        # accepted, checked and ignored since 0.8.0
 
+[summaries]
+daily_limit = 200                # calls Scribe's own worker makes in a day
+
 # [memory] has no keys (2_design.md §15.5): memory has one fixed shape, and
 # `scribe memory rules` prints the fixed rules. Any `[memory]` table or key is
 # refused as `config_invalid`.
@@ -1391,8 +1477,12 @@ lowercase kebab-case, since it is a
 directory; aliases are matched case-insensitively. An unknown key, a zero
 cadence or window bound, or an invalid variable name is `config_invalid`,
 naming the file and, where the parser knows it, the line. So is a zero
-`segment_windows` or `inactive_after_days`, a project slug that is not
-lowercase kebab-case, or an empty `paths`.
+`segment_windows` or `inactive_after_days`, a `daily_limit` that is not a
+whole number of at least 1, a project slug that is not
+lowercase kebab-case, or an empty `paths`. `scribe status` and the brief
+read `daily_limit` once the worker's switch was set, and a refused config
+stops neither: they print everything else, and status names the config as
+its problem ([worker design §3](../../worker/2_design.md#3-one-run)).
 
 `tag list` reports every configured tag and every directory under
 `entries/` with its entry count; a directory no configured tag names is
@@ -1495,7 +1585,9 @@ exits 0.
 - **Modes and owners.** Every load refuses the root, a subdirectory, a
   record file or a document owned by another user (`store_foreign_owner`) or
   open to group or others, any group or other mode bit read included
-  (`store_permissions`, naming the `chmod 700` or `chmod 600` that fixes it).
+  (`store_permissions`, naming the `chmod 700` or `chmod 600` that fixes it;
+  for a path holding a [character printed as an
+  escape](output-contract.md), the mode to set by hand).
   Nothing is repaired automatically. Finder metadata files named `.DS_Store`
   or `._*` are ignored by store walks, including during the archive
   import, which never reads them as records and removes those inside an

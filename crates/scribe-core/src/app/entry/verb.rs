@@ -1,14 +1,15 @@
 //! Entry verbs: notes written with agent provenance, and the decision and
 //! open-item records (2_design.md §12, §18).
 
+use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
 use super::rule::{
-    check_decision, check_decision_redaction, check_decision_size, check_decision_update,
-    check_evidence, check_handoff, check_handoff_related, check_handoff_related_update,
-    check_open_item, check_quote, check_reason, check_spoken_quote, check_spoken_tag,
-    check_unsettled_item, counts_toward_cap, draft_session, item_mut, patch_decision, required,
-    required_message, required_reason, unknown_tag,
+    check_content, check_decision, check_decision_redaction, check_decision_size,
+    check_decision_update, check_evidence, check_handoff, check_handoff_related,
+    check_handoff_related_update, check_open_item, check_quote, check_reason, check_spoken_quote,
+    check_spoken_tag, check_unsettled_item, counts_toward_cap, draft_session, item_mut,
+    patch_decision, required_message, unknown_tag,
 };
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
@@ -18,8 +19,8 @@ use crate::runtime::resolve::refuse_forgotten;
 use crate::store::refusal;
 use crate::{
     Author, AuthorKind, AuthorName, ContentFrom, Decision, Entry, EntryId, EntryStatus, Error,
-    ItemAnswer, ItemClosure, ItemState, Label, Redactor, RelatedKind, Result, SessionId, Store,
-    TagName, Topics, Tx, WriteRefusal,
+    ItemAnswer, ItemClosure, ItemState, Label, Redactor, Related, RelatedKind, Result, SessionId,
+    Skipped, Store, TagDef, TagName, Topics, Tx, WriteRefusal,
 };
 
 /// The entry verbs, implemented for [`Store`]. Authors always describe the
@@ -175,8 +176,8 @@ impl EntryVerbs for Store {
         quote: Option<&str>,
         evidence: Option<&str>,
         spoken: bool,
-    ) -> Result<crate::TagDef> {
-        required(content)?;
+    ) -> Result<TagDef> {
+        check_content(content)?;
         let def = self
             .read()
             .tags()
@@ -200,7 +201,7 @@ impl EntryVerbs for Store {
 
     fn check_agent_entry_update(&self, id: &str, patching: &EntryPatch) -> Result<()> {
         if let Some(content) = &patching.content {
-            required(content)?;
+            check_content(content)?;
         }
         let entry = self.resolve_entry(id)?;
         if let Some(content) = &patching.content {
@@ -255,193 +256,37 @@ impl EntryVerbs for Store {
         redactor: &Redactor,
     ) -> Result<Entry> {
         check_agent_author(&author)?;
-        required(&draft.content)?;
+        check_content(&draft.content)?;
         self.write(|tx| {
-        let config = tx.tags().config()?;
-        let tag = config
-            .tags
-            .resolve(draft.tag.as_str())
-            .ok_or_else(unknown_tag)?;
-        self.check_new_entry_records(&tag.name, &draft)?;
-        check_decision_redaction(&draft, &|text| redactor.mask(text))?;
-        if draft.spoken {
-            check_spoken_tag(tag)?;
-            check_spoken_quote(draft.quote.as_deref())?;
-            if draft_session(&draft.related).is_none() {
-                return Err(refusal(
-                    WriteRefusal::QuoteRequired,
-                    "a spoken-instruction quote is checked against the session it was typed in: pass --related session:<id>",
-                ));
-            }
-            if let Some(quote) = &draft.quote
-                && redactor.mask(quote) != *quote
-            {
-                return Err(refusal(
-                    WriteRefusal::NeedsRedaction,
-                    "the quoted text contains a secret that redaction would alter; nothing written",
-                ));
-            }
-        } else {
-            if tag.name.as_str() == crate::HANDOFF_TAG && draft.quote.is_none() {
-                if !draft.self_refresh_verified {
-                    return Err(refusal(
-                        WriteRefusal::QuoteRequired,
-                        "a quote-less handoff requires a verified self-refresh session",
-                    ));
-                }
-            } else if tag.name.as_str() != DECISION_TAG {
-                check_quote(tag, draft.quote.as_deref())?;
-            }
-            check_handoff_related(&tag.name, &draft.related)?;
-            if tag.name.as_str() == crate::HANDOFF_TAG
-                && let Some(id) = draft_session(&draft.related)
-                && let Ok(id) = id.parse::<crate::SessionId>()
-            {
-                let resolved = match self.read().sessions().resolve(&id) {
-                    Ok(resolved) => resolved,
-                    Err(Error::SessionNotFound { .. }) => id,
-                    Err(error) => return Err(error),
-                };
-                refuse_forgotten(self, &resolved)?;
-            }
-        }
-        if draft.handoff_mode.is_some() && tag.name.as_str() != crate::HANDOFF_TAG {
-            return Err(refusal(WriteRefusal::InvalidText, "--mode applies only to handoffs"));
-        }
-        check_evidence(tag, draft.evidence.as_deref())?;
-        check_handoff(&tag.name, &draft.content)?;
-        let mut replaced = draft
-            .decision
-            .as_ref()
-            .map(|decision| decision_replacement(tx, decision))
-            .transpose()?
-            .flatten();
-        let (entries, skipped) = tx.entries().all()?;
-        if tag.require_evidence {
-            let session = draft_session(&draft.related);
-            let held = entries
-                .iter()
-                .filter(|entry| {
-                    counts_toward_cap(entry, &tag.name, session.as_deref(), &author, now)
-                })
-                .count();
-            if held >= crate::MAX_FINDINGS_PER_SESSION {
-                return Err(refusal(
-                    WriteRefusal::FindingCap,
-                    format!(
-                        "at most {} findings per session (cap {}); this session already holds {held}: record only a result that is costly to re-derive",
-                        crate::MAX_FINDINGS_PER_SESSION,
-                        crate::MAX_FINDINGS_PER_SESSION
-                    ),
-                ));
-            }
-        }
-        let mut ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
-        ids.extend(
-            skipped
-                .iter()
-                .filter_map(|skipped| skipped.path.file_stem()?.to_str()?.parse().ok()),
-        );
-        ids.extend(tx.proposals().reserved_entry_ids()?);
-        let mut entry = Entry {
-            id: EntryId::next_in(&tag.name, &ids),
-            tag: tag.name.clone(),
-            status: EntryStatus::Active,
-            project: draft.project,
-            topics: draft.topics,
-            related: draft.related,
-            provider: Label::sanitized("cli", "cli"),
-            host: draft.host,
-            author: Author::agent(author.clone()),
-            updated_by: None,
-            created: now,
-            updated: now,
-            inactive_since: None,
-            said: String::new(),
-            content_from: ContentFrom::Agent,
-            cite: None,
-            retirement_reason: None,
-            superseded_by: None,
-            review_after: tag.review_after(now.date()),
-            quote: draft.quote,
-            window: None,
-            as_of: draft
-                .evidence
+            let config = tx.tags().config()?;
+            let tag = config
+                .tags
+                .resolve(draft.tag.as_str())
+                .ok_or_else(unknown_tag)?;
+            check_new_entry_fields(self, tag, &draft, redactor)?;
+
+            let replaced = draft
+                .decision
                 .as_ref()
-                .map(|_| draft.as_of.unwrap_or_else(|| now.date())),
-            evidence: draft.evidence,
-            approved_by: None,
-            instruction: None,
-            removal_instruction: None,
-            stated_by: draft.spoken.then(|| Author::agent(author)),
-            outcome: None,
-            handoff_mode: draft.handoff_mode,
-            decision: draft.decision,
-            item: draft.item,
-            content: draft.content,
-        };
-        redactor.entry(&mut entry);
-        if let Some(decision) = &entry.decision {
-            check_decision_size(decision, &entry.content, entry.quote.as_deref())?;
-        }
-        if !entry.tag.is_decision_or_item()
-            && let Some(cover) =
-                crate::claim::covering_entry(&entries, &entry.content, &entry.tag, &entry.project)
-        {
-            return Err(refusal(
-                WriteRefusal::AlreadyCovered,
-                format!("already covered by {}; nothing written", cover.id),
-            ));
-        }
-        // Follow only recorded continuation edges, never caller-chosen seat labels.
-        // Include pending links for sessions whose first catalog pass has not run.
-        let ancestors = if entry.tag.as_str() == crate::HANDOFF_TAG {
-            let loaded = tx.sessions().loaded()?;
-            let mut ancestors = std::collections::BTreeSet::new();
-            let mut pending = entry.session_ids();
-            while let Some(id) = pending.pop() {
-                if !ancestors.insert(id.clone()) {
-                    continue;
-                }
-                let record_links = loaded
-                    .records
-                    .iter()
-                    .filter(|record| record.id == id)
-                    .flat_map(|record| &record.links);
-                let pending_links =
-                    loaded.control.get(&id).into_iter().flat_map(|control| &control.pending_links);
-                pending.extend(record_links.chain(pending_links)
-                    .filter(|link| link.kind == crate::LinkType::Continues)
-                    .map(|link| link.session.clone()));
+                .map(|decision| decision_replacement(tx, decision))
+                .transpose()?
+                .flatten();
+
+            let (entries, skipped) = tx.entries().all()?;
+            check_finding_cap(&entries, tag, &draft.related, &author, now)?;
+
+            let id = next_entry_id(tx, &tag.name, &entries, &skipped)?;
+            let entry = build_agent_entry(id, tag, draft, author, now, redactor);
+            if let Some(decision) = &entry.decision {
+                check_decision_size(decision, &entry.content, entry.quote.as_deref())?;
             }
-            ancestors
-        } else {
-            std::collections::BTreeSet::new()
-        };
-        tx.entries().put(&entry, true)?;
-        for mut older in entries.into_iter().filter(|older| {
-            older.status == EntryStatus::Active
-                && older.tag.as_str() == crate::HANDOFF_TAG
-                && older.project == entry.project
-                && matches!(older.session_ids().as_slice(), [id] if ancestors.contains(id))
-        }) {
-            older.status = EntryStatus::Superseded;
-            older.superseded_by = Some(entry.id.clone());
-            older.inactive_since = Some(now);
-            older.updated = now;
-            older.updated_by = Some(entry.author.clone());
-            tx.entries().put(&older, false)?;
-        }
-        if let Some(older) = &mut replaced {
-            older.status = EntryStatus::Superseded;
-            older.superseded_by = Some(entry.id.clone());
-            older.inactive_since = Some(now);
-            older.updated = now;
-            older.updated_by = Some(entry.author.clone());
-            tx.entries().put(older, false)?;
-        }
-        Ok(entry)
-            })
+            check_duplicate_entry(&entries, &entry)?;
+
+            let ancestors = handoff_ancestors(tx, &entry)?;
+            tx.entries().put(&entry, true)?;
+            supersede_older_entries(tx, &entry, entries, &ancestors, replaced, now)?;
+            Ok(entry)
+        })
     }
 
     fn update_agent_entry(
@@ -479,7 +324,7 @@ impl EntryVerbs for Store {
                         "only direct agent notes can change content; approved claims allow metadata updates only (retire this entry and add a new note instead)",
                     ));
                 }
-                required(&content)?;
+                check_content(&content)?;
                 check_handoff(&entry.tag, &content)?;
                 if entry.status == EntryStatus::Forgotten {
                     return Err(refusal(
@@ -524,7 +369,7 @@ impl EntryVerbs for Store {
         redactor: &Redactor,
     ) -> Result<(Entry, bool)> {
         check_agent_author(&author)?;
-        required_reason(reason)?;
+        check_reason(reason)?;
         self.write(|tx| {
         let mut entry = tx.entries().resolve(id)?;
         if entry.author.kind != AuthorKind::Agent && instruction.is_none() {
@@ -551,12 +396,7 @@ impl EntryVerbs for Store {
         entry.updated_by = Some(Author::agent(author));
         if let Some(instructed) = instruction {
             required_message(instructed)?;
-            entry.removal_instruction = Some(crate::Instruction {
-                session: instructed.session.clone(),
-                message: instructed.message.clone(),
-                at: instructed.at,
-                quote: Some(redactor.mask(&instructed.quote)),
-            });
+            entry.removal_instruction = Some(instructed.record(|text| redactor.mask(text)));
         }
         tx.entries().put(&entry, false)?;
         Ok((entry, true))
@@ -749,6 +589,248 @@ impl EntryVerbs for Store {
             Ok(filled)
         })
     }
+}
+
+/// Validate all tag-specific fields of a new agent entry under the store lock.
+fn check_new_entry_fields(
+    store: &Store,
+    tag: &TagDef,
+    draft: &AgentEntry,
+    redactor: &Redactor,
+) -> Result<()> {
+    store.check_new_entry_records(&tag.name, draft)?;
+    check_decision_redaction(draft, &|text| redactor.mask(text))?;
+    if draft.spoken {
+        check_spoken_tag(tag)?;
+        check_spoken_quote(draft.quote.as_deref())?;
+        if draft_session(&draft.related).is_none() {
+            return Err(refusal(
+                WriteRefusal::QuoteRequired,
+                "a spoken-instruction quote is checked against the session it was typed in: pass --related session:<id>",
+            ));
+        }
+        if let Some(quote) = &draft.quote
+            && redactor.mask(quote) != *quote
+        {
+            return Err(refusal(
+                WriteRefusal::NeedsRedaction,
+                "the quoted text contains a secret that redaction would alter; nothing written",
+            ));
+        }
+    } else {
+        if tag.name.as_str() == crate::HANDOFF_TAG && draft.quote.is_none() {
+            if !draft.self_refresh_verified {
+                return Err(refusal(
+                    WriteRefusal::QuoteRequired,
+                    "a quote-less handoff requires a verified self-refresh session",
+                ));
+            }
+        } else if tag.name.as_str() != DECISION_TAG {
+            check_quote(tag, draft.quote.as_deref())?;
+        }
+        check_handoff_related(&tag.name, &draft.related)?;
+        if tag.name.as_str() == crate::HANDOFF_TAG
+            && let Some(id) = draft_session(&draft.related)
+            && let Ok(id) = id.parse::<SessionId>()
+        {
+            let resolved = match store.read().sessions().resolve(&id) {
+                Ok(resolved) => resolved,
+                Err(Error::SessionNotFound { .. }) => id,
+                Err(error) => return Err(error),
+            };
+            refuse_forgotten(store, &resolved)?;
+        }
+    }
+    if draft.handoff_mode.is_some() && tag.name.as_str() != crate::HANDOFF_TAG {
+        return Err(refusal(
+            WriteRefusal::InvalidText,
+            "--mode applies only to handoffs",
+        ));
+    }
+    check_evidence(tag, draft.evidence.as_deref())?;
+    check_handoff(&tag.name, &draft.content)
+}
+
+/// Enforce the per-session cap on finding entries.
+fn check_finding_cap(
+    entries: &[Entry],
+    tag: &TagDef,
+    related: &[Related],
+    author: &AuthorName,
+    now: OffsetDateTime,
+) -> Result<()> {
+    if !tag.require_evidence {
+        return Ok(());
+    }
+    let session = draft_session(related);
+    let held = entries
+        .iter()
+        .filter(|entry| counts_toward_cap(entry, &tag.name, session.as_deref(), author, now))
+        .count();
+    if held >= crate::MAX_FINDINGS_PER_SESSION {
+        return Err(refusal(
+            WriteRefusal::FindingCap,
+            format!(
+                "at most {} findings per session (cap {}); this session already holds {held}: record only a result that is costly to re-derive",
+                crate::MAX_FINDINGS_PER_SESSION,
+                crate::MAX_FINDINGS_PER_SESSION
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Allocate the next unused id for `tag`, avoiding stored, skipped and reserved ids.
+fn next_entry_id(
+    tx: &Tx<'_>,
+    tag: &TagName,
+    entries: &[Entry],
+    skipped: &[Skipped],
+) -> Result<EntryId> {
+    let mut ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
+    ids.extend(
+        skipped
+            .iter()
+            .filter_map(|skipped| skipped.path.file_stem()?.to_str()?.parse().ok()),
+    );
+    ids.extend(tx.proposals().reserved_entry_ids()?);
+    Ok(EntryId::next_in(tag, &ids))
+}
+
+/// Construct and redact an agent-authored entry from its validated draft.
+fn build_agent_entry(
+    id: EntryId,
+    tag: &TagDef,
+    draft: AgentEntry,
+    author: AuthorName,
+    now: OffsetDateTime,
+    redactor: &Redactor,
+) -> Entry {
+    let mut entry = Entry {
+        id,
+        tag: tag.name.clone(),
+        status: EntryStatus::Active,
+        project: draft.project,
+        topics: draft.topics,
+        related: draft.related,
+        provider: Label::sanitized("cli", "cli"),
+        host: draft.host,
+        author: Author::agent(author.clone()),
+        updated_by: None,
+        created: now,
+        updated: now,
+        inactive_since: None,
+        said: String::new(),
+        content_from: ContentFrom::Agent,
+        cite: None,
+        retirement_reason: None,
+        superseded_by: None,
+        review_after: tag.review_after(now.date()),
+        quote: draft.quote,
+        window: None,
+        as_of: draft
+            .evidence
+            .as_ref()
+            .map(|_| draft.as_of.unwrap_or_else(|| now.date())),
+        evidence: draft.evidence,
+        approved_by: None,
+        instruction: None,
+        removal_instruction: None,
+        stated_by: draft.spoken.then(|| Author::agent(author)),
+        outcome: None,
+        handoff_mode: draft.handoff_mode,
+        decision: draft.decision,
+        item: draft.item,
+        content: draft.content,
+    };
+    redactor.entry(&mut entry);
+    entry
+}
+
+/// Refuse a non-decision, non-open-item entry whose statement an active entry covers.
+fn check_duplicate_entry(entries: &[Entry], entry: &Entry) -> Result<()> {
+    if !entry.tag.is_decision_or_item()
+        && let Some(cover) =
+            crate::claim::covering_entry(entries, &entry.content, &entry.tag, &entry.project)
+    {
+        return Err(refusal(
+            WriteRefusal::AlreadyCovered,
+            format!("already covered by {}; nothing written", cover.id),
+        ));
+    }
+    Ok(())
+}
+
+/// Walk recorded continuation edges from a handoff entry's sessions.
+fn handoff_ancestors(tx: &Tx<'_>, entry: &Entry) -> Result<BTreeSet<SessionId>> {
+    // Follow only recorded continuation edges, never caller-chosen seat labels.
+    // Include pending links for sessions whose first catalog pass has not run.
+    if entry.tag.as_str() != crate::HANDOFF_TAG {
+        return Ok(BTreeSet::new());
+    }
+    let loaded = tx.sessions().loaded()?;
+    let mut ancestors = BTreeSet::new();
+    let mut pending = entry.session_ids();
+    while let Some(id) = pending.pop() {
+        if !ancestors.insert(id.clone()) {
+            continue;
+        }
+        let record_links = loaded
+            .records
+            .iter()
+            .filter(|record| record.id == id)
+            .flat_map(|record| &record.links);
+        let pending_links = loaded
+            .control
+            .get(&id)
+            .into_iter()
+            .flat_map(|control| &control.pending_links);
+        pending.extend(
+            record_links
+                .chain(pending_links)
+                .filter(|link| link.kind == crate::LinkType::Continues)
+                .map(|link| link.session.clone()),
+        );
+    }
+    Ok(ancestors)
+}
+
+/// Supersede older active handoffs in the ancestor chain, then any replaced decision.
+fn supersede_older_entries(
+    tx: &Tx<'_>,
+    entry: &Entry,
+    entries: Vec<Entry>,
+    ancestors: &BTreeSet<SessionId>,
+    replaced: Option<Entry>,
+    now: OffsetDateTime,
+) -> Result<()> {
+    for mut older in entries.into_iter().filter(|older| {
+        older.status == EntryStatus::Active
+            && older.tag.as_str() == crate::HANDOFF_TAG
+            && older.project == entry.project
+            && matches!(older.session_ids().as_slice(), [id] if ancestors.contains(id))
+    }) {
+        supersede_entry(tx, &mut older, entry, now)?;
+    }
+    if let Some(mut older) = replaced {
+        supersede_entry(tx, &mut older, entry, now)?;
+    }
+    Ok(())
+}
+
+/// Mark `older` superseded by `replacement` and persist it.
+fn supersede_entry(
+    tx: &Tx<'_>,
+    older: &mut Entry,
+    replacement: &Entry,
+    now: OffsetDateTime,
+) -> Result<()> {
+    older.status = EntryStatus::Superseded;
+    older.superseded_by = Some(replacement.id.clone());
+    older.inactive_since = Some(now);
+    older.updated = now;
+    older.updated_by = Some(replacement.author.clone());
+    tx.entries().put(older, false)
 }
 
 /// Validate decision links while holding the transaction that writes them.

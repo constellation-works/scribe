@@ -197,13 +197,18 @@ fn hit(out: &mut Detail, payload: &HitPayload, shorts: &ShortIds) -> fmt::Result
             payload.other_matching_segments
         ));
     }
-    // The first word keeps the id whole: ids are pasted, so never broken.
+    // Ids are pasted, so an id is never broken. The words follow it on its
+    // line while the wrapped heading keeps it whole; an id wider than the line
+    // is written whole on a line of its own, and the words wrap under it.
     let word = id.replace(char::is_whitespace, "_");
     let heading = wrap(&format!("{word}  {words}"), out.width(), 2);
-    let (first, rest) = heading.split_once(&word).unwrap_or(("", &heading));
-    write!(out, "{first}")?;
     out.styled(&id, role);
-    writeln!(out, "{rest}")?;
+    if let Some(rest) = heading.strip_prefix(&word) {
+        writeln!(out, "{rest}")?;
+    } else {
+        writeln!(out)?;
+        writeln!(out, "  {}", wrap(&words, out.width(), 2))?;
+    }
     let snippet = wrap(&one_line(&payload.snippet), out.width(), 2);
     writeln!(out, "  {snippet}\n")
 }

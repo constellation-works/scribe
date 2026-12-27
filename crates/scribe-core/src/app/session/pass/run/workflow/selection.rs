@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroI64;
 
 use super::Cursor;
+use crate::app::session::control;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionControl, SessionId, SessionRecord, SessionStatus};
 
@@ -19,6 +20,16 @@ pub(super) enum ProbeMode {
     Advance,
 }
 
+/// Which providers' sessions an automatic selection takes.
+pub(super) struct Providers<'a> {
+    /// The providers whose chats are this caller's to summarise now. The
+    /// others' sessions are left out whole.
+    pub(super) ours: &'a [Provider],
+    /// The providers that have a crew, when windows are bound to their
+    /// transcript's provider. The others' sessions wait.
+    pub(super) bound: Option<&'a [Provider]>,
+}
+
 struct Probe<'a> {
     id: &'a SessionId,
     switch: &'a SessionControl,
@@ -30,9 +41,10 @@ pub(super) fn automatic<E: PortError>(
     ctx: &Ctx<'_, E>,
     max: usize,
     mode: ProbeMode,
-    bound: Option<&[Provider]>,
+    providers: Providers<'_>,
     cursor: &mut Cursor,
 ) -> crate::Result<()> {
+    let Providers { ours, bound } = providers;
     let loaded = ctx.store.read().sessions().loaded()?;
     let records: BTreeMap<_, _> = loaded
         .records
@@ -44,6 +56,16 @@ pub(super) fn automatic<E: PortError>(
         .iter()
         .filter_map(|(id, _)| id.as_ref())
         .collect();
+    // An ended session that stopped waiting for its transcript is at rest
+    // until a hook marks it due, a pass by hand reads it or its switch is
+    // turned on again: it is not probed, which would warn of its missing
+    // transcript in every run.
+    let unread = ctx.store.read().sessions().unread()?;
+    let rested = |id: &SessionId, switch: &SessionControl| {
+        unread
+            .get(id)
+            .is_some_and(|kept| control::unread_end(switch, kept).is_some())
+    };
     let now = ctx.clock.now();
     let priority = |id, switch: &SessionControl, record: Option<&SessionRecord>| {
         (record.map(|record| record.updated).or(switch.since), id)
@@ -53,11 +75,11 @@ pub(super) fn automatic<E: PortError>(
     // Sessions of a provider with no crew: counted only when due.
     let mut waiting = Vec::new();
     for (id, switch) in &loaded.control.sessions {
-        if !switch.on || loaded.forgotten.contains_key(id) {
+        if !switch.on || loaded.forgotten.contains_key(id) || !ours.contains(&switch.provider) {
             continue;
         }
         let record = records.get(id).copied();
-        if !switch.due && (switch.final_pass || is_final(record)) {
+        if !switch.due && (switch.final_pass || is_final(record) || rested(id, switch)) {
             continue;
         }
         // Bound to providers: a session whose provider has no crew waits,

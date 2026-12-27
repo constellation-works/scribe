@@ -43,6 +43,11 @@ pub struct InitReport {
     pub recorded: bool,
     /// Exact remaining runtime steps.
     pub next: Vec<String>,
+    /// What became of the timer's job, when this scribe wrote and loaded
+    /// it again because the one installed was another version's (worker
+    /// design §2). Absent when the job was left as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timer: Option<crate::app::session::TimerState>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -306,6 +311,7 @@ pub(super) fn install(
         changed,
         recorded: record,
         next,
+        timer: None,
     })
 }
 

@@ -12,6 +12,8 @@
 pub mod command;
 pub mod pass;
 pub mod schema;
+#[cfg(unix)]
+pub mod terminal;
 
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -55,6 +57,51 @@ not = "A direction to act now; a preference; a question of fact; "#,
     r#"an idea the session goes on to carry out."
 "#,
 );
+
+/// The variable that names a stand-in for the service manager.
+pub const SERVICE_MANAGER: &str = "SCRIBE_SERVICE_MANAGER";
+
+/// The stand-in for `launchctl` and `systemctl`.
+const SERVICE_MANAGER_SCRIPT: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\n' "$*" >> "$dir/asked"
+env | cut -d= -f1 | sort | tr '\n' ' ' >> "$dir/environment"
+echo >> "$dir/environment"
+if [ -f "$dir/refuse" ]; then
+    while read -r word code times; do
+        case "$*" in
+            *"$word"*)
+                if [ -n "$times" ]; then
+                    count=$(cat "$dir/refused-$word" 2>/dev/null || echo 0)
+                    [ "$count" -ge "$times" ] && continue
+                    echo $((count + 1)) > "$dir/refused-$word"
+                fi
+                echo "the stand-in refuses $word" >&2; exit "$code" ;;
+        esac
+    done < "$dir/refuse"
+fi
+case "$1" in
+    print) [ -f "$dir/loaded" ] || exit 113 ;;
+    bootstrap) : > "$dir/loaded" ;;
+    bootout) rm -f "$dir/loaded" ;;
+esac
+if [ -f "$dir/links" ]; then
+    units="$HOME/.config/systemd/user"
+    for unit in "$@"; do :; done
+    case "$2" in
+        enable)
+            mkdir -p "$units/timers.target.wants"
+            ln -sf "$units/$unit" "$units/timers.target.wants/$unit" ;;
+        disable)
+            if [ ! -e "$units/$unit" ]; then
+                echo "Unit file $unit does not exist." >&2
+                exit 1
+            fi
+            rm -f "$units/timers.target.wants/$unit" ;;
+    esac
+fi
+exit 0
+"#;
 
 /// A temporary home and data root, deleted on drop.
 pub struct Fixture {
@@ -133,27 +180,71 @@ impl Fixture {
         }
     }
 
-    /// A command with a hermetic environment.
+    /// A command with a hermetic environment. It names the fixture's
+    /// stand-in for the service manager: a scribe in its build folder runs
+    /// no other, and refuses without one.
     pub fn cmd(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
         cmd.args(args)
             .env_clear()
             .env("HOME", self.home())
-            .env("SCRIBE_ROOT", self.root());
+            .env("SCRIBE_ROOT", self.root())
+            .env(SERVICE_MANAGER, self.service_manager());
         cmd
+    }
+
+    /// The fixture's stand-in for `launchctl` or `systemctl`, written on
+    /// first use. It appends each request to `asked` beside it and the
+    /// names of its environment to `environment`. It keeps whether a
+    /// launchd agent is loaded, as `print` must answer. A line `<word>
+    /// <code>` in `refuse` beside it makes a request that holds the word
+    /// fail with that code. With a file `links` beside it, it keeps
+    /// systemd's own link for an enabled unit as systemd does: `enable`
+    /// makes it, and `disable` removes it only while the unit's file is
+    /// there and fails otherwise.
+    pub fn service_manager(&self) -> PathBuf {
+        let program = self.elsewhere("service-manager").join("manager");
+        if !program.exists() {
+            write_executable(&program, SERVICE_MANAGER_SCRIPT.as_bytes(), 0o700);
+        }
+        program
+    }
+
+    /// What the stand-in was asked, one request a line, in order.
+    pub fn asked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.elsewhere("service-manager").join("asked"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Make every later request that holds `word` fail with `code`.
+    pub fn refuse(&self, word: &str, code: u8) {
+        self.refuse_each(&[(word, code, None)]);
+    }
+
+    /// Make later requests fail, by `(word, code, times)`: one that holds
+    /// `word` fails with `code`, the first `times` of them only where a
+    /// number is given, as a service manager does that is not ready yet.
+    /// It replaces what was refused before.
+    pub fn refuse_each(&self, rules: &[(&str, u8, Option<u32>)]) {
+        self.service_manager();
+        let dir = self.elsewhere("service-manager");
+        let mut lines = String::new();
+        for (word, code, times) in rules {
+            let _ = std::fs::remove_file(dir.join(format!("refused-{word}")));
+            let times = times.map(|times| times.to_string()).unwrap_or_default();
+            lines.push_str(format!("{word} {code} {times}\n").trim_start());
+        }
+        std::fs::write(dir.join("refuse"), lines).unwrap();
     }
 
     /// Write an executable script `bin/<name>` in the fixture, outside the
     /// home and the data root, and return a `PATH` that finds it first.
     #[cfg(unix)]
     pub fn fake_program(&self, name: &str, script: &str) -> std::ffi::OsString {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = self.elsewhere("bin");
-        private_dir_all(&bin);
-        let path = bin.join(name);
-        std::fs::write(&path, script).expect("write fake program");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .expect("make fake program executable");
+        write_executable(&self.elsewhere("bin").join(name), script.as_bytes(), 0o700);
         self.program_path()
     }
 
@@ -198,6 +289,61 @@ impl Drop for ChildGuard {
             let _ = child.wait();
         }
     }
+}
+
+/// The timer's job in a command's JSON once the service manager loaded it.
+pub fn timer_loaded() -> serde_json::Value {
+    serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
+}
+
+/// The whole JSON of `summaries on` in `fx` once the service manager loaded
+/// the job: what it recorded is the fixture's home folder and the stand-in
+/// for the provider in the fixture's `bin`, where there is one. Without a
+/// terminal nothing asks for the token, so a store with no sign-in file
+/// is told `signin_missing` and the step, word for word.
+pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
+    let launcher = fx.elsewhere("bin").join("claude");
+    let file = fx.root().join("sign-in/claude-code");
+    let sign_in = if file.symlink_metadata().is_ok() {
+        serde_json::Value::Null
+    } else {
+        let file = file.display();
+        serde_json::json!({
+            "state": "unusable", "code": "signin_missing",
+            "detail": format!("{file} does not exist"),
+            "fix": format!(
+                "run `scribe summaries on` at a terminal: it asks for the token of \
+                 `claude setup-token` and saves it in {file}; or save it there by hand, mode \
+                 600, in a folder of mode 700. Deleting Scribe's copy does not cancel the token: \
+                 it stays valid until it ends, and we know of no documented way to cancel it early"
+            ),
+        })
+    };
+    serde_json::json!({
+        "provider": "claude-code", "summaries": "on", "changed": changed,
+        "pause_ended": pause_ended, "timer": timer_loaded(),
+        "recorded": {
+            "launcher": launcher.is_file().then_some(launcher),
+            "paths": [{"name": "HOME", "path": fx.home()}],
+        },
+        "timer_lacks": [],
+        "timer_stops_at_logout": stops_at_logout(),
+        "sign_in": sign_in,
+    })
+}
+
+/// Whether a user timer of the account that runs the tests stops at
+/// logout: on Linux, where systemd keeps no lingering file for it. This is
+/// the machine's own state, read the way systemd keeps it.
+pub fn stops_at_logout() -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let name = Command::new("/usr/bin/id").arg("-un").output().unwrap();
+    let name = String::from_utf8(name.stdout).unwrap();
+    !Path::new("/var/lib/systemd/linger")
+        .join(name.trim())
+        .exists()
 }
 
 /// The context paragraph a test claim stating `said`
@@ -405,6 +551,65 @@ pub fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("utf-8 output")
 }
 
+/// Whether this machine can confine one of Scribe's own provider runs,
+/// asked of the built binary itself (`status --check --json` on a temporary
+/// home) so the tests and Scribe cannot disagree on any machine.
+/// A test that needs a confined run asks this and, where the answer is no,
+/// says that it was skipped.
+///
+/// # Panics
+///
+/// On hosted CI (`CI=true`, as the Makefile reads it) when the machine
+/// cannot confine: there a test of a confined run must run, so it fails
+/// instead of passing without having run. Also panics if `status --check`
+/// fails or reports an unexpected `sandbox.code`.
+#[cfg(unix)]
+pub fn confines() -> bool {
+    let fx = Fixture::new();
+    let mut command = fx.cmd(&["status", "--check", "--json"]);
+    command.env("PATH", "/usr/bin:/bin");
+    let confines = confines_with(&mut command);
+    assert_confines(confines, std::env::var("CI").as_deref() == Ok("true"));
+    confines
+}
+
+/// Ask `command` (a `scribe status --check --json` command) whether Scribe
+/// can confine a run by reading `sandbox.code`.
+#[cfg(unix)]
+pub fn confines_with(command: &mut Command) -> bool {
+    let out = command.output().expect("run scribe status --check --json");
+    assert!(
+        out.status.success(),
+        "scribe status --check --json failed ({}): {}",
+        out.status,
+        text(&out.stderr)
+    );
+    let found: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("parse status --check --json output");
+    let code = found
+        .get("sandbox")
+        .and_then(|part| part.get("code"))
+        .expect("status --check --json reports sandbox.code");
+    if code.is_null() {
+        true
+    } else if code.as_str() == Some("sandbox_unavailable") {
+        false
+    } else {
+        panic!("unexpected sandbox.code from status --check --json: {code}");
+    }
+}
+
+/// Panic when hosted CI (`ci` is `true`) cannot confine a run.
+#[cfg(unix)]
+pub fn assert_confines(confines: bool, ci: bool) {
+    assert!(
+        confines || !ci,
+        "this machine cannot confine a run, and on hosted CI (CI=true) the tests of a confined \
+         run must run: on Linux they need /usr/bin/bwrap and unprivileged user namespaces, on \
+         macOS /usr/bin/sandbox-exec"
+    );
+}
+
 /// Make `path` owner-only (`0700` for a directory, `0600` for a file), as
 /// the binary itself creates store state (STD-05 R8).
 pub fn make_private(path: &Path) {
@@ -431,6 +636,112 @@ pub fn private_dir_all(path: &Path) {
     for dir in created {
         make_private(dir);
     }
+}
+
+/// Copy `from` to `to` with permissions `mode` inside a single-threaded `cp`
+/// child process so the multi-threaded test process never holds a writable
+/// descriptor on `to`'s inode. Otherwise another test thread's `fork` or
+/// `posix_spawn` can inherit that descriptor until the child's `execve`,
+/// causing Linux to fail `execve(to)` with `ETXTBSY` ("Text file busy").
+#[cfg(unix)]
+pub fn copy_executable(from: &Path, to: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(parent) = to.parent() {
+        private_dir_all(parent);
+    }
+    match std::fs::remove_file(to) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => panic!("remove existing test executable {}: {err}", to.display()),
+    }
+    let status = Command::new("cp")
+        .arg("--")
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("spawn cp for test executable");
+    assert!(
+        status.success(),
+        "cp {} {} failed: {status}",
+        from.display(),
+        to.display()
+    );
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(mode))
+        .expect("set test executable permissions");
+}
+
+/// Write `bytes` to `path` with permissions `mode` through [`copy_executable`],
+/// staging the bytes in an unexecuted temp file first so the multi-threaded
+/// test process never opens `path` for writing.
+#[cfg(unix)]
+pub fn write_executable(path: &Path, bytes: &[u8], mode: u32) {
+    use std::io::Write;
+    let parent = path.parent().expect("test executable path has a parent");
+    private_dir_all(parent);
+    let mut staged = tempfile::NamedTempFile::new_in(parent).expect("create staged test program");
+    staged.write_all(bytes).expect("write staged test program");
+    let staged_path = staged.into_temp_path();
+    copy_executable(&staged_path, path, mode);
+}
+
+/// One recorded session's current-format Markdown, for [`seed_records`]:
+/// `title` is written as a YAML scalar, as given, so quote it for control
+/// characters or an empty title (`''`).
+pub fn session_text(
+    id: &str,
+    project: &str,
+    started: &str,
+    updated: &str,
+    active: bool,
+    title: &str,
+) -> String {
+    let active = if active { "true" } else { "false" };
+    format!(
+        "---
+format: 33
+kind: session
+id: {id}
+status: open
+active: {active}
+keep_active: false
+active_change: null
+cataloged_by: null
+rebuilt_by: null
+project: {project}
+topics: []
+related: []
+links: []
+terms: []
+provider: claude-code
+host: host
+created: {started}
+updated: {updated}
+title: {title}
+cwd: /work/scribe
+started: {started}
+on_since: {started}
+scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
+passes: 1
+next_open: 0
+log:
+  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
+last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
+state: open, windows: 1, origin: pass, topics: [], related: []}}
+---
+## Summary
+Recorded work.
+
+## Goals
+Keep going.
+
+## Next
+- keep recording
+
+## Log
+### 1. Continue the work
+Recorded work.
+"
+    )
 }
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with

@@ -2,6 +2,7 @@
 
 Version history of [STD-12](STD-12.md). Adopting repos pin the `version:` in its frontmatter as `STD-12@<version>`; a version changes only when a rule is added, removed or changed in meaning.
 
+- **Editorial (2026-12-16, version unchanged):** The Rust subgroup's `rules.md` records `created_date: 2026-12-07`, the date it was first added, so adopters' STD-09 §R29 frontmatter check passes on the vendored copy. No rule changed (ORB-34414).
 - **Editorial (2026-12-03, version unchanged):** R5's why pins its `formation` file citation to commit `b184ee3`, since the file was later renamed. No rule changed (ORB-29404).
 - **v1 (2026-11-25):** initial publication, R1–R19: the core (R1–R10) and the Rust profile (R11–R19). From scribe standard-18 (singular names) and standard-20 (Rust source readability), both the owner's, 2026-11-25.
 - **v2 (2026-11-26):** R6 names the declarations of a source file's child modules, placed after its header documentation and before its imports. From scribe standard-25 (the owner asked for a standard on declaration order; the principle was approved in chat, decision-55) (ORB-28385).
@@ -27,6 +28,7 @@ Version history of [STD-12](STD-12.md). Adopting repos pin the `version:` in its
 - **Editorial (2026-12-09, version unchanged):** Private host name replaced with its role, so the canon names no private machine now that it is vendored into public repositories (ORB-34219).
 - **v11 (2026-12-10):** R12: R20's test module (`#[cfg(test)] mod`) may follow the `mod` block after one blank line and is then not part of it, so R12, R20 and rustfmt can all pass in a file of only `mod` declarations (ORB-34724, ORB-34460; ORB-34729).
 - **v12 (2026-12-14):** R12, R13, R16, R19, R21, R22, R26 and R27 (Rust profile) become `portable`: their gate is the canon's one script, `checks/source_style.py`, which every adopter's `check.sh` runs, in place of each repository's own copy of the source-style checker. The script is taken from rust-cli-template's checker and follows each rule as v11 states it, R12's test module included; no rule's text changes. Adopting this version: the sync deletes the repository's own checker and its `make` line, and fixes what the script finds or admits it to `canon.baseline` under a recorded deviation. One `amend` call per rule, all eight in this one version (ORB-34300).
+- **v13 (2026-12-22):** Added R28 (Rust profile, SHOULD): an item of another module is imported, or reached through `super::`, not written as an inline `crate::` path of three or more segments (standard-52).
 
 ### Step 5b newly bound files and findings across the seven adopters
 

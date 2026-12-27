@@ -3,8 +3,9 @@
 
 use super::rule::GroupConsent;
 use super::verb::GroupVerbs;
-use super::{Error as GroupError, locate, redactor, resolve_relateds, typed_turns};
-use crate::runtime::{Ctx, PortError};
+use super::{Error as GroupError, resolve_relateds, typed_turns};
+use crate::app::tag::config_and_redactor;
+use crate::runtime::{Ctx, PortError, resolve};
 use crate::store::NewGroup;
 use crate::{Project, Provider, Related, SessionId, WriteRefusal};
 
@@ -67,7 +68,7 @@ pub fn run<E: PortError>(
             kind: WriteRefusal::QuoteRequired,
             message: "pass --quote with the user's own words from this session".into(),
         })?;
-    let path = locate(ctx, provider, &session)?;
+    let path = resolve::transcript_path(ctx, provider, &session).map_err(GroupError::Port)?;
     let bytes = path
         .and_then(|path| {
             ctx.transcripts
@@ -90,7 +91,13 @@ pub fn run<E: PortError>(
     // The opener's earlier typed turns are group record from its first
     // line. A transcript that cannot be read as turns stores none.
     let earlier = typed_turns(provider, consent.session(), &bytes)?;
-    let opened = store.open_group(draft, &consent, &earlier, ctx.clock.now(), &redactor(ctx)?)?;
+    let opened = store.open_group(
+        draft,
+        &consent,
+        &earlier,
+        ctx.clock.now(),
+        &config_and_redactor(ctx, GroupError::Port)?.1,
+    )?;
     for id in opened.still_open {
         notices.push(format!("warning: group {id} is still open in this project"));
     }

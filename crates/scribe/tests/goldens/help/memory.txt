@@ -45,4 +45,3 @@ Examples:
   scribe memory show 2099-12-01-hackathon-deadline
   scribe memory ack 2099-12-01-hackathon-deadline --session <id> --author opus
   scribe memory refresh
-  scribe memory prepare --json

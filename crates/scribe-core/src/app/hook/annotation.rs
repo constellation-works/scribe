@@ -32,7 +32,7 @@
 
 use scribe_tools::marker::control::is_control;
 use scribe_tools::marker::{self, Mark};
-use scribe_tools::text::shell_word;
+use scribe_tools::text::replay_word;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -357,7 +357,8 @@ fn hints(mark: &Mark, turn: &Turn, tags: &TagTable) -> String {
         turn.project.as_str()
     };
     let separator = if name.starts_with('-') { '=' } else { ' ' };
-    let project = shell_word(name);
+    // A label holds no newline, so it always has a word.
+    let project = replay_word(name).unwrap_or_else(|| String::from("<project>"));
     out.push_str(&format!(" --project{separator}{project}"));
     for topic in mark.topics.as_slice() {
         out.push_str(&format!(" --topic {topic}"));

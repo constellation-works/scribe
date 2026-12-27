@@ -28,6 +28,8 @@
 //! switch, a link or a catalog is audited (`target` `session:<id>`), and a
 //! refusal is audited with its code; a no-op or a status writes nothing, except
 //! that an explicit off during deferred ancestry records and audits the opt-out.
+//! The prompt hook saves typed messages after the command, with a line of its
+//! own.
 
 use scribe_tools::marker::control::Switch;
 use std::path::Path;
@@ -41,6 +43,7 @@ use crate::app::session;
 use crate::app::session::Change;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
+use crate::runtime::resolve;
 use crate::{Author, Provider, SessionControl, SessionId, SessionLink, SessionRecord};
 
 /// The hook event this replies to.
@@ -255,10 +258,11 @@ fn run_catalog<E: HookPortError>(
         Ok(begun) => {
             let id = &begun.id;
             let job = catalog_job_input(id, provider);
+            let when = begun.writer.catalog_in_chat(provider, &job);
             if begun.wrote_switch {
                 blocked(
                     format!(
-                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`; the record keeps cataloged_by user"
+                        "scribe: cataloging {id} as yours — {when}; the record keeps cataloged_by user"
                     ),
                     vec![HookOutcome {
                         target: Some(format!("session:{id}")),
@@ -267,9 +271,7 @@ fn run_catalog<E: HookPortError>(
                 )
             } else {
                 blocked(
-                    format!(
-                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`"
-                    ),
+                    format!("scribe: {id} is already being cataloged — nothing changed; {when}"),
                     Vec::new(),
                 )
             }
@@ -312,13 +314,7 @@ fn run_link<E: HookPortError>(
     let target = || Some(format!("session:{session}"));
     // A unique prefix of the target is stored, and reported, as the full id,
     // across the store and the provider transcripts on disk.
-    let extra: Vec<String> = ctx
-        .transcripts
-        .files(provider)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, _)| id.to_string())
-        .collect();
+    let extra = resolve::transcript_session_ids(ctx, provider);
     let resolved = match ctx
         .store
         .read()

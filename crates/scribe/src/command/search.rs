@@ -7,9 +7,10 @@
 
 use clap::Args;
 use scribe_core::app::message::Holders;
+use scribe_core::app::search::Searched;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
-use scribe_core::{Project, TagName, Topic, shell_word};
+use scribe_core::{Project, TagName, Topic, output_escapes, printf_word, replay_word, shell_word};
 use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
@@ -20,9 +21,11 @@ use crate::output::{HitPayload, Output, Records};
 pub(super) const SEARCH_EXAMPLES: &str = "\
 Ranks each entry, each session header and each segment of a session's log
 with BM25 and prints the best first; the user's own
-entries weigh 1.5 times. The CITE column is the record's cite:
-pass it to entry show or session show. Superseded and retired entries and
-inactive sessions are left out unless --include-hidden.
+entries weigh 1.5 times. An entry or session hit's cite is what entry show or
+session show takes to open it, and a message hit opens with message show. On
+a terminal the page ends with an Open one: command for each kind shown.
+Superseded and retired entries and inactive sessions are left out unless
+--include-hidden.
 
 --kind message searches the user's stored turns from switched-on sessions
 and group members, plus assistant turns a claim cites. SQLite FTS5 ranks
@@ -30,8 +33,10 @@ the turns and each cites its session.
 
 --kind memory searches the user's memory: the now items still in now/ (open
 or closed), the milestones, and the settled items whose text memory_history
-keeps. Its CITE is the item's id, for scribe memory show. Memory carries no
-tag, project, topic or group, so those filters are refused with it.
+keeps. A now item or milestone is opened by its id with scribe memory show;
+a settled item kept only as history has no reader, so a terminal prints no
+open command for it. Memory carries no tag, project, topic or group, so those
+filters are refused with it.
 
 Examples:
   scribe search \"merge queue\"
@@ -99,26 +104,7 @@ pub(crate) struct SearchArgs {
 
 /// Run `search`.
 pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
-    // A tag names an entry, so a session or message kind can never match it.
-    if args.tag.is_some() && matches!(args.kind, Some(KindArg::Session | KindArg::Message)) {
-        return Err(CliError::Usage(String::from(
-            "--tag filters entries only: sessions and messages carry no tag; drop --kind session or --kind message",
-        )));
-    }
-    if matches!(args.kind, Some(KindArg::Memory)) {
-        for (given, flag) in [
-            (args.tag.is_some(), "--tag"),
-            (args.project.is_some(), "--project"),
-            (args.group.is_some(), "--group"),
-            (!args.topic.is_empty(), "--topic"),
-        ] {
-            if given {
-                return Err(CliError::Usage(format!(
-                    "{flag} filters entries and sessions: memory carries no tag, project, topic or group; drop {flag} or --kind memory"
-                )));
-            }
-        }
-    }
+    check_filters(&args)?;
     let limit = args
         .limit
         .or(NonZeroUsize::new(DEFAULT_LIMIT))
@@ -145,43 +131,9 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
     };
     let scribe_core::app::search::Outcome::Searched(searched) =
         scribe_core::app::search::exec(ctx, command)?;
-    let (found, group, skipped, read_only_copy, message_matches) = (
-        searched.found,
-        searched.group,
-        searched.skipped,
-        searched.read_only_copy,
-        searched.message_matches,
-    );
-    let memory_pending = searched.memory_pending;
-    let memory_unmigrated = searched.memory_unmigrated;
-    let mut criteria = vec![format!("{:?}", query.terms)];
-    if let Some(kind) = query.kind {
-        criteria.push(format!("--kind {}", kind.as_str()));
-    }
-    if let Some(tag) = &query.tag {
-        criteria.push(format!("--tag {tag}"));
-    }
-    if let Some(project) = &query.project {
-        criteria.push(format!("--project {project}"));
-    }
-    if let Some(group) = &group {
-        criteria.push(format!("--group {}", group.id));
-    }
-    for topic in &query.topics {
-        criteria.push(format!("--topic {topic}"));
-    }
-    criteria.extend(args.dates.criteria());
-    let empty = if query.kind == Some(RecordKind::Memory) {
-        format!(
-            "no memory in {}; memory comes from sessions switched on with /scribe on, and the weekly refresh",
-            root.display()
-        )
-    } else {
-        format!(
-            "no records in {}; entries come from #scribe lines, and sessions from /scribe on",
-            root.display()
-        )
-    };
+    let found = &searched.found;
+    let group = searched.group.as_ref().map(|group| group.id.as_str());
+    let (criteria, empty) = criteria_and_empty(&query, group, &args.dates, root);
     let notice = ListNotice {
         noun: "records",
         criteria,
@@ -200,23 +152,112 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         items: found.hits.iter().map(HitPayload::from).collect(),
         program: program(ctx),
     };
-    let mut output = list_output(records, found.total, &skipped, &notice);
-    if found.hits.iter().all(|hit| hit.term_coverage < 0.5)
-        && let Output::List { notices, .. } = &mut output
+    let mut output = list_output(records, found.total, &searched.skipped, &notice);
+    if let Output::List {
+        notices,
+        message_matches,
+        ..
+    } = &mut output
     {
+        notices.extend(search_notices(
+            &searched,
+            &query,
+            args.group.as_deref(),
+            &args.dates,
+            root,
+        ));
+        *message_matches = searched.message_matches;
+    }
+    Ok(output)
+}
+
+/// Refuse a filter that the asked kind of record cannot match.
+fn check_filters(args: &SearchArgs) -> Result<(), CliError> {
+    // A tag names an entry, so a session or message kind can never match it.
+    if args.tag.is_some() && matches!(args.kind, Some(KindArg::Session | KindArg::Message)) {
+        return Err(CliError::Usage(String::from(
+            "--tag filters entries only: sessions and messages carry no tag; drop --kind session or --kind message",
+        )));
+    }
+    if matches!(args.kind, Some(KindArg::Memory)) {
+        for (given, flag) in [
+            (args.tag.is_some(), "--tag"),
+            (args.project.is_some(), "--project"),
+            (args.group.is_some(), "--group"),
+            (!args.topic.is_empty(), "--topic"),
+        ] {
+            if given {
+                return Err(CliError::Usage(format!(
+                    "{flag} filters entries and sessions: memory carries no tag, project, topic or group; drop {flag} or --kind memory"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The filters applied, as the flags that set them, and the line for a store
+/// with nothing to search. `group` is the id of the group searched.
+fn criteria_and_empty(
+    query: &SearchQuery,
+    group: Option<&str>,
+    dates: &DateArgs,
+    root: &std::path::Path,
+) -> (Vec<String>, String) {
+    let mut criteria = vec![format!("{:?}", query.terms)];
+    if let Some(kind) = query.kind {
+        criteria.push(format!("--kind {}", kind.as_str()));
+    }
+    if let Some(tag) = &query.tag {
+        criteria.push(format!("--tag {tag}"));
+    }
+    if let Some(project) = &query.project {
+        criteria.push(format!("--project {project}"));
+    }
+    if let Some(group) = group {
+        criteria.push(format!("--group {group}"));
+    }
+    for topic in &query.topics {
+        criteria.push(format!("--topic {topic}"));
+    }
+    criteria.extend(dates.criteria());
+    let empty = if query.kind == Some(RecordKind::Memory) {
+        format!(
+            "no memory in {}; memory comes from sessions switched on with /scribe on, and the weekly refresh",
+            root.display()
+        )
+    } else {
+        format!(
+            "no records in {}; entries come from #scribe lines, and sessions from /scribe on",
+            root.display()
+        )
+    };
+    (criteria, empty)
+}
+
+/// The notices a search adds to its list, in the order printed. `group` is
+/// `--group` as typed, for the command the message-match line gives.
+fn search_notices(
+    searched: &Searched,
+    query: &SearchQuery,
+    group: Option<&str>,
+    dates: &DateArgs,
+    root: &std::path::Path,
+) -> Vec<String> {
+    let found = &searched.found;
+    let mut notices = Vec::new();
+    if found.hits.iter().all(|hit| hit.term_coverage < 0.5) {
         notices.push(String::from(
             "weak match: no returned hit covers at least half of the searchable query terms",
         ));
     }
-    if found.hidden_matches > 0
-        && let Output::List { notices, .. } = &mut output
-    {
+    if found.hidden_matches > 0 {
         notices.push(format!(
             "{} hidden record(s) also match: superseded or retired entries, or inactive sessions; --include-hidden shows them",
             found.hidden_matches
         ));
     }
-    if read_only_copy && let Output::List { notices, .. } = &mut output {
+    if searched.read_only_copy {
         let missing = if query.kind == Some(RecordKind::Memory) {
             "memory history a live writer has not checkpointed is not shown"
         } else {
@@ -227,62 +268,55 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
             root.join(scribe_core::DB_FILE).display()
         ));
     }
-    if let Output::List { notices, .. } = &mut output {
-        if memory_pending {
-            notices.push(String::from(concat!(
-                "memory_pending: a memory write was interrupted; memory search may be incomplete ",
-                "until the next memory write completes it"
-            )));
-        }
-        if memory_unmigrated > 0 {
-            notices.push(format!(
-                "{memory_unmigrated} format-24 memory item(s) not read; \
-                 the next store write archives them"
-            ));
-        }
+    if searched.memory_pending {
+        notices.push(String::from(concat!(
+            "memory_pending: a memory write was interrupted; memory search may be incomplete ",
+            "until the next memory write completes it"
+        )));
+    }
+    if searched.memory_unmigrated > 0 {
+        notices.push(format!(
+            "{} format-24 memory item(s) not read; the next store write archives them",
+            searched.memory_unmigrated
+        ));
     }
     // Last, so it ends the output: the stderr line and the JSON count. When
     // hidden records also matched, the hint names only the visible entries and
     // sessions, since the hidden-record line above already names the others.
-    if let Some(count) = message_matches
-        && let Output::List {
-            notices,
-            message_matches: shown,
-            ..
-        } = &mut output
-    {
+    if let Some(count) = searched.message_matches {
         let scope = if found.hidden_matches > 0 {
             "visible "
         } else {
             ""
         };
+        let lists = message_command(root, query, group, dates)
+            .unwrap_or_else(|| String::from("the same search with --kind message"));
         notices.push(format!(
-            "{count} stored message(s) match, and no {scope}entry or session does: {} lists them",
-            message_command(root, &query, args.group.as_deref(), &args.dates)
+            "{count} stored message(s) match, and no {scope}entry or session does: {lists} lists them"
         ));
-        *shown = Some(count);
     }
-    Ok(output)
+    notices
 }
 
 /// The `scribe search` command that lists the messages a hint counts: the
 /// effective store root, the same filters as shell words, then the literal
-/// terms after `--`. It replays in a POSIX shell as the search ran.
+/// terms after `--`. It replays in a POSIX shell as the search ran; `None`
+/// when a value has no word ([`replay_word`]).
 pub(super) fn message_command(
     root: &std::path::Path,
     query: &SearchQuery,
     group: Option<&str>,
     dates: &DateArgs,
-) -> String {
+) -> Option<String> {
     let mut words = vec![
         format!("scribe --root={}", shell_root(root)),
         String::from("search --kind message"),
     ];
     if let Some(project) = &query.project {
-        words.push(flag_words("--project", project.as_str()));
+        words.push(flag_words("--project", project.as_str())?);
     }
     if let Some(group) = group {
-        words.push(flag_words("--group", group));
+        words.push(flag_words("--group", group)?);
     }
     words.extend(query.topics.iter().map(|topic| format!("--topic {topic}")));
     words.extend(dates.criteria());
@@ -290,13 +324,14 @@ pub(super) fn message_command(
         words.push(String::from("--include-hidden"));
     }
     words.push(String::from("--"));
-    words.push(shell_word(&query.terms));
-    words.join(" ")
+    words.push(replay_word(&query.terms)?);
+    Some(words.join(" "))
 }
 
-/// Encode a root containing controls as bytes reconstructed by POSIX printf.
-/// Appending `/.` keeps trailing newlines from being stripped by command
-/// substitution while still naming the same directory.
+/// Encode a root that is not UTF-8, or holds a character the output sink
+/// escapes, as bytes reconstructed by POSIX printf. Appending `/.` keeps
+/// trailing newlines from being stripped by command substitution while still
+/// naming the same directory.
 fn shell_root(root: &std::path::Path) -> String {
     #[cfg(unix)]
     let bytes = {
@@ -307,16 +342,11 @@ fn shell_root(root: &std::path::Path) -> String {
     let bytes = root.to_string_lossy().as_bytes().to_vec();
 
     if let Ok(text) = std::str::from_utf8(&bytes)
-        && !text.chars().any(char::is_control)
+        && !text.chars().any(output_escapes)
     {
         return shell_word(text);
     }
-    let mut octal = String::new();
-    for byte in bytes {
-        use std::fmt::Write;
-        let _ = write!(octal, "\\{byte:03o}");
-    }
-    format!("\"$(printf '{octal}/.')\"")
+    printf_word(&bytes, "/.")
 }
 
 /// `scribe`, with the data directory when `--root` named it: a command this

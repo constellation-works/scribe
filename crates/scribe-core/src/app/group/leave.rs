@@ -4,7 +4,7 @@ use super::verb::GroupVerbs;
 use crate::SessionId;
 use crate::runtime::Ctx;
 
-/// Remove `session` from its seat; the group it left.
+/// Remove `session` from its seat and erase its group-only turns; the group it left.
 ///
 /// # Errors
 ///

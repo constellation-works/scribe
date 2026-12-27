@@ -19,7 +19,20 @@ declares() {
     grep -qE "^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?mod[[:space:]]+$2[[:space:]]*;" "$1"
 }
 
+# Collect sorted paths from `find` without process substitution, since Bash
+# drops the exit status of `<(...)` even under `set -euo pipefail`.
+list_paths() {
+  local out
+  if ! out=$(find "$@" | sort); then
+    echo "test-modules: could not list files (find $*)" >&2
+    exit 1
+  fi
+  listed_paths="$out"
+}
+
+list_paths crates -path '*/src/*' -path '*/tests/*' -name '*.rs'
 while IFS= read -r file; do
+  [[ -z "$file" ]] && continue
   dir=$(dirname "$file")
   name=$(basename "$file" .rs)
   [[ "$name" == "mod" ]] && continue
@@ -27,7 +40,7 @@ while IFS= read -r file; do
     echo "test-modules: $file is not declared in $dir/mod.rs (add \`mod $name;\`)" >&2
     fail=1
   fi
-done < <(find crates -path '*/src/*' -path '*/tests/*' -name '*.rs' | sort)
+done <<<"$listed_paths"
 
 # `tests/mod.rs` is wiring only: print each line that is not a comment, a blank,
 # a `mod name;` declaration or part of an inner `#![expect(...)]` attribute.
@@ -60,7 +73,9 @@ wiring_only() {
   ' "$1"
 }
 
+list_paths crates -path '*/src/*' -path '*/tests/mod.rs'
 while IFS= read -r file; do
+  [[ -z "$file" ]] && continue
   if ! offending=$(wiring_only "$file"); then
     echo "test-modules: cannot read $file" >&2
     fail=1
@@ -73,11 +88,13 @@ while IFS= read -r file; do
     sed 's/^/  | /' <<<"$offending" >&2
     fail=1
   fi
-done < <(find crates -path '*/src/*' -path '*/tests/mod.rs' | sort)
+done <<<"$listed_paths"
 
 # The parent of `<p>/tests/` is `<p>/mod.rs` or `<p>.rs`, or for `src/tests/`
 # the crate root `src/lib.rs` or `src/main.rs`.
+list_paths crates -path '*/src/*' -type d -name tests
 while IFS= read -r dir; do
+  [[ -z "$dir" ]] && continue
   parent=$(dirname "$dir")
   candidates=("$parent/mod.rs" "$parent.rs")
   if [[ "$(basename "$parent")" == "src" ]]; then
@@ -93,7 +110,7 @@ while IFS= read -r dir; do
       >&2
     fail=1
   fi
-done < <(find crates -path '*/src/*' -type d -name tests | sort)
+done <<<"$listed_paths"
 
 if [[ "$fail" -eq 0 ]]; then
   echo "test-modules: ok"

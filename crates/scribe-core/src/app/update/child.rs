@@ -26,6 +26,10 @@ const BASE_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
 ];
 
+/// The variables `init` may have in addition: where systemd's user manager is
+/// reached on Linux when `init` refreshes an installed timer job.
+const INIT_ENV: &[&str] = &["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+
 /// The variables a networked child (`curl`, `npm`) may have in addition:
 /// the proxy and the trust store the host configured.
 const NETWORK_ENV: &[&str] = &[
@@ -168,7 +172,7 @@ impl Children for Supervised<'_> {
                 "--target",
             ])
             .arg(target);
-        self.environment(&mut command, &[BASE_ENV]);
+        self.environment(&mut command, &[BASE_ENV, INIT_ENV]);
         supervise(command, INIT_DEADLINE, STDOUT_CAP).map(|out| out.stdout.bytes)
     }
 }

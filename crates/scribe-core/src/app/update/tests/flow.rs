@@ -1376,18 +1376,22 @@ fn shell_word_keeps_normal_and_punctuated_paths_literal() {
         }
     }
 
-    let control_cases = [
+    let unprintable_cases = [
         String::from("/tmp/line1\nline2"),
         String::from("/tmp/line1\r\tline2"),
         String::from("/tmp/esc\x1b[31mred\x1b7"),
         format!("/tmp/line1\n'$(touch {})'\r`echo hi`", marker.display()),
         String::from("'\n'"),
+        // Not controls, but the output sink writes them as escapes.
+        String::from("/tmp/right\u{200f}left"),
+        String::from("/tmp/line\u{2028}separator"),
+        String::from("/tmp/\u{61c}\u{202e}\u{2066}"),
     ];
-    for raw in &control_cases {
+    for raw in &unprintable_cases {
         assert_eq!(
             shell_word(Path::new(raw)),
             None,
-            "control-character path must not render as a shell word: {raw:?}"
+            "an unprintable path must not render as a shell word: {raw:?}"
         );
     }
 

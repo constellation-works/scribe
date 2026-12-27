@@ -172,9 +172,7 @@ fn publish_release(fx: &Fixture, version: &str, binary: &[u8], digest: Option<&s
 /// A copy of the built binary at `path`, so an update replaces the copy;
 /// with `receipt`, the install receipt `install.sh` writes beside it.
 fn install_copy(path: &Path, receipt: bool) -> PathBuf {
-    private_dir_all(path.parent().unwrap());
-    std::fs::copy(BIN, path).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    support::copy_executable(Path::new(BIN), path, 0o755);
     if receipt {
         let digest = sha256(&std::fs::read(path).unwrap());
         std::fs::write(
@@ -1272,15 +1270,15 @@ fn an_npm_that_skips_the_postinstall_preserves_an_explicit_root() {
     );
 
     let _ = std::fs::remove_file(&argv_log);
-    std::fs::write(
+    support::write_executable(
         &canonical_exe,
         format!(
             "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
             argv_log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&canonical_exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+        0o755,
+    );
     let follow_up_out = Command::new("/bin/sh")
         .args(["-c", &expected_follow_up])
         .env_clear()
@@ -1491,15 +1489,15 @@ fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
 
     let rerun = first_code_span(&stderr);
     let argv_log = fx.elsewhere("rerun-argv.bin");
-    std::fs::write(
+    support::write_executable(
         &exe,
         format!(
             "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
             argv_log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+        0o755,
+    );
 
     for shell in ["/bin/sh", "/bin/dash"]
         .into_iter()
@@ -1584,4 +1582,378 @@ fn init_convergence_failure_avoids_runnable_command_for_control_character_paths(
         !stderr.contains("--target /") && !stderr.contains("--target '"),
         "control-character target path was rendered into a runnable command: {stderr}"
     );
+}
+
+/// Linux refuses `execve` with `ETXTBSY` (OS error 26, `ExecutableFileBusy`)
+/// while any open file description with write access refers to the inode. In a
+/// multithreaded test binary, another thread's `fork`/`posix_spawn` inherits
+/// every writable descriptor open in the test process until that child calls
+/// `execve`. This regression test proves both halves deterministically with no
+/// synthetic load:
+/// 1. A child holding a writable descriptor it opened itself makes `execve`
+///    fail with `ExecutableFileBusy`, and releasing it lets `execve` succeed.
+///    The holder opens the program itself, so the test process never holds a
+///    writable descriptor on it either.
+/// 2. `support::copy_executable` (used by `install_copy`, `write_executable`,
+///    and `Fixture::fake_program`) never opens the target executable for
+///    writing in the parent test process's `/proc/self/fd` table.
+#[cfg(target_os = "linux")]
+#[test]
+fn test_programs_are_never_open_for_writing_in_the_test_process() {
+    use std::io::{BufRead, ErrorKind, Write};
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let fx = Fixture::new();
+
+    // 1. Kernel rule: a writable descriptor held by another process causes
+    //    `execve` on the same inode to fail with ETXTBSY (OS error 26).
+    let probe = fx.elsewhere("bin/probe");
+    support::write_executable(&probe, b"#!/bin/sh\nexit 0\n", 0o700);
+    let baseline = Command::new(&probe).output().expect("exec idle probe");
+    assert!(baseline.status.success());
+
+    // The holder opens the probe itself (`exec 3>>"$1"`), so the test
+    // process never holds a writable descriptor on it: a sibling thread's
+    // forked child cannot inherit one and fail this test's later exec with
+    // ETXTBSY. Wait (boundedly) for its `ready` line before probing, so the
+    // descriptor is held before the busy check, not raced against it.
+    let probe_arg = probe.to_str().expect("probe path is UTF-8");
+    let mut holder = support::ChildGuard::new(
+        Command::new("/bin/sh")
+            .args([
+                "-c",
+                "exec 3>>\"$1\"; echo ready; read ignored",
+                "scribe-holder",
+                probe_arg,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn child that opens probe for writing itself"),
+    );
+    let holder_stdout = holder.child().stdout.take().expect("holder stdout");
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = std::io::BufReader::new(holder_stdout)
+            .read_line(&mut line)
+            .map(|_| line);
+        let _ = ready_tx.send(result);
+    });
+    match ready_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(line)) if line.trim() == "ready" => {}
+        Ok(Ok(line)) => panic!("holder reported {line:?} instead of ready"),
+        Ok(Err(err)) => panic!("failed to read holder ready line: {err}"),
+        Err(err) => panic!("timed out waiting for holder to open probe: {err}"),
+    }
+
+    let busy = Command::new(&probe)
+        .output()
+        .expect_err("execve must fail with ETXTBSY while child holds writable fd");
+    assert_eq!(busy.kind(), ErrorKind::ExecutableFileBusy, "{busy:?}");
+    assert_eq!(busy.raw_os_error(), Some(26), "{busy:?}");
+
+    drop(holder.child().stdin.take());
+    let _ = holder.finish();
+    let recovered = Command::new(&probe)
+        .output()
+        .expect("exec probe after child closed writable fd");
+    assert!(recovered.status.success());
+
+    // 2. Regression invariant: while `copy_executable` is mid-copy (blocked on
+    //    a FIFO after writing the first bytes to `target`), the parent test
+    //    process must hold zero descriptors pointing to `target`.
+    let fifo = fx.elsewhere("source.fifo");
+    let mkfifo = Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("spawn mkfifo");
+    assert!(mkfifo.success(), "mkfifo failed: {mkfifo}");
+
+    let target = fx.elsewhere("copied/program");
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    // A blocking open for write would wait forever if `cp` cannot start or
+    // fails before it opens the FIFO, so the feeder polls a nonblocking open
+    // (ENXIO while no reader is attached) and gives up at its deadline or
+    // when the main thread aborts it after noticing the copier has ended.
+    let abort_feeder = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fifo_for_feeder = fifo.clone();
+    let abort_for_feeder = abort_feeder.clone();
+    let feeder = std::thread::spawn(move || {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Linux asm-generic values (`#[cfg(target_os = "linux")]` above).
+        const O_NONBLOCK: i32 = 0o4000;
+        const ENXIO: i32 = 6;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut pipe = loop {
+            if abort_for_feeder.load(std::sync::atomic::Ordering::SeqCst) {
+                panic!("feeder aborted before the copier opened the FIFO");
+            }
+            if Instant::now() >= deadline {
+                panic!("timed out waiting for the copier to open the FIFO");
+            }
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(O_NONBLOCK)
+                .open(&fifo_for_feeder)
+            {
+                Ok(pipe) => break pipe,
+                Err(err) if err.raw_os_error() == Some(ENXIO) => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => panic!("open fifo for write: {err}"),
+            }
+        };
+        pipe.write_all(b"#!/bin/sh\n").expect("write shebang");
+        pipe.flush().expect("flush shebang");
+        let _ = release_rx.recv_timeout(Duration::from_secs(5));
+        pipe.write_all(b"exit 0\n").expect("write exit");
+    });
+
+    let fifo_for_copier = fifo.clone();
+    let target_for_copier = target.clone();
+    let copier = std::thread::spawn(move || {
+        support::copy_executable(&fifo_for_copier, &target_for_copier, 0o755);
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let wrote_bytes = loop {
+        if std::fs::metadata(&target).is_ok_and(|meta| meta.len() >= 10) {
+            break true;
+        }
+        // A copier that ended without writing (e.g. `cp` failed before it
+        // opened the FIFO) will never write; stop polling so the abort
+        // below can release the feeder instead of waiting out the deadline.
+        if copier.is_finished() || Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+
+    let held_in_parent = if wrote_bytes {
+        let canonical = std::fs::canonicalize(&target).expect("canonicalize target");
+        std::fs::read_dir("/proc/self/fd")
+            .expect("read /proc/self/fd")
+            .filter_map(Result::ok)
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .any(|link| link == canonical)
+    } else {
+        false
+    };
+
+    let _ = release_tx.send(());
+    abort_feeder.store(true, std::sync::atomic::Ordering::SeqCst);
+    let feeder_result = feeder.join();
+    let copier_result = copier.join();
+
+    assert!(
+        wrote_bytes,
+        "copier did not write initial bytes before deadline (feeder: {feeder_result:?}, copier: {copier_result:?})"
+    );
+    assert!(
+        feeder_result.is_ok(),
+        "feeder thread failed: {feeder_result:?}"
+    );
+    assert!(
+        copier_result.is_ok(),
+        "copier thread failed: {copier_result:?}"
+    );
+    assert!(
+        !held_in_parent,
+        "test process held a writable descriptor on {} during copy_executable; a concurrent fork would inherit it and cause ETXTBSY",
+        target.display()
+    );
+
+    let executed = Command::new(&target).output().expect("exec copied program");
+    assert!(executed.status.success());
+}
+
+/// The new binary's `init` is where the timer's job follows a new version.
+/// An update that replaced the binary and found no project runs no `init`,
+/// so it says in one line what brings the timer up to date. It says so only
+/// where a job of this store is installed.
+#[test]
+fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
+    for installed in [true, false] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        if installed {
+            let on = fx.cmd(&["summaries", "on", "--yes"]).output().unwrap();
+            assert!(
+                on.status.success(),
+                "{}",
+                String::from_utf8_lossy(&on.stderr)
+            );
+        }
+        publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+        let empty = fx.elsewhere("no-project");
+        fx.create_private_dir_all(&empty);
+
+        let report = json(&run(
+            &fx,
+            &exe,
+            &["--json", "update", "--target", empty.to_str().unwrap()],
+            &path,
+        ));
+
+        assert_eq!(report["binary"], "replaced", "{report}");
+        let next = report["next"].to_string();
+        assert_eq!(
+            next.contains("If `scribe status` reports timer_missing, run `scribe summaries on`"),
+            installed,
+            "{next}"
+        );
+    }
+}
+
+/// The new binary's `init` reports a timer it could not load again, and
+/// `update` hands that on as a step in one line. A timer that was loaded
+/// again, or left as it was, leaves no step.
+#[test]
+fn update_hands_on_a_timer_the_new_binary_could_not_load_again() {
+    for (timer, step) in [
+        (
+            r#","timer":{"state":"not_loaded","code":"timer_not_loaded","detail":"the manager\nrefused","fix":"run it again"}"#,
+            Some("no timer runs: the manager refused; run it again"),
+        ),
+        (
+            r#","timer":{"state":"loaded","code":null,"detail":null,"fix":null}"#,
+            None,
+        ),
+        ("", None),
+    ] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        let project = project(&fx);
+        let release = format!("#!/bin/sh\ncat <<'END'\n{{\"changed\":false{timer}}}\nEND\n");
+        publish(&fx, release.as_bytes(), None);
+
+        let report = json(&run(
+            &fx,
+            &exe,
+            &["--json", "update", "--target", project.to_str().unwrap()],
+            &path,
+        ));
+
+        let steps: Vec<&str> = report["next"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step.as_str().unwrap())
+            .filter(|step| step.contains("timer"))
+            .collect();
+        match step {
+            Some(step) => {
+                assert_eq!(steps.len(), 1, "{report}");
+                assert!(
+                    steps[0].contains(step) && !steps[0].contains('\n'),
+                    "{report}"
+                );
+            }
+            None => assert!(steps.is_empty(), "{report}"),
+        }
+    }
+}
+
+/// `scribe update` forwards `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
+/// (when set) to the child `init` process so Linux `init` can refresh an
+/// installed systemd user timer, while keeping the allowlisted environment
+/// boundary (STD-05 R10-R11) and keeping those variables out of `curl`.
+#[test]
+fn update_forwards_systemd_session_env_to_child_init_within_allowlist() {
+    for with_session_bus in [true, false] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+        let project = project(&fx);
+        let init_env_file = fx.elsewhere("init.env");
+        let release = format!(
+            "#!/bin/sh\nenv > '{}'\necho '{{\"changed\":false}}'\n",
+            init_env_file.display()
+        );
+        publish(&fx, release.as_bytes(), None);
+
+        let mut command = Command::new(&exe);
+        command.args(["--json", "update", "--target", project.to_str().unwrap()]);
+        update_env(&mut command, &fx, &path);
+        command
+            .env("DATABASE_URL", "postgres://user:pass@localhost/scribe")
+            .env("HTTPS_PROXY", "http://proxy.example:8080")
+            .env("NPM_CONFIG_REGISTRY", "https://registry.example");
+        if with_session_bus {
+            command
+                .env("XDG_RUNTIME_DIR", "/run/user/1000")
+                .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus");
+        }
+
+        let report = json(&command.output().unwrap());
+        assert_eq!(report["projects"][0]["status"], "unchanged", "{report}");
+
+        let init_env = std::fs::read_to_string(&init_env_file).unwrap();
+        let has_line = |env: &str, line: &str| env.lines().any(|entry| entry == line);
+        let has_key = |env: &str, key: &str| {
+            let prefix = format!("{key}=");
+            env.lines().any(|entry| entry.starts_with(&prefix))
+        };
+
+        assert_eq!(
+            has_line(&init_env, "XDG_RUNTIME_DIR=/run/user/1000"),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        assert_eq!(
+            has_line(
+                &init_env,
+                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
+            ),
+            with_session_bus,
+            "with_session_bus={with_session_bus}:\n{init_env}"
+        );
+        if !with_session_bus {
+            assert!(
+                !has_key(&init_env, "XDG_RUNTIME_DIR")
+                    && !has_key(&init_env, "DBUS_SESSION_BUS_ADDRESS"),
+                "unset session vars should be absent from init:\n{init_env}"
+            );
+        }
+        for forbidden in [
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "HTTPS_PROXY",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&init_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to init:\n{init_env}"
+            );
+        }
+
+        let curl_env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
+        for forbidden in [
+            "XDG_RUNTIME_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "ANTHROPIC_API_KEY",
+            "DATABASE_URL",
+            "NPM_CONFIG_REGISTRY",
+            "SCRIBE_ROOT",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+        ] {
+            assert!(
+                !has_key(&curl_env, forbidden),
+                "non-allowlisted variable {forbidden} leaked to curl:\n{curl_env}"
+            );
+        }
+        assert!(
+            has_line(&curl_env, "HTTPS_PROXY=http://proxy.example:8080"),
+            "curl should still receive proxy allowlist:\n{curl_env}"
+        );
+    }
 }

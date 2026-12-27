@@ -16,9 +16,10 @@ use crate::{Provider, SessionId};
 #[cfg(unix)]
 const IN_USE: Duration = Duration::hours(1);
 
-/// The most transcript bytes `scribe status` reads at once. A chat with no
-/// saved place counts as unfinished after one such read, so status stays quick
-/// when many chats were never read, as after an upgrade.
+/// The most transcript bytes `scribe status` reads at once, except that a
+/// record longer than this takes the rest of the file in one read. A chat with
+/// no saved place counts as unfinished after one such read, so status stays
+/// quick when many chats were never read, as after an upgrade.
 #[cfg(unix)]
 const STATUS_BYTES: u64 = 256 * 1024;
 
@@ -61,11 +62,17 @@ pub(super) fn run<E: PortError>(ctx: &Ctx<'_, E>) -> Result<CaughtUp, ReadError<
             continue;
         };
         match typed::read_on(ctx, &session, path, None) {
-            Ok(saved) => {
+            Ok(typed::ReadOutcome::Saved(saved)) => {
                 done.chats += 1;
                 if saved > 0 {
                     done.saved.push((session, saved));
                 }
+            }
+            #[cfg(unix)]
+            Ok(typed::ReadOutcome::Changed) => {
+                let code = typed::TRANSCRIPT_CHANGED;
+                tracing::warn!(%session, code, "the chat was not caught up");
+                done.failed.push(NotCaughtUp { session, code });
             }
             Err(error) => {
                 let code = code(&error);
@@ -90,9 +97,10 @@ fn code<E: PortError>(error: &ReadError<E>) -> &'static str {
 }
 
 /// How many recorded chats are no longer in use and were never read, or have
-/// typed messages after their saved place that are not saved. Reads only. A
-/// transcript that cannot be read counts as finished here, and
-/// `session catch-up` says why.
+/// a typed message that is not saved: after their saved place, or anywhere
+/// when the transcript no longer fits that place. Reads only. A transcript
+/// that cannot be read counts as finished here, and `session catch-up` says
+/// why.
 #[cfg(unix)]
 pub(super) fn unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -128,7 +136,12 @@ pub(super) fn unfinished<E: PortError>(
     Ok(0)
 }
 
-/// Whether `session` has no usable saved place, or a message missing after it.
+/// Whether `session` was never read, or has a typed message that is not saved:
+/// after its saved place, or anywhere when the transcript no longer fits that
+/// place. A changed file time alone is taken as read: the Claude app changes
+/// the times of old chats, and `session catch-up` still reads such a chat
+/// again. Each read takes at most [`STATUS_BYTES`], except that a record
+/// longer than that takes the rest of the file in one read.
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -137,11 +150,16 @@ fn is_unfinished<E: PortError>(
     path: &Path,
 ) -> crate::Result<bool> {
     use crate::app::entry::ClaudeGroupTurns;
-    use crate::runtime::ClaudeRead;
+    use crate::runtime::{ClaudeRead, Touched};
     use crate::store::ClaudeSeen;
 
     let mut place = store.messages().place(session, typed::READER)?;
+    // Only a chat read before may start again from the beginning, and only
+    // with its first read: later, the file changed under this walk.
+    let mut may_restart = place.is_some();
     let settled = store.messages().settled_ids(session)?;
+    // The ids met in earlier reads, so a record written again is no new turn.
+    let mut seen = BTreeMap::new();
     loop {
         let Ok(Some(ClaudeRead::Window(Some(rest)))) = ctx.transcripts.claude_window(
             Provider::ClaudeCode,
@@ -149,18 +167,24 @@ fn is_unfinished<E: PortError>(
             session,
             place.as_ref(),
             Some(STATUS_BYTES),
+            Touched::TakeAsRead,
         ) else {
             return Ok(false);
         };
-        if !rest.resumed {
+        if !std::mem::take(&mut may_restart) && !rest.resumed {
             return Ok(true);
         }
-        let turns = ClaudeGroupTurns::parse(&rest.bytes, session)
-            .resolve(|_| Ok::<_, crate::Error>(ClaudeSeen::default()))?
-            .turns;
-        if turns.iter().any(|turn| !settled.contains(&turn.message)) {
+        let read = ClaudeGroupTurns::parse(&rest.bytes, session).resolve(|id| {
+            Ok::<_, crate::Error>(seen.get(id).copied().unwrap_or_else(ClaudeSeen::default))
+        })?;
+        if read
+            .turns
+            .iter()
+            .any(|turn| !settled.contains(&turn.message))
+        {
             return Ok(true);
         }
+        seen.extend(read.seen);
         place = Some(rest.position);
     }
 }

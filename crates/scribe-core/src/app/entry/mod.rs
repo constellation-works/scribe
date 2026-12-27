@@ -38,7 +38,7 @@ pub use instruction::Instruction;
 pub(crate) use instruction::{check as check_instruction, note as note_instruction};
 pub use list::{ListInput, Listed};
 pub use pickup::PickupInput;
-pub(crate) use rule::handoff::{check_related, is_handoff};
+pub(crate) use rule::handoff::{check_related, is_handoff, state_section};
 pub(crate) use rule::instruction::{
     Act, ClaudeGroupTurns, Instructed, Target, antigravity_conversation,
     claude_conversation_raw_typed, claude_group_turns, claude_session_conversation,
@@ -49,10 +49,8 @@ pub(crate) use rule::voice::{
     INSTRUCTION_YOURS, approved_line, captured_whose, day, instruction_theirs, outcome_text,
     speaker_of, stated_quote, stated_whose_of, words_label,
 };
-pub(crate) use rule::{STUCK_AFTER, check_reason, stuck};
-pub use rule::{
-    SettleRefusal, Settled, check_content, check_handoff, forget, required_message, required_reason,
-};
+pub(crate) use rule::{STUCK_AFTER, check_content, check_reason, stuck};
+pub use rule::{SettleRefusal, Settled, check_handoff, forget, required_message};
 pub use scope::{handoffs_for_session, of_members};
 pub use show::Shown;
 pub use written::{Actions, EntryWritten};

@@ -2,14 +2,14 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-20
+updated_date: 2026-12-26
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
 
 # Developing scribe
 
-Run `make ci-fast`, `make ci-lint`, and `make goldens` from the repository root after editing crates under `crates/`, plugins under `plugin/`, or gates under `scripts/`.
+Run `make ci-fast`, `make ci-lint`, `make check-bin`, and `make goldens` from the repository root after editing crates under `crates/`, plugins under `plugin/`, or gates under `scripts/`.
 
 This page is for contributors. The [documentation](README.md) is for people who use scribe, [CONTRIBUTING.md](../CONTRIBUTING.md) lists prerequisites, and [AGENTS.md](../AGENTS.md) holds the rules every change follows.
 
@@ -20,6 +20,7 @@ Run the local gates from the repository root:
 ```sh
 make ci-fast
 make ci-lint
+make check-bin
 make goldens
 ```
 
@@ -29,17 +30,22 @@ Each Makefile target covers one slice of CI:
 | --- | --- |
 | `make ci-fast` | `fmt-check`, `structure`, `readme-links`, `docs-index-check`, `feature-board-check`, and `standards-check`. Checks Rust, Python, and shell formatting, but builds no scribe crate; compiles the Clippy and rustc gate fixtures. |
 | `make ci-lint` | `clippy -D warnings` across the workspace, plus `cargo-deny` supply-chain checks. |
+| `make check-bin` | `cargo check --locked -p scribe --bin scribe`: the binary alone, with production features only. |
 | `make test` | `cargo nextest` when installed, else `cargo test`, followed by doctests. |
 | `make goldens` | Compares `--help` and CLI output goldens (saved expected outputs) against the built binary. |
 | `make goldens UPDATE=1` | Regenerates the golden files after an intended surface change. |
 | `make docs-index` | Regenerates [docs/INDEX.md](INDEX.md) from document frontmatter. |
 | `make feature-board` | Regenerates [docs/design/FEATURES.md](design/FEATURES.md) from feature overview frontmatter. |
 | `make standards-check` | Runs `docs/standards/check.sh` against the vendored standards. |
-| `make ci` | Runs `ci-fast`, `ci-lint`, `test`, and `goldens`, matching CI. |
+| `make ci` | Runs `ci-fast`, `ci-lint`, `check-bin`, `test`, and `goldens`, matching CI. |
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
 
+`make check-bin` builds only the `scribe` binary target, with production features, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. The gates that compile scribe also build test targets, where those dev-dependency features are on: `make ci-lint` (`clippy --all-targets`), `make test` and `make goldens`. `make ci-fast` builds no scribe crate. Without this check, binary code that names something public only under `test-support` passes `ci-lint`, `test` and `goldens` and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
+
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
+
+The tests of one of Scribe's own confined provider runs need a machine that can confine: Bubblewrap with unprivileged user namespaces on Linux, `sandbox-exec` on macOS. Where the machine cannot, each such test prints `SKIPPED` and passes locally. With `CI=true` it fails instead, so a hosted run cannot pass without having confined a run (STD-04 R10).
 
 `make fmt-check` also checks Python and shell scripts (STD-12 R3): `ruff format --check` with [ruff.toml](../ruff.toml) and `shfmt -d` with [.editorconfig](../.editorconfig). CI uses `uvx ruff@0.17.6` and `shfmt` 3.15.0. `make fmt` rewrites the files. Set `RUFF` or `SHFMT` to use another command.
 
@@ -83,6 +89,10 @@ The [npm package](../npm/README.md) has its own checks that need Node and npm an
 
 The `smoke npm install` workflow runs the first two checks on pull requests that change the package, and verifies a published version on request. See [Releasing](../RELEASING.md#publish-to-npm) for publication.
 
+## The timer's job with a real service manager
+
+No test of `make ci` loads the timer's job: each asks a stand-in for the service manager. `scripts/timer-real-load.sh target/release/scribe` loads it with the real launchd or systemd, as an installed scribe on a throwaway store with a shell script in the provider's place, and removes everything again. It refuses to start anywhere but a GitHub-hosted runner's own account (`scripts/tests/check-timer-real-load.sh`, part of `make structure`), so do not try it on your machine. The `timer real load` workflow runs it on Linux and macOS for pull requests that change the timer's files, and on request. [The worker's design](design/worker/2_design.md) says what the runs showed.
+
 ## Documented command checks
 
 Every line starting with `scribe ` in the root [README](../README.md), [guide](guide.md), and [guide pages](guide/README.md) is parsed by `every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), alongside `--help` examples. Keep every documented command line a real, parseable command.
@@ -103,11 +113,15 @@ The `make install` checks compile a one-file fixture crate named `scribe`, not t
 
 ### Branch-cleanup fixtures (`scripts/tests/check-cleanup-branches.sh`)
 
-This script builds scratch repositories and verifies that `make cleanup-branches CONFIRM=1` saves staged and working-tree changes (writing a second `.index.patch` when they differ) and ignored files (as `.ignored.tar`) before removing a worktree.
+This script builds scratch repositories and verifies `make cleanup-branches CONFIRM=1`:
 
-Ignored files under a directory holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are rebuildable output and are not saved; a `target` directory without a valid tag counts as user data.
-
-Cleanup keeps a worktree whose other ignored files cannot be saved or exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; `0` means no limit), measuring that size before writing the archive.
+- Uncommitted changes are saved before a dirty worktree is removed: staged changes (`HEAD` to index) go into a `.staged.patch`, and unstaged and untracked changes go into a `.patch`, in a backup directory created outside every selected worktree and reported on the `Worktree backups saved in:` line.
+- Ignored files are archived beside the patches as `.ignored.tar`. Directories holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are reported as build output and not saved; a `target` directory without a valid tag counts as user data.
+- Cleanup keeps a worktree whose uncommitted changes or saveable ignored files cannot be saved, or whose `.ignored.tar` would exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; must be a positive byte count, so `0` is refused). Writing is capped at one byte past the limit and the partial archive is removed on refusal.
+- Unmerged commits of removed worktrees (including detached worktrees, and missing worktrees whose registration is about to be pruned) and deleted local branches are pinned under `refs/cleanup-backups/<run>/` and reported before removal so they can be restored with `git branch <name> <ref>`; a worktree or branch whose tip cannot be pinned is kept.
+- Each selected worktree is rechecked against Git's current worktree registration before saving and again right before removal; a worktree whose registration or checked-out branch changed after discovery is kept.
+- A worktree whose directory is missing is inspected and pruned on its own, after its unmerged tip is pinned; the dry run marks it `MISSING`. A locked or unreadable one is kept.
+- Submodule content is never saved: a worktree, present or missing, is kept when a submodule holds files or commits that removal would lose.
 
 ## Where this repository came from
 

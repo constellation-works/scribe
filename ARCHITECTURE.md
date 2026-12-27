@@ -2,8 +2,8 @@
 type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
-updated_date: 2026-12-18
-last_validated: 2026-12-18
+updated_date: 2026-12-24
+last_validated: 2026-12-25
 ---
 
 # Architecture
@@ -22,7 +22,7 @@ scribe  ->  scribe-core  ->  scribe-store
 
 - **`scribe` (binary):** Parses CLI arguments, renders help and command output, and settles audit outcomes through `scribe-core` only; it never opens the store, reads environment variables directly, or names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, keeping terminal code out of the core.
 - **`scribe-core`:** Owns subject apps (`app/<app>/`), shared runtime ports (traits abstracting host effects in `runtime/`), host composition (wiring host inputs in `composition.rs`), and `config.rs`; apps call lower apps only through their `mod.rs` exports in declared order. Root facades preserve compatibility for the binary. The `runtime` module never imports `composition` outside tests.
-- **`scribe-store`:** Sole owner of the data root and `scribe.db`, isolating storage behind the internal order `contract < error < digest, redact < driver < codec < repository < legacy < store`, where a driver wraps SQLite or filesystem mechanisms.
+- **`scribe-store`:** Sole owner of the data root and `scribe.db`, isolating storage behind the internal order `contract, printable < error < digest, redact < driver < codec < repository < legacy < store`, where a driver wraps SQLite or filesystem mechanisms.
 - **`scribe-tools`:** Holds stateless utilities for host files, transcripts, `#scribe` markers, pass windows, hook payloads, project lookup, Orbit activity shapes, and text; it never names `scribe_core`, calls `Store::write`, reads env/clock/randomness, or spawns processes.
 
 ## Crates
@@ -30,7 +30,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned | Page |
 |---|---|---|---|---|
 | `scribe` | CLI arguments, grouped root help, command-to-app mapping, `cw-cli` rendering, exit codes, and post-output audit settlement. | `scribe-core` | `rusqlite`, `cw-sqlite`, `scribe-store`, `scribe-tools` | [docs/architecture/scribe.md](docs/architecture/scribe.md) |
-| `scribe-core` | Subject apps (`app/<app>/`), `runtime/` ports, host `composition`, `config`, and `cw-supervise` child runs for `update`. | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` | [docs/architecture/scribe-core.md](docs/architecture/scribe-core.md) |
+| `scribe-core` | Subject apps (`app/<app>/`), `runtime/` ports, host `composition`, `config`, `cw-supervise` child runs for `update`, and `work`'s confined provider runs (`cw-sandbox`, `cw-supervise`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` | [docs/architecture/scribe-core.md](docs/architecture/scribe-core.md) |
 | `scribe-store` | Data root, `scribe.db` (`cw-sqlite`), `cw-fs` file layer, one repository per record, `contract/`, `codec/`, and `legacy/`. | — | `clap`, `tracing-subscriber`, terminal crates, direct `rusqlite` | [docs/architecture/scribe-store.md](docs/architecture/scribe-store.md) |
 | `scribe-tools` | Stateless transcript discovery and parsing, pass windows, `#scribe` markers, hook payloads, project lookup, activity shapes, and text primitives. | `scribe-store` | `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, `tempfile` | [docs/architecture/scribe-tools.md](docs/architecture/scribe-tools.md) |
 
@@ -56,7 +56,7 @@ Automated checks keep these crate boundaries and lints from eroding over time.
 |---|---|
 | Filesystem | `std::fs` I/O types and functions |
 | Environment | `std::env` reads and directory discovery, `cw_app::env::Env::capture` |
-| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run`, `std::process::exit` |
+| Processes | `std::process::Command::{output,status,spawn}`, `cw_supervise::run::Run::run` (three callers: `app/update/child.rs`, `app/work/call.rs` and `app/session/timer/manage.rs`), `std::process::exit` |
 | Channels and sockets | `std::sync::mpsc::channel`, `std::net::{TcpStream, TcpListener, UdpSocket}` |
 | Database and streams | `rusqlite::Connection::open*`, `std::io::{stdout,stderr}`, `IsTerminal::is_terminal` |
 
@@ -77,9 +77,3 @@ This file is the slim overview required by STD-09 §R21. End-to-end data flow li
 A new crate, dependency edge, app, or guard updates this file, the affected `docs/architecture/` page, [the architecture spec](docs/design/0-scribe/specs/architecture.md), and the gate scripts in the same commit.
 
 For design rationale, see [the four-crate decision](docs/design/0-scribe/4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) (amended at the end of ORB-27921 to the tree that migration produced) and [4_decisions.md](docs/design/0-scribe/4_decisions.md).
-
-
-The anchor layer keeps extraction in `scribe-tools` and generation storage in
-`scribe-store`. Named manifests use the tools file adapter; source invalidation
-runs in the store's protected write transaction. The component maps document
-these modules and their declared import order.

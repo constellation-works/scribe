@@ -22,7 +22,7 @@ use crate::ClaudeCapturePosition;
 use crate::{Config, Project, Provider, Redactor, SessionId, Store};
 
 #[cfg(unix)]
-pub use scribe_tools::transcript::ClaudeRead;
+pub use scribe_tools::transcript::{ClaudeRead, Touched};
 pub use scribe_tools::transcript::{Discovered, TranscriptState, Unreadable};
 
 /// The store and the ports a use case runs against. Composition's context
@@ -41,6 +41,38 @@ pub struct Ctx<'a, E> {
     pub redaction: &'a dyn Redaction<Error = E>,
     /// The user's known names and the machine's UTC offset.
     pub locale: &'a dyn Locale,
+    /// Where the timer's job is looked for on this machine.
+    pub machine: &'a dyn Machine,
+}
+
+/// What the health check asks of this machine to find the timer's job
+/// (docs/design/worker/2_design.md §7): where the user's folders are and
+/// which program manages jobs. It reads; nothing here changes anything.
+pub trait Machine {
+    /// The home folder, under which the job's files are: `None` when
+    /// `HOME` was unset, empty or relative.
+    fn home(&self) -> Option<&Path>;
+
+    /// `path` with every link resolved, when it exists.
+    fn physical(&self, path: &Path) -> Option<PathBuf>;
+
+    /// The stand-in named for the service manager, when one is.
+    fn service_manager_stand_in(&self) -> Option<&Path>;
+}
+
+/// No machine: nothing is known of a home folder, so no job is looked for.
+impl Machine for () {
+    fn home(&self) -> Option<&Path> {
+        None
+    }
+
+    fn physical(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn service_manager_stand_in(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// A port's error: a stable code and a message, as the store's errors have.
@@ -216,7 +248,8 @@ pub trait Transcripts {
     /// Check `path` as `session`'s `provider` transcript and read its
     /// complete records after `prior`, the capture's saved position (from
     /// the start when it no longer matches); `None` when there is no file
-    /// yet.
+    /// yet. `touched` says whether a change of modification time alone still
+    /// matches.
     ///
     /// # Errors
     ///
@@ -229,6 +262,7 @@ pub trait Transcripts {
         session: &SessionId,
         prior: Option<&ClaudeCapturePosition>,
         limit: Option<u64>,
+        touched: Touched,
     ) -> Result<Option<ClaudeRead>, Unreadable>;
 }
 

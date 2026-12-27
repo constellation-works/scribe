@@ -51,6 +51,7 @@ pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixture;
 mod legacy;
+mod printable;
 mod redact;
 pub mod repository;
 mod store;
@@ -104,14 +105,15 @@ pub use contract::tag::{
 };
 pub(crate) use contract::{group, message, proposal, tag};
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
-pub use driver::file::with_package_archive;
 pub(crate) use driver::file::{
     CONFIG_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, MEMORY_DIR, PICKUPS_FILE, PROPOSALS_FILE,
     RECORD_EXT, SESSIONS_DIR, TAGS_FILE,
 };
+pub use driver::file::{with_package_archive, with_private_workdir};
 pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, Skipped, WriteRefusal, forgotten_refusal, refusal};
 pub use legacy::import::{ImportFacts, Imported};
+pub use printable::output_escapes;
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entry::EntryList;
@@ -122,9 +124,13 @@ pub use repository::memory::{
 };
 pub use repository::memory::{bare, not_found};
 pub use repository::session::{
-    LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionResolver, SessionRow,
+    LoadedSessions, ProfileTurn, ProfileWriter, SessionErasure, SessionForget, SessionLock,
+    SessionResolver, SessionRow, SignInRefusal, Summaries, SummarySwitch, WorkerEnd, WorkerSetup,
 };
-pub use store::{ExportCounts, ExportFormat, HookRun, Snapshot, Store, Tx};
+pub use store::{
+    ExportCounts, ExportFormat, HookRun, Running, SIGN_IN_DIR, SignIn, SignInFile, Snapshot, Store,
+    Swept, Tx, WorkerLock, WorkerTurn,
+};
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
 pub use contract::{entry, handoff, provider, record};

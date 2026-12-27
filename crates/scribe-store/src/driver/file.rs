@@ -20,6 +20,10 @@ use crate::error::{Error, Result};
 /// The configuration file's name under the data directory.
 pub(crate) const CONFIG_FILE: &str = "config.toml";
 
+/// The mode of a working directory: its owner's alone.
+#[cfg(unix)]
+const WORKDIR_MODE: u32 = 0o700;
+
 /// The entries directory's name under the data directory.
 pub(crate) const ENTRIES_DIR: &str = "entries";
 
@@ -57,6 +61,62 @@ const RECORD_CAP: Cap = Cap::bytes(64 * 1024 * 1024);
 /// session transcript's record or a whole `audit.jsonl`, which grows with
 /// every command.
 const ARCHIVE_CAP: Cap = Cap::bytes(1024 * 1024 * 1024);
+
+/// The most bytes a sign-in file may hold: far above a token's length.
+const SIGN_IN_CAP: Cap = Cap::bytes(16 * 1024);
+
+/// How the name of a file that `cw_fs::write_atomic` is still writing
+/// begins.
+const UNFINISHED_START: &str = ".cw-fs-tmp-";
+
+/// How many random letters or digits follow [`UNFINISHED_START`].
+const UNFINISHED_RANDOM: usize = 6;
+
+/// A working directory, as it was when it was made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Workdir {
+    /// Its physical path.
+    pub(crate) path: PathBuf,
+    /// The device it is on.
+    pub(crate) device: u64,
+    /// Its inode there.
+    pub(crate) inode: u64,
+}
+
+/// What is at a path now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Seen {
+    /// A directory itself, not a link to one.
+    pub(crate) directory: bool,
+    /// The user id that owns it.
+    pub(crate) owner: u32,
+    pub(crate) device: u64,
+    pub(crate) inode: u64,
+}
+
+impl Seen {
+    /// Whether this is the directory `made`, still owned by `owner`.
+    pub(crate) fn is(&self, made: &Workdir, owner: u32) -> bool {
+        self.directory
+            && self.owner == owner
+            && self.device == made.device
+            && self.inode == made.inode
+    }
+}
+
+/// What became of a working directory an earlier worker left.
+#[derive(Debug)]
+pub(crate) enum Left {
+    /// It was removed with everything in it.
+    Removed,
+    /// Nothing was at its path any more.
+    Gone,
+    /// What is at its path is not the directory that was made, so it was
+    /// not touched.
+    NotOurs,
+    /// It is the directory, and it could not be removed.
+    Kept,
+}
 
 /// Read a store file that `cw_fs::inspect_file` found, within [`RECORD_CAP`].
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
@@ -103,6 +163,93 @@ pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
         cw_fs::create_private_dir(dir)?;
     }
     Ok(())
+}
+
+/// Inspect the private file `name` in the private directory `dir` without
+/// opening it, returning its metadata or `None` when either is missing. A
+/// link, another user's entry or one open to a group or others is refused at
+/// both, and a link at `dir` is never traversed.
+pub(crate) fn inspect_private(dir: &Path, name: &str) -> Result<Option<std::fs::Metadata>> {
+    if !cw_fs::inspect_dir(dir)? {
+        return Ok(None);
+    }
+    let path = dir.join(name);
+    if !cw_fs::inspect_file(&path)? {
+        return Ok(None);
+    }
+    symlink_metadata(&path)
+}
+
+/// Read the private file `name` in the private directory `dir`, or `None`
+/// when either is missing. A link, another user's entry or one open to a
+/// group or others is refused at both, and nothing is read.
+pub(crate) fn read_private(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    if !cw_fs::inspect_dir(dir)? {
+        return Ok(None);
+    }
+    let path = dir.join(name);
+    if !cw_fs::inspect_file(&path)? {
+        return Ok(None);
+    }
+    cw_fs::read(&path, SIGN_IN_CAP)
+        .map(Some)
+        .map_err(Error::from)
+}
+
+/// Replace the private file `name` in the private directory `dir` with
+/// `bytes`, whole or not at all: mode 600, staged beside it and renamed.
+/// What lies at the file's place must be nothing or this user's own private
+/// regular file; a link, another kind of entry, another user's file or one
+/// open to a group or others is refused and left as it is.
+pub(crate) fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let path = dir.join(name);
+    cw_fs::inspect_file(&path)?;
+    cw_fs::write_atomic(&path, bytes).map_err(Error::from)
+}
+
+/// Remove from the directory `dir` what a write that never finished left
+/// there, and say whether there was something: every regular file whose
+/// name has the kit's exact form, [`UNFINISHED_START`] and
+/// [`UNFINISHED_RANDOM`] letters or digits. It may hold what was being
+/// written, so none is passed over: one the kit's removal refuses, because
+/// it is another user's or it or the directory is open to others, is an
+/// error that names it. A link of that name, or anything else that is no
+/// regular file, is left as it is and never followed. `Ok(false)` where
+/// there is no directory.
+///
+/// # Errors
+///
+/// [`Error::Symlink`] when `dir` is a link, which is not followed; the
+/// error of the listing, or of a removal, which names the file that is
+/// left.
+pub(crate) fn remove_unfinished(dir: &Path) -> Result<bool> {
+    match symlink_metadata(dir)? {
+        None => return Ok(false),
+        Some(meta) if meta.file_type().is_symlink() => {
+            return Err(Error::Symlink {
+                path: dir.to_path_buf(),
+            });
+        }
+        Some(meta) if !meta.is_dir() => return Ok(false),
+        Some(_) => {}
+    }
+    let mut removed = false;
+    for name in list_all(dir)? {
+        let Some(text) = name.to_str() else { continue };
+        let Some(random) = text.strip_prefix(UNFINISHED_START) else {
+            continue;
+        };
+        if random.len() != UNFINISHED_RANDOM || !random.chars().all(|ch| ch.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let path = dir.join(&name);
+        if symlink_metadata(&path)?.is_some_and(|meta| meta.file_type().is_file()) {
+            cw_fs::remove(&path)?;
+            removed = true;
+        }
+    }
+    Ok(removed)
 }
 
 /// Names that can be records: not hidden. A writer stages its temporary file
@@ -242,4 +389,115 @@ pub fn with_package_archive<T>(bytes: &[u8], install: impl FnOnce(&Path) -> T) -
     file.write_all(bytes)?;
     let archive = file.into_temp_path();
     Ok(install(archive.as_ref()))
+}
+
+/// Run `work` with a new, empty directory outside the store that only its
+/// owner can enter, whatever the umask is, and remove the directory and
+/// everything in it on return.
+///
+/// # Errors
+///
+/// Returns the error of creating or resolving the directory, before `work`
+/// is called.
+pub fn with_private_workdir<T>(work: impl FnOnce(&Path) -> T) -> io::Result<T> {
+    let (_dir, made) = private_workdir()?;
+    Ok(work(&made.path))
+}
+
+/// A new, empty directory in the temporary folder, mode `0700` whatever the
+/// umask is, and what it is known by. Dropping the first removes it.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the working directory lies outside the store: set its mode, then name it by its \
+        physical path and its inode"
+)]
+pub(crate) fn private_workdir() -> io::Result<(tempfile::TempDir, Workdir)> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let private = std::fs::Permissions::from_mode(WORKDIR_MODE);
+    let dir = tempfile::Builder::new()
+        .prefix("scribe-run-")
+        .permissions(private.clone())
+        .tempdir()?;
+    // The umask can only have taken bits from the mode asked for: give the
+    // owner all of them back.
+    std::fs::set_permissions(dir.path(), private)?;
+    let path = std::fs::canonicalize(dir.path())?;
+    let found = std::fs::symlink_metadata(&path)?;
+    let made = Workdir {
+        path,
+        device: found.dev(),
+        inode: found.ino(),
+    };
+    Ok((dir, made))
+}
+
+/// A new, empty directory in the temporary folder and what it is known by.
+#[cfg(not(unix))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a confinement names the directory by its physical path"
+)]
+pub(crate) fn private_workdir() -> io::Result<(tempfile::TempDir, Workdir)> {
+    let dir = tempfile::Builder::new().prefix("scribe-run-").tempdir()?;
+    let path = std::fs::canonicalize(dir.path())?;
+    let made = Workdir {
+        path,
+        device: 0,
+        inode: 0,
+    };
+    Ok((dir, made))
+}
+
+/// What is at a working directory's path now, without following a link.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a working directory lies outside the store; the look follows no link"
+)]
+fn seen(path: &Path) -> io::Result<Seen> {
+    use std::os::unix::fs::MetadataExt as _;
+    let found = std::fs::symlink_metadata(path)?;
+    Ok(Seen {
+        directory: found.file_type().is_dir(),
+        owner: found.uid(),
+        device: found.dev(),
+        inode: found.ino(),
+    })
+}
+
+/// The user id that owns `dir`, which the caller has checked is the store's
+/// own private directory: the user Scribe runs as.
+#[cfg(unix)]
+pub(crate) fn owner(dir: &Path) -> Result<u32> {
+    seen(dir)
+        .map(|seen| seen.owner)
+        .map_err(|error| Error::io("inspect", dir, error))
+}
+
+/// Remove the working directory `left` and everything in it, when what is
+/// at its path is still the directory that was made: a directory itself,
+/// never a link to one, that `owner` owns, with the device and inode it was
+/// made with. Anything else is left exactly as it is. Nothing inside it is
+/// followed through a link: a link in it is removed, never its target.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a working directory lies outside the store; std removes a tree without following \
+        a link"
+)]
+pub(crate) fn remove_left_workdir(left: &Workdir, owner: u32) -> Left {
+    let found = match seen(&left.path) {
+        Ok(found) => found,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Left::Gone,
+        Err(_) => return Left::Kept,
+    };
+    if !found.is(left, owner) {
+        return Left::NotOurs;
+    }
+    match std::fs::remove_dir_all(&left.path) {
+        Ok(()) => Left::Removed,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Left::Gone,
+        Err(_) => Left::Kept,
+    }
 }

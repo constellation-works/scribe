@@ -91,6 +91,13 @@ fn an_unknown_key_or_bad_value_is_refused_naming_it() {
     }
     let err = Config::parse("[catalog]\nevery_minutes = 0\n").unwrap_err();
     assert_eq!(err.line, Some(2), "{err}");
+    for value in ["0", "-1", "1.5", "\"many\"", "4294967296"] {
+        let err = Config::parse(&format!("[summaries]\ndaily_limit = {value}\n")).unwrap_err();
+        assert_eq!(err.line, Some(2), "{value}: {err}");
+        assert!(err.message.contains("daily_limit"), "{value}: {err}");
+    }
+    let err = Config::parse("[summaries]\ndaily_calls = 5\n").unwrap_err();
+    assert!(err.message.contains("daily_calls"), "{err}");
     let err = Config::parse("[tags.Bad]\n").unwrap_err();
     assert!(err.message.contains("tags.Bad"), "{err}");
     let err = Config::parse("[redact]\nenv = [\"not a name\"]\n").unwrap_err();

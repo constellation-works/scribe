@@ -195,9 +195,9 @@ dependencies = [
 
 [[package]]
 name = "cw-app"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6e950480538ee265743d43163a804f0f881c6d37f5eb7b2e66d99a3c5ecd48b"
+checksum = "157b596db04abb1d4f0ed2abdebbe6a9806b9d009358229c429a5289974a60db"
 dependencies = [
  "cw-base",
  "cw-fs",
@@ -221,9 +221,9 @@ dependencies = [
 
 [[package]]
 name = "cw-cli"
-version = "0.1.1"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2391c08df1f14d54be5167fd17a21768d9fa87b254489a748a3a969430588bfd"
+checksum = "2476ed38f750b8ecd93adbf0bf92414c559c33cccdfb36dcdd6bd8259b13ffab"
 dependencies = [
  "clap",
  "clap_complete",
@@ -251,10 +251,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "cw-sqlite"
-version = "0.1.1"
+name = "cw-sandbox"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c24227da9155229032c601a4a7a023da1d3d591f42e1797d128f5e967fccf433"
+checksum = "6ce040e2f2430889d244dbfaaa2d863d8d9adfca385af8413728d8c81c15eb4f"
+dependencies = [
+ "cw-base",
+ "cw-fs",
+ "cw-supervise",
+ "getrandom",
+ "libc",
+ "regex",
+ "thiserror",
+]
+
+[[package]]
+name = "cw-sqlite"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e4cc1b4b642407a103a9348a6f96a2351a7a4f72fbe9009f0cdf2444d560197"
 dependencies = [
  "cw-base",
  "cw-fs",
@@ -265,9 +280,9 @@ dependencies = [
 
 [[package]]
 name = "cw-supervise"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5e0e02d090003f69f2b1955e3774940e04ce02b696185678af4bc762f7107ba"
+checksum = "55ccf4bb98e854363684d2ef8e16e5f227dd001235f98923da250cedb63e5e4f"
 dependencies = [
  "libc",
  "rustix",
@@ -593,10 +608,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
-name = "regex-automata"
-version = "0.4.18"
+name = "regex"
+version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2"
+checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -605,9 +632,9 @@ dependencies = [
 
 [[package]]
 name = "regex-syntax"
-version = "0.8.11"
+version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rsa"
@@ -665,11 +692,12 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "scribe"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "clap",
  "cw-app",
  "cw-cli",
+ "nix",
  "rusqlite",
  "scribe-core",
  "serde",
@@ -685,11 +713,12 @@ dependencies = [
 
 [[package]]
 name = "scribe-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cw-app",
  "cw-base",
  "cw-fs",
+ "cw-sandbox",
  "cw-supervise",
  "nix",
  "rsa",
@@ -709,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-store"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cw-app",
  "cw-base",
@@ -728,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-tools"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "rustix",
  "scribe-store",

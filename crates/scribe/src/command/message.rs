@@ -113,7 +113,8 @@ pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliE
 fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
     let program = program(ctx);
     let limit = args.limit.get();
-    let mut next = vec![format!("{program} message list")];
+    // One `None` leaves the whole next-page command out.
+    let mut next = vec![Some(format!("{program} message list"))];
     {
         let mut flag = |name: &str, value: Option<String>| {
             if let Some(value) = value {
@@ -128,7 +129,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
         flag("--limit", Some(args.limit.to_string()));
     }
     if args.newest {
-        next.push(String::from("--newest"));
+        next.push(Some(String::from("--newest")));
     }
     let mut notices: Vec<_> = args
         .cursor
@@ -179,8 +180,11 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
             program,
             holders,
             limit,
-            next: (page.remaining_pages > 0)
-                .then(|| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
+            next: next
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .filter(|_| page.remaining_pages > 0)
+                .map(|next| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
         }),
         page: Box::new(page),
         notices,
@@ -200,7 +204,8 @@ fn with_commands(error: CliError, around: u32, ctx: &Context) -> CliError {
             .map(|session| {
                 let session = session.as_str();
                 show_command(&program, "message", Some(session), around, message)
-                    .unwrap_or_else(|| flag_words("--session", session))
+                    .or_else(|| flag_words("--session", session))
+                    .unwrap_or_else(|| session.to_owned())
             })
             .collect(),
     }

@@ -16,11 +16,9 @@ mod tests;
 mod turn;
 mod verb;
 
-use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use self::Error as GroupError;
-use crate::app::tag::ConfigReads;
 use crate::composition::{Context, execute};
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
@@ -39,7 +37,7 @@ pub use turn::{
     claude as claude_turns, codex as codex_turns, codex_messages, group_messages,
     messages as message_turns, past as past_turns,
 };
-pub use verb::CloseEvidence;
+pub use verb::{CloseEvidence, LostTurn};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use verb::{CloseGroupOutcome, GroupVerbs};
@@ -445,27 +443,6 @@ pub(crate) fn inherit_seat(
     verb::GroupVerbs::inherit_seat(store, child, predecessor)
 }
 
-/// `session`'s `provider` transcript ([`crate::runtime::Transcripts::files`]).
-pub(crate) fn locate<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-    session: &SessionId,
-) -> Result<Option<PathBuf>, GroupError<E>> {
-    Ok(ctx
-        .transcripts
-        .files(provider)
-        .map_err(GroupError::Port)?
-        .into_iter()
-        .find(|(found, _)| found == session)
-        .map(|(_, path)| path))
-}
-
-/// The redactor for the provider's config.
-pub(crate) fn redactor<E>(ctx: &Ctx<'_, E>) -> Result<crate::Redactor, GroupError<E>> {
-    let config = ctx.store.read().tags().config()?;
-    ctx.redaction.redactor(&config).map_err(GroupError::Port)
-}
-
 /// The typed turns in an already checked transcript
 /// ([`group_turns::typed_turns`]).
 pub(crate) fn typed_turns<E>(
@@ -548,7 +525,8 @@ pub(crate) fn checked_transcript<E: PortError>(
     provider: Provider,
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, GroupError<E>> {
-    let Some(path) = locate(ctx, provider, session)? else {
+    let Some(path) = resolve::transcript_path(ctx, provider, session).map_err(GroupError::Port)?
+    else {
         return Ok(None);
     };
     match ctx.transcripts.read_checked(provider, &path, session) {

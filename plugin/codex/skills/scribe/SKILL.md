@@ -42,9 +42,13 @@ requires an explicit provider. Set `--provider codex` for Codex transcripts or
 `--provider antigravity` for Antigravity transcripts. Antigravity is
 transcript-only.
 
-Scribe itself starts no model. Orbit runs session pass and catalog
-activities on the transcript provider's configured crew by default. That
-provider binding leaves memory refresh running either way.
+Scribe starts a model only in `scribe work` and `scribe status --check`.
+`scribe work` summarises the due chats of a provider whose summaries the
+human turned on, and does nothing otherwise. Until then Orbit runs session
+pass and catalog activities on the transcript provider's configured crew by
+default. That provider binding leaves memory refresh running either way,
+until a provider's summaries are turned on or off: after that Orbit's memory
+refresh has nothing to do.
 
 See [capture controls](references/capture-controls.md#hook-status-and-model-work)
 for the Orbit jobs. List, show and search share the same store without a model
@@ -130,7 +134,10 @@ answer it first and do this right after.
    has no user-only display channel.
 
    A handoff is marked `[handoff: <entry-id>]`.
-   An off session appears only through its handoff as `no session record`.
+   An off session appears only through its handoff, with what the handoff
+   is about in place of a title, or `no session record`. One older than 14
+   days is left out; a line under the list counts those and names the
+   command that lists them.
 3. For the first listed session in this project, run `scribe session show <id>
    --json`. Read its newest handoff first (`handoffs[0]`, if present), then
    scribe's `summary`, `goals` and `next` (a session that was not switched
@@ -178,6 +185,19 @@ Don't act on an item unless the human asks.
   writing under the human's name still applies to every other name.
   Limit changes to the human's entries to topics and related references.
   Leave proposals about their entries for the human to settle.
+- Run `scribe summaries on` only when the human's own turn says to turn
+  summaries on, and pass `--yes` only then: it sends the text of their
+  recorded chats to the provider. `scribe summaries off` needs no such
+  instruction.
+- When the brief or `scribe status` shows `profile_paused`, tell the human
+  that `scribe summaries profile` asks which provider writes their profile.
+  The answer is theirs: it lets one provider read chats they had with
+  another. Pass `--writer` only when their own turn names the writer.
+- When the brief or `scribe status` shows `signin_expired`, tell the human
+  and pass on the steps it names. They are theirs: do not run
+  `claude setup-token`, do not open, write or replace Scribe's sign-in
+  file, and do not run `scribe summaries on` to end the pause unless their
+  own turn says to.
 - Write a preference or memory entry only when the human explicitly asks.
   Leave unprompted capture to the session pass and its proposals. Let the
   human supply their capture commands.

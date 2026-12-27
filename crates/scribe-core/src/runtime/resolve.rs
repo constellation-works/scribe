@@ -2,6 +2,8 @@
 //! transcripts on disk (ORB-27707 step 3d), and refusing a session id
 //! `#scribe forget` erased.
 
+use std::path::PathBuf;
+
 use crate::runtime::{Ctx, PortError};
 use crate::store::forgotten_refusal;
 use crate::{Provider, Related, RelatedKind, Result, SessionId, Store};
@@ -18,6 +20,25 @@ pub fn refuse_forgotten(store: &Store, id: &SessionId) -> Result<()> {
         return Err(forgotten_refusal(id, "nothing is written to it"));
     }
     Ok(())
+}
+
+/// `session`'s `provider` transcript on this host, among those
+/// [`Transcripts::files`](crate::runtime::Transcripts::files) lists.
+///
+/// # Errors
+///
+/// A port error from listing the transcripts.
+pub fn transcript_path<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+) -> std::result::Result<Option<PathBuf>, E> {
+    Ok(ctx
+        .transcripts
+        .files(provider)?
+        .into_iter()
+        .find(|(found, _)| found == session)
+        .map(|(_, path)| path))
 }
 
 /// The session ids of `provider` transcripts on disk, for resolving

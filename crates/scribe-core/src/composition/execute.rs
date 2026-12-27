@@ -36,7 +36,7 @@ where
     fn audit(command: &Self::Command) -> Option<cw_app::AuditMeta> {
         let meta = command.audit.as_ref()?.meta;
         Some(match meta.mode {
-            Mode::Single | Mode::Independent => cw_app::AuditMeta::new(meta.command),
+            Mode::Single => cw_app::AuditMeta::new(meta.command),
             Mode::Items | Mode::Hook | Mode::SessionStep | Mode::Stepwise => {
                 cw_app::AuditMeta::itemized(meta.command)
             }
@@ -67,9 +67,6 @@ where
         };
         let state = ctx.state();
         match audit.meta.mode {
-            // The kit still admits and settles the single command, while its
-            // independently committed steps remain available for recovery.
-            Mode::Independent => run(handle).map(complete),
             Mode::Single => {
                 // The commit is the mutation: a cleanup failure after it is
                 // returned beside the outcome, so the audit records success.

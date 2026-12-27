@@ -10,8 +10,9 @@ same block. Use the human's preferences for rules.
 
 Run `scribe memory show <id> --json` to read one item and its source sessions.
 Older or closed items, milestones and settled history are found with
-`scribe search "<words>" --kind memory --json`; each hit's `cite` is the id
-for `scribe memory show`.
+`scribe search "<words>" --kind memory --json`. For a live `now` item or
+milestone, the hit's `cite` is the id for `scribe memory show`; settled
+`memory_history` hits (`status: "history"`) have no `memory show` reader.
 
 - **Now.** Raise a `now` item at most once before its date and once after
   it (the two days it shows as `passed`), when the conversation goes near
@@ -22,6 +23,12 @@ for `scribe memory show`.
 - **The profile.** The weekly `scribe-memory-refresh` Orbit job uses
   `profile_refresh_crew` (default `haiku`) whether `session_provider_only` is
   true or false: provider binding does not apply to it.
+
+  Once any provider's summary switch is set (`scribe summaries on` or `off`),
+  the job has nothing to do: its prepare answers `nothing_new`, and its apply
+  refuses an answer it holds with `summaries_changed`. `scribe work` does not
+  write the profile, so no job refreshes it then; the manual steps below still
+  work.
 
   An interactive refresh can use
   `scribe memory prepare --json` and `scribe memory apply` with a supplied

@@ -710,6 +710,18 @@ pub struct PassFailure {
     pub at: OffsetDateTime,
 }
 
+/// An ended session that passes found unread (`session_unread`, schema 38):
+/// no transcript, or none with a message, where its provider's transcripts
+/// could be found. Read beside the switch, which says whether it still
+/// applies: only for a look after the switch was last turned on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// When a pass first found it so.
+    pub since: OffsetDateTime,
+    /// When it stopped waiting for its transcript; `None` while it waits.
+    pub ended: Option<OffsetDateTime>,
+}
+
 /// Every session's switch, keyed by session id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ControlState {
@@ -736,6 +748,108 @@ pub enum SessionField {
     Title,
     /// `project`.
     Project,
+}
+
+/// Who summarises a provider's chats (docs/design/worker/2_design.md §9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Summaries {
+    /// Nobody chose: Orbit's plugin summarises, as before the worker.
+    #[default]
+    NeverSet,
+    /// Scribe's own worker, and nobody else.
+    On,
+    /// Nobody.
+    Off,
+}
+
+/// A provider's summary switch and how often it changed. A run of Scribe's
+/// own carries `changes`, so an answer that comes back after any change is
+/// refused, an off-and-on included.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SummarySwitch {
+    /// Where the switch stands.
+    pub position: Summaries,
+    /// How often it was set to another position: 0 while never set.
+    pub changes: u32,
+}
+
+/// A provider's refusal of Scribe's sign-in
+/// (docs/design/worker/2_design.md §4). The provider is paused while the
+/// refused file is still the one in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInRefusal {
+    /// When the provider refused it.
+    pub at: OffsetDateTime,
+    /// The sign-in file that was refused, named by where and when it was
+    /// written (`Store::claude_sign_in_file`), never by anything in it.
+    pub file: String,
+}
+
+/// What `scribe summaries on` found on this machine for the worker's runs
+/// (docs/design/worker/2_design.md §2). The timer's job is written from
+/// its paths, and every run starts the launcher it names. Paths are text:
+/// a job file can carry nothing else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerSetup {
+    /// The full path of the provider's launcher as it was found, or `None`
+    /// where none was. A run resolves its links again, since the program
+    /// behind it moves.
+    pub launcher: Option<String>,
+    /// Each folder or file a run is told of by an environment variable:
+    /// the variable's name and the path, sorted by name. They are the
+    /// user's, the same for every provider.
+    pub paths: Vec<(String, String)>,
+    /// When it was recorded.
+    pub recorded: OffsetDateTime,
+}
+
+/// How a provider's worker last ended (§7), kept while ends go on having
+/// the same code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkerEnd {
+    /// The end's code, or `None` for an end without one.
+    pub code: Option<String>,
+    /// The first of the ends in a row that had this code.
+    pub since: OffsetDateTime,
+    /// The summary switch's counter at that end.
+    pub changes: u32,
+}
+
+/// Who the user chose to write the profile
+/// (docs/design/worker/2_design.md §6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileWriter {
+    /// This provider's run of Scribe's own, and no other.
+    Provider(crate::Provider),
+    /// Nobody: the profile stays as it is.
+    Nobody,
+}
+
+impl ProfileWriter {
+    /// The stable spelling: a provider's, or `none`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Provider(provider) => provider.as_str(),
+            Self::Nobody => "none",
+        }
+    }
+}
+
+/// The user's choice of a profile writer and what the worker's profile
+/// runs came to. A profile run carries `changes`, so an answer that comes
+/// back after the choice changed is refused.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileTurn {
+    /// The user's answer, or `None` while the question was never answered.
+    pub choice: Option<ProfileWriter>,
+    /// How often the answer changed: 0 while never answered.
+    pub changes: u32,
+    /// When a worker's profile run last finished.
+    pub ran: Option<OffsetDateTime>,
+    /// The last profile run that failed since one finished: when, and the
+    /// failure's code.
+    pub failed: Option<(OffsetDateTime, String)>,
 }
 
 /// What `#scribe forget s-<n>` did (`ProposalVerbs::settle` in scribe-core).

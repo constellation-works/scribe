@@ -1,5 +1,6 @@
 use cw_cli::Mode;
 use scribe_core::ShortIds;
+use scribe_core::app::message::Holders;
 use time::macros::datetime;
 
 use super::fixture::{
@@ -9,9 +10,10 @@ use super::fixture::{
 };
 use crate::output::common::record::{AuthorPayload, WarningPayload};
 use crate::output::common::table::short_time;
+use crate::output::search::{self, Page};
 use crate::output::session::{HandoffPayload, SessionHandoffsPayload};
 use crate::output::tag::TagPayload;
-use crate::output::{Record, Records, list, show};
+use crate::output::{HitPayload, Record, Records, list, show};
 
 #[test]
 fn the_short_time_is_the_clock_for_today_and_the_day_and_clock_for_an_earlier_day() {
@@ -963,4 +965,85 @@ fn memory_rules_fits_80_columns_cutting_value_and_meaning_and_leaving_out_meanin
     );
     assert_eq!(headers(&piped), ["RULE", "VALUE", "ORIGIN", "MEANING"]);
     assert!(!piped.contains('…'), "{piped}");
+}
+
+/// A message hit as `search` reads it: the message's provider id, at turn 3
+/// of session `s-1`.
+fn message_hit(message: &str) -> HitPayload {
+    HitPayload {
+        kind: "message",
+        cite: String::from("session:s-1#3"),
+        id: String::from("s-1"),
+        segment: Some(3),
+        message: Some(message.to_owned()),
+        other_matching_segments: 0,
+        score: serde_json::Number::from_f64(1.5).unwrap(),
+        term_coverage: serde_json::Number::from_f64(1.0).unwrap(),
+        title: String::from("Deploy rollback notes for the release"),
+        snippet: String::from("roll back the deploy before the release freeze"),
+        project: String::from("scribe"),
+        topics: Vec::new(),
+        author: None,
+        active: Some(true),
+        updated: datetime!(2026-11-23 09:00:00 UTC),
+        status: "open",
+        evidence: None,
+        as_of: None,
+    }
+}
+
+/// What `search` prints for `hits` as a table at terminal `width` columns.
+fn hits_at(width: usize, hits: &[HitPayload]) -> String {
+    let holders = Holders::default();
+    let page = Page {
+        items: hits,
+        total: hits.len(),
+        warnings: &[],
+        message_matches: None,
+        program: "scribe",
+        holders: &holders,
+    };
+    let mut sink = sink_at(Mode::Table, Some(width));
+    search::list(&mut sink, &ShortIds::default(), NOW, &page).unwrap();
+    written(sink)
+}
+
+#[test]
+fn a_search_hit_whose_id_is_wider_than_the_line_prints_it_whole_and_once() {
+    use unicode_width::UnicodeWidthStr;
+
+    // A 40-column message id, as the provider writes them.
+    const MESSAGE: &str = "msg_01a20619-edac-7031-8415-ab9bca9bc4f8";
+    let hit = message_hit(MESSAGE);
+    // At 36 and 40 columns the id is wider than the line. At 41 it fits the
+    // width but not the two columns the heading's indent takes.
+    for width in [36, 40, 41] {
+        let out = hits_at(width, std::slice::from_ref(&hit));
+        assert_eq!(out.matches(MESSAGE).count(), 1, "{width}:\n{out}");
+        assert_eq!(out.lines().next(), Some(MESSAGE), "{width}:\n{out}");
+        // The day, cite and title follow under the id, whole and in order.
+        let words: Vec<&str> = out
+            .lines()
+            .skip(1)
+            .flat_map(str::split_whitespace)
+            .collect();
+        assert!(
+            words
+                .join(" ")
+                .starts_with("23 Nov 2026 session:s-1#3 Deploy rollback notes for the release"),
+            "{width}:\n{out}"
+        );
+        for line in out.lines().skip(1) {
+            assert!(line.width() <= width, "{width}: {line:?}");
+        }
+    }
+    // An id that fits keeps the day on its line, as it does with no width.
+    let out = hits_at(60, std::slice::from_ref(&hit));
+    assert!(
+        out.lines()
+            .next()
+            .unwrap()
+            .starts_with(&format!("{MESSAGE}  23 Nov 2026")),
+        "{out}"
+    );
 }

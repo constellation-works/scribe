@@ -46,10 +46,10 @@ only if they ask for it.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its
 postinstall), relay and run the recovery it emits. When the package, project
-and data directory paths are UTF-8 and hold no control character, it prints a
-package-qualified Node command beginning `env -u SCRIBE_BINARY -u
-SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...`;
-run that command exactly as printed.
+and data directory paths are UTF-8 and hold no control character, line separator
+or bidirectional mark, it prints a package-qualified Node command beginning `env
+-u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root
+<root> update ...`; run that command exactly as printed.
 
 The diagnostic also offers an approved-postinstall route, only when
 `npm config get ignore-scripts` prints `false`: verify the signed archive, run
@@ -57,8 +57,8 @@ The diagnostic also offers an approved-postinstall route, only when
 `update` command. Run one route, never both: that final command is no follow-up
 to the Node command.
 
-A control character, such as a newline, in a path is never printed in a command.
-The diagnostic prints the Node command with a `<package-dir>` placeholder and
+A path with a control character (a newline), line separator or bidirectional mark
+is never printed in a command. The diagnostic prints the Node command with a `<package-dir>` placeholder and
 `--target .`, and the route's final command with `<scribe-binary>`. `<` and `>`
 are shell redirections: do not run that text as printed. Instead:
 
@@ -67,7 +67,7 @@ are shell redirections: do not run that text as printed. Instead:
 2. Quote the substituted paths and change to the original project directory
    with the shell's native path handling, then run the Node command, or the
    final command, from there, so `--target .` names that project.
-3. When the data directory path holds a control character, both commands leave
+3. When the data directory path holds one of those, both commands leave
    out `--root`: add the `--root` or `SCRIBE_ROOT` the human gave `update` to each.
 
 Preserve the complete command, its quoting and both `env -u` entries, and

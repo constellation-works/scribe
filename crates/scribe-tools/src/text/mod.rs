@@ -7,15 +7,18 @@
 //! (`scribe_store::digest`).
 //!
 //! Beside them: the quote check ([`verbatim`]), the claim checks
-//! ([`claim`]), the trigger phrases ([`trigger`]) and POSIX shell-word
-//! quoting ([`shell_word`]).
+//! ([`claim`]), the trigger phrases ([`trigger`]), the Markdown code fence
+//! tracker ([`Fence`]) and POSIX shell-word quoting ([`shell_word`], and
+//! [`replay_word`] for a printed command).
 
 pub mod claim;
 pub mod trigger;
 pub mod verbatim;
 
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::fmt::{self, Write as _};
+
+pub use scribe_store::output_escapes;
 
 /// Words that carry no meaning for ranking.
 const STOPWORDS: &[&str] = &[
@@ -111,6 +114,46 @@ impl fmt::Display for SensitiveKind {
     }
 }
 
+/// The Markdown code fence a reader of a text is in, if any. Three or more
+/// backticks or tildes, after any leading whitespace, open one. A line of the
+/// same mark, at least as many of them and only whitespace after, closes it.
+/// An unclosed fence runs to the end of the text.
+#[derive(Debug, Default)]
+pub struct Fence {
+    /// The open fence's mark and how many of it opened the fence.
+    open: Option<(char, usize)>,
+}
+
+impl Fence {
+    /// Whether the lines read so far leave a fence open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Read the next line of the text: whether it is part of a fence, as the
+    /// line that opens one, a line inside it or the line that closes it.
+    pub fn holds(&mut self, line: &str) -> bool {
+        let trimmed = line.trim_start();
+        if let Some((mark, len)) = self.open {
+            let after = trimmed.trim_start_matches(mark);
+            // The marks are one byte each, so the byte difference counts them.
+            if trimmed.len() - after.len() >= len && after.trim().is_empty() {
+                self.open = None;
+            }
+            return true;
+        }
+        let Some(mark @ ('`' | '~')) = trimmed.chars().next() else {
+            return false;
+        };
+        let len = trimmed.chars().take_while(|&ch| ch == mark).count();
+        if len >= 3 {
+            self.open = Some((mark, len));
+        }
+        self.is_open()
+    }
+}
+
 /// The ranking tokens of `text` (§6.2): lowercase, split on anything not a
 /// letter or digit, stopwords and tokens under three characters dropped,
 /// and a light suffix strip (`-ing`, `-ed`, `-es`, `-s`, then a final `-e`,
@@ -172,6 +215,32 @@ pub fn sensitive_word(text: &str) -> Option<SensitiveKind> {
 #[must_use]
 pub fn finance_word(text: &str) -> bool {
     FINANCE_WORDS.iter().any(|word| has_phrase(text, word))
+}
+
+/// `value` as one POSIX shell word that still names it once printed:
+/// [`shell_word`], or, when it holds a character the output sink escapes
+/// ([`output_escapes`]), its bytes rebuilt by [`printf_word`]. `None` when
+/// such a value ends in a newline, which command substitution would strip.
+#[must_use]
+pub fn replay_word(value: &str) -> Option<String> {
+    if !value.chars().any(output_escapes) {
+        return Some(shell_word(value));
+    }
+    (!value.ends_with('\n')).then(|| printf_word(value.as_bytes(), ""))
+}
+
+/// One POSIX shell word that rebuilds `bytes` from `printf` octal escapes,
+/// followed by the literal `suffix`, which must mean itself inside a single
+/// quoted `printf` format. The shell strips newlines that end the result, so a
+/// caller whose `bytes` may end in one passes a suffix or prints no command.
+#[must_use]
+pub fn printf_word(bytes: &[u8], suffix: &str) -> String {
+    let mut octal = String::new();
+    for byte in bytes {
+        // Writing into a `String` cannot fail.
+        let _ = write!(octal, "\\{byte:03o}");
+    }
+    format!("\"$(printf '{octal}{suffix}')\"")
 }
 
 /// `value` as one POSIX shell word: bare when it holds only characters a

@@ -11,8 +11,8 @@ use serde_json::Value;
 
 use super::antigravity::{AntigravityInput, AntigravityPayload, refused as antigravity_refused};
 use super::{
-    CodexInput, CodexStop, Command, Outcome, PromptInput, ReadPast, SessionStartInput, StopInput,
-    refused, run,
+    CodexInput, CodexStop, Command, Outcome, PromptInput, ReadPast, SessionEndInput,
+    SessionStartInput, StopInput, refused, run,
 };
 use crate::composition::Context;
 use crate::runtime::audit::{AuditMeta, AuditSubject};
@@ -188,7 +188,12 @@ pub(super) fn run_event(ctx: &Context, event: Event<'_>) -> Result<Outcome, Comm
             Ok(run(&ctx.core(), command)?)
         }
         Event::SessionEnd(input) => {
-            let command = Command::SessionEnd(session_end(&input?)?);
+            let payload: SessionEndPayload = decode(&input?)?;
+            let session = session(&payload.session_id)?;
+            let command = Command::SessionEnd(SessionEndInput {
+                session: &session,
+                transcript_path: payload.transcript_path.as_deref(),
+            });
             Ok(run(&ctx.core(), command)?)
         }
         Event::Codex {

@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 
 use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
 use crate::runtime::error::CommandError;
+use crate::store::SignIn;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
@@ -140,6 +141,24 @@ pub const RELEASE_PUBLIC_KEY_FILE_ACK: EnvVar = EnvVar::app(
     "Set to `1` to acknowledge trusting the key named by `SCRIBE_RELEASE_PUBLIC_KEY_FILE`.",
 );
 
+/// `SCRIBE_WORKER_RUN`: set by Scribe on the provider it starts for its own
+/// runs. Every `scribe hook` exits at once when it is set, so Scribe never
+/// records its own runs (docs/design/worker/2_design.md §5).
+pub const WORKER_RUN: EnvVar = EnvVar::app(
+    "WORKER_RUN",
+    "Set by Scribe on the provider it starts for its own summaries. Every `scribe hook` exits at once when it is set, so Scribe's own runs are never recorded.",
+);
+
+/// `SCRIBE_SERVICE_MANAGER`: a stand-in for `launchctl` or `systemctl`,
+/// for tests. Only a scribe that still sits in the folder that built it
+/// runs it, and such a scribe needs it: it never runs the real program.
+/// An installed scribe that finds it set manages no job at all
+/// (docs/design/worker/2_design.md §2).
+pub const SERVICE_MANAGER: EnvVar = EnvVar::app(
+    "SERVICE_MANAGER",
+    "A stand-in for `launchctl` or `systemctl`, as an absolute path, for tests of the timer job. Only a scribe that still sits in the build folder that built it runs it; an installed scribe manages no timer job while it is set.",
+);
+
 /// Every variable scribe reads, in the order the usage table lists them. The
 /// kit's declarations supply the rows for the root, color, width and home
 /// variables.
@@ -166,6 +185,8 @@ pub const ENV_VARS: &[EnvVar] = &[
     COMPUTERNAME,
     RELEASE_PUBLIC_KEY_FILE,
     RELEASE_PUBLIC_KEY_FILE_ACK,
+    WORKER_RUN,
+    SERVICE_MANAGER,
 ];
 
 /// The host label used when the host name cannot be read or is not a label.
@@ -173,6 +194,10 @@ const UNKNOWN_HOST: &str = "unknown-host";
 
 /// Directory under `$HOME` used when nothing else names one.
 const DEFAULT_DIR: &str = ".scribe";
+
+/// The name Scribe's own sign-in is masked as: the variable Claude Code
+/// reads the token of `claude setup-token` from.
+pub(crate) const OWN_SIGN_IN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
 /// Selected configuration and log values, plus the process snapshot the
 /// binary's terminal decision reads. The snapshot is a separate full-process
@@ -206,6 +231,8 @@ pub struct Env {
     pub release_public_key_file: Option<OsString>,
     /// `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`.
     pub release_public_key_file_ack: Option<OsString>,
+    /// `SCRIBE_SERVICE_MANAGER`.
+    pub service_manager: Option<OsString>,
     /// The whole process environment, for the binary's one terminal decision
     /// (color, width and format, `cw-cli`). A snapshot the binary passes to
     /// its output layer; the core never consults it.
@@ -231,6 +258,7 @@ impl Env {
             log: read(&LOG),
             release_public_key_file: read(&RELEASE_PUBLIC_KEY_FILE),
             release_public_key_file_ack: read(&RELEASE_PUBLIC_KEY_FILE_ACK),
+            service_manager: read(&SERVICE_MANAGER),
             terminal: capture_process(),
         }
     }
@@ -280,6 +308,22 @@ impl CallerSessions {
     }
 }
 
+/// The sign-in a context's redactors mask too, and the variable's name it
+/// is masked as; `None` inside once the file was looked at and gave none.
+/// It is a secret: its `Debug` says only whether one is set.
+#[derive(Clone, Default)]
+struct OwnSignIn(std::sync::OnceLock<Option<(&'static str, SignIn)>>);
+
+impl std::fmt::Debug for OwnSignIn {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(if matches!(self.0.get(), Some(Some(_))) {
+            "OwnSignIn(set)"
+        } else {
+            "OwnSignIn(none)"
+        })
+    }
+}
+
 /// Everything a command needs, resolved.
 #[derive(Clone, Debug)]
 pub struct Context {
@@ -303,6 +347,15 @@ pub struct Context {
     release_public_key_file: Option<PathBuf>,
     /// Whether the trust-change acknowledgement was explicitly set to `"1"`.
     release_public_key_file_ack: bool,
+    /// The stand-in named for the service manager, when one is.
+    service_manager: Option<PathBuf>,
+    /// The home folder, when `HOME` named one by a full path.
+    home: Option<PathBuf>,
+    /// A sign-in of Scribe's own that every redactor of this context masks
+    /// too, under the name of the variable a run receives it in. The first
+    /// redactor reads it ([`Context::redactor`]); a worker sets the one it
+    /// calls with when it begins ([`Context::mask_also`]).
+    own_sign_in: OwnSignIn,
 }
 
 impl Context {
@@ -344,6 +397,14 @@ impl Context {
                 .release_public_key_file_ack
                 .as_deref()
                 .is_some_and(|value| value == "1"),
+            // Preserve empty values: any set SCRIBE_SERVICE_MANAGER stops an installed scribe.
+            service_manager: env.service_manager.as_deref().map(PathBuf::from),
+            home: env
+                .home
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|home| home.is_absolute()),
+            own_sign_in: OwnSignIn::default(),
         })
     }
 
@@ -367,6 +428,9 @@ impl Context {
             interactive: false,
             release_public_key_file: None,
             release_public_key_file_ack: false,
+            service_manager: None,
+            home: None,
+            own_sign_in: OwnSignIn::default(),
         }
     }
 
@@ -529,11 +593,89 @@ impl Context {
         }
     }
 
+    /// Have every redactor this context builds from now on mask `sign_in`
+    /// too, as `[redacted:<name>]`: Scribe's own sign-in, which no request
+    /// and no record of a worker may carry
+    /// (docs/design/worker/2_design.md §4). The first call counts; a worker
+    /// reads one sign-in.
+    pub(crate) fn mask_also(&self, name: &'static str, sign_in: &SignIn) {
+        self.own_sign_in
+            .0
+            .get_or_init(|| Some((name, sign_in.clone())));
+    }
+
+    /// The stand-in named for the service manager, when one is
+    /// (`SCRIBE_SERVICE_MANAGER`).
+    #[must_use]
+    pub(crate) fn service_manager_stand_in(&self) -> Option<&Path> {
+        self.service_manager.as_deref()
+    }
+
     /// The first executable file named `program` in a `PATH` directory, or
     /// `None` when there is none: what `update` runs `curl` and `npm` from.
     #[must_use]
     pub(crate) fn find_program(&self, program: &str) -> Option<PathBuf> {
         find_on_path(program)
+    }
+
+    /// The provider program named `program` on `PATH`, with every link
+    /// resolved: a launcher such as `~/.local/bin/claude` points at a file
+    /// that moves with each update, and a confinement names the file itself.
+    #[must_use]
+    pub(crate) fn provider_program(&self, program: &str) -> Option<PathBuf> {
+        find_on_path(program).and_then(|found| physical_path(&found))
+    }
+
+    /// `path` with every link resolved, when it exists.
+    #[must_use]
+    pub(crate) fn physical(&self, path: &Path) -> Option<PathBuf> {
+        physical_path(path)
+    }
+
+    /// The home folder this context was resolved with: `None` when `HOME`
+    /// was unset, empty or relative, and for a context made for one store
+    /// alone ([`Context::at`]). The timer's job is written under it, so it
+    /// is never read from the process a second time: a context that was
+    /// given no home writes no job anywhere.
+    #[must_use]
+    pub(crate) fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
+    }
+
+    /// What one of Scribe's own runs must never see: the home folder, the
+    /// store and every transcripts folder, each by its physical path as far
+    /// as it exists. A folder that is not there yet is named through its
+    /// longest existing ancestor, so a link above it cannot hide where it
+    /// will be.
+    ///
+    /// `None` when `HOME` is unset, empty or relative: the home folder is
+    /// then not known, and it is not guessed. A relative one would name a
+    /// folder under wherever the worker happened to start.
+    #[must_use]
+    pub(crate) fn hidden_from_runs(&self) -> Option<Vec<PathBuf>> {
+        let home = read(&HOME)
+            .map(PathBuf::from)
+            .filter(|home| home.is_absolute())?;
+        let hidden = [
+            Some(self.store.root().to_path_buf()),
+            Some(home),
+            self.transcripts.clone(),
+            self.codex_transcripts.clone(),
+            self.codex_archived.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.antigravity_roots.iter().cloned())
+        .map(|path| physical_as_far_as_it_exists(&path))
+        .collect();
+        Some(hidden)
+    }
+
+    /// Whether this process runs inside one of Scribe's own provider runs
+    /// ([`WORKER_RUN`]), where every hook exits at once.
+    #[must_use]
+    pub fn worker_run(&self) -> bool {
+        read(&WORKER_RUN).is_some_and(|value| !value.is_empty())
     }
 
     /// The working directory, when it can be read: the project `update`
@@ -606,7 +748,9 @@ impl Context {
         /// `env_pass` does not carry it, for instance): persisting text then
         /// would store the very value the operator configured scribe to mask,
         /// unmasked and without warning (STD-05 R13). Default masks apply
-        /// when their variables are present.
+        /// when their variables are present. Scribe's own sign-in is masked
+        /// too wherever its file gives one, in every writer
+        /// (docs/design/worker/2_design.md §4).
         ///
         /// # Errors
         ///
@@ -622,9 +766,13 @@ impl Context {
                 );
                 return Err(CommandError::RedactEnvUnset(missing));
             }
-            Ok(config.redactor(|name| {
+            let redactor = config.redactor(|name| {
                 env_var(name)
-            }))
+            });
+            Ok(match self.own_sign_in() {
+                Some((name, sign_in)) => redactor.also(name, sign_in.expose()),
+                None => redactor,
+            })
         }
     }
 
@@ -634,6 +782,22 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Scribe's own sign-in for this context's redactors, read once, by the
+    /// store's one reader with all its checks. A file that is missing or
+    /// that the reader refuses gives none, and the writer goes on with the
+    /// masks it has: saving a prompt must not wait for a repair of this
+    /// file. `scribe status` names such a file. Nothing of the file or of
+    /// the refusal is logged here.
+    fn own_sign_in(&self) -> Option<&(&'static str, SignIn)> {
+        self.own_sign_in
+            .0
+            .get_or_init(|| {
+                let secret = self.store.claude_sign_in().ok()?.secret()?;
+                Some((OWN_SIGN_IN, secret))
+            })
+            .as_ref()
     }
 
     /// Mark requests dispatched through the Orbit plugin.
@@ -820,6 +984,35 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
                 }
             })
         })
+}
+
+/// `path` with every link resolved, when it exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "composition resolves the provider's launcher to the program it names"
+)]
+fn physical_path(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok()
+}
+
+/// `path` with every link resolved in the longest part of it that exists,
+/// and the rest as written.
+fn physical_as_far_as_it_exists(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut at = path;
+    loop {
+        if let Some(found) = physical_path(at) {
+            return missing
+                .iter()
+                .rev()
+                .fold(found, |whole, name| whole.join(name));
+        }
+        let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+            return path.to_path_buf();
+        };
+        missing.push(name);
+        at = parent;
+    }
 }
 
 /// Metadata for `path`, for checking that an executable is on `PATH`.

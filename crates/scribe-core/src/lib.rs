@@ -13,9 +13,10 @@
 //!   its outcome after output ([`after_output`]).
 //! - The root facades [`action`], [`annotation`], [`brief`], [`group`],
 //!   [`handoff`], [`memory`], [`message`], [`search`] and [`voice`], and the
-//!   re-exports [`activity`] and [`shell_word`]. They keep the paths the
-//!   binary names, each listing by name what it renders for one concern, so
-//!   the binary does not depend on which app or crate defines an item.
+//!   re-exports [`activity`] and [`shell_word`] with its printed-command
+//!   helpers. They keep the paths the binary names, each listing by name what
+//!   it renders for one concern, so the binary does not depend on which app or
+//!   crate defines an item.
 //! - [`repository`]: a shim for the one repository shape the binary renders,
 //!   the history row. The other repository types and the store's transaction
 //!   and lock handles are not public.
@@ -203,7 +204,8 @@ pub mod message {
 pub mod models {
     pub use crate::app::group::CloseEvidence;
     pub use scribe_tools::memory_refresh::{
-        HEADINGS, PROFILE_CHARS, ProfileAnswer, ProfileMilestoneAnswer, ProfileSession,
+        HEADINGS, PROFILE_CHARS, PROFILE_SCHEMA, ProfileAnswer, ProfileMilestoneAnswer,
+        ProfileSession,
     };
     pub use scribe_tools::session_distill::*;
 }
@@ -271,9 +273,10 @@ pub(crate) mod session {
     #[cfg(test)]
     pub use scribe_store::session::check_log;
     pub use scribe_store::session::{
-        ControlState, LinkError, LinkType, PassFailure, Segment, SegmentOrigin, SegmentState,
-        SessionControl, SessionFilter, SessionId, SessionLink, SessionOrder, SessionRecord,
-        SessionStatus, ShortIds, Term,
+        ControlState, LinkError, LinkType, PassFailure, ProfileTurn, ProfileWriter, Segment,
+        SegmentOrigin, SegmentState, SessionControl, SessionFilter, SessionId, SessionLink,
+        SessionOrder, SessionRecord, SessionStatus, ShortIds, Summaries, SummarySwitch, Term,
+        Unread, WorkerSetup,
     };
 }
 
@@ -367,10 +370,24 @@ pub mod testing {
             self.read().tags().definition(word)
         }
     }
+
+    /// Have `ctx` take Scribe's own sign-in from its file now, as the host
+    /// of a worker does when the worker begins: for a test's substitute
+    /// host, which has no sign-in of its own to hand over.
+    pub fn take_own_sign_in(ctx: &crate::composition::Context) {
+        if let Some(secret) = ctx
+            .store()
+            .claude_sign_in()
+            .ok()
+            .and_then(crate::store::SignInFile::secret)
+        {
+            ctx.mask_also(crate::composition::OWN_SIGN_IN, &secret);
+        }
+    }
 }
 
 pub(crate) use app::entry::rule::handoff::{HandoffError, HandoffSessionError};
-pub(crate) use app::entry::rule::{check_handoff_related, check_reason, check_unsettled_item};
+pub(crate) use app::entry::rule::{check_reason, check_unsettled_item};
 pub use app::session::rule::activity;
 pub(crate) use app::session::{SessionList, SessionView};
 pub use app::tag::TagList;
@@ -411,9 +428,9 @@ pub(crate) use scribe_store::handoff::HANDOFF_TAG;
 pub(crate) use scribe_store::provider;
 pub(crate) use scribe_tools::origin;
 pub(crate) use scribe_tools::text::claim;
-pub use scribe_tools::text::shell_word;
 pub(crate) use scribe_tools::text::trigger;
 pub(crate) use scribe_tools::text::verbatim;
+pub use scribe_tools::text::{output_escapes, printf_word, replay_word, shell_word};
 pub(crate) use scribe_tools::transcript;
 pub(crate) use session::{Cadence, ControlState, LinkError};
 pub use session::{

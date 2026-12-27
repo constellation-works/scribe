@@ -4,8 +4,8 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-21
-last_validated: 2026-12-20
+updated_date: 2026-12-25
+last_validated: 2026-12-25
 ---
 
 # `scribe-store`
@@ -25,7 +25,7 @@ A **contract** (`contract/`) is a pure record type with no I/O. A **driver** (`d
 
 - **Data root and database lifecycle (`store/`, `driver/`):** Manages the data directory, locks, transactions, export, and `scribe.db`.
 - **Per-record repositories (`repository/`):** Composes reads (`Snapshot`) and writes (`Tx`), one module per record family.
-- **Shapes, codecs, and utilities (`contract/`, `codec/`, `digest.rs`, `redact.rs`, `error.rs`):** Owns pure record shapes, serialization checks, content digests, free-text redaction, and store errors/refusals.
+- **Shapes, codecs, and utilities (`contract/`, `codec/`, `digest.rs`, `redact.rs`, `printable.rs`, `error.rs`):** Owns pure record shapes, serialization checks, content digests, free-text redaction, the characters printed output escapes, and store errors/refusals.
 - **Legacy file-store handling (`legacy/`):** Detects unmigrated file stores, imports archive directories, and handles legacy archive erasure.
 
 ## Main modules
@@ -33,7 +33,8 @@ A **contract** (`contract/`) is a pure record type with no I/O. A **driver** (`d
 ```text
 lib.rs               module declarations and crate-root re-exports
 store/               Store (mod.rs), Snapshot (snapshot.rs), Tx and writes (tx.rs),
-                     store-wide export (export.rs), and test seeding (seed.rs)
+                     store-wide export (export.rs), provider sign-in (sign_in.rs),
+                     worker lock and recorded workdirs (worker.rs), and test seeding (seed.rs)
 legacy/              file-store archive rows, import, erasure and refusal
 repository/          contexts and handles for entries, sessions, messages, proposals,
                      tags, groups, memory, marks, pickups and init targets; id resolution, format
@@ -45,6 +46,7 @@ driver/              storage mechanisms
     schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
 redact.rs            redaction of persisted free-text fields
+printable.rs         the characters printed output writes as escapes
 error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
 contract/            record shapes
 fixture.rs           shared test records
@@ -62,14 +64,14 @@ Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly.
 Top-level units import only strictly lower units so storage mechanisms stay decoupled from higher coordination (STD-02 R39):
 
 ```text
-contract < error < digest, redact < driver < codec < repository < legacy < store
+contract, printable < error < digest, redact < driver < codec < repository < legacy < store
 ```
 
-`digest` and `redact` share a level, so neither may import the other. `codec` performs no I/O and imports no `driver`. Three layers also declare strict internal orders:
+`contract` and `printable` share the lowest level, and `digest` and `redact` the one above `error`; modules on one level may not import each other. `codec` performs no I/O and imports no `driver`. Three layers also declare strict internal orders:
 
 | Layer | Declared import order (lowest first) |
 |---|---|
-| `store/` | `snapshot < tx < export < seed` |
+| `store/` | `snapshot < tx < export < seed < sign_in < worker` |
 | `contract/` | `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal` |
 | `repository/` | `sealed < id < init_target < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag` |
 
@@ -111,7 +113,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 
 | Area | How it works |
 |---|---|
-| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, and `init_target.rs`. Writers apply pending steps on open; readers refuse newer versions. |
+| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, `init_target.rs`, `place.rs`, and `summary.rs`. Writers apply pending steps on open; readers refuse newer versions. |
 | Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`) checks for unmigrated file stores before a writer is opened (`refuse_before_write`, via `Store::preflight_write` and `Store::begin`) and at write start (`import_at_write`), and via `Snapshot`'s `NoDatabase` port. |
 | Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes files via `after_commit`. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |
@@ -124,7 +126,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 |---|---|
 | Contract modules | `entry` (re-exporting its private `entry/record.rs`), `handoff`, `record`, `provider`, `session` (re-exporting `codec::log::{check_log, LogError}`). |
 | Root shapes | `Provider`, `Pickup`, `ClaudeSeen`, `Group`, `LastGroup`, `NewGroup`, `Seat`, `SeatHold`, `MarkRecord`, `MarkState` and codes, plus memory, message, proposal, and tag shapes. |
-| Store and utilities | `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`. |
+| Store and utilities | `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `HookRun`, `Running`, `SIGN_IN_DIR`, `SignIn`, `SignInFile`, `Swept`, `WorkerLock`, `WorkerTurn`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`, `output_escapes`. |
 | Errors and IDs | `error`, `Error`, `Result`, `WriteRefusal`, `refusal`, `forgotten_refusal`, `group_number`, `EntryList`, and session/memory read results. |
 
 ## Dependencies
@@ -139,7 +141,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 | SQLite confinement | Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`; setup, checkpointing, and migrations go through `cw-sqlite`. | Keeps database driver coupling in one module. |
 | Schema SQL boundary | Schema-changing SQL (`CREATE`, `ALTER`, `DROP`) is restricted to `driver/sqlite/schema/`. | Ensures every schema change goes through versioned `MIGRATIONS`. |
 | Codec purity | `codec/` never imports `driver` or `cw-fs`. | Keeps serialization pure and testable without disk I/O. |
-| File driver boundary | `driver/file.rs` imports only `error` and holds item-scoped `#[expect(clippy::disallowed_methods)]` beside `cw-fs`. | Prevents file utilities from pulling in higher store layers. |
+| File driver boundary | `driver/file.rs` imports only `error` and holds statement- and item-scoped `#[expect(clippy::disallowed_methods)]` and statement-scoped `#[expect(clippy::disallowed_types)]` beside `cw-fs`. | Prevents file utilities from pulling in higher store layers. |
 | Lower-unit isolation | `repository/` and `legacy/` never name `Store`; `contract/` holds no `check_*` functions and reads no clock. | Prevents upward cycles and keeps record shapes pure. |
 | Print and test-support lints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`; `testing.rs` carries a module-wide `#![expect(clippy::disallowed_methods)]`. | Keeps production stdout clean while letting test helpers stage disk state. |
 
@@ -154,9 +156,11 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 | File | `Store` entry points |
 |---|---|
 | `crates/scribe-store/src/store/mod.rs` | `Store::open`, `Store::lock_codex_ingestion`, `Store::audit_root`, `Store::preflight`, `Store::preflight_write` |
-| `crates/scribe-store/src/store/snapshot.rs` | `Store::read` |
-| `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::transaction`, `Store::import_file_store` |
-| `crates/scribe-store/src/store/export.rs` | `Store::export` |
+| `crates/scribe-store/src/store/snapshot.rs` | `Store::read`, `Store::read_snapshot` |
+| `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::write_with_cleanup`, `Store::transaction`, `Store::transaction_and_cleanup`, `Store::migration_pending`, `Store::import_file_store` |
+| `crates/scribe-store/src/store/export.rs` | `Store::export`, `Store::hook_runs` |
+| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in` |
+| `crates/scribe-store/src/store/worker.rs` | `Store::with_recorded_workdir`, `Store::lock_worker`, `Store::lock_worker_within`, `Store::workdirs_recorded`, `Store::worker_running` |
 | `crates/scribe-store/src/store/seed.rs` | `Store::seed_records` (`test-support` only) |
 
 For design intent, see [the store layout spec](../design/0-scribe/specs/store-layout.md), [the store spec](../design/0-scribe/specs/store.md), and [the store layout decision](../design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store).

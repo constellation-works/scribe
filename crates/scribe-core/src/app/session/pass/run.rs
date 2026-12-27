@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::app::memory;
+use crate::app::session::rule::control::UnreadLook;
 use crate::app::session::rule::{control, pass};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
@@ -191,6 +192,10 @@ pub struct PassReport {
     /// audit line each, ids only.
     #[serde(skip)]
     pub memory_targets: Vec<String>,
+    /// Who writes the provider's windows, for the hand-off a failure
+    /// names.
+    #[serde(skip)]
+    pub writer: crate::app::session::Writer,
 }
 
 /// The store's records: their topics and terms, offered to the model for
@@ -340,8 +345,14 @@ struct Job<'a, E> {
     /// entries and candidates recorded through this session's provider (and
     /// CLI entries naming only its sessions), and the reused topics, terms
     /// and open `now` items only its sessions', so no other provider's
-    /// words reach this window's model.
+    /// words reach this window's model. Always set for a window of
+    /// Scribe's own worker, which also leaves out a linked session of
+    /// another provider.
     provider_bound: bool,
+    /// Whose turn this window was prepared in, which every write of this
+    /// job requires to stand. `None` for a pass by hand, which calls no
+    /// model.
+    summaries: Option<super::SummaryGate>,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
     /// audit logging.
@@ -401,7 +412,13 @@ impl<E: PortError> Job<'_, E> {
                 links.push(link.clone());
             }
         }
-        let linked = pass::linked_context(&links, known.records);
+        // Scribe's own worker sends a chat only to the provider that wrote
+        // it, so a linked chat of another provider gives it nothing.
+        let linked = pass::linked_context(
+            &links,
+            known.records,
+            self.own_run().then_some(self.provider),
+        );
         // Bound, the reused topics and terms come only from this provider's
         // records: terms are the user's own phrases.
         let (mut topics, mut terms) =
@@ -596,50 +613,77 @@ impl<E: PortError> Job<'_, E> {
         record
     }
 
-    /// An ended catalog's last window: final record and the switch off,
-    /// in one store call.
-    fn settle_off(
-        &self,
-        record: Option<SessionRecord>,
-        expected: Option<time::OffsetDateTime>,
-    ) -> Result<Option<SessionRecord>, PassError> {
-        super::write_pass(
-            self.ctx.store,
-            self.id,
-            record,
-            super::PassWrite::CatalogFinal,
-            expected,
-            self.redactor,
-            Some(self.switch),
-        )
-        .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
-            PassError::write(err)
-        })
+    /// Whether this window is Scribe's own worker's, and not the plugin's
+    /// or one by hand: only the worker's turn carries the switch's counter.
+    fn own_run(&self) -> bool {
+        self.summaries.is_some_and(|gate| gate.changes.is_some())
     }
 
-    /// Write `record` (if any) and settle the switch, in one store call.
-    /// `expected` is the loaded record's `updated` revision, checked by the
-    /// store under its lock; a refusal keeps the session due through
-    /// [`Job::failed`].
+    /// What every write of this job requires to stand as it did at prepare.
+    fn held(&self) -> super::Held<'_> {
+        super::Held {
+            switch: Some(self.switch),
+            summaries: self.summaries,
+        }
+    }
+
+    /// Write `record` (if any) and settle the switch as `write` says, in one
+    /// store call. `expected` is the loaded record's `updated` revision,
+    /// checked by the store under its lock; a refusal is logged as `failure`
+    /// and returned.
     fn settle(
         &self,
         record: Option<SessionRecord>,
         expected: Option<time::OffsetDateTime>,
+        write: super::PassWrite,
+        failure: &'static str,
     ) -> Result<Option<SessionRecord>, PassError> {
         super::write_pass(
             self.ctx.store,
             self.id,
             record,
-            super::PassWrite::Settle(self.switch.final_pass),
+            write,
             expected,
             self.redactor,
-            Some(self.switch),
+            self.held(),
         )
         .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot write the session pass");
+            tracing::warn!(session = %self.id, %err, "{failure}");
             PassError::write(err)
         })
+    }
+
+    /// What this pass does about the end of the session it found unread
+    /// ([`control::unread_look`]), or `None` for a session that has not
+    /// ended, which waits without an end. The look counts only where the
+    /// provider's transcripts can be listed and at least one is there, so
+    /// a home that is not mounted or a moved folder ends no wait, and only
+    /// where nothing named for this session is there: an entry that is
+    /// refused, or one of several with its id, cannot be read and is not
+    /// missing.
+    fn unread_look(&self, now: time::OffsetDateTime) -> Result<Option<UnreadLook>, PassError> {
+        if !self.switch.final_pass {
+            return Ok(None);
+        }
+        let counts = self
+            .ctx
+            .transcripts
+            .listed(self.provider)
+            .is_ok_and(|found| {
+                !found.files.is_empty()
+                    && !found.refused.iter().any(|(id, _)| id == self.id)
+                    && !found.ambiguous.contains(self.id)
+            });
+        let kept = self
+            .ctx
+            .store
+            .read()
+            .sessions()
+            .unread()
+            .map_err(|err| PassError::new(err.code(), err.to_string()))?
+            .get(self.id)
+            .copied();
+        Ok(Some(control::unread_look(self.switch, kept, counts, now)))
     }
 
     /// Copy this invocation's window/memory tallies onto `payload`.
@@ -964,7 +1008,7 @@ impl<E: PortError> Job<'_, E> {
                 coverage: coverage.as_ref(),
             },
             self.redactor,
-            Some(self.switch),
+            self.held(),
         ) {
             Ok(written) => written,
             // The window's closures and entries commit with it, so a
@@ -1001,59 +1045,113 @@ impl<E: PortError> Job<'_, E> {
         Ok(record)
     }
 
-    /// Nothing to send the model. At session end the record (if any) is
-    /// marked final and the pass settled. Otherwise, when `wait` (no
-    /// transcript or message yet) the pass stays due for the next run;
-    /// else (nothing new since the last pass) it is settled unchanged.
+    /// Nothing to send the model. An unread session (no transcript or
+    /// message yet) stays due, ended or not, and waits before its next
+    /// automatic look when an automatic selection took it
+    /// ([`control::wait_until`]): it is final only once it was read. One
+    /// that was read has, at session end, its record (if any) marked final
+    /// and the pass settled; with nothing new since the last pass it is
+    /// settled unchanged.
     fn nothing_new(
         &mut self,
         previous: Option<&SessionRecord>,
-        wait: bool,
+        found: Nothing,
     ) -> Result<PassPayload, PassError> {
-        if self.catalog.is_some() {
-            let ended = self.catalog.as_ref().is_some_and(|catalog| catalog.ended);
+        let wait = matches!(found, Nothing::Unread { .. });
+        let settle_write = super::PassWrite::Settle(self.switch.final_pass);
+        let cannot_settle = "cannot write the session pass";
+        let ending = match &self.catalog {
             // An ended transcript with nothing left to send is still final,
-            // and the switch turns off with that write. A live one, or a
-            // transcript with no message yet, stays on and due.
-            if ended && !wait {
-                let record = previous.map(|record| {
-                    let mut finalized = pass::finalized(record, self.ctx.clock.now());
-                    if finalized.cataloged_by.is_none() {
-                        finalized.cataloged_by.clone_from(&self.switch.cataloged_by);
-                    }
-                    finalized
-                });
-                let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
-                let written = self.settle_off(record, previous.map(|record| record.updated))?;
-                self.segments_sealed += usize::from(newly_sealed);
-                let result = if written.is_some() {
-                    "written"
-                } else {
-                    "unchanged"
-                };
-                return Ok(self.payload(result, written.as_ref()));
+            // and the switch turns off with that write.
+            Some(catalog) if catalog.ended && !wait => {
+                Some((super::PassWrite::CatalogFinal, "cannot finish the catalog"))
             }
-            let result = if wait { "waiting" } else { "unchanged" };
-            return Ok(self.payload(result, previous));
-        }
-        if self.switch.final_pass {
-            let record = previous.map(|record| pass::finalized(record, self.ctx.clock.now()));
-            let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
-            let written = self.settle(record, previous.map(|record| record.updated))?;
-            self.segments_sealed += usize::from(newly_sealed);
-            let result = if written.is_some() {
-                "written"
-            } else {
-                "unchanged"
-            };
-            return Ok(self.payload(result, written.as_ref()));
+            // A live one, or a transcript with no message yet, stays on and
+            // due.
+            Some(_) => None,
+            // An ended chat that could not be read is not final yet.
+            None => (self.switch.final_pass && !wait).then_some((settle_write, cannot_settle)),
+        };
+        if let Some((write, failure)) = ending {
+            return self.settle_final(previous, write, failure);
         }
         if wait {
-            return Ok(self.payload("waiting", previous));
+            // Without a wait it would keep its place at the front of every
+            // automatic selection, in front of the sessions that can be
+            // read. A session named by hand, as a catalog's is, has no
+            // queue.
+            let mut result = "waiting";
+            if matches!(found, Nothing::Unread { queued: true }) {
+                let now = self.ctx.clock.now();
+                let until = control::wait_until(self.switch, now);
+                let write = match self.unread_look(now)? {
+                    None => super::PassWrite::Wait(until),
+                    Some(UnreadLook::Wait(since)) => super::PassWrite::WaitEnded(until, since),
+                    Some(UnreadLook::End(unread)) => {
+                        result = "ended_unread";
+                        super::PassWrite::EndUnread(unread)
+                    }
+                };
+                let expected = previous.map(|record| record.updated);
+                self.settle(None, expected, write, "cannot make the session wait")?;
+            }
+            return Ok(self.payload(result, previous));
         }
-        self.settle(None, previous.map(|record| record.updated))?;
+        if self.catalog.is_none() {
+            let expected = previous.map(|record| record.updated);
+            self.settle(None, expected, settle_write, cannot_settle)?;
+        }
         Ok(self.payload("unchanged", previous))
     }
+
+    /// Mark the record (if any) final and settle the pass with that write.
+    fn settle_final(
+        &mut self,
+        previous: Option<&SessionRecord>,
+        write: super::PassWrite,
+        failure: &'static str,
+    ) -> Result<PassPayload, PassError> {
+        let record = previous
+            .map(|record| self.stamp_catalog(pass::finalized(record, self.ctx.clock.now())));
+        let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
+        let expected = previous.map(|record| record.updated);
+        let written = self.settle(record, expected, write, failure)?;
+        self.segments_sealed += usize::from(newly_sealed);
+        let result = if written.is_some() {
+            "written"
+        } else {
+            "unchanged"
+        };
+        Ok(self.payload(result, written.as_ref()))
+    }
+
+    /// Fill what a window's job takes from its stored record, its selection or
+    /// basis, and its turn.
+    fn for_window(
+        mut self,
+        previous: Option<&SessionRecord>,
+        catalog: Option<&CatalogSelection>,
+        provider_bound: bool,
+        summaries: Option<super::SummaryGate>,
+    ) -> Self {
+        self.segments = previous.map(|record| record.log.len());
+        self.catalog_project = catalog.and_then(|catalog| catalog.project.clone());
+        self.summaries = summaries;
+        // A run of Scribe's own worker is always bound: its request goes
+        // to one provider, whatever the selection says.
+        self.provider_bound = provider_bound || self.own_run();
+        self
+    }
+}
+
+/// Why a pass has nothing to send the model.
+#[derive(Clone, Copy)]
+enum Nothing {
+    /// Nothing new since the last pass.
+    Unchanged,
+    /// No transcript, or none with a message yet. `queued` when an
+    /// automatic selection took the session.
+    Unread { queued: bool },
 }
 
 /// One session's memory across its windows (2_design.md §15.5): the slots

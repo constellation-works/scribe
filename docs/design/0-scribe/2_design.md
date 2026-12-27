@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-26
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -1254,6 +1254,9 @@ any other argument is refused with `unknown_scribe_command` and the usage.
 Each change of the switch, a link or a catalog is one audit line (`target`
 `session:<id>`), and a refusal is one failure line with its code; a no-op or a
 status writes none ([4_decisions.md](./4_decisions.md#one-audit-line-per-hook-outcome-none-for-a-no-op)).
+Unless the line switches the chat off, the hook then saves the typed messages of
+a recorded chat that are not stored yet, which has a `messages:<id>` line of its
+own ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
 A status reports the switch, whether a pass is due, and the record's status,
 pass count and last write. The reply wording is in
 [specs/output-contract.md](./specs/output-contract.md#hook-replies).
@@ -1287,8 +1290,10 @@ already due. The last pass is the
 record's `updated`, else `since`; the minutes rule is checked before the
 transcript is read, and the turns rule counts Daniel's turns after
 `scribed_through` in the conversation [§5.3](#53-a-pass) builds.
-`session-end` sets `due` and `final` only for a session that is on. Both
-write only when the state changes, and neither calls a model. The
+`session-end` sets `due` and `final` only for a session that is on, and then
+saves its typed messages that are not stored yet
+([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
+Both write only when there is something to change, and neither calls a model. The
 `scribe-session-pass` routine and the Orbit job are S5's (the Orbit plugin
 tree); until then `scribe session pass` runs by hand or from cron.
 Historical S5 session-pass tool, superseded: [the session-pass tool as built in S5](./references/as-built-history.md#the-session-pass-tool-as-built-in-s5).
@@ -1372,7 +1377,23 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   found by id under Claude Code's projects directory and passes the hooks' provenance check
   ([4_decisions.md](./4_decisions.md#a-pass-finds-its-transcript-by-session-id)).
   For a hook-marked pass, no transcript or no message yet leaves the pass
-  `waiting` and due.
+  `waiting` and due, also where the session has ended: a session is final
+  only once its transcript was read. An automatic selection then leaves the session out
+  until a time it writes on the switch: as long again as the session has
+  been switched on, at least 5 minutes and at most 24 hours, and 24 hours
+  where the switch has no time. `/scribe on` marks a session due at once, so
+  a pass can meet it before its first message, and looks again soon; a
+  session whose transcript is gone is looked at once a day, and no longer
+  holds one of a run's five places in front of the sessions that can be
+  read. The wait uses the switch's retry time and counts no failure: it
+  leaves the failure count as it is, never shortens a later time that a
+  failure set, and is written only while the switch stands as the pass read
+  it. A session named by hand, or by a catalog, gets no wait and ignores
+  one, as it ignores backoff. An ended session that is still unread seven
+  days or more after the first pass that found it so stops waiting
+  ([worker design §3](../worker/2_design.md#3-one-run)). It is then at rest:
+  no automatic selection takes it or probes for its transcript until a hook
+  marks it due, and a pass that names it reads it.
 - The conversation drops tool payloads, thinking, turns that open with a
   synthetic tag (`<task-notification>`, `<system-reminder>`,
   `<command-name>` and the like, except a slash command's `<command-args>`,
@@ -2278,7 +2299,7 @@ unbound routing below.
 |---|---|---|---|---|
 | Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
 | Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
-| Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
+| Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 300 s wall clock per attempt; the job step allows 360 s |
 
 Orbit crews choose the provider, model and effort. Configure the three crew
 settings in the Orbit plugin. `portrait_crew` remains in the config schema and
@@ -5905,7 +5926,7 @@ injected into every interactive session.
 | `## Now` | `- <id> · due <date> · <title>` for today and later; `- <id> · passed <date> · <title>` for the last 2 days | oldest date first, so passed items lead | open items dated today − 2 or later; a closed item is never shown. The 14-day tail stays in `now/` and in `scribe search` (§15.5), off the page |
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
-| `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
+| `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`). A session with a handoff and no record has the handoff's subject for a title ([specs/brief-handoffs.md](./specs/brief-handoffs.md)) | this project's sessions first, then the others, each group newest first; this session left out | the last 5; a session without a record is left out once its newest handoff is older than 14 days, and one line counts those |
 | `## Open items` | §18.5's line ends with ` · Review <p-id> · scribe proposal show <p-id>` for one linked proposal, or ` · Review <p-id>[, <p-id>…] · scribe proposal show ID` for several; the literal `ID` stands for one listed proposal identifier | §18.5 | §18.5's 10 lines |
 
 For example, one linked proposal yields `Review p-7 · scribe proposal show p-7`; several yield `Review p-2, p-1 · scribe proposal show ID`. In the multi-proposal cue, replace `ID` with one listed identifier, such as `p-2`, to open that proposal.
@@ -6285,9 +6306,11 @@ finds it. `scribe search --kind memory` (`RecordKind::Memory`,
 `crates/scribe-core/src/app/search/rule/memory.rs`) ranks the items of
 `now/` (open and closed), `milestones/` and the `now` and milestone rows of
 `memory_history` with the same BM25 as the other kinds. A hit's cite is the
-item's id, which `scribe memory show` prints; its status is `open`,
-`happened` or `cancelled` for a `now` item, `milestone`, or `history`. A
-`now` item's `said` quote is searched with its title and text. Memory
+item's id; `scribe memory show` prints live `now` items and milestones, not
+settled `memory_history` rows (`status: "history"`), which have no
+`memory show` reader. A hit's status is `open`, `happened` or `cancelled`
+for a `now` item, `milestone`, or `history`. A `now` item's `said` quote is
+searched with its title and text. Memory
 carries no tag, project, topic or group, so `--tag`, `--project`, `--topic`
 and `--group` are usage errors with `--kind memory`; `--since` and
 `--until` read the item's own date. A search with no `--kind` still ranks
@@ -6418,7 +6441,8 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
 items. The rebuild is the Orbit job `scribe-memory-refresh`
 ([§19.3.5](#1935-memory-refresh-scribe-memory-refresh-job-and-routine)),
-which the seeded routine runs weekly (disabled until the user enables it) and
+which the seeded routine runs weekly (disabled until the user enables it, with
+`missed_run: catch_up_once` so a missed Sunday is caught up once) and
 a user can start with `orbit run job scribe-memory-refresh`. The command
 itself is deterministic: it replays an open journal and archives legacy items,
 and when a model rebuild is due it exits with a usage error naming the job.
@@ -6470,7 +6494,7 @@ anything.
    session after the cursor, no hand edit and no passed item; then no later
    step runs and nothing is written.
 2. `refresh` runs the `scribe_profile_refresh` `agent_loop` activity on that
-   crew, with no tools (120 s activity wall clock, 300 s step timeout). The crew
+   crew, with no tools (300 s activity wall clock, 360 s step timeout). The crew
    selects the model.
 3. `apply` (`scribe.memory-refresh-apply`, 60 s) takes the answer and the
    basis and runs the output checks below and the write under the lock. When
@@ -6631,7 +6655,7 @@ with phase 4):
   profile job is the reader these messages serve.
 - **When.**
   - **Since schema 32,** a hook stores a typed turn as the user sends it, or at
-    the turn's end, without a model
+    the turn's or the chat's end, without a model
     ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
     A pass then adds the turn's position and what a hook never saw.
   - **From phase 6,** when the session row and its `scribed_through` are in
@@ -7287,6 +7311,12 @@ by `scribe_core::handoff::check`:
   `## State`, or out-of-order headings is refused with code `handoff_shape`
   naming the exact fault. Empty sections are allowed (the skill recommends
   `(none)` when nothing applies).
+- **One refusal names every fault.** A body with several faults names each, and
+  a refused `entry add` also names the handoff's other faults known by then
+  (quote, session reference, evidence, record flags), reading the transcript for
+  the quote or self-refresh check. The code is the first fault's, in the order
+  the checks run. This runs only on a refusal, so it changes nothing that is
+  accepted or refused.
 
 ### 16.3 Reading handoffs: `session show`, `brief`, `ask`, `search` and the skill
 
@@ -7310,8 +7340,13 @@ by `scribe_core::handoff::check`:
     `handoff_mode`; text includes the mode when present.
   - An off session with no session record at all (neither active nor
     deactivated) appears in `## Recent sessions` only through its active
-    handoff, labelled `no session record [handoff: <id>]`, with
-    `has_record: false` in JSON. An inactive session record stays hidden.
+    handoff, with `has_record: false` in JSON. Its line says what the
+    handoff is about, `<subject> [handoff: <id>]`, or `no session record
+    [handoff: <id>]` for a handoff with no words under `## State`. It leaves
+    the list once its newest handoff is older than 14 days, and one line
+    under the list counts what was left out
+    ([specs/brief-handoffs.md](./specs/brief-handoffs.md)). An inactive
+    session record stays hidden.
 - **`search`.** A `handoff` is an agent note with `author.kind: agent` and
   ranking weight 1.0. Search includes its mode when present. The retired
   `ask` also labelled handoffs as agent notes.
@@ -8204,7 +8239,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
    - **`prepare` (`plugin.tool_call`: `scribe.session-pass-prepare`)**:
      - Takes optional `{sessions, resolve, max_sessions: 5, deadline_epoch_s}` (and tracks per-run window/session budget in its input or `remaining` cursor).
      - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since selection, or after an earlier `deadline_epoch_s`. The run's first window always starts. Known work left in the run counts in `remaining`.
-     - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff.
+     - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff. A due session that an automatic selection found with no transcript or message waits likewise, for the time §5.3 gives, and counts as remaining.
      - The catch-up scan checks at most 64 unmarked crewed transcripts and 64 unmarked uncrewed transcripts per run (at most 128 total). Uncrewed hits count as remaining but are never scheduled and do not displace crewed probes. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
      - When either queue has more than 64 candidates, prepare saves its last checked short session number independently and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
@@ -8240,7 +8275,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 #### 19.3.5 `memory refresh` (`scribe-memory-refresh` job and routine)
 
-The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`):
+The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_once`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`). When a Sunday 05:00 run is missed (for example, while the computer is asleep), Orbit runs one catch-up pass on the next clock tick instead of skipping the week, without stacking multiple missed Sundays. An existing routine copy in a user's workspace is theirs and is not changed or replaced by a plugin upgrade; a user with an older copy changes `missed_run: skip` to `missed_run: catch_up_once` in their workspace's routine YAML under `.orbit/routines/` (check with `orbit routine show scribe-memory-refresh`). The job steps are:
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
    - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
@@ -8250,7 +8285,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
      - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace, a copy of the masked Pinned `prepare` sent counting as unchanged and keeping the stored body; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
-   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`; `prepare` and the apply steps have 60.
+   - The two agent steps (`refresh`, `refresh_retry`) have a 360-second `timeout_seconds` around the activity's 300-second wall clock; `prepare` and the apply steps have 60. The `rebuild` loop has 840 seconds and the routine `timeout_minutes: 16`, so neither ends before two attempts at their full limit; a conformance test keeps these budgets nested. The routine's timeout does not reach a workspace's existing copy: a user with one that says `timeout_minutes: 6` changes that line too.
    - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
 `scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
@@ -8313,7 +8348,7 @@ overrides still reach Orbit activities.
 
 - **No OS lock held across Orbit steps.** Unlike the retired in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness for session pass and memory refresh relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes, `Basis` for memory refresh), which may reject and retry a window if a concurrent writer modifies the same record mid-call. Group close is a CLI command; when supplied, `--if-evidence` checks the group's evidence digest inside the write transaction.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe memory refresh` and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
+- **Standalone hosts without Orbit.** `scribe` starts a model only in `scribe work` and `scribe status --check` ([architecture spec, model calls](specs/architecture.md#model-calls)). So `scribe memory refresh` still requires either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs, and automated `scribe session pass` requires Orbit too, except for Claude Code chats that `scribe work` summarises once summaries are on.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions
@@ -8412,6 +8447,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
 - [ORB-37612] — kept Codex rollouts past 64 MiB recorded and passed by
   streaming the records the rollout parser reads, within fixed bounds.
+- [ORB-41291] — left Codex subagents that name their parent, and runs without
+  a transcript, out of the hooks silently.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -8450,17 +8487,36 @@ replay. On the Codex ingestion events `UserPromptSubmit`, `Stop` and
 `SessionEnd`, an explicit rollout whose single `session_meta` names source
 `exec` or `codex_exec`, or a source object carrying a `subagent` key, is
 silently excluded without an audit failure — no memory, capture, audit line
-or reply — only when its session identity is valid and matches the hook's
-`session_id` (the `id` parses, and any `session_id` alias agrees with it).
+or reply — only when its identity fits the hook's `session_id`:
+
+- `exec` and `codex_exec`: the `id` parses and is the hook's `session_id`,
+  and any `session_id` alias agrees with it.
+- A subagent, when the hook names the subagent: the `id` is the hook's
+  `session_id`, and any `session_id` in the metadata is a valid id. Codex
+  0.179 and later write the parent's id there ([ORB-41291]).
+- A subagent, when the hook names its parent: the file is named for the
+  metadata's own `id`, and the metadata's `session_id` is the hook's. The
+  file is read under its own id with the same ownership and path checks. Any
+  other file not named for the hook's `session_id` is refused.
+
 `SessionStart` is dispatched through the common startup handler before Codex
 ingestion and does not run this rollout classifier. Checked transcript reads
 refuse these explicit sources even when their identity matches; they do not
 apply the hook's silent exclusion. When the identity check fails (a missing,
-unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
-ingestion event instead returns a nonblocking, audited `provenance_failed`
-refusal; unsupported or missing metadata does the same. Descriptor-rooted
-no-follow reads validate the opened file before parsing. A rollout up to
-64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
+unparsable or mismatched `id`, or a `session_id` that breaks the rules
+above), the ingestion event instead returns a nonblocking, audited
+`provenance_failed` refusal; unsupported or missing metadata does the same,
+so a user's own chat with a wrong identity is always told.
+
+A run Codex keeps no transcript of (`transcript_path` null or absent) is
+silent, with no audit line, for a prompt without a `/scribe` or `#scribe`
+line and for a `Stop` or `SessionEnd` of a session that is not switched on
+([ORB-41291]). A prompt with such a line, and either end of a session that is
+on, gets the audited refusal. A path that names a file not written yet is not
+such a run: it is refused as pending, and Stop retries.
+
+Descriptor-rooted no-follow reads validate the opened file before parsing. A
+rollout up to 64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
 exceeds 64 MiB" before [ORB-37612], is streamed from its start one record at a
 time, and only the records the rollout parser reads (`session_meta` and
 `response_item` messages) are kept, unchanged and in order. One record and the
@@ -8515,8 +8571,24 @@ A malformed JSONL row refuses the entire read. Conversation keeps only
 `USER_EXPLICIT`/`USER_INPUT` request bodies and `MODEL`/`PLANNER_RESPONSE`
 content. Only a top-level `<USER_REQUEST>` confers human provenance.
 Metadata, settings changes and skill wrappers are stripped. Thinking,
-tool calls and generic tool output do not enter the conversation. Step
-indices identify messages within the conversation.
+tool calls and generic tool output do not enter the conversation.
+
+A step number identifies one row of the log (ORB-41309). A typed input
+whose step number stands on more than one row, whatever the other row's
+source and type and also where that row holds no text, is kept as the
+user's words and is no proof of what the user typed. It is never among the
+conversation's messages: no quote, approval, instruction, `/scribe` line,
+marker, group capture or session pass reads it, and it is not shown to the
+pass's model. This holds for every text of that step, the first included,
+from the moment the second row is written. What Scribe did for a text while
+it stood alone stays done, and a message saved then keeps its row and id.
+The first text of a step has the id `antigravity-<step>` and the n-th has
+`antigravity-<step>-<n>`, counted in file order, so an id stays the same
+as the log grows. A planner response whose step number comes again is the
+agent's in every copy and stays a message under such an id. A session
+record whose last summarised message became a text without standing
+resumes after that text's row. Every other row counts as before, and the
+other refusals of a whole log stay.
 
 Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
@@ -8558,7 +8630,26 @@ is anchored to the last existing typed turn, or an empty sentinel when the
 transcript is missing or has no typed turns. The sentinel replays from the
 first typed turn; without a start or cursor only the last turn is processed,
 so pre-install history is not replayed. A missing non-empty cursor refuses a
-rewritten transcript. Typed `@[/scribe]` and `@[/scribe:scribe]` control
+rewritten transcript.
+
+The cursor walks every typed input in file order, also a text kept
+without standing because its step number was written twice (**Antigravity
+transcript provider**), and a start anchors after the last of them. Such
+a text runs no `/scribe` line, no settling line and no marker echo, and
+the cursor moves past it. The hook that passes the last such text of a
+step tells the agent once, as a system message that names the step and
+quotes nothing of the chat: what Scribe did for a text of that step before
+stays done, a text it had not handled by then did nothing, and no text of
+the step counts as typed from now on. A prompt that a `/scribe` line ends
+never reaches the agent, so the user reads the notice in that answer.
+Where the cursor already stands on or past a typed step when its number
+comes again on a row that is no typed input, no hook passes it again and
+nobody is told, since nothing was refused. With the chat switched on, the
+hook saves every such text with the chat's messages, as it saves a typed
+turn; a saved text gives no standing. A group member whose capture last
+stored a text that then lost its standing goes on from that text's place.
+
+Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
 A `/scribe` control line (or a blocked reply) answers as an
 `injectSteps` `errorMessage` step (`userMessage`) with
@@ -8572,9 +8663,12 @@ its state. The new continues link retains the Antigravity provider.
 
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes
-`{"decision": "continue", "reason": <hand-over>}`; with
+`{"decision": "continue", "reason": <hand-over>}`, and the notice of a
+step written twice is a reason of the same kind; with
 `continuationActive: true` nothing is handed over, so the continuation never
-asks for another. `Stop` never prints `injectSteps`, which its parser rejects
+asks for another, and the replay stops before a text whose notice is due
+and leaves the cursor there, so the next hook tells it. `Stop` never prints
+`injectSteps`, which its parser rejects
 (`unknown field "injectSteps"`): any other Stop message (a refusal such as a
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.

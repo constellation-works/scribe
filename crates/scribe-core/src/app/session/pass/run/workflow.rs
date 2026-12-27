@@ -12,14 +12,17 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use super::{
-    Config, Ctx, Job, Known, Label, MemoryTally, PassError, PassPayload, PassReport, PassRunError,
-    PortError, Redactor, SessionControl, SessionId, control, memory, pass, refuse_forgotten,
+    Config, Conversation, Ctx, Job, Known, Label, MemoryTally, Nothing, PassError, PassPayload,
+    PassReport, PassRunError, PortError, Redactor, SessionControl, SessionId, SessionRecord,
+    Window, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
-use crate::app::session::pass::PassWrite;
+use crate::app::session::Writer;
+use crate::app::session::pass::{PassWrite, SummaryGate};
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
-use crate::app::tag::check_agent_author;
+use crate::app::tag::{check_agent_author, config_and_redactor};
+use crate::session::Summaries;
 use selection::ProbeMode;
 
 pub use crew::{CrewDraw, CrewPool};
@@ -56,6 +59,13 @@ pub struct SessionPassInput {
     /// entries and candidates. Never read from the job's input.
     #[serde(skip)]
     pub bound_providers: Option<Vec<Provider>>,
+    /// Set by Scribe's own worker: the provider whose chats this run
+    /// summarises, while that provider's summary switch is on. A run without
+    /// it is Orbit's plugin's, which summarises a provider only while its
+    /// switch was never set (docs/design/worker/2_design.md §9). Never read
+    /// from a job's input.
+    #[serde(skip)]
+    pub worker: Option<Provider>,
 }
 
 /// What the `scribe-session-catalog` job passes to each prepare, from its
@@ -238,6 +248,11 @@ pub struct Basis {
     /// window's exclusions from that provider's records only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     provider_bound: bool,
+    /// Prepared for Scribe's own worker: the counter of the provider's
+    /// summary switch then. A basis without it is the plugin's. Apply
+    /// refuses either once the switch no longer gives that turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    summaries: Option<u32>,
     #[serde(default)]
     cursor_seal: String,
     #[serde(default)]
@@ -270,12 +285,27 @@ impl Basis {
         &self.session_id
     }
 
-    fn failure_due(&self) -> FailureDue {
-        if self.catch_up {
-            FailureDue::ProbeAgain
-        } else {
-            FailureDue::MarkDue
+    /// Whose turn this window was prepared in, as its writes require the
+    /// provider's summary switch to stand.
+    fn gate(&self) -> SummaryGate {
+        SummaryGate {
+            provider: self.switch.provider,
+            changes: self.summaries,
         }
+    }
+
+    /// What must still stand for a failure of this window to be recorded.
+    fn current(&self) -> Current<'_> {
+        Current {
+            switch: &self.switch,
+            updated: self.expected_updated,
+            check_record: true,
+            summaries: Some(self.gate()),
+        }
+    }
+
+    fn failure_due(&self) -> FailureDue {
+        FailureDue::of(self.catch_up)
     }
 
     fn seal_of(&self) -> String {
@@ -316,6 +346,10 @@ impl Basis {
         if self.provider_bound {
             fields.push(json!("provider_bound"));
         }
+        // Sealed only when set, so the plugin's basis keeps its seal.
+        if let Some(changes) = self.summaries {
+            fields.push(json!(["summaries", changes]));
+        }
         fields.push(json!(self.cursor_seal));
         Value::Array(fields)
     }
@@ -352,6 +386,17 @@ impl Basis {
 enum FailureDue {
     MarkDue,
     ProbeAgain,
+}
+
+impl FailureDue {
+    /// A catch-up window is found again by probing, so it takes no due flag.
+    fn of(catch_up: bool) -> Self {
+        if catch_up {
+            Self::ProbeAgain
+        } else {
+            Self::MarkDue
+        }
+    }
 }
 
 /// A selected window, model-free settlement, or end of the run.
@@ -717,6 +762,24 @@ enum Preparation {
     Window(Box<(Basis, Value)>),
 }
 
+/// A session this prepare may work on.
+#[derive(Clone, Copy)]
+struct Admitted {
+    /// Whose turn its window is prepared in; `None` for a pass by hand.
+    gate: Option<SummaryGate>,
+    /// Selected automatically with no hook's due flag.
+    catch_up: bool,
+}
+
+/// What must stand as it did at prepare for a failure to be recorded.
+struct Current<'a> {
+    switch: &'a SessionControl,
+    updated: Option<OffsetDateTime>,
+    /// Whether `updated` is compared; not when the record cannot be read.
+    check_record: bool,
+    summaries: Option<SummaryGate>,
+}
+
 /// The answers one apply checks, routed: the first model's answer, else
 /// the alternate model's, never both.
 struct Routed {
@@ -818,11 +881,12 @@ pub(crate) fn fail<E: PortError>(
         return Ok(report);
     };
     let basis = basis.checked()?;
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx
-        .redaction
-        .redactor(&config)
-        .map_err(PassRunError::Port)?;
+    // A failure whose turn has passed is not recorded.
+    let gate = basis.gate();
+    if !gate.admits(ctx.store.read().sessions().summaries(gate.provider)?) {
+        return Ok(report);
+    }
+    let (config, redactor) = config_and_redactor(ctx, PassRunError::Port)?;
     let first_error = errors.into_iter().flatten().next();
     let alternate_error = alternate_errors.into_iter().flatten().next();
     // The last attempt's failure is the window's: after a first-attempt
@@ -862,9 +926,7 @@ pub(crate) fn fail<E: PortError>(
     let Some(retry_after) = record_failure(
         ctx,
         &basis.session_id,
-        &basis.switch,
-        basis.expected_updated,
-        true,
+        &basis.current(),
         basis.failure_due(),
         code,
     )?
@@ -989,11 +1051,17 @@ fn select<E: PortError>(
         ..Cursor::default()
     };
     if named.is_empty() && input.catalog.is_none() {
+        // A provider whose chats are not this caller's to summarise is left
+        // out whole: neither selected nor counted as waiting.
+        let ours = our_providers(ctx, input.worker)?;
         selection::automatic(
             ctx,
             max,
             probes,
-            input.bound_providers.as_deref(),
+            selection::Providers {
+                ours: &ours,
+                bound: input.bound_providers.as_deref(),
+            },
             &mut cursor,
         )?;
     } else {
@@ -1008,6 +1076,40 @@ fn select<E: PortError>(
     Ok(cursor)
 }
 
+/// The providers whose chats are this caller's to summarise now.
+fn our_providers<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    worker: Option<Provider>,
+) -> crate::Result<Vec<Provider>> {
+    let mut ours = Vec::new();
+    for provider in Provider::ALL {
+        if turn(ctx, worker, provider)?.is_some() {
+            ours.push(provider);
+        }
+    }
+    Ok(ours)
+}
+
+/// Whose turn `provider`'s chats are for this caller, as the write gate of a
+/// window prepared now; `None` when they are not this caller's to summarise.
+/// Orbit's plugin has the turn while the switch was never set, and Scribe's
+/// own worker while it is on for the worker's provider
+/// (docs/design/worker/2_design.md §9).
+fn turn<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    worker: Option<Provider>,
+    provider: Provider,
+) -> crate::Result<Option<SummaryGate>> {
+    let switch = ctx.store.read().sessions().summaries(provider)?;
+    let changes = match (worker, switch.position) {
+        (None, Summaries::NeverSet) => None,
+        (Some(own), Summaries::On) if own == provider => Some(switch.changes),
+        (None, Summaries::On | Summaries::Off)
+        | (Some(_), Summaries::NeverSet | Summaries::On | Summaries::Off) => return Ok(None),
+    };
+    Ok(Some(SummaryGate { provider, changes }))
+}
+
 pub(crate) fn prepare<E: PortError>(
     ctx: &Ctx<'_, E>,
     host: &Label,
@@ -1018,8 +1120,9 @@ pub(crate) fn prepare<E: PortError>(
         None => {
             let mut cursor = select(ctx, &input.selection, ProbeMode::Advance)?;
             // The job's run starts here: later sessions and windows start
-            // only before the cutoff. A catalog has no deadline.
-            if input.selection.catalog.is_none() {
+            // only before the cutoff. A catalog has no deadline, and
+            // Scribe's own worker keeps its own limits.
+            if input.selection.catalog.is_none() && input.selection.worker.is_none() {
                 cursor.start_by = Some(
                     ctx.clock
                         .now()
@@ -1039,6 +1142,9 @@ pub(crate) fn settle_only<E: PortError>(
     selection: SessionPassInput,
     provider: Provider,
 ) -> Result<PassReport, PassRunError<E>> {
+    // Read before anything is settled: it only words the notices, and a
+    // read error after the loop would hide what the loop wrote.
+    let writer = Writer::of(ctx, provider)?;
     let mut cursor = select(ctx, &selection, ProbeMode::Preview)?;
     let mut passes = Vec::new();
     let mut forced = Vec::new();
@@ -1061,20 +1167,36 @@ pub(crate) fn settle_only<E: PortError>(
         }
     }
     let remaining = cursor.pending() + pending;
-    let deferred = if selection.sessions.is_empty() {
-        deferred(ctx)?
+    let (deferred, unread) = if selection.sessions.is_empty() {
+        let ours = our_providers(ctx, selection.worker)?;
+        let read = ctx.store.read();
+        let loaded = read.sessions().loaded()?;
+        let failures = read.sessions().pass_failures()?;
+        let now = ctx.clock.now();
+        (
+            deferred(&loaded, &failures, &ours, now),
+            unread(&loaded, &ours, now),
+        )
     } else {
-        String::new()
+        (String::new(), 0)
     };
     let mut notices = if pending > 0 {
-        let mut command = "orbit run job scribe-session-pass".to_owned();
-        if !forced.is_empty() {
-            command.push_str(&format!(" --input 'sessions={}'", json!(forced)));
-        }
-        vec![format!("session windows are ready; run {command}")]
+        vec![writer.pass_ready(provider, &forced)]
     } else if passes.is_empty() {
         vec![if remaining == 0 {
-            "no session pass is due".into()
+            writer.none_due(provider)
+        } else if unread >= remaining {
+            format!("{remaining} due session pass(es) waiting for a transcript with a message")
+        } else if unread > 0 {
+            let backoff = if deferred.is_empty() {
+                String::new()
+            } else {
+                format!("; retry backoff: {deferred}")
+            };
+            format!(
+                "{remaining} due session pass(es) waiting, {unread} of them for a transcript \
+                 with a message{backoff}"
+            )
         } else if deferred.is_empty() {
             format!("{remaining} due session pass(es) waiting for retry backoff")
         } else {
@@ -1094,21 +1216,30 @@ pub(crate) fn settle_only<E: PortError>(
         switch_written: false,
         persisted_targets: Vec::new(),
         memory_targets: Vec::new(),
+        writer,
     })
 }
 
 /// The switched-on sessions whose failures defer their next automatic pass,
 /// soonest retry first: each with its last error, failure count and retry
 /// time. Empty when none is deferred.
-fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
-    let read = ctx.store.read();
-    let control = read.sessions().control()?;
-    let failures = read.sessions().pass_failures()?;
-    let now = ctx.clock.now();
-    let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = control
+fn deferred(
+    loaded: &scribe_store::LoadedSessions,
+    failures: &std::collections::BTreeMap<SessionId, crate::session::PassFailure>,
+    ours: &[Provider],
+    now: OffsetDateTime,
+) -> String {
+    let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = loaded
+        .control
         .sessions
         .iter()
-        .filter(|(_, switch)| switch.on)
+        // A session that waits for something to read has not failed.
+        .filter(|(id, switch)| {
+            switch.on
+                && switch.consecutive_failures > 0
+                && !loaded.forgotten.contains_key(*id)
+                && ours.contains(&switch.provider)
+        })
         .filter_map(|(id, switch)| {
             switch
                 .retry_after
@@ -1136,7 +1267,22 @@ fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
     if waiting.len() > MAX_DEFERRED_NAMED {
         named.push(format!("and {} more", waiting.len() - MAX_DEFERRED_NAMED));
     }
-    Ok(named.join("; "))
+    named.join("; ")
+}
+
+/// How many switched-on sessions wait for something to read: no failure,
+/// only no transcript, or none with a message, when a pass last looked.
+fn unread(loaded: &scribe_store::LoadedSessions, ours: &[Provider], now: OffsetDateTime) -> usize {
+    loaded
+        .control
+        .sessions
+        .iter()
+        .filter(|(id, switch)| {
+            !loaded.forgotten.contains_key(*id)
+                && ours.contains(&switch.provider)
+                && control::waits(switch, now)
+        })
+        .count()
 }
 
 fn prepare_one<E: PortError>(
@@ -1154,39 +1300,20 @@ fn prepare_one<E: PortError>(
         basis: None,
         window_request: None,
     };
-    // The earlier of the run's cutoff and the caller's deadline. The run's
-    // first window always starts; once a session or window has been
-    // handled, nothing new starts after the cutoff.
-    let cutoff = match (result.cursor.start_by, selection.deadline_epoch_s) {
-        (Some(other_left), Some(byte)) => Some(other_left.min(byte)),
-        (left, right) => left.or(right),
-    };
-    let started = result.cursor.next > 0 || result.cursor.tally.windows > 0;
-    let expired = started && cutoff.is_some_and(|at| ctx.clock.now().unix_timestamp() >= at);
-    let id = result
-        .cursor
-        .sessions
-        .get(result.cursor.next)
-        .cloned()
-        .filter(|_| !expired);
-    let Some(id) = id else {
+    let Some(id) = next_session(ctx, selection, &result.cursor) else {
         result.done = true;
         return Ok(result);
     };
     let found = ctx.store.read().sessions().loaded()?;
-    let automatic = selection.sessions.is_empty();
     let Some(switch) = found.control.get(&id).filter(|switch| switch.on) else {
         result.cursor.advance();
         return Ok(result);
     };
     let previous = found.records.iter().find(|record| record.id == id);
-    let catch_up = automatic && !switch.due;
-    if (automatic && switch.retry_after.is_some_and(|at| ctx.clock.now() < at))
-        || (catch_up && (switch.final_pass || selection::is_final(previous)))
-    {
+    let Some(admitted) = admit(ctx, selection, cli_provider, switch, previous)? else {
         result.cursor.advance();
         return Ok(result);
-    }
+    };
     let config = ctx.store.read().tags().config()?;
     // A transcript-only CLI pass can determine whether it needs model work
     // before resolving any credential variables for settlement or preparation.
@@ -1201,34 +1328,17 @@ fn prepare_one<E: PortError>(
     let corrupt = found
         .skipped
         .iter()
-        .find(|(sid, _)| sid.as_ref() == Some(&id));
-    let mut job = new_job(
-        ctx,
-        host,
-        &id,
-        switch,
-        &config,
-        &redactor,
-        &result.cursor.tally,
+        .find(|(sid, _)| sid.as_ref() == Some(&id))
+        .map(|(_, skipped)| skipped.error.to_string());
+    let check_record = corrupt.is_none();
+    let tally = &result.cursor.tally;
+    let mut job = new_job(ctx, host, &id, switch, &config, &redactor, tally).for_window(
+        previous,
+        selection.catalog.as_ref(),
+        selection.bound_providers.is_some(),
+        admitted.gate,
     );
-    job.segments = previous.map(|record| record.log.len());
-    job.catalog_project = selection
-        .catalog
-        .as_ref()
-        .and_then(|catalog| catalog.project.clone());
-    job.provider_bound = selection.bound_providers.is_some();
-    let data = match corrupt {
-        Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
-        None => job.read_transcript(),
-    }
-    .and_then(|data| {
-        data.map(|data| {
-            let offset =
-                data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
-            Ok((data, offset))
-        })
-        .transpose()
-    });
+    let data = read_from_mark(&mut job, corrupt, previous);
     let settlement_redactor;
     if transcript_only {
         if matches!(&data, Ok(Some((data, offset))) if *offset < data.conversation.len()) {
@@ -1243,62 +1353,15 @@ fn prepare_one<E: PortError>(
         job.redactor = &settlement_redactor;
     }
     let selected = data.and_then(|data| {
-        let Some((data, offset)) = data else {
-            if catch_up {
-                selection::report_probe_skip(&id, "transcript_unavailable");
-                return Ok(Preparation::Skip);
-            }
-            return job
-                .nothing_new(previous, true)
-                .map(|payload| Preparation::Settled(Box::new(payload)));
-        };
-        if offset >= data.conversation.len() {
-            if catch_up {
-                return Ok(Preparation::Skip);
-            }
-            return job
-                .nothing_new(previous, false)
-                .map(|payload| Preparation::Settled(Box::new(payload)));
-        }
-        if cli_provider.is_some() {
-            return Ok(Preparation::NeedsModel);
-        }
-        let known = Known::new(&found.records);
-        let Some(window) = job.next_window(previous, &known, &data, None)? else {
-            return job
-                .nothing_new(previous, false)
-                .map(|payload| Preparation::Settled(Box::new(payload)));
-        };
-        let basis = Basis {
-            session_id: id.clone(),
-            expected_updated: previous.map(|record| record.updated),
-            expected_through: previous.and_then(|record| record.scribed_through.clone()),
-            switch: switch.clone(),
-            window_end_uuid: window.through.clone(),
-            last_window: window.last,
-            digest: window_digest(
-                &data.messages,
-                &window.request.messages,
-                &data.cwd,
-                &window.through,
-            ),
-            memory_stems: window
-                .request
-                .memory_now
-                .iter()
-                .map(|item| item.stem.clone())
-                .collect(),
-            catalog: selection.catalog.clone(),
-            catch_up,
-            provider_bound: selection.bound_providers.is_some(),
-            cursor_seal: result.cursor.seal_of(),
-            seal: String::new(),
-        }
-        .sealed();
-        Ok(Preparation::Window(Box::new((
-            basis,
-            masked_input(&window.request, &redactor),
-        ))))
+        choose(
+            &mut job,
+            selection,
+            &result.cursor,
+            admitted,
+            &found.records,
+            previous,
+            data,
+        )
     });
     match selected {
         Ok(Preparation::Skip) => result.cursor.advance(),
@@ -1311,38 +1374,194 @@ fn prepare_one<E: PortError>(
         }
         Ok(Preparation::Settled(mut payload)) => {
             payload.windows = 0;
+            // A waiting unread session stays due and returns to the queue,
+            // so count it as remaining just like the backoff branch below.
+            if payload.result == "waiting" {
+                result.cursor.remaining += 1;
+            }
             result.settled.push(*payload);
             result.cursor.advance();
         }
+        // The switch changed while this prepare ran: the chat is no longer
+        // this caller's, and nothing is recorded for it.
+        Err(err) if err.code == "summaries_changed" => result.cursor.advance(),
         Err(err) => {
-            // A store or transcript error backs the session off like any
-            // failed pass, so the next run moves on to the sessions after it.
-            let retry_after = if err.code == "record_changed" {
-                None
-            } else {
-                record_failure(
-                    ctx,
-                    &id,
-                    switch,
-                    previous.map(|record| record.updated),
-                    corrupt.is_none(),
-                    if catch_up {
-                        FailureDue::ProbeAgain
-                    } else {
-                        FailureDue::MarkDue
-                    },
-                    err.code,
-                )?
+            let current = Current {
+                switch,
+                updated: previous.map(|record| record.updated),
+                check_record,
+                summaries: admitted.gate,
             };
-            result.cursor.remaining += 1;
-            let mut payload = job.failure_payload(err);
+            let due = FailureDue::of(admitted.catch_up);
+            let mut payload = back_off(&job, &current, due, err)?;
             payload.windows = 0;
-            payload.retry_after = retry_after;
+            result.cursor.remaining += 1;
             result.settled.push(payload);
             result.cursor.advance();
         }
     }
     Ok(result)
+}
+
+/// The session the cursor stands on, or `None` when the run has no more to
+/// prepare: the sessions, the run's cutoff or the caller's deadline are spent.
+fn next_session<E>(
+    ctx: &Ctx<'_, E>,
+    selection: &SessionPassInput,
+    cursor: &Cursor,
+) -> Option<SessionId> {
+    // The earlier of the run's cutoff and the caller's deadline. The run's
+    // first window always starts; once a session or window has been
+    // handled, nothing new starts after the cutoff.
+    let cutoff = match (cursor.start_by, selection.deadline_epoch_s) {
+        (Some(other_left), Some(byte)) => Some(other_left.min(byte)),
+        (left, right) => left.or(right),
+    };
+    let started = cursor.next > 0 || cursor.tally.windows > 0;
+    let expired = started && cutoff.is_some_and(|at| ctx.clock.now().unix_timestamp() >= at);
+    cursor
+        .sessions
+        .get(cursor.next)
+        .cloned()
+        .filter(|_| !expired)
+}
+
+/// How this prepare may work on a switched-on session, or `None` when it
+/// leaves the session alone: not this caller's turn, backed off, or already
+/// final with no hook asking for another pass.
+fn admit<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    selection: &SessionPassInput,
+    cli_provider: Option<Provider>,
+    switch: &SessionControl,
+    previous: Option<&SessionRecord>,
+) -> crate::Result<Option<Admitted>> {
+    // A pass by hand calls no model and is nobody's turn to refuse. Any
+    // other prepare leaves a chat alone whose provider is not its caller's
+    // to summarise: it settles nothing for it and prepares no window.
+    let gate = if cli_provider.is_some() {
+        None
+    } else {
+        let Some(gate) = turn(ctx, selection.worker, switch.provider)? else {
+            return Ok(None);
+        };
+        Some(gate)
+    };
+    let automatic = selection.sessions.is_empty();
+    let catch_up = automatic && !switch.due;
+    if (automatic && switch.retry_after.is_some_and(|at| ctx.clock.now() < at))
+        || (catch_up && (switch.final_pass || selection::is_final(previous)))
+    {
+        return Ok(None);
+    }
+    Ok(Some(Admitted { gate, catch_up }))
+}
+
+/// The transcript and where its next window starts, or `None` when there is
+/// no transcript or message to read. `corrupt` is why the stored record could
+/// not be read.
+fn read_from_mark<E: PortError>(
+    job: &mut Job<'_, E>,
+    corrupt: Option<String>,
+    previous: Option<&SessionRecord>,
+) -> Result<Option<(Conversation, usize)>, PassError> {
+    if let Some(error) = corrupt {
+        return Err(PassError::new("store_corrupt", error));
+    }
+    let Some(data) = job.read_transcript()? else {
+        return Ok(None);
+    };
+    let offset = data.start_after(previous.and_then(|record| record.scribed_through.as_deref()))?;
+    Ok(Some((data, offset)))
+}
+
+/// What the transcript leaves this prepare to do: skip the session, settle it
+/// without a model, leave it for a job to distill, or hand a model its next
+/// window.
+fn choose<E: PortError>(
+    job: &mut Job<'_, E>,
+    selection: &SessionPassInput,
+    cursor: &Cursor,
+    admitted: Admitted,
+    records: &[SessionRecord],
+    previous: Option<&SessionRecord>,
+    data: Option<(Conversation, usize)>,
+) -> Result<Preparation, PassError> {
+    let settled = |payload| Preparation::Settled(Box::new(payload));
+    let Some((data, offset)) = data else {
+        if admitted.catch_up {
+            selection::report_probe_skip(job.id, "transcript_unavailable");
+            return Ok(Preparation::Skip);
+        }
+        let queued = selection.sessions.is_empty();
+        return job
+            .nothing_new(previous, Nothing::Unread { queued })
+            .map(settled);
+    };
+    if offset >= data.conversation.len() {
+        if admitted.catch_up {
+            return Ok(Preparation::Skip);
+        }
+        return job.nothing_new(previous, Nothing::Unchanged).map(settled);
+    }
+    // Only a pass by hand has no turn.
+    if admitted.gate.is_none() {
+        return Ok(Preparation::NeedsModel);
+    }
+    let known = Known::new(records);
+    let Some(window) = job.next_window(previous, &known, &data, None)? else {
+        return job.nothing_new(previous, Nothing::Unchanged).map(settled);
+    };
+    let basis = Basis {
+        session_id: job.id.clone(),
+        expected_updated: previous.map(|record| record.updated),
+        expected_through: previous.and_then(|record| record.scribed_through.clone()),
+        switch: job.switch.clone(),
+        window_end_uuid: window.through.clone(),
+        last_window: window.last,
+        digest: window_digest(
+            &data.messages,
+            &window.request.messages,
+            &data.cwd,
+            &window.through,
+        ),
+        memory_stems: window
+            .request
+            .memory_now
+            .iter()
+            .map(|item| item.stem.clone())
+            .collect(),
+        catalog: selection.catalog.clone(),
+        catch_up: admitted.catch_up,
+        provider_bound: job.provider_bound,
+        summaries: admitted.gate.and_then(|gate| gate.changes),
+        cursor_seal: cursor.seal_of(),
+        seal: String::new(),
+    }
+    .sealed();
+    Ok(Preparation::Window(Box::new((
+        basis,
+        masked_input(&window.request, job.redactor),
+    ))))
+}
+
+/// The failed payload of a session this prepare could not work on. A store or
+/// transcript error backs the session off like any failed pass, so the next
+/// run moves on to the sessions after it.
+fn back_off<E: PortError>(
+    job: &Job<'_, E>,
+    current: &Current<'_>,
+    due: FailureDue,
+    err: PassError,
+) -> crate::Result<PassPayload> {
+    let retry_after = if err.code == "record_changed" {
+        None
+    } else {
+        record_failure(job.ctx, job.id, current, due, err.code)?
+    };
+    let mut payload = job.failure_payload(err);
+    payload.retry_after = retry_after;
+    Ok(payload)
 }
 
 pub(crate) fn apply<E: PortError>(
@@ -1471,38 +1690,17 @@ fn apply_routed<E: PortError>(
         previous_status,
         correction,
     } = input;
-    let mut cursor = cursor.checked()?;
-    if repair {
-        match previous_status {
-            Some(ApplyStatus::RetryWindow | ApplyStatus::RetryHeader) => {}
-            Some(ApplyStatus::Idle | ApplyStatus::Written | ApplyStatus::Failed) => {
-                return Ok(ApplyOutput::new(ApplyStatus::Idle, cursor));
-            }
-            None => {
-                return Err(PassRunError::Input(
-                    "repair requires the first apply status",
-                ));
-            }
-        }
-    } else if previous_status.is_some() {
-        return Err(PassRunError::Input(
-            "previous_status requires a final retry",
-        ));
-    }
+    let (mut cursor, basis) = check_apply(cursor, basis, repair, previous_status)?;
     let Some(basis) = basis else {
         return Ok(ApplyOutput::new(ApplyStatus::Idle, cursor));
     };
-    let basis = basis.checked()?;
     let id = &basis.session_id;
-    if basis.cursor_seal != cursor.seal_of() {
-        return Err(PassRunError::Input(
-            "the pass cursor is not the one the basis was prepared with",
-        ));
-    }
-    if cursor.sessions.get(cursor.next) != Some(id) {
-        return Err(PassRunError::Input(
-            "the pass cursor does not name the prepared session",
-        ));
+    // An answer whose turn has passed is refused before anything is read
+    // for it: the provider's summary switch was set, or set again, since
+    // the window was prepared. The write below checks again under the lock.
+    let gate = basis.gate();
+    if !gate.admits(ctx.store.read().sessions().summaries(gate.provider)?) {
+        return Ok(turned(cursor));
     }
     let answer = if previous_status == Some(ApplyStatus::RetryWindow) {
         retry_answer
@@ -1516,26 +1714,14 @@ fn apply_routed<E: PortError>(
     let found = ctx.store.read().sessions().loaded()?;
     let previous = found.records.iter().find(|record| &record.id == id);
     let known = Known::new(&found.records);
-    let config = ctx.store.read().tags().config()?;
-    let redactor = ctx
-        .redaction
-        .redactor(&config)
-        .map_err(PassRunError::Port)?;
-    let mut job = new_job(
-        ctx,
-        host,
-        id,
-        &basis.switch,
-        &config,
-        &redactor,
-        &cursor.tally,
+    let (config, redactor) = config_and_redactor(ctx, PassRunError::Port)?;
+    let tally = &cursor.tally;
+    let mut job = new_job(ctx, host, id, &basis.switch, &config, &redactor, tally).for_window(
+        previous,
+        basis.catalog.as_ref(),
+        basis.provider_bound,
+        Some(gate),
     );
-    job.segments = previous.map(|record| record.log.len());
-    job.catalog_project = basis
-        .catalog
-        .as_ref()
-        .and_then(|catalog| catalog.project.clone());
-    job.provider_bound = basis.provider_bound;
 
     // The activity failed: its fallback recorded backoff (this records it
     // when nothing did), and the run moves on to the next session.
@@ -1543,99 +1729,150 @@ fn apply_routed<E: PortError>(
         let recorded = record_failure(
             ctx,
             id,
-            &basis.switch,
-            basis.expected_updated,
-            true,
+            &basis.current(),
             basis.failure_due(),
             "model_failed",
         )?;
-        cursor.remaining += 1;
-        cursor.advance();
-        let reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
-        return Ok(if let Some(retry_after) = recorded {
-            let mut payload = job.failure_payload(PassError::new(
+        let report = recorded.map(|retry_after| {
+            let failure = PassError::new(
                 "model_failed",
                 "the session distillation activity returned no answer",
-            ));
-            payload.retry_after = Some(retry_after);
-            reply.reported(payload, &mut job)
-        } else {
-            reply
+            );
+            (failure, Some(retry_after))
         });
-    };
-
-    let stale =
-        |mut cursor: Cursor, job: &mut Job<'_, E>| -> Result<ApplyOutput, PassRunError<E>> {
-            // An explicit selection may start while not due. Keep that
-            // obligation if the record changed in place. A different cursor
-            // can mean another writer already finished the prepared window.
-            let retry_after = if !basis.switch.due
-                && previous.and_then(|record| record.scribed_through.as_ref())
-                    == basis.expected_through.as_ref()
-            {
-                record_failure(
-                    ctx,
-                    id,
-                    &basis.switch,
-                    previous.map(|record| record.updated),
-                    true,
-                    basis.failure_due(),
-                    "record_changed",
-                )?
-            } else {
-                None
-            };
-            cursor.remaining += 1;
-            cursor.advance();
-            let mut payload = job.failure_payload(PassError::new(
-                "record_changed",
-                "the session record or transcript changed since it was loaded",
-            ));
-            payload.retry_after = retry_after;
-            Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, job))
-        };
-    // A store or transcript error fails the pass with its code and backs the
-    // session off, so the next run moves on to the sessions after it.
-    let failed = |mut cursor: Cursor,
-                  job: &mut Job<'_, E>,
-                  err: PassError|
-     -> Result<ApplyOutput, PassRunError<E>> {
-        let Some(retry_after) = record_failure(
-            ctx,
-            id,
-            &basis.switch,
-            basis.expected_updated,
-            true,
-            basis.failure_due(),
-            err.code,
-        )?
-        else {
-            return stale(cursor, job);
-        };
-        cursor.remaining += 1;
-        cursor.advance();
-        let mut payload = job.failure_payload(err);
-        payload.retry_after = Some(retry_after);
-        Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, job))
+        return Ok(failed_reply(cursor, &mut job, report));
     };
     if found.control.get(id) != Some(&basis.switch)
         || !basis.switch.on
         || found.forgotten.contains_key(id)
         || previous.map(|record| record.updated) != basis.expected_updated
     {
-        return stale(cursor, &mut job);
+        return stale_reply(cursor, &mut job, &basis, previous);
     }
-    let data = match job.read_transcript() {
-        Ok(Some(data)) => data,
-        Ok(None) => return stale(cursor, &mut job),
-        Err(err) => return failed(cursor, &mut job, err),
+    let (data, window) = match replay_window(&mut job, &basis, previous, &known) {
+        Ok(Some(replayed)) => replayed,
+        Ok(None) => return stale_reply(cursor, &mut job, &basis, previous),
+        Err(err) => return recorded_reply(cursor, &mut job, &basis, previous, err),
     };
-    let mut window = match job.next_window(
-        previous,
-        &known,
-        &data,
-        Some((&basis.window_end_uuid, basis.last_window)),
-    ) {
+    let conversation = &data.conversation[..window.end];
+    let voice = || config.voice(crate::config::voice::ModelUse::SessionHeader);
+    if let Some(status) = previous_status {
+        check_status(
+            status,
+            first.as_ref(),
+            conversation,
+            &window.request,
+            voice(),
+        )?;
+        if status == ApplyStatus::RetryHeader
+            && let Some(header) = header
+        {
+            answer.replace_header(header);
+        }
+    }
+    let checked = match pass::check(answer.clone(), conversation, &window.request) {
+        Ok(distilled) => Ok(distilled),
+        Err(_) if repair => pass::repair(answer, conversation, &window.request),
+        Err(err) => {
+            let refusal = super::short_reason(&redactor, &err.to_string());
+            return Ok(refused_reply(
+                cursor,
+                &answer,
+                conversation,
+                &window.request,
+                voice(),
+                refusal,
+                &redactor,
+            ));
+        }
+    };
+    let distilled = match checked {
+        Ok(distilled) => distilled,
+        Err(err) => {
+            let reason = correction
+                .map_or_else(|| err.to_string(), |first| format!("{first}; retry: {err}"));
+            let failure = PassError::new("session_answer_invalid", reason);
+            return recorded_reply(cursor, &mut job, &basis, previous, failure);
+        }
+    };
+    let checkpoint = if basis.catch_up {
+        PassWrite::CatchUpCheckpoint
+    } else {
+        PassWrite::Checkpoint
+    };
+    let record = match job.commit(previous, &data, &window, distilled, checkpoint) {
+        Ok(record) => record,
+        Err(err) if err.code == "record_changed" => {
+            return stale_reply(cursor, &mut job, &basis, previous);
+        }
+        Err(err) if err.code == "summaries_changed" => return Ok(turned(cursor)),
+        Err(err) => return recorded_reply(cursor, &mut job, &basis, previous, err),
+    };
+    let payload = job.payload("written", record.as_ref());
+    if window.last {
+        cursor.advance();
+    } else {
+        cursor.tally = Tally::after(&job);
+    }
+    Ok(ApplyOutput::new(ApplyStatus::Written, cursor).reported(payload, &mut job))
+}
+
+/// The checked cursor, and the basis of the window this apply has to check:
+/// `None` when it has none, which is an idle step.
+fn check_apply<E>(
+    cursor: Cursor,
+    basis: Option<Basis>,
+    repair: bool,
+    previous_status: Option<ApplyStatus>,
+) -> Result<(Cursor, Option<Basis>), PassRunError<E>> {
+    let cursor = cursor.checked()?;
+    if repair {
+        match previous_status {
+            Some(ApplyStatus::RetryWindow | ApplyStatus::RetryHeader) => {}
+            Some(ApplyStatus::Idle | ApplyStatus::Written | ApplyStatus::Failed) => {
+                return Ok((cursor, None));
+            }
+            None => {
+                return Err(PassRunError::Input(
+                    "repair requires the first apply status",
+                ));
+            }
+        }
+    } else if previous_status.is_some() {
+        return Err(PassRunError::Input(
+            "previous_status requires a final retry",
+        ));
+    }
+    let Some(basis) = basis else {
+        return Ok((cursor, None));
+    };
+    let basis = basis.checked()?;
+    if basis.cursor_seal != cursor.seal_of() {
+        return Err(PassRunError::Input(
+            "the pass cursor is not the one the basis was prepared with",
+        ));
+    }
+    if cursor.sessions.get(cursor.next) != Some(&basis.session_id) {
+        return Err(PassRunError::Input(
+            "the pass cursor does not name the prepared session",
+        ));
+    }
+    Ok((cursor, Some(basis)))
+}
+
+/// The window prepare read, rebuilt from the transcript; `None` when the
+/// transcript no longer gives that window.
+fn replay_window<E: PortError>(
+    job: &mut Job<'_, E>,
+    basis: &Basis,
+    previous: Option<&SessionRecord>,
+    known: &Known<'_>,
+) -> Result<Option<(Conversation, Window)>, PassError> {
+    let Some(data) = job.read_transcript()? else {
+        return Ok(None);
+    };
+    let end = (basis.window_end_uuid.as_str(), basis.last_window);
+    let mut window = match job.next_window(previous, known, &data, Some(end)) {
         Ok(Some(window))
             if window_digest(
                 &data.messages,
@@ -1650,10 +1887,9 @@ fn apply_routed<E: PortError>(
         | Err(PassError {
             code: "record_changed",
             ..
-        }) => return stale(cursor, &mut job),
-        Err(err) => return failed(cursor, &mut job, err),
+        }) => return Ok(None),
+        Err(err) => return Err(err),
     };
-
     // The reconstruction read the live `now` items. A close may name only an
     // item the prepared request listed (2_design.md §15.5), so an item
     // another session added since prepare is dropped; the store still checks
@@ -1662,97 +1898,141 @@ fn apply_routed<E: PortError>(
         .request
         .memory_now
         .retain(|item| basis.memory_stems.contains(&item.stem));
-    let conversation = &data.conversation[..window.end];
-    let voice = || config.voice(crate::config::voice::ModelUse::SessionHeader);
-    // The final attempt recomputes the first apply's status from the first
-    // answer, so a forwarded status cannot skip the check or the retry.
-    if let Some(status) = previous_status {
-        let Some(first) = first else {
-            return Err(PassRunError::Input(
-                "a final retry requires the first session answer",
-            ));
-        };
-        let recomputed = match retry_decision(&first, conversation, &window.request, voice()) {
-            RetryDecision::Written => ApplyStatus::Written,
-            RetryDecision::Header => ApplyStatus::RetryHeader,
-            RetryDecision::Window => ApplyStatus::RetryWindow,
-        };
-        if recomputed != status {
-            return Err(PassRunError::Input(
-                "previous_status is not the status of the first answer",
-            ));
-        }
-        if status == ApplyStatus::RetryHeader
-            && let Some(header) = header
-        {
-            answer.replace_header(header);
-        }
-    }
-    let distilled = match pass::check(answer.clone(), conversation, &window.request) {
-        Ok(distilled) => Ok(distilled),
-        Err(_) if repair => pass::repair(answer, conversation, &window.request),
-        Err(err) => {
-            let refusal = super::short_reason(&redactor, &err.to_string());
-            let (status, header_request, window_request) = match retry_request(
-                &answer,
-                conversation,
-                &window.request,
-                voice(),
-                &refusal,
-                &redactor,
-            ) {
-                RetryRequest::Header(request) => (ApplyStatus::RetryHeader, Some(request), None),
-                RetryRequest::Window(request) => (ApplyStatus::RetryWindow, None, Some(request)),
-            };
-            let mut reply = ApplyOutput::new(status, cursor);
-            reply.correction = Some(refusal);
-            reply.header_request = header_request;
-            reply.window_request = window_request;
-            return Ok(reply);
-        }
+    Ok(Some((data, window)))
+}
+
+/// The final attempt recomputes the first apply's status from the first
+/// answer, so a forwarded status cannot skip the check or the retry.
+fn check_status<E>(
+    status: ApplyStatus,
+    first: Option<&SessionAnswer>,
+    conversation: &[PassMessage],
+    request: &SessionWindowInput,
+    voice: crate::config::voice::Voice,
+) -> Result<(), PassRunError<E>> {
+    let Some(first) = first else {
+        return Err(PassRunError::Input(
+            "a final retry requires the first session answer",
+        ));
     };
-    match distilled {
-        Ok(distilled) => {
-            let checkpoint = if basis.catch_up {
-                PassWrite::CatchUpCheckpoint
-            } else {
-                PassWrite::Checkpoint
-            };
-            let record = match job.commit(previous, &data, &window, distilled, checkpoint) {
-                Ok(record) => record,
-                Err(err) if err.code == "record_changed" => return stale(cursor, &mut job),
-                Err(err) => return failed(cursor, &mut job, err),
-            };
-            let payload = job.payload("written", record.as_ref());
-            if window.last {
-                cursor.advance();
-            } else {
-                cursor.tally = Tally::after(&job);
-            }
-            Ok(ApplyOutput::new(ApplyStatus::Written, cursor).reported(payload, &mut job))
-        }
-        Err(err) => {
-            let Some(retry_after) = record_failure(
-                ctx,
-                id,
-                &basis.switch,
-                basis.expected_updated,
-                true,
-                basis.failure_due(),
-                "session_answer_invalid",
-            )?
-            else {
-                return stale(cursor, &mut job);
-            };
-            let reason = correction
-                .map_or_else(|| err.to_string(), |first| format!("{first}; retry: {err}"));
-            let mut payload = job.failure_payload(PassError::new("session_answer_invalid", reason));
-            payload.retry_after = Some(retry_after);
-            cursor.remaining += 1;
-            cursor.advance();
-            Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, &mut job))
-        }
+    let recomputed = match retry_decision(first, conversation, request, voice) {
+        RetryDecision::Written => ApplyStatus::Written,
+        RetryDecision::Header => ApplyStatus::RetryHeader,
+        RetryDecision::Window => ApplyStatus::RetryWindow,
+    };
+    if recomputed != status {
+        return Err(PassRunError::Input(
+            "previous_status is not the status of the first answer",
+        ));
     }
+    Ok(())
+}
+
+/// The reply to a refused first answer: the retry it gets, with why.
+fn refused_reply(
+    cursor: Cursor,
+    answer: &SessionAnswer,
+    conversation: &[PassMessage],
+    request: &SessionWindowInput,
+    voice: crate::config::voice::Voice,
+    refusal: String,
+    redactor: &Redactor,
+) -> ApplyOutput {
+    let retry = retry_request(answer, conversation, request, voice, &refusal, redactor);
+    let (status, header_request, window_request) = match retry {
+        RetryRequest::Header(request) => (ApplyStatus::RetryHeader, Some(request), None),
+        RetryRequest::Window(request) => (ApplyStatus::RetryWindow, None, Some(request)),
+    };
+    let mut reply = ApplyOutput::new(status, cursor);
+    reply.correction = Some(refusal);
+    reply.header_request = header_request;
+    reply.window_request = window_request;
+    reply
+}
+
+/// Fail the window with `err`'s code and back the session off, so the next run
+/// moves on to the sessions after it. A basis that is no longer current
+/// records nothing and replies as [`stale_reply`].
+fn recorded_reply<E: PortError>(
+    cursor: Cursor,
+    job: &mut Job<'_, E>,
+    basis: &Basis,
+    previous: Option<&SessionRecord>,
+    err: PassError,
+) -> Result<ApplyOutput, PassRunError<E>> {
+    let Some(retry_after) = record_failure(
+        job.ctx,
+        &basis.session_id,
+        &basis.current(),
+        basis.failure_due(),
+        err.code,
+    )?
+    else {
+        return stale_reply(cursor, job, basis, previous);
+    };
+    Ok(failed_reply(cursor, job, Some((err, Some(retry_after)))))
+}
+
+/// The reply when the record or transcript no longer matches the basis.
+fn stale_reply<E: PortError>(
+    cursor: Cursor,
+    job: &mut Job<'_, E>,
+    basis: &Basis,
+    previous: Option<&SessionRecord>,
+) -> Result<ApplyOutput, PassRunError<E>> {
+    // An explicit selection may start while not due. Keep that obligation if
+    // the record changed in place. A different cursor can mean another writer
+    // already finished the prepared window.
+    let retry_after = if !basis.switch.due
+        && previous.and_then(|record| record.scribed_through.as_ref())
+            == basis.expected_through.as_ref()
+    {
+        record_failure(
+            job.ctx,
+            &basis.session_id,
+            &Current {
+                updated: previous.map(|record| record.updated),
+                ..basis.current()
+            },
+            basis.failure_due(),
+            "record_changed",
+        )?
+    } else {
+        None
+    };
+    let failure = PassError::new(
+        "record_changed",
+        "the session record or transcript changed since it was loaded",
+    );
+    Ok(failed_reply(cursor, job, Some((failure, retry_after))))
+}
+
+/// The ending of a failed window: the session counts as remaining, the run
+/// moves on, and `report` (the failure and its retry time) is reported when
+/// there is one.
+fn failed_reply(
+    mut cursor: Cursor,
+    job: &mut Job<'_, impl PortError>,
+    report: Option<(PassError, Option<OffsetDateTime>)>,
+) -> ApplyOutput {
+    cursor.remaining += 1;
+    cursor.advance();
+    let reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
+    let Some((failure, retry_after)) = report else {
+        return reply;
+    };
+    let mut payload = job.failure_payload(failure);
+    payload.retry_after = retry_after;
+    reply.reported(payload, job)
+}
+
+/// The reply to an answer whose turn has passed: nothing is written, not
+/// even a failure, and the run moves on.
+fn turned(mut cursor: Cursor) -> ApplyOutput {
+    cursor.advance();
+    let mut reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
+    reply.error_code = Some("summaries_changed");
+    reply
 }
 
 /// Back the session off and keep `code` as its last error, in one write.
@@ -1762,24 +2042,28 @@ fn apply_routed<E: PortError>(
 fn record_failure<E: PortError>(
     ctx: &Ctx<'_, E>,
     id: &SessionId,
-    expected_switch: &SessionControl,
-    expected_updated: Option<OffsetDateTime>,
-    check_record: bool,
+    current: &Current<'_>,
     due: FailureDue,
     code: &str,
 ) -> crate::Result<Option<OffsetDateTime>> {
     ctx.store.write(|tx| {
+        // A window whose turn has passed records nothing, a failure included.
+        if let Some(gate) = current.summaries
+            && !gate.admits(tx.sessions().summaries_now(gate.provider)?)
+        {
+            return Ok(None);
+        }
         let mut loaded = tx.sessions().loaded()?;
-        if loaded.control.get(id) != Some(expected_switch)
-            || !expected_switch.on
+        if loaded.control.get(id) != Some(current.switch)
+            || !current.switch.on
             || loaded.forgotten.contains_key(id)
-            || (check_record
+            || (current.check_record
                 && loaded
                     .take(id)
                     .transpose()?
                     .as_ref()
                     .map(|record| record.updated)
-                    != expected_updated)
+                    != current.updated)
         {
             return Ok(None);
         }
@@ -1797,6 +2081,9 @@ fn record_failure<E: PortError>(
             retry_after = state.sessions.get(id).and_then(|switch| switch.retry_after);
         })?;
         tx.sessions().record_pass_failure(id, code, now)?;
+        // A transcript that is there and cannot be read is not an unread
+        // one: an ended session's time starts again.
+        tx.sessions().set_unread(id, None)?;
         Ok(Some(retry_after.unwrap_or(now)))
     })
 }
@@ -1905,6 +2192,7 @@ fn new_job<'a, E>(
         catalog: None,
         catalog_project: None,
         provider_bound: false,
+        summaries: None,
         persisted_targets: Vec::new(),
         guard: tally.guard.clone(),
     }

@@ -18,7 +18,6 @@ pub use scribe_store::{MemoryContext, PendingContext};
 
 /// The `memory` and `signal` properties the session schema gains when memory is
 /// requested (2_design.md §13.3).
-#[cfg(any(test, feature = "test-support"))]
 const MEMORY_PROPERTY: &str = concat!(
     r#""memory":{"type":"array","maxItems":3,"items":{"type":"object","#,
     r#""properties":{"kind":{"type":"string","enum":["now","milestone","close"]},"#,
@@ -45,7 +44,6 @@ const MEMORY_PROPERTY: &str = concat!(
 );
 
 /// The JSON schema of a session-pass answer.
-#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"title":{"type":"string","#,
     r#""description":"one line naming what the session was about"},"summary":{"type":"string","#,
@@ -95,7 +93,6 @@ pub const SESSION_SCHEMA: &str = concat!(
 );
 
 /// The JSON schema of a compression-only session header answer.
-#[cfg(any(test, feature = "test-support"))]
 pub const SESSION_HEADER_SCHEMA: &str = concat!(
     r#"{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string","#,
     r#""description":"shortened summary; aim for at most 900 characters, hard limit 1200"},"#,
@@ -936,7 +933,6 @@ pub struct NewSegmentAnswer {
 /// activity, which always defines optional `memory` and `signal` properties.
 /// A request with `memory: false` asks the model to omit `signal` and return
 /// an empty `memory` array or omit `memory`; it does not change the schema.
-#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn session_schema_with_memory() -> String {
     let marker =

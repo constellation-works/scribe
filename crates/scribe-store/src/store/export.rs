@@ -408,9 +408,9 @@ fn inspect_target(target: &Path) -> Result<()> {
         Err(cw_fs::Error::ForeignOwner { .. }) => {
             format!("{shown} belongs to another user; export into a new directory")
         }
-        // The kit's own text: it quotes the path in the command it prints.
+        // The store's sentence for it, with the command that closes it.
         Err(error @ cw_fs::Error::Permissions { .. }) => {
-            format!("{error}; or export into a new directory")
+            format!("{}; or export into a new directory", Error::from(error))
         }
         Err(error) => return Err(error.into()),
     };

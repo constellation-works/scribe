@@ -346,6 +346,7 @@ fn drive(
         switch_written: false,
         persisted_targets: Vec::new(),
         memory_targets: Vec::new(),
+        writer: scribe_core::app::session::Writer::default(),
     }
 }
 

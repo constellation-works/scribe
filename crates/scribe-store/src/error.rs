@@ -9,9 +9,11 @@
 //! whole chain once without repeating it.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::Provider;
 use crate::entry::EntryId;
+use crate::printable::output_escapes;
 use crate::session::{LinkError, SessionId};
 
 /// Everything a `Store` operation (scribe-core) can fail with.
@@ -82,6 +84,27 @@ pub enum Error {
         /// Session whose record changed.
         id: SessionId,
     },
+    /// The provider's summary switch is not where this window was prepared.
+    #[error(
+        "summaries for {provider} were switched since this window was prepared; nothing was written"
+    )]
+    SummariesChanged {
+        /// The provider whose switch changed.
+        provider: Provider,
+    },
+    /// A summary switch has been set, so Orbit's plugin no longer writes the
+    /// profile.
+    #[error(
+        "a provider's summaries were switched, so Orbit no longer writes the profile; nothing was written"
+    )]
+    ProfileSummariesSet,
+    /// What a worker's profile run began with no longer stands: its
+    /// provider's summary switch or the user's choice of a profile writer
+    /// changed, or the profile could now hold another provider's words.
+    #[error(
+        "the summary switch or the profile's writer changed while the profile was rebuilt; nothing was written"
+    )]
+    ProfileWriterChanged,
     /// A due live session must finish its pass before rebuilding.
     #[error(
         "session {0} is on and due; run 'scribe session pass --session <id>' before rebuilding"
@@ -200,8 +223,7 @@ pub enum Error {
     },
     /// Store state is open to other users: a group or other mode bit is set
     /// (STD-05 R8, R9).
-    // The kit's own text: it quotes the path in the command it prints.
-    #[error("{}", cw_fs::Error::Permissions { path: path.clone(), mode: *mode, fix })]
+    #[error("{}", permissions_text(path, *mode, fix))]
     Permissions {
         /// The directory or file.
         path: PathBuf,
@@ -297,6 +319,9 @@ impl Error {
             Self::SessionNotFound { .. } => "session_not_found",
             Self::SealedSegmentChanged { .. } => "sealed_segment_changed",
             Self::RecordChanged { .. } => "record_changed",
+            Self::SummariesChanged { .. }
+            | Self::ProfileSummariesSet
+            | Self::ProfileWriterChanged => "summaries_changed",
             Self::MessageIdentity => "message_identity",
             Self::MessageCursor => "message_cursor",
             Self::MessageCoverage => "message_coverage",
@@ -648,4 +673,21 @@ pub fn forgotten_refusal(id: &crate::SessionId, what: &str) -> Error {
         WriteRefusal::SessionForgotten,
         format!("session {id} was forgotten (#scribe forget); {what}"),
     )
+}
+
+/// The kit's refusal of a path open to other users. Its `chmod` holds the path
+/// as it is, so for a path the output sink would rewrite (STD-05 R28) the
+/// remedy says what to do by hand, after the same opening words.
+fn permissions_text(path: &Path, mode: u32, fix: &'static str) -> String {
+    if path
+        .to_str()
+        .is_some_and(|text| text.chars().any(output_escapes))
+    {
+        return format!(
+            "refusing {}: mode {mode:o} is open to other users; set its mode to {fix} by hand; its name holds a character that cannot be printed in a command",
+            path.display()
+        );
+    }
+    let path = path.to_path_buf();
+    cw_fs::Error::Permissions { path, mode, fix }.to_string()
 }

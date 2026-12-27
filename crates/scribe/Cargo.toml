@@ -14,7 +14,8 @@ path = "src/main.rs"
 [dependencies]
 scribe-core = { workspace = true }
 # The output sink and its terminal decision (STD-01 R6-R9, R13, R14, R17).
-# cw-app is named for the captured `Env` that decision reads, nothing else.
+# Production names cw-app only for the captured `Env` that decision reads;
+# unit tests also read `AuditLog` with `Cap`.
 cw-app = { workspace = true }
 cw-cli = { workspace = true }
 clap = { workspace = true }
@@ -23,6 +24,16 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tracing-subscriber = { workspace = true }
+
+# Unix only: the prompt that asks for Scribe's sign-in without showing it
+# (output/common/hidden.rs). `term` switches the terminal's echo off and on;
+# `signal` waits for a signal during the prompt (sigwait), so that the echo
+# is back before the process ends; `pthread` sends the prompt's wake-up to
+# its own thread, so it is never left pending for the process, which it would
+# end. rustix has termios but no sigwait, and the kit has neither. scribe-core
+# already builds nix for its worker.
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["pthread", "signal", "term"] }
 
 [dev-dependencies]
 # Tests stage entries and session records in `scribe.db` with

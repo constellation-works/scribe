@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-21
+updated_date: 2026-12-24
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -113,9 +113,9 @@ When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy o
 
 When npm upgrades the package but skips its postinstall script (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), the native binary is missing and `update` reports `npm_binary_missing`.
 
-The diagnostic prints the recovery route for your package, project and data directory paths. When all three paths are UTF-8 and contain no control characters, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+The diagnostic prints the recovery route for your package, project and data directory paths. When all three paths are UTF-8 and contain no control character, line or paragraph separator or bidirectional mark, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js --root <root> update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
 
-A path containing a control character, such as a newline, is never printed inside a command. If all three paths are UTF-8 and any of them has one, the diagnostic tells you to change to the project directory and run a command with a `<package-dir>` placeholder and `--target .`. Do not run that text as printed: replace `<package-dir>` with the package's directory, quoted for your shell. When the data directory path has one, the command also leaves out `--root`; add the `--root` or `SCRIBE_ROOT` you gave `update`. The later step for an approved postinstall uses a `<scribe-binary>` placeholder in the same way. If any path is not UTF-8, the [native installer route](#non-utf-8-paths-during-npm-recovery) applies instead.
+A path containing a control character (such as a newline), a line or paragraph separator, or a bidirectional mark (such as U+200F) is never printed inside a command, because scribe prints those characters as escapes. If all three paths are UTF-8 and any of them has one, the diagnostic tells you to change to the project directory and run a command with a `<package-dir>` placeholder and `--target .`. Do not run that text as printed: replace `<package-dir>` with the package's directory, quoted for your shell. When the data directory path has one, the command also leaves out `--root`; add the `--root` or `SCRIBE_ROOT` you gave `update`. The later step for an approved postinstall uses a `<scribe-binary>` placeholder in the same way. If any path is not UTF-8, the [native installer route](#non-utf-8-paths-during-npm-recovery) applies instead.
 
 That package's own `scribe.js` shim (Node wrapper) downloads and verifies the binary, which an earlier `scribe` on `PATH` from another install cannot do, then converges the project.
 
@@ -141,6 +141,6 @@ Every child `update` runs executes in its own process group with a wall-clock de
 
 | Child | Allowed environment variables |
 | --- | --- |
-| `init` | Base only: `PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`. |
+| `init` | Base variables (`PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`), plus `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (for reaching systemd's user manager on Linux when refreshing an installed timer). |
 | `curl` | Base variables, plus proxy and trust-store variables. |
 | `npm` | Base, proxy and trust-store variables, plus npm prefix, registry and userconfig variables. |

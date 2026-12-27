@@ -17,8 +17,8 @@ path = "src/lib.rs"
 [features]
 # `Store::seed_records`, for the CLI's integration tests to stage records in
 # `scribe.db`, and `testing` (`scribe_store::testing`). Also forwards
-# `scribe-tools/test-support` so tests can build the prompt and schema helpers
-# a production build leaves out. Only dev-dependencies turn it on: `scribe`'s,
+# `scribe-tools/test-support` so tests can build the session prompts a
+# production build leaves out. Only dev-dependencies turn it on: `scribe`'s,
 # and scribe-core's own for its tests.
 test-support = ["scribe-store/test-support", "scribe-tools/test-support"]
 
@@ -30,6 +30,9 @@ cw-fs = { workspace = true }
 # `scribe update`'s children (curl, npm, the new binary's init), each in its
 # own process group with a deadline, a sweep and capped output (STD-03 R11-R15).
 cw-supervise = { workspace = true }
+# Scribe's own provider runs, confined: Seatbelt on macOS, Bubblewrap on Linux
+# (docs/design/worker/2_design.md §4).
+cw-sandbox = { workspace = true }
 scribe-store = { workspace = true }
 scribe-tools = { workspace = true }
 rsa = { workspace = true }
@@ -44,7 +47,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", default-features = false, features = ["user"] }
+nix = { version = "0.32", default-features = false, features = ["signal", "user"] }
 
 [dev-dependencies]
 scribe-core = { path = ".", features = ["test-support"] }

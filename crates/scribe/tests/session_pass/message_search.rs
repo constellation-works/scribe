@@ -441,7 +441,14 @@ fn a_message_hint_replays_when_the_temp_dir_holds_a_separator() {
 #[cfg(unix)]
 #[test]
 fn a_message_search_hint_replays_unusual_roots_without_terminal_controls() {
-    for root_name in ["-selected", "control-\u{1}", "newline-\n", "c1-\u{85}"] {
+    for root_name in [
+        "-selected",
+        "control-\u{1}",
+        "newline-\n",
+        "c1-\u{85}",
+        "mark-\u{200f}",
+        "separator-\u{2028}",
+    ] {
         let setup = Setup::new();
         let quote = "Keep the quartzlark rollout note out of the release.";
         setup.write(ON, &[line("user", "u-1", quote)]);
@@ -464,6 +471,7 @@ fn a_message_search_hint_replays_unusual_roots_without_terminal_controls() {
             .strip_suffix(" lists them")
             .unwrap();
         assert!(!hint.chars().any(char::is_control), "{hint:?}");
+        assert!(!hint.contains(r"\u{"), "the sink rewrote the hint: {hint}");
         let command = json_before_terminator(hint, "-quartzlark");
         let replay = replay_hint(&setup.fx, &command, Some(parent), true);
         assert!(replay.status.success(), "{}", text(&replay.stderr));
@@ -542,4 +550,73 @@ fn a_message_search_hint_replays_a_project_with_an_apostrophe() {
         assert_eq!(replayed["total"], direct["total"], "{replayed}");
         assert_eq!(replayed["hits"], direct["hits"], "{command}");
     }
+}
+
+/// STD-05 R28: the sink writes a bidirectional mark or a line separator as a
+/// visible escape, so the hint must not hold one as itself.
+#[cfg(unix)]
+#[test]
+fn a_message_search_hint_replays_values_the_output_sink_rewrites() {
+    const DEFAULT: &str = "1 stored message(s) match, and no entry or session does: ";
+    let setup = Setup::new();
+    let project = "right\u{200f}left";
+    let terms = "quartzlark\u{2028}rollout \u{200f}note";
+    let quote = "Keep the quartzlark rollout note out of the release.";
+    setup.write(
+        ON,
+        &[
+            json!({"type": "user", "uuid": "u-1", "timestamp": "2026-11-03T06:00:00Z",
+                 "cwd": format!("/nonexistent/work/{project}"),
+                 "message": {"role": "user", "content": quote}}),
+        ],
+    );
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+
+    let search = setup
+        .fx
+        .check(Cli(&["search", "--project", project, "--", terms]), Success);
+    let stderr = text(&search.stderr);
+    let command = stderr
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix(DEFAULT)
+        .unwrap()
+        .strip_suffix(" lists them")
+        .unwrap();
+    assert!(
+        !command.contains(['\u{200f}', '\u{2028}']) && !command.contains(r"\u{"),
+        "{command}"
+    );
+
+    // The shell hands the command the values as they were typed.
+    let words = replay_hint(&setup.fx, &format!("printf '%s\\0' {command}"), None, false);
+    let words: Vec<_> = text(&words.stdout)
+        .split_terminator('\0')
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        words.windows(2).any(|pair| pair == ["--project", project]),
+        "{words:?}"
+    );
+    assert_eq!(words.last().map(String::as_str), Some(terms), "{words:?}");
+
+    let json = command.replacen(" search ", " search --json ", 1);
+    let replay = replay_hint(&setup.fx, &json, None, false);
+    assert!(replay.status.success(), "{}", text(&replay.stderr));
+    let listed: Value = serde_json::from_slice(&replay.stdout).unwrap();
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["hits"][0]["message"], "u-1", "{listed}");
+
+    // Command substitution would strip a final newline: no command is printed.
+    let search = setup
+        .fx
+        .check(Cli(&["search", "--", "quartzlark\n"]), Success);
+    let stderr = text(&search.stderr);
+    assert_eq!(
+        stderr.lines().last().unwrap(),
+        format!("{DEFAULT}the same search with --kind message lists them"),
+    );
 }

@@ -4,9 +4,10 @@
 
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
 
 use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
 use crate::{SessionId, Speaker, fs};
@@ -23,6 +24,88 @@ const WRAPPERS: [&str; 4] = [
 /// The log names Antigravity writes under `.system_generated/logs`, most
 /// preferred first. Both hold the same row schema.
 const LOG_NAMES: [&str; 2] = ["transcript.jsonl", "transcript_full.jsonl"];
+
+/// What a log holds, in file order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Log {
+    /// The messages that count.
+    pub messages: Vec<Message>,
+    /// The typed inputs kept without standing.
+    pub unproven: Vec<Unproven>,
+}
+
+impl Log {
+    /// Whether `kept` is the last text of its step kept without standing.
+    #[must_use]
+    pub fn closes_step(&self, kept: &Unproven) -> bool {
+        self.unproven
+            .iter()
+            .rfind(|other| other.step == kept.step)
+            .is_some_and(|last| last.id == kept.id)
+    }
+
+    /// Every typed input in file order, with and without standing.
+    #[must_use]
+    pub fn inputs(&self) -> Vec<Input<'_>> {
+        let mut kept = self.unproven.iter().peekable();
+        let mut inputs = Vec::new();
+        for (index, message) in self.messages.iter().enumerate() {
+            while let Some(unproven) = kept.next_if(|unproven| unproven.before <= index) {
+                inputs.push(Input::Unproven(unproven));
+            }
+            if message.role == Speaker::User {
+                inputs.push(Input::Typed(message));
+            }
+        }
+        inputs.extend(kept.map(Input::Unproven));
+        inputs
+    }
+}
+
+/// A typed input whose step number stands on more than one row. It is kept
+/// and is no proof of what the user typed, so it is no [`Message`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unproven {
+    /// The step number it shares.
+    pub step: u64,
+    /// Its id: the step's own for the step's first text.
+    pub id: String,
+    /// When the row was written.
+    pub at: OffsetDateTime,
+    /// The text of its request.
+    pub text: String,
+    /// How many messages of the log stand before it.
+    pub before: usize,
+}
+
+/// One typed input of a log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input<'a> {
+    /// One that counts as typed by the user.
+    Typed(&'a Message),
+    /// One kept without standing.
+    Unproven(&'a Unproven),
+}
+
+impl Input<'_> {
+    /// Its id.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Typed(message) => &message.uuid,
+            Self::Unproven(kept) => &kept.id,
+        }
+    }
+
+    /// The text of its request.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Self::Typed(message) => message.text(),
+            Self::Unproven(kept) => kept.text.clone(),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Row {
@@ -124,19 +207,25 @@ fn inspect(
     Ok(())
 }
 
-/// Parse a log in file order. Only host-attributed typed inputs and planner
+/// Read a log in file order. Only host-attributed typed inputs and planner
 /// responses are conversation. All rows must be valid JSON objects.
+///
+/// A step number identifies one row. A typed input whose step number stands
+/// on more than one row, whatever the other row's source and type, is kept
+/// without standing ([`Log::unproven`]) and is never among the messages.
+/// The first text of a step keeps the step's id and a later one gets an id
+/// of its own, so both stay the same as the log grows.
 ///
 /// # Errors
 ///
-/// A malformed row or duplicate message identity makes the log unreadable.
-pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
+/// A malformed row makes the log unreadable.
+pub fn read(bytes: &[u8]) -> Result<Log, String> {
     let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
     if bytes.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Log::default());
     }
-    let mut messages = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut rows: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut texts = Vec::new();
     for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let bad = |why| format!("Antigravity transcript line {}: {why}", index + 1);
         if line.trim_ascii_start().first() != Some(&b'{') {
@@ -144,6 +233,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
         }
         let row: Row = serde_json::from_slice(line)
             .map_err(|_| bad("malformed JSONL or missing step metadata"))?;
+        *rows.entry(row.step_index).or_default() += 1;
         let (role, text) = match (row.source.as_str(), row.kind.as_str()) {
             ("USER_EXPLICIT", "USER_INPUT") => (
                 Speaker::User,
@@ -169,22 +259,64 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
         };
         let at = super::timestamp::timestamp(&row.created_at)
             .ok_or_else(|| bad("message has no valid timestamp"))?;
-        if !seen.insert(row.step_index) {
-            return Err(bad("duplicate message step index"));
-        }
-        messages.push(Message {
-            uuid: message_id(row.step_index),
-            role,
-            at,
-            blocks: vec![text],
-        });
+        texts.push((row.step_index, role, at, text));
     }
-    Ok(messages)
+    let mut log = Log::default();
+    let mut held: BTreeMap<u64, usize> = BTreeMap::new();
+    for (step, role, at, text) in texts {
+        let nth = held.entry(step).or_default();
+        *nth += 1;
+        let id = text_id(step, *nth);
+        if role == Speaker::User && rows[&step] > 1 {
+            log.unproven.push(Unproven {
+                step,
+                id,
+                at,
+                text,
+                before: log.messages.len(),
+            });
+        } else {
+            log.messages.push(Message {
+                uuid: id,
+                role,
+                at,
+                blocks: vec![text],
+            });
+        }
+    }
+    Ok(log)
+}
+
+/// The messages of a log that count, in file order ([`read`]).
+///
+/// # Errors
+///
+/// A malformed row makes the log unreadable.
+pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
+    read(bytes).map(|log| log.messages)
+}
+
+/// How many messages stand before the text that `bytes` keeps without
+/// standing under `id`, if it keeps one.
+pub(super) fn before_unproven(bytes: &[u8], id: &str) -> Option<usize> {
+    let log = read(bytes).ok()?;
+    log.unproven
+        .iter()
+        .find(|kept| kept.id == id)
+        .map(|kept| kept.before)
 }
 
 /// The id of the message a step holds.
 pub(super) fn message_id(step_index: u64) -> String {
     format!("antigravity-{step_index}")
+}
+
+/// The id of the `nth` text of a step, counted from one in file order.
+fn text_id(step_index: u64, nth: usize) -> String {
+    match nth {
+        1 => message_id(step_index),
+        _ => format!("antigravity-{step_index}-{nth}"),
+    }
 }
 
 /// Collect text from one top-level request. Track recognized wrappers even

@@ -24,8 +24,8 @@ pub(super) fn json(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes).unwrap()
 }
 
-/// Leave `pre-issue-2026-11-22/issue-1.md`, the archive an issue
-/// conversion left before phase 8.
+/// Stage `pre-issue-2026-11-22/issue-1.md`, an archive the next
+/// write imports whole.
 pub(super) fn place_archive(fx: &Fixture) -> std::path::PathBuf {
     let dir = fx.root().join("pre-issue-2026-11-22");
     fx.create_private_dir_all(&dir);

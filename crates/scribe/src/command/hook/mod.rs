@@ -27,12 +27,11 @@
 //! except Stop's annotation call in `annotation.rs`.
 
 mod group_add;
-pub(super) mod group_turn;
 pub(super) mod payload;
 mod user_prompt_submit;
 
 use clap::{Args, Subcommand};
-use scribe_core::app::hook::{Event, HookEvent, Outcome, exec};
+use scribe_core::app::hook::{Event, HookEvent, HookReply, Outcome, exec};
 use scribe_core::composition::Context;
 
 use crate::error::CliError;
@@ -109,8 +108,8 @@ Examples:
   scribe hook session-start < <payload.json>";
 
 const SESSION_END_EXAMPLES: &str = "\
-Reads the SessionEnd payload (session_id) on stdin. Prints nothing. Calls
-no model; the pass itself runs from scribe session pass.
+Reads the SessionEnd payload (session_id, transcript_path) on stdin. Prints
+nothing. Calls no model; the pass itself runs from scribe session pass.
 
 Examples:
   scribe hook session-end < <payload.json>";
@@ -139,8 +138,8 @@ pub(crate) enum HookCommand {
     Stop(HookArgs),
     /// Handle the SessionEnd hook JSON from stdin
     ///
-    /// Marks the final session pass due for a session that is on, from the SessionEnd hook's JSON
-    /// on stdin.
+    /// Marks the final session pass due for a session that is on and saves its typed messages not
+    /// stored yet, from the SessionEnd hook's JSON on stdin.
     #[command(after_help = SESSION_END_EXAMPLES)]
     SessionEnd(HookArgs),
 }
@@ -152,6 +151,11 @@ pub(crate) struct HookArgs {}
 /// Run one `hook` verb on the payload read from stdin: the hook app decodes
 /// it, inside the audit guard `audit` names.
 pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliError> {
+    // Inside one of Scribe's own provider runs nothing is read, recorded or
+    // said, so Scribe never records itself (docs/design/worker/2_design.md §5).
+    if ctx.worker_run() {
+        return Ok(Output::Hook(HookReply::silent()));
+    }
     let hook = match command {
         HookCommand::SessionStart(_) => HookEvent::SessionStart,
         HookCommand::UserPromptSubmit(_) => HookEvent::UserPromptSubmit,

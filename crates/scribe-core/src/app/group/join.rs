@@ -3,8 +3,9 @@
 
 use super::rule::{JoinGroup, automatic_seat};
 use super::verb::GroupVerbs;
-use super::{Error as GroupError, earlier_turns, ended, redactor};
+use super::{Error as GroupError, earlier_turns, ended};
 use crate::app::session::{self, ClearedPredecessor};
+use crate::app::tag::config_and_redactor;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Label, Provider, Role, SessionId};
 
@@ -138,7 +139,7 @@ pub fn run<E: PortError>(
         earlier_turns: &earlier,
         snapshot_at,
     };
-    let changed = store.join_group(join, &redactor(ctx)?)?;
+    let changed = store.join_group(join, &config_and_redactor(ctx, GroupError::Port)?.1)?;
     if !changed {
         notices.push("session already holds this seat".into());
     }

@@ -4,8 +4,10 @@
 mod checkpoint;
 mod export_row;
 mod forget;
+mod profile;
 mod resolve;
 mod row;
+mod summary;
 mod write;
 
 use std::collections::BTreeMap;
@@ -20,7 +22,10 @@ use crate::{
 };
 
 pub(crate) use super::tombstone::{forgotten, moved};
-pub use crate::session::SessionForget;
+pub use crate::session::{
+    ProfileTurn, ProfileWriter, SessionForget, SignInRefusal, Summaries, SummarySwitch, WorkerEnd,
+    WorkerSetup,
+};
 pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_row::export_rows;
@@ -227,6 +232,16 @@ impl<A: Access> Sessions<'_, A> {
     /// The store's read errors.
     pub fn pass_failures(&self) -> Result<BTreeMap<SessionId, crate::session::PassFailure>> {
         row::read_pass_failures(self.read_context())
+    }
+
+    /// Each ended session that passes found unread (schema 38); empty for
+    /// an older database or a store with none. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn unread(&self) -> Result<BTreeMap<SessionId, crate::session::Unread>> {
+        row::read_unread(self.read_context())
     }
 
     /// Whether `#scribe forget` erased `id`. Reads only.

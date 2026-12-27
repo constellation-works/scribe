@@ -1,4 +1,4 @@
-use scribe_core::app::memory::{ApplyRefreshOutcome, Outcome, Shown};
+use scribe_core::app::memory::{ApplyRefreshOutcome, Outcome, PreparedRefresh, Shown};
 use scribe_core::composition::Context;
 
 use crate::output::{
@@ -52,6 +52,11 @@ pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {
         ),
         Outcome::Prepared(prepared) => Output::Show {
             record: Record::MemoryPrepare(prepared),
+        },
+        // Only Scribe's own worker is told this, and it prints nothing
+        // here: for anyone else there is nothing to send.
+        Outcome::NotNow(_) => Output::Show {
+            record: Record::MemoryPrepare(Box::new(PreparedRefresh::nothing_new())),
         },
         Outcome::Applied(outcome) => match *outcome {
             ApplyRefreshOutcome::Written(written) => Output::written(

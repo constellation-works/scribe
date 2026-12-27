@@ -11,17 +11,19 @@ repository.workspace = true
 name = "scribe_tools"
 path = "src/lib.rs"
 
-# Prompt builders, schema string constants and `Voice::instructions`.
+# Prompt builders, prompt constants and `Voice::instructions`.
 # Production sends `SessionWindowInput` and `SessionHeaderRequest` as JSON
-# and leaves the model prompt to the Orbit activity YAML. Only
-# dev-dependencies turn this on: `scribe-core`'s `test-support` forwards it.
+# and supplies the model prompt from the Orbit activity YAML or from
+# `scribe-core`'s `app/work/prompt.rs`. Only dev-dependencies turn this on:
+# `scribe-core`'s `test-support` forwards it.
 # This crate's own unit tests see the same items through `cfg(test)`.
 [features]
 test-support = []
 
 # scripts/check-dependency-direction.sh holds the crate's policy: it depends
-# on the store: the capture position a Claude window resumes from, and the
-# record shapes it reads (session id, provider, project, entry).
+# on the store for the capture position a Claude window resumes from, record
+# shapes (session, provider, project, entry, memory, proposal, tag), and
+# shared helpers (`digest`, `output_escapes`, `Redactor`).
 [dependencies]
 scribe-store = { workspace = true }
 serde = { workspace = true }

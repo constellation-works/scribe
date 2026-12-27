@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe plugin for Codex, and see how scribe reads and verifies Codex transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-16
+updated_date: 2026-12-24
 reader: someone who uses Codex and wants scribe in it
 question: how do I install the Codex plugin, and what does scribe check in a Codex transcript?
 ---
@@ -56,9 +56,15 @@ A rollout identifies a main user thread by its `session_meta` `source` and `thre
 | `cli` | `user` | Supported. |
 | `vscode` | `security_scan`, any other value, or missing | Refused as non-interactive. |
 | `cli` | any other value or missing | Refused. |
-| `exec`, `codex_exec`, or a subagent object | any | Refused by checked reads. The hook excludes it silently only with a matching session identity, as described below. |
+| `exec`, `codex_exec`, or a subagent object | any | Refused by checked reads. The hook excludes it silently only when its session identity fits, as described below. |
 
-This classification applies to the Codex ingestion events `UserPromptSubmit`, `Stop` and `SessionEnd`. `SessionStart` takes a separate path through the common startup handler before Codex ingestion, so it does not run this rollout classifier. Checked transcript reads do not apply the hook exclusion: they refuse `exec`, `codex_exec` and subagent rollouts, including ones with a matching identity. During ingestion, a well-formed JSONL rollout with exactly one `session_meta` is excluded silently only when its `id` parses as a session ID and matches the hook's `session_id`, and any `session_id` alias present in that metadata is the same string; this produces no record, audit line or reply. If that identity check fails (a missing, unparsable or mismatched `id`, or a `session_id` alias that is present and differs), the ingestion event instead returns an audited `provenance_failed` refusal. The refusal is nonblocking: the hook exits successfully and reports that nothing was recorded.
+This classification applies to the Codex ingestion events `UserPromptSubmit`, `Stop` and `SessionEnd`. `SessionStart` takes a separate path through the common startup handler before Codex ingestion, so it does not run this rollout classifier. Checked transcript reads do not apply the hook exclusion: they refuse `exec`, `codex_exec` and subagent rollouts, including ones with a matching identity. During ingestion, a well-formed JSONL rollout with exactly one `session_meta` is excluded silently, with no record, audit line or reply, only in these cases:
+
+- **`exec` or `codex_exec`:** its `id` is the hook's `session_id`, and any `session_id` in the metadata is the same string.
+- **Subagent, hook names the subagent:** its `id` is the hook's `session_id`, and any `session_id` in the metadata, where Codex writes the parent's ID, is a valid session ID.
+- **Subagent, hook names the parent:** the file is named for the subagent's own `id`, and the `session_id` in the metadata is the hook's.
+
+If the identity fits none of these, the ingestion event instead returns an audited `provenance_failed` refusal. The refusal is nonblocking: the hook exits successfully and reports that nothing was recorded.
 
 An `agent_created_thread` tab does not widen what counts as typed. The delegations that created it or messaged it (`create_thread`, `send_message_to_thread`) are tool outputs, not host-attributed user messages, so they never record a turn or activate `/scribe` or `#scribe`. Only text the host marks as typed by the user does, and no session is enabled or replayed because its thread was created by an agent. Formation's synthetic queue wake notice (`Formation: mail is waiting for this seat. Formation queued this line. The operator did not type it.`) is also excluded at the Codex rollout parser even when serialized as `user.text` with `provenance.type == "user"` and no `turn_trigger`. A message marked `turn_trigger: "composer"` keeps that exact text, because the operator typed or pasted it into the composer.
 
@@ -69,6 +75,7 @@ Scribe tracks the ID of the last typed turn it processed in a per-session ingest
 | Case | What scribe does |
 | --- | --- |
 | `UserPromptSubmit` arrives before the transcript item exists | Reports pending verification; `Stop` processes matching host-attributed inputs once from the current turn. |
+| Codex supplies no transcript path, as for a run it does not save | Says nothing for a prompt without a `/scribe` or `#scribe` line, or for the end of a turn or session that is not switched on. Otherwise reports that recording is unavailable. |
 | First activation (no cursor yet) | Processes from the current turn and does not replay earlier turns. |
 | Existing ingestion cursor | Resumes only later inputs after the cursor. |
 | Recorded cursor disappeared (transcript rewritten) | Refuses replay; inspect the session before resuming. |

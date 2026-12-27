@@ -43,6 +43,8 @@ scribe --provider <provider> entry add --tag handoff --author <name> --project <
   3,000 characters (one screen). Write `(none)` under a heading that has
   nothing to report. Scribe refuses a missing heading, wrong order, extra
   heading or oversized body (`handoff_shape`, `handoff_too_long`).
+- **Refusals.** A refused `entry add` names every fault it can already see, such
+  as a missing quote, under the first one's code. Fix them all before retrying.
 - **Multiple handoffs.** Each is a new `handoff-<n>`. In the same project, a
   new handoff supersedes earlier active handoffs for its session and any
   ancestor reached through recorded `continues` links, including pending

@@ -1129,6 +1129,8 @@ fn brief_overflow_command_replays_shell_special_projects() {
         "-work",
         "-a;echo_pwned",
         "$(touch-pwned)",
+        // Printed as a visible escape, so the command rebuilds it.
+        "right\u{200f}left",
     ] {
         let fx = Fixture::new();
         support::seed_open_claims(&fx.root(), 1, 1, "preferences");

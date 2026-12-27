@@ -132,6 +132,18 @@ pub enum ClaudeRead {
     Window(Option<ClaudeWindow>),
 }
 
+/// What a Claude read does when only the file's modification time differs from
+/// a saved place at its end. Every other misfit reads the file from the start.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touched {
+    /// Read from the start: an edit of the same size may sit where the place's
+    /// samples do not look.
+    ReadAgain,
+    /// Take the place as fitting: there are no new records.
+    TakeAsRead,
+}
+
 /// A Claude transcript's new complete records and where they end.
 #[cfg(unix)]
 pub struct ClaudeWindow {
@@ -180,7 +192,8 @@ pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
 
 /// Open `path` checked, read its complete records after `prior`, at most about
 /// `limit` bytes of them, and ask for a retry when the file changed during the
-/// read.
+/// read. `touched` says whether a change of modification time alone leaves
+/// `prior` in place.
 ///
 /// # Errors
 ///
@@ -192,11 +205,12 @@ pub fn claude_window(
     session: &SessionId,
     prior: Option<&ClaudeCapturePosition>,
     limit: Option<u64>,
+    touched: Touched,
 ) -> Result<Option<ClaudeRead>, Unreadable> {
     let Some((mut file, meta)) = open_checked(scope, path, session)? else {
         return Ok(None);
     };
-    let window = match claude::read_window(&mut file, &meta, prior, limit) {
+    let window = match claude::read_window(&mut file, &meta, prior, limit, touched) {
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
             return Ok(Some(ClaudeRead::Retry));
         }
@@ -672,6 +686,13 @@ fn named_session(name: &std::ffi::OsStr, provider: Provider) -> Option<SessionId
         stem
     };
     raw.parse::<SessionId>().ok()
+}
+
+/// The session id a Codex rollout file is named for, whichever session a hook
+/// reported with it. A name is a claim: read the file checked under this id.
+#[must_use]
+pub fn rollout_session(path: &Path) -> Option<SessionId> {
+    named_session(path.file_name()?, Provider::Codex)
 }
 
 /// Discover only the provider's expected layout; never follow directory links.

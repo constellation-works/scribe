@@ -114,7 +114,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 33);
+    assert_eq!(version, 38);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -144,7 +144,7 @@ fn a_capped_pass_scan_can_start_on_schema_22_and_keeps_a_newer_position() {
     store
         .write(|tx| tx.sessions().advance_pass_scan(None, through))
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 33);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
     assert_eq!(scan_after(), Some(through));
 
     let stale = NonZeroI64::new(63).unwrap();
@@ -395,7 +395,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 33);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 33);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
 }
 
 #[test]
@@ -724,6 +724,7 @@ fn project_group_slug_joins_and_inherits() {
         .capture_group_turns(
             &first,
             &[message("session-one", "m-1", "water economy plans")],
+            &[],
             &Redactor::default(),
         )
         .unwrap();
@@ -1077,7 +1078,7 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
         .unwrap();
     for _ in 0..2 {
         store
-            .capture_group_turns(&other, &[first.clone(), later.clone()], &redactor)
+            .capture_group_turns(&other, &[first.clone(), later.clone()], &[], &redactor)
             .unwrap();
     }
     assert_eq!(count("codex"), 2, "first once, later once");
@@ -1093,7 +1094,7 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
     let mut new = message("ordinary-join", "o-2", "orchid ordinary new");
     new.at = T0;
     store
-        .capture_group_turns(&joined, &[old, new], &redactor)
+        .capture_group_turns(&joined, &[old, new], &[], &redactor)
         .unwrap();
     assert_eq!(count("ordinary"), 1);
     assert_eq!(count("new"), 1);
@@ -1238,6 +1239,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
         .capture_group_turns(
             &codex,
             &[codex_first.clone(), codex_during.clone()],
+            &[],
             &redactor,
         )
         .unwrap();
@@ -1253,6 +1255,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
                     codex_during.clone(),
                     codex_after.clone(),
                 ],
+                &[],
                 &redactor,
             )
             .unwrap();
@@ -1483,6 +1486,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
         .capture_group_turns(
             &codex,
             &[codex_first.clone(), codex_during.clone()],
+            &[],
             &redactor,
         )
         .unwrap();
@@ -1541,6 +1545,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
                     codex_during.clone(),
                     codex_after.clone(),
                 ],
+                &[],
                 &redactor,
             )
             .unwrap();
@@ -1668,7 +1673,12 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
     );
     assert_eq!(
         store
-            .capture_group_turns(&active_codex, std::slice::from_ref(&c_first), &redactor)
+            .capture_group_turns(
+                &active_codex,
+                std::slice::from_ref(&c_first),
+                &[],
+                &redactor
+            )
             .unwrap(),
         1
     );
@@ -1717,7 +1727,7 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
     );
     assert_eq!(
         store
-            .capture_group_turns(&active_codex, &[c_first, c_late], &redactor)
+            .capture_group_turns(&active_codex, &[c_first, c_late], &[], &redactor)
             .unwrap(),
         1
     );
@@ -1777,6 +1787,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
         .capture_group_turns(
             &opener,
             &[message("session-opener", "m-1", "secret phrase in turn")],
+            &[],
             &Redactor::default(),
         )
         .unwrap();
@@ -1966,14 +1977,14 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
     let turns = [before, first, second];
     assert_eq!(
         store
-            .capture_group_turns(&session, &turns, &redactor)
+            .capture_group_turns(&session, &turns, &[], &redactor)
             .unwrap(),
         2
     );
     // A repeated capture stores nothing twice.
     assert_eq!(
         store
-            .capture_group_turns(&session, &turns, &redactor)
+            .capture_group_turns(&session, &turns, &[], &redactor)
             .unwrap(),
         0
     );
@@ -2265,7 +2276,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 33);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 38);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -2314,7 +2325,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 33);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")

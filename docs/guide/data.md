@@ -2,7 +2,7 @@
 type: guide
 summary: Find where scribe keeps its data, export it, and read its audit log.
 created_date: 2026-12-09
-updated_date: 2026-12-21
+updated_date: 2026-12-23
 reader: someone who wants to know where scribe keeps its files and how to take them out
 question: where does scribe keep my data, and how do I export it or read its audit log?
 ---
@@ -13,14 +13,15 @@ Scribe keeps your records in `scribe.db` in its data directory, `~/.scribe` unle
 
 ## Where the data lives
 
-Scribe picks its data directory in this order: `--root <dir>`, else `$SCRIBE_ROOT`, else `~/.scribe`. Inside that directory, scribe keeps four main paths:
+Scribe picks its data directory in this order: `--root <dir>`, else `$SCRIBE_ROOT`, else `~/.scribe`. Inside that directory, scribe keeps five main paths:
 
 | Path | What it holds |
 | --- | --- |
 | `scribe.db` | SQLite database holding entries, proposals, tags, pickups, annotation marks, and session records. |
 | `audit.jsonl` | Write-ahead audit log of mutating commands, kept beside `scribe.db`. |
 | `memory/` | Memory files, kept on disk rather than in the database. |
-| `config.toml` | Configured tags, catalog cadence, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
+| `sign-in/` | Scribe's own sign-in for its summaries, which you create. It stays on this machine: an export never includes it, and you make a new one on another machine. `scribe summaries off --forget-sign-in` deletes it; that does not cancel the token. |
+| `config.toml` | Configured tags, catalog cadence, the daily limit of summaries, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
 
 The full directory layout and every config key are documented in the [store spec](../design/0-scribe/specs/store.md).
 
@@ -42,11 +43,11 @@ This build no longer reads an unmigrated file store: one whose records never mov
 
 Scribe refuses to open a store in three cases:
 
-- Another user owns or could write the store.
+- Another user owns the store, or a group or other permission bit is set on it.
 - A store file is a symbolic link.
 - A record was written by a newer build.
 
-Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and rebuilds, and `session deactivate` and `session activate` are audited.
+Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and memory refreshes, and `session deactivate` and `session activate` are audited.
 
 ## Store format
 

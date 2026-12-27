@@ -3,11 +3,11 @@ id: STD-09-project-docs
 title: Project docs — a shared structure for the README and common repository documentation
 summary: Normative rules for the README and common project documentation, including shared frontmatter, an index, links, changelog, architecture, runbooks, contributing and security.
 tags: [standard, docs]
-version: 8
+version: 9
 status: active
 concern: "Can a reader outside the project use the repository's documents?"
 created_date: 2026-11-21
-updated_date: 2026-12-13
+updated_date: 2026-12-24
 last_validated: 2026-11-21
 related: [STD-04-testing-and-verification, STD-11-agent-context]
 ---
@@ -102,7 +102,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 
 - **R18.** A repository that ships releases MUST keep a `CHANGELOG.md` at its root that opens with an `## Unreleased` section, then one `## <version> - <YYYY-MM-DD>` section per release, newest first.
 - **R19.** Breaking changes MUST sit under their own `### Breaking` heading in their release section, each as one line with a migration in the form `X -> do Y`.
-- **R20.** `CHANGELOG.md` MUST be compiled at release time from merged work. A task or change MUST NOT edit it.
+- **R20.** `CHANGELOG.md` MUST be compiled at release time from merged work, and that same change MUST open a new, empty `## Unreleased` section above the release. No other task or change may add, remove or reword an entry. It MAY repair a heading or the order of the sections.
 
 ### Architecture
 

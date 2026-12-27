@@ -1,6 +1,6 @@
 Handle the SessionEnd hook JSON from stdin
 
-Marks the final session pass due for a session that is on, from the SessionEnd hook's JSON on stdin.
+Marks the final session pass due for a session that is on and saves its typed messages not stored yet, from the SessionEnd hook's JSON on stdin.
 
 Usage: scribe hook session-end [OPTIONS]
 
@@ -24,8 +24,8 @@ Global options:
       --json
           Same as --format json
 
-Reads the SessionEnd payload (session_id) on stdin. Prints nothing. Calls
-no model; the pass itself runs from scribe session pass.
+Reads the SessionEnd payload (session_id, transcript_path) on stdin. Prints
+nothing. Calls no model; the pass itself runs from scribe session pass.
 
 Examples:
   scribe hook session-end < <payload.json>

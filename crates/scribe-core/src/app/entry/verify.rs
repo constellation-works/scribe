@@ -3,12 +3,11 @@
 //! open item's answer, each read from the named sessions' transcripts on
 //! this host before the store lock.
 
-use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use super::rule::instruction;
 use crate::runtime::error::WriteError;
-use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
+use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable, resolve};
 use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal};
 
 /// A user's typed turns in one session: each turn's time and words.
@@ -18,27 +17,9 @@ fn refusal<E>(kind: WriteRefusal, message: String) -> WriteError<E> {
     WriteError::Core(crate::Error::AgentWrite { kind, message })
 }
 
-/// `session`'s `provider` transcript on this host, among those
-/// [`Transcripts::files`](crate::runtime::Transcripts::files) lists.
-fn locate<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-    session: &SessionId,
-) -> Result<Option<PathBuf>, E> {
-    Ok(ctx
-        .transcripts
-        .files(provider)?
-        .into_iter()
-        .find(|(found, _)| found == session)
-        .map(|(_, path)| path))
-}
-
 /// Refuse a quote that is not verbatim in the user's typed turns of a session
 /// the entry names (`--related session:<id>`), or whose transcript cannot be
-/// read on this host (docs/design/0-scribe/2_design.md §4.6). When
-/// `require_all_sessions` is true (used for `handoff`, §16.1), every
-/// `session:` reference in `related` must parse as a `SessionId` and verify
-/// the quote against its transcript.
+/// read on this host (docs/design/0-scribe/2_design.md §4.6).
 ///
 /// # Errors
 ///
@@ -48,32 +29,12 @@ pub(crate) fn quote<E: PortError>(
     provider: Provider,
     related: &[Related],
     quote: &str,
-    require_all_sessions: bool,
 ) -> Result<(), WriteError<E>> {
-    let session_refs: Vec<&Related> = related
+    let sessions: Vec<SessionId> = related
         .iter()
         .filter(|related| related.kind() == RelatedKind::Session)
+        .filter_map(|related| related.target().parse().ok())
         .collect();
-    let sessions: Vec<SessionId> = if require_all_sessions {
-        let mut parsed = Vec::with_capacity(session_refs.len());
-        for rel in &session_refs {
-            let Ok(id) = rel.target().parse::<SessionId>() else {
-                return Err(refusal(
-                    WriteRefusal::QuoteNotFound,
-                    format!("cannot verify quote for invalid session reference '{rel}'"),
-                ));
-            };
-            if !parsed.contains(&id) {
-                parsed.push(id);
-            }
-        }
-        parsed
-    } else {
-        session_refs
-            .iter()
-            .filter_map(|related| related.target().parse().ok())
-            .collect()
-    };
     if sessions.is_empty() {
         return Err(refusal(
             WriteRefusal::QuoteRequired,
@@ -83,7 +44,8 @@ pub(crate) fn quote<E: PortError>(
         ));
     }
     let check_one = |id: &SessionId| -> Result<bool, WriteError<E>> {
-        let Some(path) = locate(ctx, provider, id).map_err(WriteError::Port)? else {
+        let Some(path) = resolve::transcript_path(ctx, provider, id).map_err(WriteError::Port)?
+        else {
             return Ok(false);
         };
         if !matches!(
@@ -110,14 +72,6 @@ pub(crate) fn quote<E: PortError>(
             ),
         )
     };
-    if require_all_sessions {
-        for id in &sessions {
-            if !check_one(id)? {
-                return Err(not_found());
-            }
-        }
-        return Ok(());
-    }
     for id in &sessions {
         if check_one(id)? {
             return Ok(());
@@ -148,7 +102,7 @@ pub(crate) fn self_refresh<E: PortError>(
     if mode.is_none() || current != target.map(Related::target) || current.is_none() {
         return Err(refuse(
             WriteRefusal::QuoteRequired,
-            "a quote-less refresh requires --mode and the current CLAUDE_CODE_SESSION_ID matching the related session",
+            "a handoff quotes the user's request in --quote; only a session refresh goes without it, and that requires --mode and the current CLAUDE_CODE_SESSION_ID matching the related session",
         ));
     }
     let id = target
@@ -191,7 +145,9 @@ pub(crate) fn self_refresh<E: PortError>(
         }
         on_path.insert(link.clone());
         pending.push(Step::Leave(link.clone()));
-        let path = locate(ctx, provider, &link).ok().flatten();
+        let path = resolve::transcript_path(ctx, provider, &link)
+            .ok()
+            .flatten();
         let bytes = path.as_ref().and_then(|path| {
             ctx.transcripts
                 .read_checked(provider, path, &link)
@@ -255,7 +211,9 @@ fn typed_sessions<'a, E: PortError>(
         .filter_map(|related| related.target().parse::<SessionId>().ok())
         .filter_map(move |session| {
             let read = || -> Result<Option<(SessionId, TypedTurns)>, WriteError<E>> {
-                let Some(path) = locate(ctx, provider, &session).map_err(WriteError::Port)? else {
+                let Some(path) =
+                    resolve::transcript_path(ctx, provider, &session).map_err(WriteError::Port)?
+                else {
                     return Ok(None);
                 };
                 let bytes = match ctx

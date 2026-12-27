@@ -21,6 +21,15 @@ use crate::error::{CliError, format_chain};
 
 pub(crate) use cw_cli::Sink;
 
+/// What was read at the prompt that shows nothing. It may be a secret: it
+/// has no `Debug` and no `Display`.
+pub(crate) enum Hidden {
+    /// One line, with its line end where the terminal gave one.
+    Line(String),
+    /// More than one line: nothing of it is kept.
+    MoreThanOneLine,
+}
+
 /// How a command's output chooses its sink.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SinkStyle {
@@ -230,9 +239,43 @@ pub(crate) fn finish_parse_error(err: &clap::Error, args: &[OsString], terminal:
     if raw_args_request_json(args, env_format) {
         write_json_error(&usage_message(err, &rendered), "usage_error");
     } else {
-        let _ = stderr_lock().write_all(rendered.as_bytes());
+        // Through the sink, one line per line of clap's text, so a control
+        // character clap repeats from the command line is escaped.
+        Sink::stdio(Terminal::detect(terminal, APP, None)).notice_lines(rendered.lines());
     }
     ExitCode::from(code)
+}
+
+/// Ask the user `question` on stderr and read one line of the answer from
+/// stdin. `None`, with nothing printed or read, when either is not a
+/// terminal: there is nobody to ask (STD-01 R27).
+///
+/// # Errors
+///
+/// The read's error; a closed stdin is one, never an empty answer.
+pub(crate) fn ask(question: &str) -> io::Result<Option<String>> {
+    if !asks_a_person() {
+        return Ok(None);
+    }
+    let mut stderr = stderr_lock();
+    stderr.write_all(question.as_bytes())?;
+    stderr.flush()?;
+    let mut answer = String::new();
+    if stdin_line(&mut answer)? == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "stdin closed before an answer",
+        ));
+    }
+    Ok(Some(answer))
+}
+
+/// One line on stderr, now: why a worker is being stopped. It is Scribe's
+/// own text, and the process may end before any other output is written.
+pub(crate) fn warn(text: &str) {
+    let mut stderr = stderr_lock();
+    let _ = writeln!(stderr, "{text}");
+    let _ = stderr.flush();
 }
 
 /// Several lines of stored text on stderr, one escaped line per line break.
@@ -339,6 +382,62 @@ fn stdout_lock() -> io::StdoutLock<'static> {
 )]
 fn stderr_lock() -> io::StderrLock<'static> {
     io::stderr().lock()
+}
+
+/// Ask the user `question` on stderr and read one line of the answer from
+/// stdin without showing it. `None`, with nothing printed or read, when
+/// either is not a terminal (STD-01 R27), or where the platform has no way
+/// to switch the echo off.
+///
+/// # Errors
+///
+/// The terminal's or the read's error; a closed stdin is one, never an
+/// empty answer.
+pub(crate) fn ask_hidden(question: &str) -> io::Result<Option<Hidden>> {
+    if !asks_a_person() {
+        return Ok(None);
+    }
+    #[cfg(unix)]
+    let read = super::hidden::read_hidden(
+        || {
+            let mut stderr = stderr_lock();
+            stderr.write_all(question.as_bytes())?;
+            stderr.flush()
+        },
+        end_prompt_line,
+    )
+    .map(|line| Some(line.map_or(Hidden::MoreThanOneLine, Hidden::Line)));
+    // No way to switch the echo off here: nothing is asked.
+    #[cfg(not(unix))]
+    let read = {
+        let _ = question;
+        Ok(None)
+    };
+    read
+}
+
+/// Move the terminal to the next line after a prompt that no Enter ended.
+#[cfg(unix)]
+fn end_prompt_line() {
+    let mut stderr = stderr_lock();
+    let _ = stderr.write_all(b"\n");
+    let _ = stderr.flush();
+}
+
+/// Whether a question on stderr reaches a person who can answer on stdin.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "console.rs is the CLI boundary that probes the terminal (STD-02 R15); whether \
+              stdin is one is asked of std, as the kit recommends"
+)]
+fn asks_a_person() -> bool {
+    use std::io::IsTerminal as _;
+    io::stdin().is_terminal() && io::stderr().is_terminal()
+}
+
+/// One line of the user's answer.
+fn stdin_line(answer: &mut String) -> io::Result<usize> {
+    io::stdin().read_line(answer)
 }
 
 /// The standard error handle the log subscriber writes through.

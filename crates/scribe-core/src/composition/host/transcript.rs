@@ -3,9 +3,9 @@
 //! `scribe_tools::transcript`, scoped to the context, with a listing failure
 //! as a [`CommandError`].
 
-#[cfg(unix)]
-use scribe_tools::transcript::ClaudeRead;
 use scribe_tools::transcript::{self, DiscoverError, Discovered, Message, Scope};
+#[cfg(unix)]
+use scribe_tools::transcript::{ClaudeRead, Touched};
 use std::path::{Path, PathBuf};
 
 use crate::SessionId;
@@ -118,6 +118,7 @@ pub(crate) fn claude_window(
     session: &SessionId,
     prior: Option<&crate::ClaudeCapturePosition>,
     limit: Option<u64>,
+    touched: Touched,
 ) -> Result<Option<ClaudeRead>, Unreadable> {
-    transcript::claude_window(&scope(ctx), path, session, prior, limit)
+    transcript::claude_window(&scope(ctx), path, session, prior, limit, touched)
 }

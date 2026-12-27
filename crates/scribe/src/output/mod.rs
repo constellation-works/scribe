@@ -40,7 +40,8 @@ use session::ActiveColumn;
 pub(crate) use brief::BriefPayload;
 pub(crate) use catch_up::CatchUpPayload;
 pub(crate) use common::console::{
-    Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
+    Console, Hidden, Sink, ask, ask_hidden, finish, finish_parse_error, help_width, init_logging,
+    try_handle_completions, warn,
 };
 pub(crate) use common::record::WarningPayload;
 pub(crate) use entry::EntryPayload;
@@ -55,9 +56,8 @@ pub(crate) use proposal::ProposalPayload;
 pub(crate) use search::HitPayload;
 #[cfg(test)]
 pub(crate) use session::PassPayload;
-pub(crate) use session::{
-    Kin, PassFailure, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow,
-};
+pub(crate) use session::pass_failure;
+pub(crate) use session::{Kin, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow};
 pub(crate) use status::StatusPayload;
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
@@ -146,6 +146,14 @@ pub(crate) enum Record {
     Brief(Box<BriefPayload>),
     /// `status`.
     Status(Box<StatusPayload>),
+    /// `status --check`.
+    StatusCheck(Box<scribe_core::app::work::Check>),
+    /// `summaries on` or `summaries off`.
+    Summaries(Box<scribe_core::app::work::Switched>),
+    /// `summaries profile`.
+    ProfileWriter(Box<scribe_core::app::work::Chosen>),
+    /// `work`.
+    Worked(Box<scribe_core::app::work::Report>),
 }
 
 /// What a command produced, before rendering.
@@ -307,8 +315,14 @@ impl RenderOutput for Output {
 
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
-            Self::Pass(report) => report.failure().map_or(Ok(()), Err),
+            Self::Pass(report) => pass_failure(report).map_or(Ok(()), Err),
             Self::CaughtUp(done) => done.failure().map_or(Ok(()), Err),
+            Self::Written {
+                record: Record::Summaries(switched),
+                ..
+            } => status::timer_failure(switched)
+                .or_else(|| status::sign_in_left(switched))
+                .map_or(Ok(()), Err),
             Self::Messages { .. }
             | Self::Init(_)
             | Self::Update(_)
@@ -407,6 +421,10 @@ fn show<O: Write, E: Write>(
         Record::Export(report) => export::show(sink, now, report),
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
         Record::Status(status) => status::show(sink, now, status),
+        Record::StatusCheck(check) => status::show_check(sink, now, check),
+        Record::Summaries(switched) => status::show_summaries(sink, now, switched),
+        Record::ProfileWriter(chosen) => status::show_profile_writer(sink, now, chosen),
+        Record::Worked(report) => status::show_worked(sink, now, report),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }

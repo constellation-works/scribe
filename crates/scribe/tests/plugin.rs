@@ -94,7 +94,6 @@ fn upgrade_command(setup: &Setup, checkout: &std::path::Path) -> String {
 
 #[test]
 fn the_upgrade_step_stages_outside_a_checkout_whatever_tmpdir_is() {
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
     let setup = Setup::new();
@@ -161,16 +160,13 @@ fn the_upgrade_step_stages_outside_a_checkout_whatever_tmpdir_is() {
 
     // A staging directory inside a repository is refused and nothing is upgraded.
     std::fs::remove_file(&log).unwrap();
-    let fake = setup.fx.elsewhere("bin/mktemp");
-    std::fs::write(
-        &fake,
-        format!(
+    setup.fx.fake_program(
+        "mktemp",
+        &format!(
             "#!/bin/sh\nmkdir -p '{0}/stage'\necho '{0}/stage'\n",
             checkout.display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let refused = shell.output().unwrap();
     assert!(
         text(&refused.stderr).contains("is inside a repository"),

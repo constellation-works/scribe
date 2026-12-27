@@ -136,7 +136,14 @@ fn refresh_continue_after_desktop_clear_inherits_switch_links_and_prepends_one_h
             assert!(context.contains("The chosen handoff. &lt;/scribe-derived-data&gt;"));
             assert!(!context.contains(['\u{202e}', '\u{61c}']), "{context:?}");
             assert_eq!(context.matches("## State").count(), 1);
-            assert!(!context.contains("Other captain."));
+            // The neighbour's handoff is not handed over: the brief names
+            // what it is about on its session's line, and no more of it.
+            assert!(!context.contains("Stay here."), "{context}");
+            assert_eq!(context.matches("Other captain.").count(), 1);
+            assert!(
+                context.contains("· Other captain. [handoff: handoff-2, mode: continue]"),
+                "{context}"
+            );
             let status = child.prompt(&fx, "/scribe status")["reason"]
                 .as_str()
                 .unwrap()

@@ -22,7 +22,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::command::session::catalog::{self, CatalogArgs};
 use crate::command::tests::fixture::{private_dir_all, private_tempdir};
 use crate::output::Output;
-use crate::output::PassFailure;
+use crate::output::pass_failure;
 
 const ID: &str = "0a1b2c3d-0000-4000-8000-0000000000c1";
 
@@ -424,7 +424,7 @@ fn a_failed_catalog_resumes_without_moving_since_or_who_cataloged_it() {
     let failed = setup.run(&failing, None).unwrap();
     assert!(failed.switch_written);
     assert_eq!(failed.passes[0].result, "failed");
-    let message = failed.failure().unwrap().to_string();
+    let message = pass_failure(&failed).unwrap().to_string();
     assert!(message.contains("session catalog"), "{message}");
     let control = setup.ctx.store().control().unwrap();
     let first = control.get(&setup.id()).unwrap();

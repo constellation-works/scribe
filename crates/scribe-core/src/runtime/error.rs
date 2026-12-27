@@ -151,6 +151,21 @@ pub enum CommandError {
         /// What failed and what to do.
         message: String,
     },
+    /// The token pasted at the prompt of `summaries on` was refused or not
+    /// saved; nothing changed.
+    #[error("{message}")]
+    SignIn {
+        /// The sign-in's own code, or `signin_not_saved`.
+        code: &'static str,
+        /// What was found and the step. Nothing of what was pasted.
+        message: String,
+    },
+    /// `summaries on` saved the pasted token and then failed.
+    #[error(
+        "the token you pasted is saved, so `scribe summaries on` will not ask for it again, but \
+         summaries were not turned on"
+    )]
+    SignInSaved(#[source] Box<Self>),
     /// `session pass --session` named a session that is not switched on.
     #[error(
         "session {0} is not switched on, so it is never passed; /scribe on in that session switches it on"
@@ -182,10 +197,10 @@ pub enum CommandError {
     },
     /// `session catalog` found a record without a resumable catalog switch,
     /// or a switch that is not still on and due with `cataloged_by` set.
-    #[error(
-        "session {0} already has a record or was switched on; use 'orbit run job scribe-session-pass' with this session"
-    )]
-    SessionCataloged(crate::SessionId),
+    /// The text is the next step, which names whoever writes the provider's
+    /// windows.
+    #[error("session {0} already has a record or was switched on; {1}")]
+    SessionCataloged(crate::SessionId, String),
     /// No Claude Code transcript has this id.
     #[error("no transcript {id} under {}", dir.display())]
     TranscriptNotFound {
@@ -211,11 +226,13 @@ impl CommandError {
             Self::Read { .. } => "io_error",
             Self::SessionPassStep { code, .. } => code,
             Self::Update { code, .. } => code,
+            Self::SignIn { code, .. } => code,
+            Self::SignInSaved(error) => error.code(),
             Self::SessionNotOn(_) => "session_not_on",
             Self::SegmentNotFound { .. } => "segment_not_found",
             Self::ForgetConfirmRequired(_) => "confirm_required",
             Self::TranscriptRefused { .. } => "provenance_failed",
-            Self::SessionCataloged(_) => "session_cataloged",
+            Self::SessionCataloged(..) => "session_cataloged",
             Self::TranscriptNotFound { .. } => "transcript_not_found",
         }
     }

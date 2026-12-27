@@ -1270,6 +1270,61 @@ for body in \
   fi
 done
 
+# Failing any of the three `find` searches exits nonzero and says on stderr
+# that the files could not be listed; a tree with `crates/` and no `tests/`
+# directories still passes.
+no_crates="$work/modules-no-crates"
+mkdir -p "$no_crates"
+case_count=$((case_count + 1))
+got=pass
+"$GATES/check-test-module.sh" "$no_crates" >"$work/out" 2>"$work/err" || got=fail
+if [[ "$got" != fail ]] || ! grep -Fq "could not list files" "$work/err"; then
+  echo \
+    "check-gate: FAIL: missing crates/: expected fail with stderr diagnostic, got $got" \
+    >&2
+  sed 's/^/  stdout| /' "$work/out" >&2
+  sed 's/^/  stderr| /' "$work/err" >&2
+  fail=1
+fi
+
+no_tests=$(tree modules-no-tests)
+expect pass check-test-module.sh "$no_tests" "a crates/ directory with no tests/ directories"
+
+fake_find_bin="$work/modules-fake-find"
+mkdir -p "$fake_find_bin"
+cat >"$fake_find_bin/find" <<'SH'
+#!/usr/bin/env bash
+count=0
+if [[ -f "$FAKE_FIND_STATE" ]]; then
+  read -r count <"$FAKE_FIND_STATE"
+fi
+count=$((count + 1))
+printf '%s\n' "$count" >"$FAKE_FIND_STATE"
+if [[ "$count" -eq "$FAKE_FIND_FAIL_ON" ]]; then
+  echo "find: injected failure on search $count" >&2
+  exit 1
+fi
+exec "$REAL_FIND" "$@"
+SH
+chmod +x "$fake_find_bin/find"
+real_find="$(command -v find)"
+for search_n in 1 2 3; do
+  state="$work/modules-find-state-$search_n"
+  case_count=$((case_count + 1))
+  got=pass
+  PATH="$fake_find_bin:$PATH" REAL_FIND="$real_find" \
+    FAKE_FIND_STATE="$state" FAKE_FIND_FAIL_ON="$search_n" \
+    "$GATES/check-test-module.sh" "$clean" >"$work/out" 2>"$work/err" || got=fail
+  if [[ "$got" != fail ]] || ! grep -Fq "could not list files" "$work/err"; then
+    echo \
+      "check-gate: FAIL: search #$search_n failure: expected fail with stderr diagnostic, got $got" \
+      >&2
+    sed 's/^/  stdout| /' "$work/out" >&2
+    sed 's/^/  stderr| /' "$work/err" >&2
+    fail=1
+  fi
+done
+
 # --- check-dependency-direction.sh: a clean core module -----------------------
 deps=$(tree deps-clean)
 expect pass check-dependency-direction.sh "$deps" "a core module with use std::fmt"

@@ -11,10 +11,10 @@ use super::common::detail::{emit_detail, field};
 use super::common::table::Result;
 
 /// `store migrate`: the archives imported into `scribe.db`. Field names
-/// are a contract. Since phase 8 nothing moves from files, so the counts
-/// of moved records (`sessions` through `pickups`, and `audit_torn`) are 0
-/// and `moved_to` is `null`; they stay for the contract (STD-01 R10).
-/// `audit_lines` still counts the spooled lines the write drained.
+/// are a contract. No file records move, so the counts of moved records
+/// (`sessions` through `pickups`, and `audit_torn`) are 0 and `moved_to` is
+/// `null`; they stay for the contract (STD-01 R10). `audit_lines` is retired
+/// and always 0.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct MigratePayload {
     /// Session records imported.
@@ -24,7 +24,7 @@ pub(crate) struct MigratePayload {
     /// Codex cursors imported.
     pub(crate) cursors: usize,
     /// Where the files went, under the data directory; `null` when there
-    /// were none (always since phase 8).
+    /// were none.
     pub(crate) moved_to: Option<String>,
     /// Entries imported.
     pub(crate) entries: usize,
@@ -36,9 +36,9 @@ pub(crate) struct MigratePayload {
     pub(crate) marks: usize,
     /// Pickups imported.
     pub(crate) pickups: usize,
-    /// Spooled audit lines drained into the table.
+    /// Retired migration count, always 0.
     pub(crate) audit_lines: usize,
-    /// Audit lines that did not parse (always 0 since phase 8).
+    /// Audit lines that did not parse, always 0.
     pub(crate) audit_torn: usize,
     /// `pre-sqlite-*` and `pre-issue-*` directories imported into the
     /// archive tables, then removed.

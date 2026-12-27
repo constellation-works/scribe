@@ -436,8 +436,9 @@ pub fn check(spoken: &[Spoken], request: &Request<'_>) -> Result<Instructed, Err
         return Err(refuse(
             WriteRefusal::InstructionMismatch,
             format!(
-                "neither the instruction nor the reply it answers names {}; name the id in your reply before acting",
-                request.target.id
+                "neither the instruction nor the reply it answers names {id}; name the id in your reply, then wait for the user to ask you to {act} it in their own words",
+                id = request.target.id,
+                act = request.act
             ),
         ));
     }

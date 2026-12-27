@@ -71,31 +71,53 @@ struct PayloadHead<'a> {
     kind: Option<Cow<'a, str>>,
 }
 
-/// Whether a well-formed rollout explicitly identifies an excluded thread.
+/// Whether a well-formed rollout explicitly identifies an excluded thread that
+/// `expected` names: a `codex exec` run whose identity agrees, or a subagent
+/// with that `id`, whose `session_id` may name its parent instead.
 /// Unknown or missing metadata remains a provenance refusal.
 #[must_use]
 pub fn excluded_thread(bytes: &[u8], expected: &SessionId) -> bool {
-    let rows: Result<Vec<Value>, _> = bytes
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .map(serde_json::from_slice)
-        .collect();
-    let Ok(rows) = rows else { return false };
-    let mut metas = rows.iter().filter(|row| row["type"] == "session_meta");
-    let Some(meta) = metas.next() else {
+    let Some(meta) = sole_meta(bytes) else {
         return false;
     };
-    if metas.next().is_some() {
-        return false;
+    if is_subagent(&meta) {
+        return id_field(&meta, "id").as_ref() == Some(expected)
+            && (meta.get("session_id").is_none() || id_field(&meta, "session_id").is_some());
     }
-    if session_identity(&meta["payload"]).as_ref() != Ok(expected) {
-        return false;
-    }
-    let source = &meta["payload"]["source"];
-    matches!(source.as_str(), Some("exec" | "codex_exec"))
-        || source
-            .as_object()
-            .is_some_and(|obj| obj.contains_key("subagent"))
+    matches!(meta["source"].as_str(), Some("exec" | "codex_exec"))
+        && session_identity(&meta).as_ref() == Ok(expected)
+}
+
+/// Whether a well-formed rollout is the subagent `own` whose `session_id`
+/// names `parent`, the session a hook may report for it.
+#[must_use]
+pub fn is_subagent_of(bytes: &[u8], own: &SessionId, parent: &SessionId) -> bool {
+    sole_meta(bytes).is_some_and(|meta| {
+        is_subagent(&meta)
+            && id_field(&meta, "id").as_ref() == Some(own)
+            && id_field(&meta, "session_id").as_ref() == Some(parent)
+    })
+}
+
+/// The payload of a well-formed rollout's one `session_meta`.
+fn sole_meta(bytes: &[u8]) -> Option<Value> {
+    let rows: Vec<Value> = rows(bytes).collect::<Result<_, _>>().ok()?;
+    let mut metas = rows
+        .into_iter()
+        .filter(|row| row["type"] == "session_meta")
+        .map(|mut row| row["payload"].take());
+    let meta = metas.next()?;
+    metas.next().is_none().then_some(meta)
+}
+
+fn is_subagent(meta: &Value) -> bool {
+    meta["source"]
+        .as_object()
+        .is_some_and(|source| source.contains_key("subagent"))
+}
+
+fn id_field(meta: &Value, field: &str) -> Option<SessionId> {
+    meta[field].as_str()?.parse().ok()
 }
 
 fn session_identity(meta: &Value) -> Result<SessionId, String> {
@@ -156,9 +178,9 @@ pub(super) fn tail_messages(
     conversation(&rows).map(|(messages, _)| messages)
 }
 
-/// Whether [`parse`] and [`excluded_thread`] read a record of these types:
-/// the session metadata and the conversation messages. Tool calls, their
-/// output, reasoning and event mirrors are not read by either.
+/// Whether [`parse`], [`excluded_thread`] and [`is_subagent_of`] read a record
+/// of these types: the session metadata and the conversation messages. Tool
+/// calls, their output, reasoning and event mirrors are read by none of them.
 fn is_read(kind: Option<&str>, payload: Option<&str>) -> bool {
     match kind {
         Some("session_meta") => true,

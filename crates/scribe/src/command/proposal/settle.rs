@@ -7,9 +7,17 @@ use crate::command::instruction::InstructionArgs;
 use crate::error::CliError;
 use crate::output::Output;
 
-pub(super) const SETTLE_EXAMPLES: &str = "Examples:\n  \
-    scribe proposal settle <id> --approve --author opus\n  \
-    scribe proposal settle <id> --reject --author opus --session <id> \
+pub(super) const SETTLE_EXAMPLES: &str = "\
+A claim settles only on the user's instruction: --session and --instruction.
+Before the first try, name each id in your reply, with approve or reject on its line,
+and wait for the user. Their own words must then ask for that act. A bare yes backs
+only an approval, and only when that reply has approve or accept on the id's line.
+The check wants the id in their turn or in the reply it answers, and refuses if
+either holds a negation or exception (not, only, but and the like).
+
+Examples:
+  scribe proposal settle <id> --approve --author opus
+  scribe proposal settle <id> --reject --author opus --session <id> \
     --instruction '<their words>'";
 
 /// Arguments to `proposal settle`.

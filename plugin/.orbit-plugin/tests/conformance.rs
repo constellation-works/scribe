@@ -352,6 +352,26 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
         let steps = job["spec"]["steps"].as_sequence().expect("steps");
         if job_name == "scribe-memory-refresh" {
             saw_memory_refresh = true;
+            assert_eq!(
+                routine["trigger"]["cron"].as_str(),
+                Some("0 5 * * 0"),
+                "{name}"
+            );
+            assert_eq!(
+                routine["trigger"]["missed_run"].as_str(),
+                Some("catch_up_once"),
+                "{name}"
+            );
+            assert_eq!(
+                routine["policy"]["overlap"].as_str(),
+                Some("forbid"),
+                "{name}"
+            );
+            assert_eq!(
+                codex_yaml("routines/memory_refresh.yaml"),
+                routine,
+                "{name}: Codex routine matches canonical"
+            );
             assert_eq!(steps.len(), 2, "{name}");
             assert_eq!(
                 steps[0]["spec"]["config"]["tool"].as_str(),
@@ -1384,6 +1404,8 @@ fn the_observed_schema_change_requires_a_new_version() {
 // it, and the session-pass routine covers the job's loop gate plus one
 // window that uses every step at its limit, which includes three model
 // attempts (first crew, alternate crew after a timeout, and correction).
+// The weekly profile job nests the same way, down to its routine, with two
+// model attempts (the answer and its correction).
 #[test]
 fn session_model_budgets_nest_without_truncating_an_attempt() {
     const HEADROOM: u64 = 60;
@@ -1401,17 +1423,25 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             "activity:scribe_session_header_compress",
             wall_clock("session_header_compress"),
         ),
+        (
+            "activity:scribe_profile_refresh",
+            wall_clock("profile_refresh"),
+        ),
     ];
-    assert_eq!(model[0].1, 300);
-    assert_eq!(model[1].1, 300);
-    for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
+    for (target, wall) in &model {
+        assert_eq!(*wall, 300, "{target}");
+    }
+    for (job, group, model_steps) in [
+        ("jobs/session_pass.yaml", "windows", 4),
+        ("jobs/session_catalog.yaml", "windows", 4),
+        ("jobs/memory_refresh.yaml", "rebuild", 2),
+    ] {
         let definition = yaml(job);
-        let windows = definition["spec"]["steps"]
-            .as_sequence()
-            .expect("steps")
+        let steps = definition["spec"]["steps"].as_sequence().expect("steps");
+        let windows = steps
             .iter()
-            .find(|step| step["id"].as_str() == Some("windows"))
-            .expect("the windows loop");
+            .find(|step| step["id"].as_str() == Some(group))
+            .unwrap_or_else(|| panic!("{job}: the {group} loop"));
         let mut iteration = 0;
         let mut attempts = 0;
         for step in windows["loop"]["steps"].as_sequence().expect("loop steps") {
@@ -1433,16 +1463,40 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             }
             iteration += timeout;
         }
-        assert_eq!(attempts, 4, "{job}: model steps");
-        if job == "jobs/session_pass.yaml" {
-            let gate: u64 = windows["loop"]["timeout_seconds"]
+        assert_eq!(attempts, model_steps, "{job}: model steps");
+        let gate = || -> u64 {
+            windows["loop"]["timeout_seconds"]
                 .as_str()
                 .expect("the loop gate")
                 .parse()
-                .expect("seconds");
-            let routine = yaml("routines/session_pass.yaml")["policy"]["timeout_minutes"]
+                .expect("seconds")
+        };
+        let routine = |name: &str| {
+            yaml(&format!("routines/{name}.yaml"))["policy"]["timeout_minutes"]
                 .as_u64()
-                .expect("the routine timeout");
+                .expect("the routine timeout")
+        };
+        if job == "jobs/memory_refresh.yaml" {
+            // One iteration, so the gate is the time of the whole group.
+            let gate = gate();
+            assert!(
+                gate >= iteration,
+                "{job}: the group's {gate} seconds do not cover {iteration} seconds of steps"
+            );
+            let before: u64 = steps
+                .iter()
+                .filter_map(|step| step["timeout_seconds"].as_u64())
+                .sum();
+            let routine = routine("memory_refresh");
+            assert!(
+                routine * 60 >= before + gate,
+                "the routine's {routine} minutes do not cover {before} seconds of steps and \
+                 the {gate}-second group"
+            );
+        }
+        if job == "jobs/session_pass.yaml" {
+            let gate = gate();
+            let routine = routine("session_pass");
             assert!(
                 routine * 60 >= gate + iteration,
                 "the routine's {routine} minutes do not cover the {gate}-second gate and a \
@@ -1539,5 +1593,40 @@ fn both_packages_default_to_provider_bound_session_crews() {
             }
             assert_eq!(model, 4, "{package} {job}: model steps");
         }
+    }
+}
+
+/// Scribe's own worker gives the model the instructions the Orbit activity
+/// gives it, from the first line that is about the request. Only what
+/// names Orbit's response envelope is left out: the worker asks for the
+/// answer through the provider's own schema flag.
+#[test]
+fn the_workers_instructions_are_the_activities_instructions() {
+    let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (activity, worker, envelope) in [
+        (
+            "session_distill",
+            "session",
+            " Return one Orbit response envelope with the session answer as result.",
+        ),
+        (
+            "session_header_compress",
+            "header",
+            "a single Orbit response envelope with result containing ",
+        ),
+    ] {
+        let definition = yaml(&format!("activities/{activity}.yaml"));
+        let instruction = flat(definition["spec"]["instruction"].as_str().unwrap());
+        let about_the_request = instruction
+            .find("Apply request.instructions when supplied")
+            .unwrap();
+        let orbits = &instruction[about_the_request..];
+        assert_eq!(orbits.matches(envelope).count(), 1, "{activity}");
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../scribe-core/src/app/work/prompt")
+            .join(format!("{worker}.txt"));
+        let own = flat(&std::fs::read_to_string(path).unwrap());
+        assert_eq!(own, orbits.replacen(envelope, "", 1), "{activity}");
+        assert!(!own.contains("Orbit") && !own.contains("envelope"), "{own}");
     }
 }

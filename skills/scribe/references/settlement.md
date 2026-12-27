@@ -10,6 +10,12 @@ or deactivate a session. Only a session the human is typing in does this:
 routines, scheduled or background jobs, Orbit runs and subagents never settle
 or delete. Every act follows the same order.
 
+Before the first try of a command that takes `--instruction`, your reply names
+each id, and the human's own words, in answer, must then ask for the act. The
+check reads that reply with their turn, so a command run before the reply fails
+with `instruction_mismatch` unless their turn already names the id and the act,
+and they have to say it again.
+
 1. **List before acting.** Find the targets with `scribe proposal list --state
    open --json` (claims), `scribe entry list --status active --json` (narrow
    it with `--tag` or `--project`), `scribe search "<words>" --json`

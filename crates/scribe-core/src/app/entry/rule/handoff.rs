@@ -8,6 +8,7 @@
 //! [`MAX_CHARS`] so it fits one screen. Pure values, no I/O (STD-02 R5).
 
 use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
+use scribe_tools::text::Fence;
 use std::collections::BTreeSet;
 
 use crate::SessionId;
@@ -132,17 +133,31 @@ pub fn session_refs_changed(before: &[Related], after: &[Related]) -> bool {
 ///
 /// # Errors
 ///
-/// [`HandoffError`] naming the exact fault: size limit, preamble, missing
-/// heading(s), duplicate heading, unknown heading, or out-of-order headings.
+/// [`HandoffError`] naming the first fault [`inspect`] finds.
 pub fn check(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
+    let (sections, faults) = inspect(text);
+    match faults.into_iter().next() {
+        Some(fault) => Err(fault),
+        None => Ok(sections),
+    }
+}
+
+/// The sections of a handoff body and every fault of it, in this order: size
+/// limit, preamble, missing heading(s), duplicate and unknown headings,
+/// out-of-order headings. No faults means the body passes.
+pub(super) fn inspect(text: &str) -> (Vec<(&str, &str)>, Vec<HandoffError>) {
+    let mut faults = Vec::new();
     let chars = text.chars().count();
     if chars > MAX_CHARS {
-        return Err(HandoffError::TooLong {
+        faults.push(HandoffError::TooLong {
             chars,
             max: MAX_CHARS,
         });
     }
-    let sections = parse_sections(text)?;
+    let (preamble, sections) = parse_sections(text);
+    if preamble {
+        faults.push(HandoffError::Preamble);
+    }
     let found: Vec<&str> = sections.iter().map(|(heading, _)| *heading).collect();
     let missing: Vec<&'static str> = HEADINGS
         .iter()
@@ -150,24 +165,28 @@ pub fn check(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
         .filter(|heading| !found.contains(heading))
         .collect();
     if !missing.is_empty() {
-        return Err(HandoffError::MissingHeadings(missing));
+        faults.push(HandoffError::MissingHeadings(missing));
     }
     let mut seen: Vec<&str> = Vec::with_capacity(found.len());
+    let mut positions: Vec<usize> = Vec::with_capacity(HEADINGS.len());
     for heading in &found {
-        if !HEADINGS.contains(heading) {
-            return Err(HandoffError::UnknownHeading((*heading).to_owned()));
-        }
+        let Some(position) = HEADINGS.iter().position(|known| known == heading) else {
+            faults.push(HandoffError::UnknownHeading((*heading).to_owned()));
+            continue;
+        };
         if seen.contains(heading) {
-            return Err(HandoffError::DuplicateHeading((*heading).to_owned()));
+            faults.push(HandoffError::DuplicateHeading((*heading).to_owned()));
+            continue;
         }
         seen.push(heading);
+        positions.push(position);
     }
-    if found.as_slice() != HEADINGS {
-        return Err(HandoffError::OutOfOrder(
+    if !positions.is_sorted() {
+        faults.push(HandoffError::OutOfOrder(
             found.into_iter().map(str::to_owned).collect(),
         ));
     }
-    Ok(sections)
+    (sections, faults)
 }
 
 /// Whether `text` looks like a handoff (all six [`HEADINGS`] appear as `## `
@@ -176,11 +195,11 @@ pub fn check(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
 /// an echoed handoff into a claim or memory item.
 #[must_use]
 pub fn is_handoff(text: &str) -> bool {
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     let mut next = 0usize;
     for line in text.lines() {
         let bare = line.trim_end_matches('\r');
-        if update_fence(&mut fence, bare) {
+        if fence.holds(bare) {
             continue;
         }
         if let Some(heading) = bare.strip_prefix("## ")
@@ -195,6 +214,19 @@ pub fn is_handoff(text: &str) -> bool {
         }
     }
     false
+}
+
+/// What a handoff body holds under `## State`, its first heading, read as
+/// [`check`] reads it: a `## ` line inside a fenced code block is no
+/// heading. `None` for a body without that heading, which a store from
+/// before the headings were required can hold.
+#[must_use]
+pub fn state_section(text: &str) -> Option<&str> {
+    let (_, sections) = parse_sections(text);
+    sections
+        .into_iter()
+        .find(|(heading, _)| *heading == HEADINGS[0])
+        .map(|(_, body)| body)
 }
 
 /// Active `handoff` entries referencing `session:<id>`, newest first (by
@@ -226,26 +258,23 @@ fn references_session(entry: &Entry, id: &SessionId) -> bool {
 }
 
 /// Split `text` into `(heading, body)` sections on top-level `## ` lines
-/// outside fenced code blocks. Refuses non-blank text before the first
-/// heading.
-fn parse_sections(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
+/// outside fenced code blocks. The flag says whether non-blank text comes
+/// before the first heading.
+fn parse_sections(text: &str) -> (bool, Vec<(&str, &str)>) {
     let mut out: Vec<(&str, &str)> = Vec::new();
+    let mut preamble = false;
     let mut head: Option<&str> = None;
     let mut body_start = 0usize;
     let mut offset = 0usize;
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     for line in text.split_inclusive('\n') {
         let bare = line.trim_end_matches(['\n', '\r']);
-        if !update_fence(&mut fence, bare)
+        if !fence.holds(bare)
             && let Some(heading) = bare.strip_prefix("## ")
         {
             match head {
                 Some(heading) => out.push((heading, &text[body_start..offset])),
-                None => {
-                    if !text[..offset].trim().is_empty() {
-                        return Err(HandoffError::Preamble);
-                    }
-                }
+                None => preamble = !text[..offset].trim().is_empty(),
             }
             head = Some(heading.trim_end());
             body_start = offset + line.len();
@@ -255,30 +284,5 @@ fn parse_sections(text: &str) -> Result<Vec<(&str, &str)>, HandoffError> {
     if let Some(heading) = head {
         out.push((heading, &text[body_start..]));
     }
-    Ok(out)
-}
-
-/// Track opening/closing Markdown code fences (` ``` ` or `~~~`). Returns
-/// `true` when `line` is inside a fence or is a fence delimiter itself.
-fn update_fence(fence: &mut Option<(char, usize)>, line: &str) -> bool {
-    let trimmed = line.trim_start();
-    let marker = trimmed
-        .chars()
-        .next()
-        .filter(|ch| matches!(ch, '`' | '~'))
-        .and_then(|other_ch| {
-            let count = trimmed.chars().take_while(|ch| *ch == other_ch).count();
-            (count >= 3).then_some((other_ch, count))
-        });
-    if let Some((mark, len)) = *fence {
-        if marker.is_some_and(|(ch, count)| ch == mark && count >= len) {
-            *fence = None;
-        }
-        true
-    } else if let Some(marker) = marker {
-        *fence = Some(marker);
-        true
-    } else {
-        false
-    }
+    (preamble, out)
 }
