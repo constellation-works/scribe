@@ -155,11 +155,10 @@ pub(crate) fn init_logging(log: Option<&OsStr>) {
 }
 
 /// Render a command's outcome, or report its error and return the exit
-/// code. On writable
-/// stdout a session pass report with a failed pass is printed, then reported
-/// as an error naming each failed session, its code and its redacted reason
-/// (exit 1, STD-01 R20); on a closed stdout the report ends silently with
-/// exit 0 and no aggregate pass error (STD-01 R13).
+/// code. On writable stdout a session pass report with a failed pass is
+/// printed, then reported as an error naming each failed session, its code
+/// and its redacted reason (exit 1, STD-01 R20); on a closed stdout the
+/// report ends silently with exit 0 and no aggregate pass error (STD-01 R13).
 pub(crate) fn finish<T: RenderOutput>(
     console: &Console,
     outcome: Result<(T, ShortIds, OffsetDateTime), CliError>,

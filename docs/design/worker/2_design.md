@@ -717,13 +717,13 @@ back.
 
 **What is proven, and when the rest is.** Scribe ran its own model calls before
 Orbit did, so part of this was tried then. These runs show that the providers
-answer this way. None of them used `cw-sandbox` or the worker, which do not exist
-yet; steps 3 and 5 test those.
+answer this way. Only the Claude Code calls of 2026-12-23 went through
+`cw-sandbox` and the worker's own confinement; step 5 tests Codex there.
 
 | Run | Evidence | Still to prove |
 |---|---|---|
-| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]) | One answer through `cw-sandbox` with Scribe's own sign-in, in step 3 |
-| Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible, so this does not satisfy step 3 | One answer with the home folder hidden: the worker's first run by hand in step 3, before it ships on Linux |
+| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]). The same day `scribe status --check` made two calls through `cw-sandbox` 0.1.0 with the home folder hidden and an invented sentence: the provider refused an invented token, and answered in the form asked for with Scribe's own sign-in ([ORB-40709]) | A whole run with the real provider, from preparing a chat to the stored summary, and an answer through `cw-sandbox` 0.2.0. [ORB-40709] records neither |
+| Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible. On 2026-12-23 `scribe status --check` made the same two calls as on macOS, through `cw-sandbox` 0.1.0 and Bubblewrap with the home folder hidden, with the same two results ([ORB-40709]) | The same as on macOS, on Linux itself |
 | Codex on macOS, confined | A real model answered on 2026-11-12 inside Orbit's sandbox ([ORB-24197]). It read the user's own sign-in, which could not be written | An answer with a sign-in in Scribe's own folder, together with its renewal, in step 5 |
 | Codex on Linux, confined | None | The same as on macOS, on Linux itself, in step 5 |
 
