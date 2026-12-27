@@ -810,8 +810,9 @@ is found by reading:
   is not this scribe's own, as "Whose job it is" in
   [section 2](#2-the-timer-starts-the-worker) says, so it runs another
   program, or another version or other folders wrote it; or the job is
-  installed and, 35 minutes after summaries were turned on, no worker has
-  ended a run and none is running. The last is all that reading can tell of
+  installed and, 35 minutes after summaries were turned on or the worker's
+  setup was recorded (whichever is later), no worker has ended a run and
+  none is running. The last is all that reading can tell of
   a job the service manager never started. Where Scribe may manage no job,
   or the account's job is another store's, there is no `timer_missing`: the
   step is to run `scribe work` by hand.

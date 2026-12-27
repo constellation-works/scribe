@@ -1352,7 +1352,8 @@ kept since summaries were last turned on. With summaries on, `worker_stuck`
 is a worker that holds the lock past its 30 minutes, and `timer_missing` a
 job that is not installed, that is not what this scribe writes from the
 store's record, or that is installed while no worker has ended a run 35
-minutes after summaries were turned on. An end is a problem under its own
+minutes after summaries were turned on or the worker's setup was recorded
+(whichever is later). An end is a problem under its own
 code when a later worker would meet the same: `daily_limit` while the day's
 count is at the limit, a sign-in code, `sandbox_unavailable`,
 `provider_missing`, `call_not_started`, `provider_failing`,
