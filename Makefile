@@ -52,8 +52,8 @@ help:
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
-	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches"
-	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree before removal, keep worktrees with unsaved submodule work, then remove selected worktrees and branches; do not run during an Orbit drain"
+	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches, mark what --confirm would keep or lose, and change nothing"
+	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree and its pinned HEAD commit before removal, keep locked and damaged worktrees, hidden edits (skip-worktree/assume-unchanged), unsaved submodule work, worktrees that cannot be backed up, worktrees containing a kept or protected checkout and the branches kept worktrees hold, then remove the rest; do not run during an Orbit drain"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -294,8 +294,11 @@ clean:
 # and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output;
 # CLEANUP_BRANCHES_IGNORED_MAX_BYTES refuses 0) outside removed worktrees, pins
 # unmerged tips (missing worktrees included) under refs/cleanup-backups/,
-# rechecks each worktree before removal, keeps worktrees with unsaved submodule
-# work, then removes selected worktrees and branches.
+# rechecks each worktree and its pinned HEAD commit before removal, then removes
+# selected worktrees and branches. It keeps locked and damaged worktrees, hidden
+# edits (skip-worktree/assume-unchanged), unsaved submodule work, worktrees that
+# cannot be backed up, worktrees containing a kept or protected checkout
+# (removable nested ones go first) and the branches kept worktrees hold.
 cleanup-branches:
 ifeq ($(CONFIRM),1)
 	./scripts/cleanup-branches.sh --confirm

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # scripts/tests/check-cleanup-branches.sh — cases for scripts/cleanup-branches.sh
 # (STD-03 R29: destructive cleanup preserves unrecoverable work; STD-04 R2).
-# Each case builds a scratch repository with a linked worktree, runs the script
-# with --confirm from the primary checkout, then rebuilds the worktree from the
-# saved patches in a fresh checkout and compares index and working tree.
+# Each case builds a scratch repository with a linked worktree and runs the
+# script. Where it removes work, the case rebuilds it from the saved backups and
+# refs; where it must not, the case checks that the work is still there.
 #
 # SCRIPT (default: scripts/cleanup-branches.sh) names the script under test, so
 # the cases can be run against an older copy to show they fail.
@@ -58,11 +58,11 @@ restore() {
   git -C "$case_dir/repo" worktree add -q --detach "$case_dir/restored" agent-main
   local patch
   for patch in "$patch_dir"/*.staged.patch; do
-    [[ ! -e "$patch" ]] || git -C "$case_dir/restored" apply --index "$patch"
+    [[ ! -e "$patch" ]] || git -C "$case_dir/restored" apply --index "$patch" || return 1
   done
   for patch in "$patch_dir"/*.patch; do
     [[ ! -e "$patch" || "$patch" == *.staged.patch ]] ||
-      git -C "$case_dir/restored" apply "$patch"
+      git -C "$case_dir/restored" apply "$patch" || return 1
   done
   return 0
 }
@@ -337,7 +337,9 @@ printf 'user data\n' >"$case_dir/wt/other/notes"
 printf '%s\n' "$cachedir_tag" >"$case_dir/valid-tag"
 ln -s "$case_dir/valid-tag" "$case_dir/wt/linked/CACHEDIR.TAG"
 printf 'user data\n' >"$case_dir/wt/linked/notes"
-limited_cleanup 20000
+# Where macOS tags new files (com.apple.provenance), tar adds an AppleDouble entry
+# and a long header per file: 30720 bytes here, not 10240. The limit need only admit them.
+limited_cleanup 200000
 ok "invalid-tags: worktree removed" removed_cleanly
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "invalid-tags: every directory archived" test "$(archive_members | grep -c notes)" -eq 3
@@ -552,6 +554,263 @@ ok "changed-before-remove: names the changed worktree" grep -q \
 ok "changed-before-remove: worktree kept" test "$(cat "$case_dir/wt/late")" = late-work
 ok "changed-before-remove: switched branch still checked out" test \
   "$(git -C "$case_dir/wt" branch --show-current)" = task/late
+
+# --- detached worktree whose HEAD moved after the pin is kept --------------
+# A tar wrapper on PATH commits in the detached worktree while saving ignored
+# files (after the tip pin and before the final selection_unchanged check).
+real_tar=$(command -v tar)
+new_case detached-moved-after-pin
+ignore_setup '*.local'
+git -C "$case_dir/wt" checkout -q --detach HEAD
+printf 'first-work\n' >"$case_dir/wt/first"
+git -C "$case_dir/wt" add first
+git -C "$case_dir/wt" commit -q -m "first detached commit"
+first_sha=$(git -C "$case_dir/wt" rev-parse HEAD)
+printf 'ignored note\n' >"$case_dir/wt/notes.local"
+mkdir "$case_dir/bin"
+cat >"$case_dir/bin/tar" <<EOF
+#!/usr/bin/env bash
+if [[ ! -e "$case_dir/committed" ]]; then
+  : >"$case_dir/committed"
+  printf 'second-work\n' >"$case_dir/wt/second"
+  "$real_git" -C "$case_dir/wt" add second
+  "$real_git" -C "$case_dir/wt" commit -q -m "second detached commit after pin"
+  "$real_git" -C "$case_dir/wt" rev-parse HEAD >"$case_dir/second-sha"
+fi
+exec "$real_tar" "\$@"
+EOF
+chmod +x "$case_dir/bin/tar"
+out=""
+rc=0
+out=$(
+  cd "$case_dir/repo" &&
+    PATH="$case_dir/bin:$PATH" TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1
+) || rc=$?
+second_sha=$(cat "$case_dir/second-sha" 2>/dev/null || true)
+ok "detached-moved-after-pin: tar wrapper fired" test -n "$second_sha" -a "$second_sha" != \
+  "$first_sha"
+ok "detached-moved-after-pin: committed after the pin" grep -q \
+  "^Preserved unmerged tip: .* $first_sha .*detached HEAD" <<<"$out"
+ok "detached-moved-after-pin: cleanup reports failure" test "$rc" -ne 0
+ok "detached-moved-after-pin: names the moved HEAD" grep -q \
+  'selected worktree changed since discovery.*HEAD changed.*keeping: .*/wt$' <<<"$out"
+ok "detached-moved-after-pin: worktree kept" test -d "$case_dir/wt"
+ok "detached-moved-after-pin: new commit still at HEAD" test \
+  "$(git -C "$case_dir/wt" rev-parse HEAD 2>/dev/null || true)" = "$second_sha"
+ok "detached-moved-after-pin: new commit content kept" test \
+  "$(cat "$case_dir/wt/second" 2>/dev/null || true)" = second-work
+
+# --- edits hidden by skip-worktree or assume-unchanged keep the worktree ---
+new_case hidden-edit-skip-worktree
+git -C "$case_dir/wt" update-index --skip-worktree a
+printf 'hidden-skip-worktree\n' >"$case_dir/wt/a"
+ok "hidden-edit-skip-worktree: status looks clean" test -z \
+  "$(git -C "$case_dir/wt" status --porcelain)"
+ok "hidden-edit-skip-worktree: dry run marks HIDDEN_EDITS" grep -q 'HIDDEN_EDITS' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "hidden-edit-skip-worktree: cleanup reports failure" test "$rc" -ne 0
+ok "hidden-edit-skip-worktree: names hidden edit" grep -q \
+  'keeping worktree for hidden edit (skip-worktree/assume-unchanged): .*/wt/a$' <<<"$out"
+ok "hidden-edit-skip-worktree: worktree and edit kept" test \
+  "$(cat "$case_dir/wt/a" 2>/dev/null || true)" = hidden-skip-worktree
+
+new_case hidden-edit-assume-unchanged
+git -C "$case_dir/wt" update-index --assume-unchanged a
+printf 'hidden-assume-unchanged\n' >"$case_dir/wt/a"
+ok "hidden-edit-assume-unchanged: status looks clean" test -z \
+  "$(git -C "$case_dir/wt" status --porcelain)"
+ok "hidden-edit-assume-unchanged: dry run marks HIDDEN_EDITS" grep -q 'HIDDEN_EDITS' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "hidden-edit-assume-unchanged: cleanup reports failure" test "$rc" -ne 0
+ok "hidden-edit-assume-unchanged: names hidden edit" grep -q \
+  'keeping worktree for hidden edit (skip-worktree/assume-unchanged): .*/wt/a$' <<<"$out"
+ok "hidden-edit-assume-unchanged: worktree and edit kept" test \
+  "$(cat "$case_dir/wt/a" 2>/dev/null || true)" = hidden-assume-unchanged
+
+new_case hidden-edit-assume-unchanged-deleted
+git -C "$case_dir/wt" update-index --assume-unchanged a
+rm "$case_dir/wt/a"
+ok "hidden-edit-assume-unchanged-deleted: status looks clean" test -z \
+  "$(git -C "$case_dir/wt" status --porcelain)"
+ok "hidden-edit-assume-unchanged-deleted: dry run marks HIDDEN_EDITS" grep -q 'HIDDEN_EDITS' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "hidden-edit-assume-unchanged-deleted: cleanup reports failure" test "$rc" -ne 0
+ok "hidden-edit-assume-unchanged-deleted: worktree kept" test -d "$case_dir/wt"
+
+# Control: an absent skip-worktree file is a sparse checkout, not a hidden edit.
+new_case sparse-skip-worktree-absent
+git -C "$case_dir/wt" update-index --skip-worktree a
+rm "$case_dir/wt/a"
+ok "sparse-skip-worktree-absent: dry run omits HIDDEN_EDITS" test -z \
+  "$(cd "$case_dir/repo" && "$SCRIPT" | grep HIDDEN_EDITS || true)"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "sparse-skip-worktree-absent: cleanup removes worktree" test "$rc" -eq 0 -a ! -d "$case_dir/wt"
+
+# --- a selected worktree containing a kept checkout is kept ----------------
+new_case contains-kept-hidden-edit
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b task/inner "$case_dir/wt/inner"
+git -C "$case_dir/wt/inner" update-index --skip-worktree a
+printf 'inner-hidden\n' >"$case_dir/wt/inner/a"
+dry_out=$(cd "$case_dir/repo" && "$SCRIPT")
+ok "contains-kept-hidden-edit: dry run marks outer CONTAINS_KEPT" grep -q \
+  'wt .*CONTAINS_KEPT' <<<"$dry_out"
+ok "contains-kept-hidden-edit: dry run marks inner HIDDEN_EDITS" grep -q \
+  'wt/inner .*HIDDEN_EDITS' <<<"$dry_out"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-kept-hidden-edit: cleanup reports failure" test "$rc" -ne 0
+ok "contains-kept-hidden-edit: outer and inner kept" test -d "$case_dir/wt" -a -d \
+  "$case_dir/wt/inner"
+ok "contains-kept-hidden-edit: inner edit preserved" test \
+  "$(cat "$case_dir/wt/inner/a" 2>/dev/null || true)" = inner-hidden
+ok "contains-kept-hidden-edit: outer reported as kept" grep -q 'keeping: .*/wt$' <<<"$out"
+
+new_case contains-kept-locked
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b task/inner "$case_dir/wt/inner"
+git -C "$case_dir/repo" worktree lock "$case_dir/wt/inner"
+dry_out=$(cd "$case_dir/repo" && "$SCRIPT")
+ok "contains-kept-locked: dry run marks outer CONTAINS_KEPT" grep -q \
+  'wt .*CONTAINS_KEPT' <<<"$dry_out"
+ok "contains-kept-locked: dry run marks inner LOCKED" grep -q \
+  'wt/inner .*LOCKED' <<<"$dry_out"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-kept-locked: cleanup reports failure" test "$rc" -ne 0
+ok "contains-kept-locked: outer and inner kept" test -d "$case_dir/wt" -a -d \
+  "$case_dir/wt/inner"
+ok "contains-kept-locked: outer reported as kept" grep -q 'keeping: .*/wt$' <<<"$out"
+ok "contains-kept-locked: inner reported as kept" grep -q 'keeping: .*/wt/inner$' <<<"$out"
+
+# Damaged registered worktree inside a selected worktree keeps both.
+new_case contains-kept-damaged
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b task/inner "$case_dir/wt/inner"
+printf 'save-damaged\n' >"$case_dir/wt/inner/keep"
+rm "$case_dir/wt/inner/.git"
+dry_out=$(cd "$case_dir/repo" && "$SCRIPT")
+ok "contains-kept-damaged: dry run marks outer CONTAINS_DAMAGED" grep -q \
+  'wt .*CONTAINS_DAMAGED' <<<"$dry_out"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-kept-damaged: cleanup reports failure" test "$rc" -ne 0
+ok "contains-kept-damaged: outer and inner kept" test -d "$case_dir/wt" -a -f \
+  "$case_dir/wt/inner/keep"
+ok "contains-kept-damaged: outer reported as kept" grep -q 'keeping: .*/wt$' <<<"$out"
+
+# Invoking checkout inside a selected worktree keeps the outer worktree.
+new_case contains-kept-invoking
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b task/inner "$case_dir/wt/inner"
+printf 'keep-invoking\n' >"$case_dir/wt/inner/keep"
+dry_out=$(cd "$case_dir/wt/inner" && "$SCRIPT")
+ok "contains-kept-invoking: dry run marks outer CONTAINS_INVOKING" grep -q \
+  'wt .*CONTAINS_INVOKING' <<<"$dry_out"
+out=""
+rc=0
+out=$(cd "$case_dir/wt/inner" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-kept-invoking: cleanup reports failure" test "$rc" -ne 0
+ok "contains-kept-invoking: outer and invoking checkout kept" test -d "$case_dir/wt" -a -f \
+  "$case_dir/wt/inner/keep"
+ok "contains-kept-invoking: outer reported as kept" grep -q 'keeping: .*/wt$' <<<"$out"
+
+# A checkout on main inside a selected worktree keeps the outer worktree.
+new_case contains-kept-protected
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b main "$case_dir/wt/inner"
+printf 'keep-protected\n' >"$case_dir/wt/inner/keep"
+dry_out=$(cd "$case_dir/repo" && "$SCRIPT")
+ok "contains-kept-protected: dry run marks outer CONTAINS_PROTECTED" grep -q \
+  'wt .*CONTAINS_PROTECTED' <<<"$dry_out"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-kept-protected: cleanup reports failure" test "$rc" -ne 0
+ok "contains-kept-protected: outer and protected checkout kept" test -d "$case_dir/wt" -a -f \
+  "$case_dir/wt/inner/keep"
+ok "contains-kept-protected: outer reported as kept" grep -q 'keeping: .*/wt$' <<<"$out"
+
+# Control: a removable inner worktree is removed before its enclosing worktree.
+new_case contains-removable
+ignore_setup 'inner/'
+git -C "$case_dir/repo" worktree add -q -b task/inner "$case_dir/wt/inner"
+dry_out=$(cd "$case_dir/repo" && "$SCRIPT")
+ok "contains-removable: dry run omits CONTAINS_ marks" test -z \
+  "$(grep 'CONTAINS_' <<<"$dry_out" || true)"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "contains-removable: cleanup removes both worktrees" test "$rc" -eq 0 -a ! -d "$case_dir/wt"
+ok "contains-removable: both branches deleted" test -z \
+  "$(git -C "$case_dir/repo" for-each-ref refs/heads/task/)"
+
+# --- a damaged detached worktree keeps its git directory and commit --------
+# Without its .git file the registration looks prunable, and its HEAD is the
+# only reference to the commit.
+new_case damaged-detached
+git -C "$case_dir/wt" checkout -q --detach HEAD
+printf 'damaged-work\n' >"$case_dir/wt/orphan"
+git -C "$case_dir/wt" add orphan
+git -C "$case_dir/wt" commit -q -m "unmerged commit of a damaged worktree"
+damaged_sha=$(git -C "$case_dir/wt" rev-parse HEAD)
+damaged_git_dir=$(git -C "$case_dir/wt" rev-parse --absolute-git-dir)
+rm "$case_dir/wt/.git"
+ok "damaged-detached: dry run marks UNREADABLE" grep -q 'UNREADABLE' < <(
+  cd "$case_dir/repo" && "$SCRIPT"
+)
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "damaged-detached: cleanup reports failure" test "$rc" -ne 0
+ok "damaged-detached: files kept" test "$(cat "$case_dir/wt/orphan" 2>/dev/null || true)" = \
+  damaged-work
+ok "damaged-detached: git directory still names the commit" test \
+  "$(cat "$damaged_git_dir/HEAD" 2>/dev/null || true)" = "$damaged_sha"
+
+# --- intent-to-add files leave patches that still apply --------------------
+# `git add -N` must not put the file in both patches, or the second fails.
+new_case intent-to-add
+printf 'staged\n' >"$case_dir/wt/a"
+git -C "$case_dir/wt" add a
+printf 'intended\n' >"$case_dir/wt/new"
+git -C "$case_dir/wt" add -N new
+ok "intent-to-add: cleanup saves and removes" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "intent-to-add: restore" restore
+  ok "intent-to-add: patches apply and recover the file" test \
+    "$(cat "$case_dir/restored/new" 2>/dev/null || true)" = intended
+  ok "intent-to-add: staged edit recovered" test "$(git -C "$case_dir/restored" show :a)" = staged
+fi
+
+# The same file deleted from disk must not leave a patch that cannot apply.
+new_case intent-to-add-deleted
+printf 'b1\n' >"$case_dir/wt/b"
+printf 'intended\n' >"$case_dir/wt/new"
+git -C "$case_dir/wt" add -N new
+rm "$case_dir/wt/new"
+ok "intent-to-add-deleted: cleanup saves and removes" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "intent-to-add-deleted: restore" restore
+  ok "intent-to-add-deleted: other edit recovered" test "$(cat "$case_dir/restored/b")" = b1
+fi
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1

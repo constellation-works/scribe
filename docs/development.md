@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-26
+updated_date: 2026-12-27
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -113,15 +113,18 @@ The `make install` checks compile a one-file fixture crate named `scribe`, not t
 
 ### Branch-cleanup fixtures (`scripts/tests/check-cleanup-branches.sh`)
 
-This script builds scratch repositories and verifies `make cleanup-branches CONFIRM=1`:
+This script builds scratch repositories and verifies `make cleanup-branches` and `make cleanup-branches CONFIRM=1`. The script, [`scripts/cleanup-branches.sh`](../scripts/cleanup-branches.sh), is a byte-for-byte copy of Canon's: report a fault in it to Canon and take the repaired file, rather than editing this copy. Its `--help` is the full contract. The points that matter here:
 
 - Uncommitted changes are saved before a dirty worktree is removed: staged changes (`HEAD` to index) go into a `.staged.patch`, and unstaged and untracked changes go into a `.patch`, in a backup directory created outside every selected worktree and reported on the `Worktree backups saved in:` line.
 - Ignored files are archived beside the patches as `.ignored.tar`. Directories holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are reported as build output and not saved; a `target` directory without a valid tag counts as user data.
 - Cleanup keeps a worktree whose uncommitted changes or saveable ignored files cannot be saved, or whose `.ignored.tar` would exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; must be a positive byte count, so `0` is refused). Writing is capped at one byte past the limit and the partial archive is removed on refusal.
 - Unmerged commits of removed worktrees (including detached worktrees, and missing worktrees whose registration is about to be pruned) and deleted local branches are pinned under `refs/cleanup-backups/<run>/` and reported before removal so they can be restored with `git branch <name> <ref>`; a worktree or branch whose tip cannot be pinned is kept.
-- Each selected worktree is rechecked against Git's current worktree registration before saving and again right before removal; a worktree whose registration or checked-out branch changed after discovery is kept.
-- A worktree whose directory is missing is inspected and pruned on its own, after its unmerged tip is pinned; the dry run marks it `MISSING`. A locked or unreadable one is kept.
-- Submodule content is never saved: a worktree, present or missing, is kept when a submodule holds files or commits that removal would lose.
+- Tracked edits hidden by `skip-worktree` or `assume-unchanged` (and deletions of files marked only `assume-unchanged`) cannot be captured by a patch: the dry run marks the worktree `HIDDEN_EDITS` and `--confirm` keeps it. An absent `skip-worktree` file is a sparse checkout, not an edit.
+- Each selected worktree is rechecked against Git's current registration before saving and again right before removal; one whose registration, checked-out branch or pinned `HEAD` commit (detached or on a branch) changed is kept.
+- A worktree whose directory is missing is inspected and pruned on its own, after its unmerged tip is pinned; the dry run marks it `MISSING`. A directory without a valid `.git` link to its own git directory is marked `UNREADABLE` and kept with that git directory. A locked worktree, present or missing, is marked `LOCKED` and kept without writing backups.
+- Removable selected worktrees nested inside another are backed up and removed first. A selected worktree that still contains a registered worktree is kept; the dry run marks it `CONTAINS_DAMAGED`, `CONTAINS_PRIMARY`, `CONTAINS_INVOKING`, `CONTAINS_PROTECTED` or `CONTAINS_KEPT`.
+- A branch that a kept worktree holds, checked out or through an in-progress rebase or bisect, is kept; the dry run marks it `IN_KEPT_WORKTREE`, also when it cannot establish whether a worktree holds it. The dry run marks a worktree whose backup cannot be saved `UNSAVABLE`.
+- Submodule content is never saved: a worktree, present, damaged or missing, is kept when a submodule holds files (including hidden edits) or commits that removal would lose.
 
 ## Where this repository came from
 
