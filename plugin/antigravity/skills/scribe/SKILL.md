@@ -186,8 +186,10 @@ Don't act on an item unless the human asks.
   Limit changes to the human's entries to topics and related references.
   Leave proposals about their entries for the human to settle.
 - Run `scribe summaries on` only when the human's own turn says to turn
-  summaries on, and pass `--yes` only then: it sends the text of their
-  recorded chats to the provider. `scribe summaries off` needs no such
+  summaries on, and pass `--yes`, or `--summaries` to `scribe init`, only
+  then: it sends the text of their recorded chats to the provider. Without
+  the flag, `scribe init` asks you nothing and changes nothing about
+  summaries; relay what it says. `scribe summaries off` needs no such
   instruction.
 - When the brief or `scribe status` shows `profile_paused`, tell the human
   that `scribe summaries profile` asks which provider writes their profile.

@@ -304,10 +304,10 @@ fn without_a_terminal_init_asks_nothing_and_only_the_flag_says_yes() {
 /// `scribe init` does not ask where an answer could change what works
 /// (docs/design/worker/2_design.md §9): where the switch was set before,
 /// on or off, and on a store that holds a summary of one of the
-/// provider's chats, which Orbit's plugin wrote. That init asked before is
-/// in the test of the answers. There it names `scribe
-/// summaries on`; where summaries are on it says nothing of them. Each
-/// row is at a terminal, where it would have asked.
+/// provider's chats, which Orbit's plugin wrote. There it names `scribe
+/// summaries on`; where summaries are on it says nothing after its report.
+/// Each row is at a terminal, where it would have asked. That init asked
+/// before is in the test of the answers.
 #[test]
 fn init_does_not_ask_where_the_switch_was_set_or_summaries_exist() {
     use support::terminal::Terminal;
@@ -341,7 +341,13 @@ fn init_does_not_ask_where_the_switch_was_set_or_summaries_exist() {
                 "{}",
                 shown.0
             ),
-            "on" => assert!(!said.contains("summaries"), "{}", shown.0),
+            // Only the report's own last sentence, which every init prints.
+            "on" => {
+                let (_, after) = said
+                    .split_once("unless you turn summaries on.")
+                    .expect("the report ends with the scheduler sentence");
+                assert!(!after.contains("summaries"), "{}", shown.0);
+            }
             _ => assert!(
                 said.contains("holds summaries of this provider's chats already")
                     && said.contains("scribe summaries on"),

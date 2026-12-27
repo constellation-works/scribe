@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-24
+updated_date: 2026-12-27
 last_validated: 2026-11-26
 ---
 
@@ -358,7 +358,13 @@ and code of the last run that failed since. It is omitted from exports, as
 the switches are. Reads of an older database find no choice, no run and no
 failure, and no read upgrades it.
 
-### Tables (version 37)
+Version 38 adds `summary_questions`: that `scribe init` asked about a
+provider's summaries and the answer was not a yes, so that it asks once
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)). It is
+omitted from exports. Reads of an older database find that init never asked,
+and no read upgrades it.
+
+### Tables (version 38)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -383,6 +389,7 @@ failure, and no read upgrades it.
 | `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
 | `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
 | `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summaries profile`, and a worker after its profile run; one row |
+| `summary_questions` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `asked TEXT NOT NULL`, when (version 38) | `scribe init`, after an answer that is not a yes; one row per provider, kept as first written |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

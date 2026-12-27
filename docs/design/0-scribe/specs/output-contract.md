@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-26
+updated_date: 2026-12-27
 last_validated: 2026-11-29
 ---
 
@@ -1450,6 +1450,19 @@ not on. It asks at a terminal and takes `--writer` otherwise; an answer that
 is none of the three words, and no terminal without `--writer`, change
 nothing and exit 2. A change is audited as `summaries profile` with the
 writer's name as its target.
+
+`init --json` carries, beside its own fields, `summaries`: `{"asked",
+"state", "changed", "switch"}`. `asked` is `false`: with `--json` nobody is
+asked. `state` is where the provider's switch stands after init (`"on"`,
+`"off"` or `"never_set"`), and `changed` is whether init changed anything
+about summaries. `switch` is present only where `--summaries` set the switch,
+and is the object `summaries on` prints, below. What init says about summaries
+goes to stderr. A timer that cannot be loaded is init's error after this
+report, with the timer's code
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)).
+Without `--json` init's report comes first, and after a yes the text that
+`summaries on` prints follows it. An answer at init that is not a yes is
+audited once as `summaries asked`, with the provider as its target.
 
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
