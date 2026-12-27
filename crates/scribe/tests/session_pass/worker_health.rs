@@ -359,6 +359,42 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
     );
 }
 
+/// A recorded config refusal stops being a worker problem as soon as
+/// status can read the repaired config, without waiting for another run.
+#[test]
+fn status_clears_config_invalid_end_after_config_is_repaired() {
+    let setup = stopped();
+    set_summaries(&setup, &["on"]);
+    let config = setup.fx.root().join("config.toml");
+    std::fs::write(&config, "[summaries]\ndaily_limit = 0\n").unwrap();
+    make_private(&config);
+    worker_ended(&setup, Some("config_invalid"));
+
+    let refused = status(&setup);
+    assert_eq!(refused["problem"], "config_invalid", "{refused}");
+    assert_eq!(refused["summaries"], "stopped", "{refused}");
+    assert!(refused["next"][0].as_str().unwrap().contains("config.toml"));
+
+    std::fs::write(&config, "[summaries]\ndaily_limit = 200\n").unwrap();
+    make_private(&config);
+    let repaired = status(&setup);
+    assert_eq!(
+        (
+            &repaired["problem"],
+            &repaired["summaries"],
+            &repaired["worker"]["last_end"]["code"],
+            &repaired["worker"]["daily_limit"],
+        ),
+        (
+            &Value::Null,
+            &json!("working"),
+            &json!("config_invalid"),
+            &json!(200),
+        ),
+        "{repaired}"
+    );
+}
+
 /// With summaries on, a job that is not there, or not the one this scribe
 /// writes from the record, is `timer_missing` in status and in the brief,
 /// with the command that installs it. Both find it by reading the job's

@@ -362,7 +362,9 @@ whose summaries are off to say so. `scribe status` and the brief read the limit
 once the worker's switch was set, and a refused config stops neither: no limit
 is in force then, so none is shown, and with summaries on the config is the
 problem they name (`config_invalid`), with its line and the step. `scribe
-summaries off` reads no config. A window takes one
+summaries off` reads no config. Once the config is readable again, a recorded
+`config_invalid` worker end stops being a problem immediately; status does not
+wait for another worker run. A window takes one
 or two calls: the summary, then a correction or a shorter header when `apply`
 asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
@@ -973,12 +975,13 @@ is found by reading:
   `provider_missing`, `call_not_started`, `provider_failing` and
   `redact_env_unset`. A code
   Scribe does not know is `worker_failed`. An end by a limit of the worker's
-  own, by a changed switch or with no code is none. The step leads to what
-  shows or mends the cause. For a sign-in code and `sandbox_unavailable` it
-  is `scribe status --check`, which reads the same file and tries the same
-  confinement. For `provider_failing` it is the check as well, and the step
-  says that it makes one call: the check shows what the provider says, which
-  no worker prints or stores.
+  own, by a changed switch or with no code is none. A recorded
+  `config_invalid` end stops being a problem once status can read the config
+  again. The step leads to what shows or mends the cause. For a sign-in code
+  and `sandbox_unavailable` it is `scribe status --check`, which reads the
+  same file and tries the same confinement. For `provider_failing` it is the
+  check as well, and the step says that it makes one call: the check shows
+  what the provider says, which no worker prints or stores.
   For `provider_missing` it is `scribe summaries on` from a
   shell that finds `claude`: a worker runs the recorded launcher, and the
   check, which looks on the shell's `PATH`, would find every part in order.
