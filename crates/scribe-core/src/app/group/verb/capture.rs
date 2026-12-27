@@ -9,6 +9,16 @@ use crate::store::NewMessage;
 use crate::store::repository::CaptureState;
 use crate::{ClaudeCapturePosition, ClaudeGroupCapture, Redactor, Result, SessionId, Store};
 
+/// A turn that capture may have stored and that is no longer among a
+/// transcript's typed turns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LostTurn {
+    /// The message id it had.
+    pub message: String,
+    /// How many of the transcript's turns stand before it.
+    pub before: usize,
+}
+
 pub(super) fn captures_group_turns(store: &Store, session: &SessionId) -> Result<bool> {
     store
         .read()
@@ -20,6 +30,7 @@ pub(super) fn capture_group_turns(
     store: &Store,
     session: &SessionId,
     messages: &[NewMessage],
+    lost: &[LostTurn],
     redactor: &Redactor,
 ) -> Result<usize> {
     check_capture_turns(session, messages)?;
@@ -33,7 +44,7 @@ pub(super) fn capture_group_turns(
     if !before.holds {
         return skip_displaced_turns(store, session, &before, messages);
     }
-    if next_turns(&before, messages).is_empty() {
+    if next_turns(&before, messages, lost).is_empty() {
         return Ok(0);
     }
     store.write(|tx| {
@@ -44,7 +55,7 @@ pub(super) fn capture_group_turns(
             if state.position != before.position || !state.holds {
                 return Ok(0);
             }
-            let turns = next_turns(&state, messages);
+            let turns = next_turns(&state, messages, lost);
             let Some(last) = turns.last().copied() else {
                 return Ok(0);
             };
@@ -124,7 +135,7 @@ pub(super) fn capture_claude_group_turns(
             let after = if resumed {
                 Some(resolved.turns.as_slice())
             } else {
-                after_cursor(member, &resolved.turns)
+                after_cursor(member, &resolved.turns, &[])
             };
             let skipped = (!member.holds).then(|| resolved.turns.last()).flatten();
             if after.is_none() && skipped.is_none() {
@@ -152,18 +163,37 @@ pub(super) fn capture_claude_group_turns(
     })
 }
 
-fn next_turns<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Vec<&'a NewMessage> {
-    turns_since(state, after_cursor(state, messages).unwrap_or_default())
+fn next_turns<'a>(
+    state: &CaptureState,
+    messages: &'a [NewMessage],
+    lost: &[LostTurn],
+) -> Vec<&'a NewMessage> {
+    turns_since(
+        state,
+        after_cursor(state, messages, lost).unwrap_or_default(),
+    )
 }
 
-fn after_cursor<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Option<&'a [NewMessage]> {
-    match &state.cursor {
-        Some(cursor) => messages
-            .iter()
-            .position(|message| &message.message == cursor)
-            .map(|index| &messages[index + 1..]),
-        None => Some(messages),
-    }
+/// The turns after the cursor. A cursor on a turn that is no longer among
+/// them resumes at that turn's place.
+fn after_cursor<'a>(
+    state: &CaptureState,
+    messages: &'a [NewMessage],
+    lost: &[LostTurn],
+) -> Option<&'a [NewMessage]> {
+    let Some(cursor) = &state.cursor else {
+        return Some(messages);
+    };
+    let found = messages
+        .iter()
+        .position(|message| &message.message == cursor)
+        .map(|index| index + 1);
+    let place = || {
+        lost.iter()
+            .find(|turn| &turn.message == cursor)
+            .map(|turn| turn.before)
+    };
+    messages.get(found.or_else(place)?..)
 }
 
 /// The turns a member's capture may store. A member with no cursor holds its

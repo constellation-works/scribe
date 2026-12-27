@@ -251,11 +251,12 @@ fn antigravity_baseline<E: PortError>(
             .map_err(|err| format!("{err:?}"))?;
         let cursor = match bytes {
             None => String::new(),
-            Some(bytes) => crate::transcript::antigravity::parse(&bytes)?
-                .into_iter()
-                .rev()
-                .find(|message| message.role == crate::Speaker::User)
-                .map_or_else(String::new, |message| message.uuid),
+            // The last typed input, also one kept without standing: what
+            // stands before this session start is never replayed.
+            Some(bytes) => crate::transcript::antigravity::read(&bytes)?
+                .inputs()
+                .last()
+                .map_or_else(String::new, |input| input.id().to_owned()),
         };
         ctx.store
             .write(|tx| {
