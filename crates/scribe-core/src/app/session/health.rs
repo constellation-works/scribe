@@ -616,13 +616,15 @@ fn profile(
     let paused = if turn.choice.is_none() {
         let (entries, _) = store.entries().all()?;
         let memory = store.memory();
-        let since = since(memory.profile_since()?, memory.view()?.profile.is_some());
+        let first = memory.profile_since()?;
+        let since = since(first, memory.view()?.profile.is_some());
         let words = Words::of(
             &entries,
             &loaded.records,
             &loaded.control,
             &loaded.forgotten,
             since,
+            first.is_none() && memory.hints()?,
         );
         own.iter()
             .all(|provider| refused(*provider, &turn, &words) == Some(NotNow::Paused))

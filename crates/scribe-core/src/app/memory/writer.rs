@@ -72,16 +72,19 @@ pub struct Words {
     pub providers: Vec<Provider>,
     /// Whether a text says no provider the store knows: a chat that was
     /// forgotten after a profile was there, which may still hold its
-    /// words, a preference whose chat was forgotten or has no switch, or
-    /// one that quotes the user and names no chat.
+    /// words, a preference whose chat was forgotten or has no switch, one
+    /// that quotes the user and names no chat, or a line of what an old
+    /// store kept of its profile.
     pub unknown: bool,
 }
 
 impl Words {
     /// Whose words the request can hold, from every chat on record, every
     /// preference the user backs, the switch of every chat, when each
-    /// forgotten chat was forgotten, and `since` when a profile has been
-    /// there (`None` for none).
+    /// forgotten chat was forgotten, `since` when a profile has been
+    /// there (`None` for none), and whether the request carries `hints`:
+    /// lines of what an old store kept of the profile it wrote, sent
+    /// while no revision has been written. They say nobody's name.
     ///
     /// `scribe entry add` stamps `cli`, so a preference an agent recorded
     /// belongs to the provider of the chats it names, by their switches:
@@ -110,11 +113,12 @@ impl Words {
         control: &ControlState,
         forgotten: &BTreeMap<SessionId, OffsetDateTime>,
         since: Option<OffsetDateTime>,
+        hints: bool,
     ) -> Self {
         let held = |at: OffsetDateTime| since.is_some_and(|since| at >= since);
         let mut words = Self {
             providers: Vec::new(),
-            unknown: forgotten.values().any(|at| held(*at)),
+            unknown: hints || forgotten.values().any(|at| held(*at)),
         };
         let preferences = entries.iter().filter(|entry| {
             entry.tag.as_str() == "preferences"

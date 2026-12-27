@@ -157,6 +157,16 @@ fn the_entry(setup: &Setup) -> (Value, Value) {
     (kept["provider"].clone(), kept["related"].clone())
 }
 
+/// Keep a line of the profile an old store wrote, as its upgrade left
+/// it in history: it names no chat and no provider.
+fn old_profile_line(setup: &Setup) {
+    support::sql(
+        &setup.fx.root(),
+        "INSERT INTO memory_history (item, kind, text, sources, removed_at)
+         VALUES ('profile', 'profile', 'Prefers compact widgets.', '[]', '2026-01-03T00:00:00Z');",
+    );
+}
+
 /// The profile is paused: a worker makes no call for it, and `scribe
 /// status` and the brief say so and name the command that asks.
 fn assert_paused(setup: &Setup, case: &str) {
@@ -241,8 +251,10 @@ fn a_worker_writes_the_profile_once_a_week() {
 /// the chat's name was taken off the preference and its quote stays; and so
 /// does a chat that was forgotten while a profile is there, which may
 /// still hold its words and no longer says whose they were, and a
-/// preference forgotten then, which still names its chat. The answer
-/// to `scribe summaries profile` ends the pause.
+/// preference forgotten then, which still names its chat; and so does a
+/// line an old store kept of the profile it wrote, which the first
+/// request carries and which says nobody's name. The answer to `scribe
+/// summaries profile` ends the pause.
 #[test]
 fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
     for case in [
@@ -252,6 +264,7 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
         "a Codex preference that no longer names its chat",
         "a forgotten Codex chat and a profile",
         "a Codex preference forgotten since a profile",
+        "a line of an old store's profile and no profile yet",
     ] {
         let Some(setup) = profile_setup() else {
             return;
@@ -312,6 +325,10 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
                 days_ago(&setup, "summary_profile", "ran", 8);
                 days_ago(&setup, "profile_revisions", "created", 8);
             }
+            "a line of an old store's profile and no profile yet" => {
+                // The first request would carry it as a hint.
+                old_profile_line(&setup);
+            }
             other => panic!("no such case: {other}"),
         }
 
@@ -333,8 +350,10 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
 }
 
 /// What pauses nothing: a chat that was forgotten before any profile was
-/// written, since no profile holds its words, and a note typed at the
-/// command line, which came from no provider's chat.
+/// written, since no profile holds its words, a note typed at the
+/// command line, which came from no provider's chat, and a line of an
+/// old store's profile once a profile is there, since only the first
+/// request carries it.
 #[test]
 fn the_profile_is_not_paused_by_words_no_request_can_hold() {
     let Some(setup) = profile_setup() else {
@@ -364,6 +383,18 @@ fn the_profile_is_not_paused_by_words_no_request_can_hold() {
     // Nor is it paused once the profile is there: that chat was gone
     // before the first one was written.
     assert_eq!(status(&setup)["profile"]["paused"], false);
+    // A week on, with that chat still gone before the first profile, a
+    // line of an old store's profile is in no request either.
+    old_profile_line(&setup);
+    days_ago(&setup, "sessions", "forgotten", 9);
+    days_ago(&setup, "summary_profile", "ran", 8);
+    days_ago(&setup, "profile_revisions", "created", 8);
+    assert_eq!(status(&setup)["profile"]["paused"], false);
+    let (profile, _) = profile_run(&setup);
+    assert!(
+        profile == "written" || profile == "nothing_new",
+        "{profile}"
+    );
 }
 
 /// Every file of an export of the store but the audit log, by its path

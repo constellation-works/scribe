@@ -14,7 +14,7 @@ use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
 use crate::store::refusal;
-use crate::store::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
+use crate::store::repository::{ARCHIVED_KINDS, HINT_KINDS, HistoryRow, MemoryCommit};
 use crate::store::{CloseOutcome, Milestone, NowItem, Stem};
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
@@ -425,10 +425,18 @@ fn read_profile_inputs(
         let today = now.date();
         let (inputs, _) = tx.memory().commit(now, |rows, files| {
             let (latest, closed) = rows.revisions()?;
+            // What an old store kept of its profile goes into the first
+            // request only, and the rule below counts what is sent.
+            let old = if latest.is_none() {
+                rows.history(HINT_KINDS)?
+            } else {
+                Vec::new()
+            };
             if let Some((provider, turn)) = &gate {
                 let first = rows.revision(1)?.map(|first| first.created);
                 let since = writer::since(first, files.profile.is_some());
-                let words = Words::of(&entries, &records, &control, &forgotten, since);
+                let hints = !old.is_empty();
+                let words = Words::of(&entries, &records, &control, &forgotten, since, hints);
                 let written = latest.as_ref().map(|revision| revision.created);
                 let not_now = writer::refused(*provider, turn, &words)
                     .or_else(|| (!writer::due(now, turn, written)).then_some(NotNow::Young));
@@ -467,18 +475,14 @@ fn read_profile_inputs(
                 })
                 .unwrap_or_default()
                 .to_owned();
-            let hints = if latest.is_none() {
-                rows.history(&["profile", "projects"])?
-                    .into_iter()
-                    .map(|row| {
-                        let text = redactor.mask(&row.text);
-                        let first = text.lines().next().unwrap_or_default();
-                        format!("{} ({}): {first}", row.kind, row.item)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let hints = old
+                .into_iter()
+                .map(|row| {
+                    let text = redactor.mask(&row.text);
+                    let first = text.lines().next().unwrap_or_default();
+                    format!("{} ({}): {first}", row.kind, row.item)
+                })
+                .collect();
             let mut due: Vec<&crate::SessionRecord> = records
                 .iter()
                 .filter(|record| record.active && after_cursor(record, cursor.as_ref()))
@@ -667,7 +671,9 @@ fn write_refresh(
                     // takes the answer's turn away.
                     let first = rows.revision(1)?.map(|first| first.created);
                     let since = writer::since(first, files.profile.is_some());
-                    let words = Words::of(&entries, &records, &control, &forgotten_at, since);
+                    let hints = latest.is_none() && !rows.history(HINT_KINDS)?.is_empty();
+                    let words =
+                        Words::of(&entries, &records, &control, &forgotten_at, since, hints);
                     if writer::refused(*provider, turn, &words).is_some() {
                         return Err(crate::Error::ProfileWriterChanged);
                     }
