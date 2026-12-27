@@ -22,9 +22,10 @@
 //! is due once `[catalog] every_minutes` have passed since the last pass
 //! (the record's `updated`, else when the session was switched on) or
 //! `every_turns` of the user's turns have arrived since the record's
-//! `scribed_through`. Minutes are checked first, so the transcript is read
-//! only to count turns for cadence. Markers are cataloged also for a session
-//! that is off or was never switched on.
+//! `scribed_through`, which is placed as the pass places it even when the
+//! parser no longer returns that message. Minutes are checked first, so the
+//! transcript is read only to count turns for cadence. Markers are cataloged
+//! also for a session that is off or was never switched on.
 
 use scribe_tools::window;
 use std::path::Path;
@@ -231,9 +232,8 @@ fn mark_due<E: PortError>(
             }
         }
         let bytes = read_transcript(ctx, provider, transcript_path)?;
-        let conversation = window::conversation(&transcript::parse(&bytes));
-        since.turns = window::user_turns_after(
-            &conversation,
+        since.turns = turns_since(
+            &bytes,
             record
                 .as_ref()
                 .and_then(|record| record.scribed_through.as_deref()),
@@ -254,6 +254,19 @@ fn mark_due<E: PortError>(
     } else {
         Vec::new()
     })
+}
+
+/// The user's turns in the transcript `bytes` after the pass's mark
+/// `through`, placed as the pass places it ([`window::resume_after`]). All of
+/// them without a mark, or with a lost one, so the pass it makes due reports
+/// the loss.
+fn turns_since(bytes: &[u8], through: Option<&str>) -> u32 {
+    let messages = transcript::parse(bytes);
+    let conversation = window::conversation(&messages);
+    let start = through
+        .and_then(|through| window::resume_after(bytes, &messages, &conversation, through).ok())
+        .unwrap_or(0);
+    window::user_turns_after(&conversation[start..], None)
 }
 
 fn read_transcript<E: PortError>(

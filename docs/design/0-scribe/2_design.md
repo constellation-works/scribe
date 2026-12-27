@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-26
+updated_date: 2026-12-27
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -1289,7 +1289,9 @@ reads `control.json` and goes no further for a session that is not on or
 already due. The last pass is the
 record's `updated`, else `since`; the minutes rule is checked before the
 transcript is read, and the turns rule counts Daniel's turns after
-`scribed_through` in the conversation [§5.3](#53-a-pass) builds.
+`scribed_through` in the conversation [§5.3](#53-a-pass) builds, placing
+that message as the pass does when the parser no longer returns it. When the
+mark is lost, every turn counts, and the due pass reports it.
 `session-end` sets `due` and `final` only for a session that is on, and then
 saves its typed messages that are not stored yet
 ([worker design](../worker/2_design.md#1-typed-messages-are-saved-by-the-hooks)).
