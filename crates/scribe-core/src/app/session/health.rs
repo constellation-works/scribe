@@ -18,6 +18,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
+use crate::app::session::control;
 use crate::runtime::{Ctx, PortError};
 use crate::session::Summaries;
 use crate::{Provider, SessionId};
@@ -407,8 +408,8 @@ struct Waiting<'a> {
 }
 
 /// How many chats stopped waiting for a transcript within [`ENDED_SHOWN`]
-/// before `now`, and have not been made due, switched off or forgotten
-/// since.
+/// before `now`, and have not been made due, switched off, switched on
+/// again or forgotten since.
 fn ended_unread(
     loaded: &scribe_store::LoadedSessions,
     store: &scribe_store::Snapshot<'_>,
@@ -418,12 +419,13 @@ fn ended_unread(
     Ok(ended
         .iter()
         .filter(|(id, unread)| {
-            unread.ended.is_some_and(|at| now - at < ENDED_SHOWN)
-                && !loaded.forgotten.contains_key(*id)
-                && loaded
-                    .control
-                    .get(id)
-                    .is_some_and(|switch| switch.on && !switch.due)
+            !loaded.forgotten.contains_key(*id)
+                && loaded.control.get(id).is_some_and(|switch| {
+                    switch.on
+                        && !switch.due
+                        && control::unread_end(switch, unread)
+                            .is_some_and(|at| now - at < ENDED_SHOWN)
+                })
         })
         .count())
 }

@@ -569,3 +569,46 @@ fn a_store_from_before_the_step_reads_as_none_and_the_first_write_upgrades_it() 
     assert_eq!(version(), 37);
     assert!(kept_unread(&setup).is_some());
 }
+
+/// An end counts only from after the switch was last turned on, as a look
+/// does: a chat turned off and on again is no longer at rest and no longer
+/// counted, so what it says is caught up without its session-end hook.
+#[test]
+fn a_chat_switched_on_again_after_it_stopped_waiting_is_caught_up_and_not_counted() {
+    let setup = Setup::new();
+    let said = ended_without_a_transcript(&setup);
+    first_found_unread(&setup, time::Duration::days(7));
+    assert_eq!(look(&setup), "ended_unread");
+    // The end lies an hour back, so that it is plainly before the switch
+    // is turned on again.
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "UPDATE session_unread SET ended = '{}' WHERE session = '{ON}'",
+            stamp_ago(time::Duration::hours(1))
+        ),
+    );
+    assert_eq!(status(&setup)["ended_unread"], 1);
+
+    setup.scribe("/scribe off");
+    setup.scribe("/scribe on");
+    // Turning a chat on marks it due, and every pass that settles a due
+    // chat drops the kept end. The rule is held for a switch that is on
+    // again and not due, which no command writes today.
+    support::set_switch(&setup.fx.root(), ON, "due", "0");
+
+    assert_eq!(status(&setup)["ended_unread"], 0, "turned on again since");
+    let switch = setup.control();
+    assert_eq!(
+        (&switch["on"], &switch["due"], &switch["final"]),
+        (&json!(true), &json!(false), &json!(false)),
+        "{switch}"
+    );
+    // It says something, too little to be due, and closes without a hook.
+    put_back(&setup, &said);
+    setup.expire_retry();
+    let report = setup.pass();
+    assert_eq!(report["passes"][0]["session"], ON, "{report}");
+    assert_eq!(report["passes"][0]["result"], "written", "{report}");
+    assert_eq!(kept_unread(&setup), None);
+}

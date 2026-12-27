@@ -465,6 +465,15 @@ pub fn unread_look(
     }
 }
 
+/// When the session of `control` stopped waiting for its transcript, where
+/// that end still stands: like a look, an end counts only from after the
+/// switch was last turned on.
+#[must_use]
+pub fn unread_end(control: &SessionControl, kept: &Unread) -> Option<OffsetDateTime> {
+    kept.ended
+        .filter(|ended| control.since.is_none_or(|on| *ended >= on))
+}
+
 /// Whether the session waits for something to read, and not after a failure.
 #[must_use]
 pub fn waits(control: &SessionControl, now: OffsetDateTime) -> bool {
