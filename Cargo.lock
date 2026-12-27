@@ -697,6 +697,7 @@ dependencies = [
  "clap",
  "cw-app",
  "cw-cli",
+ "nix",
  "rusqlite",
  "scribe-core",
  "serde",

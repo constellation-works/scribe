@@ -8,7 +8,7 @@ use scribe_core::app::work::{self, Command, Outcome, exec};
 use scribe_core::composition::Context;
 
 use crate::error::CliError;
-use crate::output::{Output, Record, ask};
+use crate::output::{Hidden, Output, Record, ask, ask_hidden};
 
 pub(super) const EXAMPLES: &str = "\
 Each provider has its own switch; --provider names it (claude-code by default).
@@ -65,6 +65,17 @@ const PAUSE_ENDED: &str = "\
 the pause after a refused sign-in is ended: the next worker calls again, and pauses again if \
 the sign-in is still refused";
 
+/// What `summaries on` says before it asks for the token (§4). The place
+/// of the file and what is there now follow it.
+const TOKEN_NOTICE: &str = "\
+Scribe signs in to Claude Code with a token of its own. Run `claude setup-token`
+in another terminal and paste the token here. What you paste is not shown.
+The token is valid for a year, and we know of no documented way to cancel it
+early. It needs a paid Claude plan. An API key is not accepted.";
+
+/// The way out, and the prompt itself, after the notice and the place.
+const TOKEN_PROMPT: &str = "Ctrl-C stops here and changes nothing.\nToken: ";
+
 const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
 
 const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
@@ -100,40 +111,51 @@ pub(crate) struct OnArgs {
 }
 
 pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
-    run_asking(command, ctx, &ask)
+    run_asking(command, ctx, &ask, &ask_hidden)
 }
 
 /// [`run`], with who is asked: `ask` gets the question and returns the
-/// answer, or `None` when there is nobody to ask. The question, the
-/// reading of its answer and the write are joined here, so this is what a
-/// test of a yes and a no goes through.
+/// answer, or `None` when there is nobody to ask; `ask_token` does the
+/// same for the token, which it reads without showing it. The question,
+/// the reading of its answer and the write are joined here, so this is
+/// what a test of a yes and a no goes through.
 pub(super) fn run_asking(
     command: &SummariesCommand,
     ctx: &Context,
     ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
 ) -> Result<Output, CliError> {
     let provider = ctx.provider();
     // What holds for summaries written earlier is read once, before the
     // question and before the switch: it only words a text, and a read
     // error after the switch would hide that the switch was set.
     let forget_sign_in = matches!(command, SummariesCommand::Off(args) if args.forget_sign_in);
-    let (on, earlier) = match command {
-        SummariesCommand::Off(_) => (false, false),
+    let (on, earlier, sign_in) = match command {
+        SummariesCommand::Off(_) => (false, false, None),
         // A provider Scribe cannot summarise is refused below, with its
         // line in the audit log: nothing is read for it and nobody is asked.
-        SummariesCommand::On(_) if !work::available(provider) => (true, false),
+        SummariesCommand::On(_) if !work::available(provider) => (true, false, None),
         SummariesCommand::On(args) => {
             let earlier = earlier(ctx)?;
             if !args.yes && !agreed(&question(earlier, work::daily_limit(ctx)?), ask)? {
                 return unchanged(ctx);
             }
-            (true, earlier)
+            // After the yes, and after everything that can refuse the
+            // switch by reading: nobody pastes a token into a command that
+            // then refuses. What would refuse it does so below, with its
+            // line in the audit log.
+            let sign_in = match work::token_to_ask_for(ctx, provider) {
+                Ok(Some((fault, file))) => token(&token_question(&fault, &file), ask_token)?,
+                Ok(None) | Err(_) => None,
+            };
+            (true, earlier, sign_in)
         }
     };
     let command = Command::Summaries {
         provider,
         on,
         forget_sign_in,
+        sign_in,
     };
     let Outcome::Switched(switched) = exec(ctx, command)? else {
         unreachable!("a switch returns its own outcome")
@@ -142,12 +164,14 @@ pub(super) fn run_asking(
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
     Ok(Output::Written {
+        // A sign-in that was saved or removed is a change, also where the
+        // switch stood as it stands: it is audited with the switch.
         changed: switched.changed
             || switched.pause_ended
             || switched
                 .sign_in
                 .as_ref()
-                .is_some_and(|sign_in| sign_in.state == "removed"),
+                .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
         notices: notices(on, earlier, folder_left, &switched),
         record: Record::Summaries(Box::new(switched)),
     })
@@ -189,22 +213,40 @@ pub(super) fn notices(
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
-    let removed = switched.sign_in.as_ref().map(|sign_in| sign_in.state) == Some("removed");
+    let state = switched.sign_in.as_ref().map(|sign_in| sign_in.state);
     if switched.pause_ended {
         notices.push(String::from(PAUSE_ENDED));
-    } else if !switched.changed && !removed {
+    } else if !switched.changed && !matches!(state, Some("removed" | "saved")) {
         notices.insert(0, String::from("nothing changed"));
     }
     if let Some(sign_in) = &switched.sign_in {
-        notices.push(forgotten_notice(switched.provider, sign_in));
+        notices.push(sign_in_notice(switched.provider, sign_in));
     }
     notices
 }
 
-/// What `summaries off --forget-sign-in` says of Scribe's own sign-in:
-/// what became of the file, and that the token itself is not cancelled.
-fn forgotten_notice(provider: &str, sign_in: &work::Forgotten) -> String {
+/// What a switch says of Scribe's own sign-in. After `summaries on`: that
+/// the pasted token is saved and how to try it, or that there is no usable
+/// sign-in, with its code and the step. After `summaries off
+/// --forget-sign-in`: what became of the file, and that the token itself is
+/// not cancelled.
+fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
+    let said = |text: &Option<String>| text.clone().unwrap_or_default();
     let file = match sign_in.state {
+        "saved" => {
+            return format!(
+                "{}, as Scribe's own sign-in: `scribe status --check` tries it with one call",
+                said(&sign_in.detail)
+            );
+        }
+        "unusable" => {
+            return format!(
+                "Scribe has no usable sign-in, so no worker summarises ({}): {}; {}",
+                sign_in.code.unwrap_or_default(),
+                said(&sign_in.detail),
+                said(&sign_in.fix)
+            );
+        }
         "removed" => "Scribe's copy of the sign-in is deleted",
         // The failure this command ends with says why and what to do.
         "left" => "Scribe's copy of the sign-in is not deleted",
@@ -296,6 +338,36 @@ pub(super) fn question(earlier: bool, daily_limit: u32) -> String {
     } else {
         format!("{notice}\n{QUESTION}")
     }
+}
+
+/// What is printed before the token is read: the notice, where the token
+/// is saved or what it replaces at `file`, the way out, and the prompt. `fault` is why
+/// there is no sign-in yet.
+pub(super) fn token_question(fault: &work::SignInFault, file: &std::path::Path) -> String {
+    let place = if fault.code == "signin_missing" {
+        format!("It is saved in {}", file.display())
+    } else {
+        format!("{}: the token you paste replaces it", fault.detail)
+    };
+    format!("{TOKEN_NOTICE}\n{place}.\n{TOKEN_PROMPT}")
+}
+
+/// Ask for the token without showing it. `None` where there is nobody to
+/// ask: nothing is printed and nothing is read, and the switch goes on
+/// without a sign-in, which its notices then name with the step by hand.
+/// No flag takes the token (§4), so there is none to name (STD-01 R27).
+fn token(
+    question: &str,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
+) -> Result<Option<work::Typed>, CliError> {
+    let answer = ask_token(question).map_err(|source| CliError::Read {
+        what: "the token".into(),
+        source,
+    })?;
+    Ok(answer.map(|hidden| match hidden {
+        Hidden::Line(line) => work::Typed::line(line),
+        Hidden::MoreThanOneLine => work::Typed::more_than_one_line(),
+    }))
 }
 
 /// Ask, and return whether the answer was a yes. With no terminal to ask on

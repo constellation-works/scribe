@@ -151,6 +151,8 @@ impl From<CommandError> for CliError {
             | CommandError::HookPayload(_)
             | CommandError::SessionPassStep { .. }
             | CommandError::Update { .. }
+            | CommandError::SignIn { .. }
+            | CommandError::SignInSaved(_)
             | CommandError::SessionNotOn(_)
             | CommandError::SegmentNotFound { .. }
             | CommandError::ForgetConfirmRequired(_)

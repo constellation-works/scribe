@@ -4,6 +4,8 @@
 pub(crate) mod color;
 pub(crate) mod console;
 pub(crate) mod detail;
+#[cfg(unix)]
+pub(crate) mod hidden;
 pub(crate) mod printable;
 pub(crate) mod record;
 pub(crate) mod replay;
