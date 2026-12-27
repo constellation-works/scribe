@@ -2,7 +2,7 @@
 
 use scribe_store::EntryCandidate;
 
-use super::verbatim;
+use super::{Fence, verbatim};
 use crate::entry::{Entry, EntryStatus, Outcome, TagName};
 use crate::record::Project;
 
@@ -72,24 +72,12 @@ pub fn own_lines(text: &str) -> String {
 /// `keep` says so: an annotation's check keeps a line-start marker, whose
 /// words are Daniel's (2_design.md §14.6).
 pub(crate) fn own_lines_where(text: &str, keep: impl Fn(&str) -> bool) -> String {
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     let mut own = String::new();
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().filter(|ch| matches!(ch, '`' | '~'));
-        let marker = marker.and_then(|other_ch| {
-            let count = trimmed.chars().take_while(|ch| *ch == other_ch).count();
-            (count >= 3).then_some((other_ch, count))
-        });
-        if let Some((mark, len)) = fence {
-            if marker.is_some_and(|(ch, count)| ch == mark && count >= len) {
-                fence = None;
-            }
-            own.push('\0');
-        } else if let Some(marker) = marker {
-            fence = Some(marker);
-            own.push('\0');
-        } else if trimmed.starts_with('>')
+        if fence.holds(line)
+            || trimmed.starts_with('>')
             || (trimmed.starts_with("#scribe") && !keep(trimmed.trim_end()))
             || line.starts_with("    ")
             || line.starts_with('\t')
