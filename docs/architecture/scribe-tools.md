@@ -20,7 +20,7 @@ A **tool** here is a pure or host helper that decides no product policy and neve
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
-- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, and POSIX shell-word quoting (`shell_word`, and `replay_word` and `printf_word` for a printed command that must survive output escaping).
+- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, Markdown code fences (`Fence`), and POSIX shell-word quoting (`shell_word`, and `replay_word` and `printf_word` for a printed command that must survive output escaping).
 
 ## Main modules
 

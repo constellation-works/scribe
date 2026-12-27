@@ -14,7 +14,8 @@ path = "src/main.rs"
 [dependencies]
 scribe-core = { workspace = true }
 # The output sink and its terminal decision (STD-01 R6-R9, R13, R14, R17).
-# cw-app is named for the captured `Env` that decision reads, nothing else.
+# Production names cw-app only for the captured `Env` that decision reads;
+# unit tests also read `AuditLog` with `Cap`.
 cw-app = { workspace = true }
 cw-cli = { workspace = true }
 clap = { workspace = true }

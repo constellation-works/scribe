@@ -16,6 +16,13 @@
 //! the cursor on it and replies with nothing. `Stop` hands off the turn's
 //! `#scribe` markers only when `continuationActive` is false, so the
 //! continuation it asks for never asks for another.
+//!
+//! A typed input whose step number stands on more than one row of the log
+//! is kept and is no proof of what the user typed
+//! ([`transcript::antigravity::read`]). The cursor walks it like a turn and
+//! runs no line of it; the hook that passes the last such text of a step
+//! tells the agent, once. A `Stop` that may not ask (`continuationActive`)
+//! stops before that text, so the next hook tells it.
 
 use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
@@ -29,10 +36,12 @@ use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
-use crate::app::group::HookError;
+use crate::app::group::{HookError, LostTurn};
 use crate::app::session::typed;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, TranscriptState};
+use crate::store::NewMessage;
+use crate::transcript::antigravity::{Input, Unproven};
 use crate::transcript::{self, Message};
 use crate::{Label, Provider, SessionId, Speaker};
 
@@ -117,6 +126,57 @@ fn silent(event: &'static str, outcomes: Vec<HookOutcome>) -> HookReply {
     }
 }
 
+/// What the agent is told when the cursor passes the last text of step
+/// `step` that is kept without standing. It names no text of the chat.
+fn repeated_step(step: u64) -> String {
+    format!(
+        "scribe: step {step} of this chat was written more than once, so no text of that step \
+         counts as typed by the user from now on. What Scribe did for a text of that step before \
+         stays done. A text it had not handled by then did nothing: no approval, instruction or \
+         /scribe line in it had an effect. If it mattered, it has to be typed again."
+    )
+}
+
+/// What the hook saves of the texts kept without standing: the user's words
+/// under the save's own exclusions. A saved text proves nothing.
+fn kept_messages(session: &SessionId, kept: &[Unproven]) -> Vec<NewMessage> {
+    let texts: Vec<Message> = kept
+        .iter()
+        .map(|kept| Message {
+            uuid: kept.id.clone(),
+            role: Speaker::User,
+            at: kept.at,
+            blocks: vec![kept.text.clone()],
+        })
+        .collect();
+    group::group_messages(session, texts.iter())
+}
+
+/// Move the session's cursor to the typed input `input`.
+fn pass<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+    input: &str,
+    outcomes: &mut Vec<HookOutcome>,
+) -> Result<(), HookError<E>> {
+    ctx.store.write(|tx| {
+        tx.sessions().change_control(|state| {
+            if let Some(switch) = state.sessions.get_mut(session) {
+                switch.provider = provider;
+            }
+            state
+                .codex_cursors
+                .insert(session.clone(), input.to_owned());
+        })
+    })?;
+    outcomes.push(HookOutcome {
+        target: Some(format!("session:{session}")),
+        error_code: None,
+    });
+    Ok(())
+}
+
 /// Ingest an Antigravity `PreInvocation` or `Stop` hook.
 ///
 /// # Errors
@@ -171,8 +231,8 @@ pub fn run<E: HookPortError>(
             what: path.display().to_string(),
             source,
         })?;
-    let messages = match transcript::antigravity::parse(&bytes) {
-        Ok(messages) => messages,
+    let log = match transcript::antigravity::read(&bytes) {
+        Ok(log) => log,
         Err(reason) => return Ok(refused(name, &reason)),
     };
     if ctx
@@ -188,24 +248,42 @@ pub fn run<E: HookPortError>(
             "session id already belongs to another provider; nothing changed",
         ));
     }
-    let typed: Vec<Message> = messages
-        .into_iter()
+    // Only these count as typed. A text kept without standing is saved with
+    // them and is walked by the cursor, and nothing else reads it.
+    let typed: Vec<Message> = log
+        .messages
+        .iter()
         .filter(|message| message.role == Speaker::User)
+        .cloned()
         .collect();
-    let mut outcomes: Vec<HookOutcome> = group::message_turns(ctx, provider, &id, &typed)?
+    let inputs = log.inputs();
+    let saved = || {
+        let mut saved = group::group_messages(&id, typed.iter());
+        saved.extend(kept_messages(&id, &log.unproven));
+        saved
+    };
+    // A member's capture resumes at the place of a text it stored while
+    // that text counted.
+    let lost: Vec<LostTurn> = log
+        .unproven
+        .iter()
+        .map(|kept| LostTurn {
+            message: kept.id.clone(),
+            before: log.messages[..kept.before]
+                .iter()
+                .filter(|message| message.role == Speaker::User)
+                .count(),
+        })
+        .collect();
+    let mut outcomes: Vec<HookOutcome> = group::message_turns(ctx, provider, &id, &typed, &lost)?
         .into_iter()
-        .chain(typed::whole(
-            ctx,
-            provider,
-            &id,
-            group::group_messages(&id, typed.iter()),
-        ))
+        .chain(typed::whole(ctx, provider, &id, saved()))
         .collect();
-    // The prompt counts only as the log's last typed turn.
+    // The prompt counts only as the log's last typed input.
     if !stop
-        && typed
+        && inputs
             .last()
-            .is_none_or(|turn| turn.text().trim() != claimed.trim())
+            .is_none_or(|input| input.text().trim() != claimed.trim())
     {
         if !needs_scribe(claimed) {
             return Ok(silent(name, outcomes));
@@ -222,14 +300,15 @@ pub fn run<E: HookPortError>(
     let mut replies = Vec::new();
     let mut contexts = Vec::new();
     let mut block = None;
-    if let Some(last) = typed.len().checked_sub(1) {
+    let mut notices = Vec::new();
+    if let Some(last) = inputs.len().checked_sub(1) {
         let _ingestion = ctx.store.lock_codex_ingestion(&id)?;
         let state = ctx.store.read().sessions().control()?;
         // Without a cursor only the current turn is processed: history from
         // before scribe was installed is never replayed.
         let start = match state.codex_cursors.get(&id) {
             Some(cursor) if cursor.is_empty() => 0,
-            Some(cursor) => match typed.iter().position(|message| &message.uuid == cursor) {
+            Some(cursor) => match inputs.iter().position(|input| input.id() == cursor) {
                 Some(count) => count + 1,
                 None => {
                     let mut out = refused(
@@ -243,7 +322,22 @@ pub fn run<E: HookPortError>(
             },
             None => last,
         };
-        for (index, turn) in typed.iter().enumerate().skip(start) {
+        for (index, input) in inputs.iter().enumerate().skip(start) {
+            let turn = match input {
+                Input::Typed(turn) => turn,
+                // No line of it is run or echoed; the cursor moves past it.
+                Input::Unproven(kept) => {
+                    if log.closes_step(kept) {
+                        // A Stop that may not ask leaves it to the next hook.
+                        if stop && payload.continuation_active {
+                            break;
+                        }
+                        notices.push(repeated_step(kept.step));
+                    }
+                    pass(ctx, provider, &id, &kept.id, &mut outcomes)?;
+                    continue;
+                }
+            };
             let text = turn.text();
             // Antigravity surrounds USER_REQUEST content with newlines. Strip
             // that outer whitespace for control parsing, keeping inner lines.
@@ -294,27 +388,17 @@ pub fn run<E: HookPortError>(
                     contexts.push(context);
                 }
             }
-            ctx.store.write(|tx| {
-                tx.sessions().change_control(|state| {
-                    if let Some(switch) = state.sessions.get_mut(&id) {
-                        switch.provider = provider;
-                    }
-                    state.codex_cursors.insert(id.clone(), turn.uuid.clone());
-                })
-            })?;
-            outcomes.push(HookOutcome {
-                target: Some(format!("session:{id}")),
-                error_code: None,
-            });
+            pass(ctx, provider, &id, &turn.uuid, &mut outcomes)?;
         }
     }
     // The replayed turns may have switched the chat on.
-    outcomes.extend(typed::whole(
-        ctx,
-        provider,
-        &id,
-        group::group_messages(&id, typed.iter()),
-    ));
+    outcomes.extend(typed::whole(ctx, provider, &id, saved()));
+    // A prompt that a Scribe line ends never reaches the agent, so the user
+    // reads the notice there.
+    if let Some(reason) = block.as_mut().filter(|_| !notices.is_empty()) {
+        *reason = format!("{reason}\n{}", notices.join("\n"));
+    }
+    contexts.extend(notices.iter().cloned());
     let mut context = (!contexts.is_empty()).then(|| contexts.join("\n"));
     if stop {
         let reply = stop::run(
@@ -329,8 +413,10 @@ pub fn run<E: HookPortError>(
             },
         )?;
         replies.extend(reply.message);
-        // Only the hand-over asks the agent to continue.
-        context = reply.context;
+        // Only the hand-over and a step written twice ask the agent to
+        // continue.
+        let asked: Vec<String> = notices.into_iter().chain(reply.context).collect();
+        context = (!asked.is_empty()).then(|| asked.join("\n"));
         outcomes.extend(reply.outcomes);
     }
     Ok(HookReply {

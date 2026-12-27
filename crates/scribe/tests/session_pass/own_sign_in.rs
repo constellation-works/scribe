@@ -732,6 +732,9 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
 
         assert_eq!(shown.exit(), 1, "{case}: {}", shown.0);
         assert!(shown.0.contains(code), "{case}: {}", shown.0);
+        // What was found and the step stand apart, so the step is said once.
+        let steps = usize::from(case == "a folder open to others");
+        assert_eq!(shown.0.matches("chmod -- ").count(), steps, "{case}: {}", shown.0);
         assert!(shown.echo_is_on(), "{case}");
         assert!(!shown.0.contains(token), "{case} showed the token");
         assert!(holding(&setup, token).is_empty(), "{case} kept the token");

@@ -10,7 +10,7 @@ use super::pass::{CatalogSelection, PassPayload, PassReport};
 use super::rule::control::{self, CatalogGate};
 use super::writer::Writer;
 use crate::app::tag::{ConfigReads, check_agent_author};
-use crate::runtime::resolve::refuse_forgotten;
+use crate::runtime::resolve::{refuse_forgotten, transcript_path};
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Author, AuthorName, Project, Provider, SessionControl, SessionFilter, SessionId};
 
@@ -289,13 +289,8 @@ pub(crate) fn read_resolved<E: PortError>(
             id: id.clone(),
             dir: PathBuf::from("(no transcripts directory)"),
         })?;
-    let path = ctx
-        .transcripts
-        .files(provider)
+    let path = transcript_path(ctx, provider, id)
         .map_err(CatalogError::Port)?
-        .into_iter()
-        .find(|(found, _)| found == id)
-        .map(|(_, path)| path)
         .ok_or_else(|| CatalogError::TranscriptNotFound {
             id: id.clone(),
             dir: dir.clone(),

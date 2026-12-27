@@ -88,7 +88,8 @@ pub enum Cause {
     /// run.
     Stuck,
     /// Summaries are on and the timer's job is not there as this scribe
-    /// writes it, or no worker has ended a run since they were turned on.
+    /// writes it, or no worker has ended a run since they were turned on
+    /// or the worker's setup was recorded.
     Timer,
     /// Summaries are on and the config is refused, under the refusal's
     /// code: no worker can read its limit, and none summarises.
@@ -597,12 +598,16 @@ fn worker<E: PortError>(
         .filter(|end| end.changes == switch.changes);
     let stands = timer::stands(ctx.machine, ctx.store.root(), &sessions.worker_paths()?);
     // An installed job says nothing of whether the service manager runs
-    // it. What can be read is that no worker has ended a run since
-    // summaries were turned on, long after one should have.
-    let never_ran = ended.is_none()
-        && worker.running.is_none()
-        && since.is_some_and(|since| now - since > FIRST_RUN);
-    worker.timer = Some(timer::found(stands, never_ran.then_some(since).flatten()));
+    // it. What can be read is that no worker has ended a run since the
+    // later of when summaries were turned on and when the worker's setup
+    // was recorded, long after one should have.
+    let never_ran = if ended.is_none() && worker.running.is_none() {
+        let recorded = sessions.worker_setup(WORKER)?.map(|setup| setup.recorded);
+        since.max(recorded).filter(|at| now - *at > FIRST_RUN)
+    } else {
+        None
+    };
+    worker.timer = Some(timer::found(stands, never_ran));
     worker.ended = ended.map(|end| Ended {
         blocks: blocks(end.code.as_deref(), calls_today, daily_limit),
         ..Ended {
