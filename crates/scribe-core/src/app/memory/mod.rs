@@ -37,7 +37,7 @@ pub(crate) use rule::{ElementKind, Guard, MAX_PER_PASS, check, drafts, route_nex
 pub use show::Shown;
 pub use window::{WindowMemory, plan_window};
 pub use writer::{
-    Caller, NotNow, PROFILE_EVERY, PROFILE_RETRY, Words, WriterTurn, due, refused, since,
+    Caller, NotNow, PROFILE_EVERY, PROFILE_RETRY, Words, WriterTurn, due, refused, since, stands,
 };
 
 #[cfg(any(test, feature = "test-support"))]
