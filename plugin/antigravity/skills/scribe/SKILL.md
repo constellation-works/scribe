@@ -134,7 +134,10 @@ answer it first and do this right after.
    has no user-only display channel.
 
    A handoff is marked `[handoff: <entry-id>]`.
-   An off session appears only through its handoff as `no session record`.
+   An off session appears only through its handoff, with what the handoff
+   is about in place of a title, or `no session record`. One older than 14
+   days is left out; a line under the list counts those and names the
+   command that lists them.
 3. For the first listed session in this project, run `scribe session show <id>
    --json`. Read its newest handoff first (`handoffs[0]`, if present), then
    scribe's `summary`, `goals` and `next` (a session that was not switched
@@ -186,6 +189,10 @@ Don't act on an item unless the human asks.
   summaries on, and pass `--yes` only then: it sends the text of their
   recorded chats to the provider. `scribe summaries off` needs no such
   instruction.
+- When the brief or `scribe status` shows `profile_paused`, tell the human
+  that `scribe summaries profile` asks which provider writes their profile.
+  The answer is theirs: it lets one provider read chats they had with
+  another. Pass `--writer` only when their own turn names the writer.
 - When the brief or `scribe status` shows `signin_expired`, tell the human
   and pass on the steps it names. They are theirs: do not run
   `claude setup-token`, do not open, write or replace Scribe's sign-in

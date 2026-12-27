@@ -20,14 +20,13 @@ related_artifacts: [ORB-40393, ORB-40381]
 Built so far: section 1; section 2, the timer, whose real load by launchd and
 systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
-section 5; `scribe summaries on` and `off` of section 6; section 7 without
-`profile_paused`; and section 9's switch. Of section 4's setup steps:
-`--forget-sign-in`, the refusal of an API key, and what whoever sets up or
-removes the sign-in is told about cancelling the token. Not built: `scribe
-init`'s question and `--summaries`, the weekly profile run and `scribe
-summaries profile` (section 6), a run of Scribe's own for Codex and
-Antigravity, and of section 4 the hidden prompt for the token and the notice
-before a token ends.
+section 5; `scribe summaries on`, `off` and `profile` of section 6 and its
+weekly profile run for Claude Code; section 7; and section 9's switch. Of
+section 4's setup steps: the hidden prompt for the token at `scribe
+summaries on`, `--forget-sign-in`, the refusal of an API key, and what
+whoever sets up or removes the sign-in is told about cancelling the token.
+Not built: `scribe init`'s question and `--summaries`, a run of Scribe's own
+for Codex and Antigravity, and of section 4 the notice before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -561,8 +560,8 @@ user out of their own chats.
 Deleting Scribe's copy of the Claude token does not cancel the token. The
 documentation we read gives a token a year and does not say how to cancel one
 early; setup says that.
-Until the hidden prompt is built, setup is the step that `signin_missing`
-names, and it carries the sentence; `--forget-sign-in` says it as well.
+Setup is `scribe summaries on` at a terminal, and its prompt carries the
+sentence; `--forget-sign-in` says it as well.
 The token needs a paid Claude plan. An API key is not supported at first, and
 setup says so instead of failing later: a sign-in file whose line begins as an
 Anthropic API key does, with `sk-ant-api`, is refused by that form under
@@ -570,9 +569,80 @@ Anthropic API key does, with `sk-ant-api`, is refused by that form under
 check and `scribe status` name it with its step, and nothing of the line is
 printed or stored.
 
+**The prompt.** `scribe summaries on` asks for the token after the yes, where
+the store has no sign-in: no file, or a file that gives none by what it holds
+(empty, an API key, a line that is no token). Everything that can refuse the
+command by reading is checked first, the provider, the configuration and the
+timer's plan, so nobody pastes a token into a command that then refuses. It
+asks for nothing where a usable sign-in exists, and that file is not touched.
+It asks for nothing where the place holds something that is not the user's own
+private file, a link or a file open to others: that stays as it is, the switch
+is set, and a notice gives the sign-in's code and the step. Without a terminal
+nothing is asked and stdin is not read. `--yes` answers the notice about what
+is sent and nothing else; the answer then names `signin_missing` and the step
+by hand, which stays valid: save the token in the file, mode 600, in a folder
+of mode 700.
+
+The prompt names `claude setup-token`, says that what is pasted is not shown,
+that the token is valid for a year with no documented way to cancel it early,
+that it needs a paid Claude plan, that an API key is not accepted, where the
+token is saved or which file it replaces, and that Ctrl-C stops there and
+changes nothing. The terminal's echo is off for that one line. So are the keys
+that stop a program, Ctrl-Z and, where the system has it, Ctrl-Y: a stopped
+program would leave the terminal without its echo. The echo is on again when
+the line is read, at the end of input, and when an interrupt, a hang-up or a
+request to end stops the command, which then ends by that signal as it would
+have without the prompt. The echo is back before the prompt lets go of those
+signals, so one that arrives as the prompt ends finds it on. Two things cannot
+be restored: a kill that no program can catch, and a stop sent from outside
+(SIGTSTP, SIGSTOP). `stty echo` brings the echo back after either. The prompt
+ends whatever signals were ignored when it began, and a signal the command
+ignores does not hold up the line being read.
+
+One line is read, and nothing is asked twice. The end of input is an error and
+never an empty token. After the line Scribe waits a fifth of a second with the
+echo still off: a token copied from a wrapped line arrives as two lines, and
+its first half can have a token's form. Anything more than one line is refused
+whole under `signin_malformed`, and what is left of it is discarded before the
+echo returns, so it reaches neither the terminal nor the shell. Spaces around
+the paste are dropped. What is left goes through the classifier the file's
+reader uses, so what the prompt saves is what the reader accepts, and a
+refusal carries the reader's code:
+`signin_empty`, `signin_malformed`, `signin_api_key`. A refused paste saves
+nothing and leaves the switch where it stood.
+
+**The save.** The token is saved before the switch is set. Scribe writes a new
+private file in the sign-in folder and renames it into place, so the file is
+whole or absent, then reads it back through the reader. The place is checked
+again at that moment and no link is followed: a link at the file or at the
+folder, a folder open to others, a file with a second name, or something that
+is no file is refused with the reader's code for it, and nothing is written. A
+write that fails is `signin_not_saved`, and what was there stays whole. An
+existing file is replaced in one case only: it gives no sign-in by what it
+holds. The save looks at that once more, right before it writes: a usable
+sign-in that appeared while the prompt waited stays, the pasted token is not
+saved, and the command ends with `signin_not_saved`. To replace a token, run
+`scribe summaries off --forget-sign-in`, then `scribe summaries on`; the step
+of `signin_expired` names the two. A switch or a timer that fails after the
+save leaves the token saved, and the output says so. A switch that fails so has
+no audit line of its own for the save: the line is the failed `summaries on`
+with its code. A saved sign-in is a change: it is audited with the provider's
+name, as its removal is, also where the switch was on already.
+
+A command killed during the save can leave its temporary file, with the token,
+in the private folder. The next save and `--forget-sign-in` remove such files:
+only the user's own regular files whose name has the exact form the write
+gives them, never through a link. Two commands that save at the same moment,
+or one that saves and one that forgets, leave one whole file or none, never a
+mix, and no token under another name: a save whose temporary file was removed
+under it fails with `signin_not_saved`.
+
 `scribe summaries off --forget-sign-in` sets the switch off first and then
-deletes Scribe's own sign-in file, and nothing else: the folder stays, with
-whatever else lies in it. It succeeds where there is no file, and says so. A
+deletes Scribe's own sign-in file and what an interrupted save left of one,
+and nothing else: the folder stays, with whatever else lies in it. It succeeds
+where there is no file, and says so. What a save left is never passed over:
+where it cannot be removed, as in a folder or with a mode open to others, the
+command names it and exits 1 with `signin_not_removed`. A
 link at the file's place or at the folder's is neither followed nor removed:
 the command says what it found and the step, and exits 1 with
 `signin_not_removed` after it said that summaries are off. For a provider
@@ -705,9 +775,9 @@ terminal it prints the notice and waits, and only `y` or `yes` turns summaries
 on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
 the flag by which a caller states that the user has read the notice and agreed.
 An agent passes it only when the user's own turn says to turn summaries on.
-Its notice says what this build does: in place of the sentence on the weekly
-profile, which this build does not send, it says "A timer that Scribe installs
-for your account starts `scribe work` every five minutes." After a yes it says
+Its notice has the sentence on the weekly profile as above, and after it
+says what this build does: "A timer that Scribe installs for your account
+starts `scribe work` every five minutes." After a yes it says
 where the timer stands and what it recorded for it (§2). The number of calls
 in the notice is the daily limit in force (§3). `scribe summaries
 off` asks nothing; with `--forget-sign-in` it also deletes Scribe's copy of
@@ -747,12 +817,40 @@ the binding Orbit's plugin has under `session_provider_only`
 the worker always has it, whatever the plugin is set to, and it alone also
 leaves out the linked chat.
 
-**The weekly profile** is one run over all recorded chats. It sends the current
-profile, approved preferences, the titles and summaries of up to 40 chats, and
-some of the user's typed messages from three of them. When the chats it would
-send come from more than one provider, the run pauses. That can happen long after
-setup, so the brief says `profile_paused` and names `scribe summaries profile`,
-which asks, with none as the default:
+**The weekly profile** is one run over the whole store. It sends the current
+profile, approved preferences, open and passed `now` items, milestones, the
+titles and summaries of up to 40 chats, and some of the user's typed messages
+from three of them. A provider's worker makes it after its windows, with one
+call and one more for an answer that was refused, through the same `prepare`
+and `apply` as the plugin's routine, audited as `memory refresh`.
+
+*Whose words.* The run goes by every provider that a text the request can
+hold came from: the provider kept with each recorded chat, active or not, and
+with each preference the user backs. A preference that an agent recorded with
+`scribe entry add` carries no provider of its own and counts for the provider
+of each chat it names, by that chat's switch. A chat need not be recorded for
+that, so a store with only Claude Code chats on record can still hold words
+said to Codex. A preference from a chat that Scribe holds no switch for
+counts as one that is not the worker's. Forgetting a chat leaves such a
+preference in place without the chat's name, and it then counts the same. The
+profile is rebuilt from the one before it and may hold what an earlier request
+held, so what was forgotten since a profile has been there counts too: a
+preference for the provider it counted for before, since forgetting erases
+its words and keeps the chats it names, and a chat as one that is not the
+worker's, since it no longer says which provider it came from. A chat that was
+forgotten before the first profile was written is in no request and counts
+for nothing: its record, messages and memory are gone. A preference that
+names no chat was typed at the command line: it came from no provider and
+counts for none. One that quotes the user and names no chat is different:
+the quote is of a chat whose name `scribe entry update --remove-related` took
+off, and it counts as one that is not the worker's. So does one that names no
+chat and was forgotten since a profile has been there: forgetting erased the
+quote. So does a line that an old store kept of the profile it wrote then,
+which a request carries only while no profile has been written here. When the
+texts come from more than one provider, or from one that is not the worker's,
+the run pauses until the user has chosen. That can happen long after setup, so
+the brief says `profile_paused` and names `scribe summaries profile`, which
+asks, with none as the default:
 
 > Your profile is written from all your recorded chats. Whoever writes it sees
 > your current profile, saved preferences, and summaries and some messages from
@@ -760,7 +858,49 @@ which asks, with none as the default:
 > [claude/codex/none]
 
 With none, chats are still summarised and the profile stays as it is. The run
-never falls back to the other provider.
+never falls back to the other provider. An answer that is none of the three
+words changes nothing and exits 2. With no terminal to ask on the command
+changes nothing and exits 2, naming `--writer`, which takes `claude-code`,
+`codex` or `none` (and `claude`, as the question says it) and is the flag by
+which a caller states that the user has chosen. `--provider` has no meaning
+for this command and does not choose the writer. `codex` is recorded although
+Codex has no run of Scribe's own yet: the answer says at once that nothing
+writes the profile until it has one, and the profile stays as it is. The same
+is said of a provider whose summaries are not on. The choice is one row of the
+store with a counter, and it is audited as `summaries profile` with the
+writer's name.
+
+*One read.* Whose words the store holds, the user's choice, the provider's
+switch and the request itself are read inside one write of the store, so a
+chat of another provider that is recorded while a request is prepared either
+is in neither or pauses the run. The same is read again inside the write that
+stores the answer: an answer is stored only while the provider's summaries
+are on with the same counter, the choice has the same counter, and the rule
+above still lets this provider write. Otherwise nothing is written and the
+worker ends with `summaries_changed`. A run that failed, or that found nothing
+new, keeps its end in a write that reads the switch and the choice again, and
+after a change keeps nothing, not even the failure. The choice and the switch
+are also read again before each call, the correction's call too, last in the
+write that counts the call against the day, so a `none` or an off between
+`prepare` and the call sends nothing and counts nothing.
+
+*Once a week.* A run is due when neither a worker's finished run nor the
+newest revision of the profile is younger than seven days, whoever wrote that
+revision: a profile written yesterday by the plugin's routine or by hand is
+not followed by another today. A run that finds nothing new to send counts as
+finished. On a store that has no profile yet, or an old one, the first worker
+after summaries were turned on makes the run.
+
+*Behind and failing.* The profile's call comes after the worker's windows,
+also where the worker stopped at its ten windows, and counts toward the same
+daily limit. A worker that used up the day, that ended for any other reason,
+or that is past the time by which a call may start makes no profile call. A
+day used up by chats therefore makes none, and that lasts as long as the
+backlog does: the profile waits for it. A run that fails, by a
+call the provider ended or an answer that was refused twice, is kept with its
+code and time and tried again a day later, once a day. `scribe status` shows
+who writes the profile, when a worker's run last finished, and the code and
+time of the last run that failed since. None of this is in the brief.
 
 ## 7. Failures are visible
 
@@ -801,7 +941,12 @@ Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 `timer_missing`, `worker_stuck`, `config_invalid`, `daily_limit`, `provider_failing`,
 `no_pass_ran`, `passes_failing` and `profile_paused`. `no_pass_ran` is chats
 that wait where no pass ran, and `passes_failing` passes that failed three
-times in a row. A refused answer has no code of its own among them: it fails
+times in a row. `profile_paused` is told only while some provider's summaries
+are on and the user has not chosen a writer, where the texts a profile request
+can hold are not all of one provider whose summaries are on. It is the last
+cause: it stops the profile and nothing else, so `scribe status` names it as
+the problem only where nothing else is wrong, and gives its step
+(`scribe summaries profile`) either way. A refused answer has no code of its own among them: it fails
 its chat's pass under the pass's code, `session_answer_invalid`, and is told
 with `passes_failing`.
 
@@ -848,6 +993,7 @@ is found by reading:
 | Part of the check | Codes |
 |---|---|
 | Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_api_key`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
+| Saving the sign-in (`scribe summaries on`) | the codes above for what was pasted or for the place, and `signin_not_saved` |
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
@@ -943,8 +1089,11 @@ When the switch changes:
   off-and-on. Every change of the switch adds one to a counter that only
   Scribe's own runs carry.
 - **The profile** is written by the plugin only while no provider's switch has
-  been set. After that only Scribe writes it, with the provider chosen for it,
-  and it stops when that provider is off. Until one is chosen it is paused.
+  been set. After that only Scribe writes it: with the provider chosen for it,
+  or without a choice where every text it can hold is that provider's own
+  (§6). It stops when that provider is off. Otherwise it is paused until one
+  is chosen. The yes to `scribe summaries on` covers the profile from the
+  release that first holds the worker: its notice names the weekly profile.
   The plugin's profile `prepare` then answers "nothing to do" as above, and
   its `apply` refuses an answer it still holds, checked inside its write.
   `scribe memory prepare` and `memory apply` run by hand are unchanged: they

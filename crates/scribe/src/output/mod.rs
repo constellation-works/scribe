@@ -40,7 +40,7 @@ use session::ActiveColumn;
 pub(crate) use brief::BriefPayload;
 pub(crate) use catch_up::CatchUpPayload;
 pub(crate) use common::console::{
-    Console, Sink, ask, finish, finish_parse_error, help_width, init_logging,
+    Console, Hidden, Sink, ask, ask_hidden, finish, finish_parse_error, help_width, init_logging,
     try_handle_completions, warn,
 };
 pub(crate) use common::record::WarningPayload;
@@ -150,6 +150,8 @@ pub(crate) enum Record {
     StatusCheck(Box<scribe_core::app::work::Check>),
     /// `summaries on` or `summaries off`.
     Summaries(Box<scribe_core::app::work::Switched>),
+    /// `summaries profile`.
+    ProfileWriter(Box<scribe_core::app::work::Chosen>),
     /// `work`.
     Worked(Box<scribe_core::app::work::Report>),
 }
@@ -421,6 +423,7 @@ fn show<O: Write, E: Write>(
         Record::Status(status) => status::show(sink, now, status),
         Record::StatusCheck(check) => status::show_check(sink, now, check),
         Record::Summaries(switched) => status::show_summaries(sink, now, switched),
+        Record::ProfileWriter(chosen) => status::show_profile_writer(sink, now, chosen),
         Record::Worked(report) => status::show_worked(sink, now, report),
         Record::Brief(brief) => brief::show(sink, now, brief),
     }

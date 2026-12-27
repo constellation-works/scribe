@@ -373,10 +373,18 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
         Success,
     ));
     assert_eq!(h1["id"], "handoff-1");
-    // Backdate handoff-1 so newest-first ordering is deterministic.
+    // Backdate handoff-1 so newest-first ordering is deterministic: to
+    // yesterday, since the brief leaves out a session without a record
+    // whose newest handoff is older than 14 days.
+    let yesterday = time::OffsetDateTime::now_utc().date() - time::Duration::days(1);
+    let (month, day) = (u8::from(yesterday.month()), yesterday.day());
+    let yesterday = format!("{:04}-{month:02}-{day:02}", yesterday.year());
     support::sql(
         &fx.root(),
-        "UPDATE entries SET created = '2026-11-01T10:00:00Z', updated = '2026-11-01T10:00:00Z' WHERE id = 'handoff-1'",
+        &format!(
+            "UPDATE entries SET created = '{yesterday}T10:00:00Z', \
+             updated = '{yesterday}T10:00:00Z' WHERE id = 'handoff-1'"
+        ),
     );
 
     let h2 = json_of(&fx.check(
@@ -400,7 +408,10 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert_eq!(h2["id"], "handoff-2");
     support::sql(
         &fx.root(),
-        "UPDATE entries SET created = '2026-11-01T11:00:00Z', updated = '2026-11-01T11:00:00Z' WHERE id = 'handoff-2'",
+        &format!(
+            "UPDATE entries SET created = '{yesterday}T11:00:00Z', \
+             updated = '{yesterday}T11:00:00Z' WHERE id = 'handoff-2'"
+        ),
     );
 
     // `session show` works for the off session (by full id and unique prefix) and lists newest
@@ -413,7 +424,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert_eq!(off_handoffs.len(), 1);
     assert_eq!(off_handoffs[0]["id"], "handoff-2");
     assert_eq!(off_handoffs[0]["author"]["name"], "sonnet");
-    assert_eq!(off_handoffs[0]["created"], "2026-11-01T11:00:00Z");
+    assert_eq!(off_handoffs[0]["created"], format!("{yesterday}T11:00:00Z"));
     let old = json_of(&fx.check(&["show", "handoff-1", "--json"], Success));
     assert_eq!(old["status"], "superseded");
     assert_eq!(old["superseded_by"], "handoff-2");
@@ -449,7 +460,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert!(table_off.contains("handoff-2"));
     assert!(!table_off.contains("handoff-1"));
     assert!(
-        table_off.contains("sonnet") && table_off.contains("11-01 11:00"),
+        table_off.contains("sonnet") && table_off.contains(&format!("{month:02}-{day:02} 11:00")),
         "{table_off}"
     );
 
@@ -542,7 +553,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     let brief_text = fx.check(Cli(&["brief", "--project", "scribe"]), Text);
     assert!(brief_text.contains("[handoff: handoff-3]"), "{brief_text}");
     assert!(
-        brief_text.contains("no session record [handoff: handoff-2]"),
+        brief_text.contains("· Second state. [handoff: handoff-2]"),
         "{brief_text}"
     );
 

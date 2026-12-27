@@ -21,6 +21,15 @@ use crate::error::{CliError, format_chain};
 
 pub(crate) use cw_cli::Sink;
 
+/// What was read at the prompt that shows nothing. It may be a secret: it
+/// has no `Debug` and no `Display`.
+pub(crate) enum Hidden {
+    /// One line, with its line end where the terminal gave one.
+    Line(String),
+    /// More than one line: nothing of it is kept.
+    MoreThanOneLine,
+}
+
 /// How a command's output chooses its sink.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SinkStyle {
@@ -373,6 +382,46 @@ fn stdout_lock() -> io::StdoutLock<'static> {
 )]
 fn stderr_lock() -> io::StderrLock<'static> {
     io::stderr().lock()
+}
+
+/// Ask the user `question` on stderr and read one line of the answer from
+/// stdin without showing it. `None`, with nothing printed or read, when
+/// either is not a terminal (STD-01 R27), or where the platform has no way
+/// to switch the echo off.
+///
+/// # Errors
+///
+/// The terminal's or the read's error; a closed stdin is one, never an
+/// empty answer.
+pub(crate) fn ask_hidden(question: &str) -> io::Result<Option<Hidden>> {
+    if !asks_a_person() {
+        return Ok(None);
+    }
+    #[cfg(unix)]
+    let read = super::hidden::read_hidden(
+        || {
+            let mut stderr = stderr_lock();
+            stderr.write_all(question.as_bytes())?;
+            stderr.flush()
+        },
+        end_prompt_line,
+    )
+    .map(|line| Some(line.map_or(Hidden::MoreThanOneLine, Hidden::Line)));
+    // No way to switch the echo off here: nothing is asked.
+    #[cfg(not(unix))]
+    let read = {
+        let _ = question;
+        Ok(None)
+    };
+    read
+}
+
+/// Move the terminal to the next line after a prompt that no Enter ended.
+#[cfg(unix)]
+fn end_prompt_line() {
+    let mut stderr = stderr_lock();
+    let _ = stderr.write_all(b"\n");
+    let _ = stderr.flush();
 }
 
 /// Whether a question on stderr reaches a person who can answer on stdin.

@@ -191,7 +191,7 @@ pub(crate) fn read_pass_waiting_scan(context: ReadContext<'_>) -> Result<Option<
 }
 
 /// Each ended session that passes found unread, read-only; empty before
-/// schema 37.
+/// schema 38.
 pub(crate) fn read_unread(
     context: ReadContext<'_>,
 ) -> Result<BTreeMap<SessionId, crate::session::Unread>> {

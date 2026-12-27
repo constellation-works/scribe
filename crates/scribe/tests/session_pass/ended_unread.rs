@@ -539,7 +539,7 @@ fn status_names_a_chat_that_stopped_waiting_for_seven_days_and_writes_nothing() 
     assert_eq!(status(&forgotten)["ended_unread"], 0);
 }
 
-/// A store from before the step, version 36, holds no such time: status
+/// A store from before the step, version 37, holds no such time: status
 /// reads it as no chat ended this way and leaves the store as it is. The
 /// first pass that makes a chat wait upgrades it and keeps the time.
 #[test]
@@ -548,7 +548,7 @@ fn a_store_from_before_the_step_reads_as_none_and_the_first_write_upgrades_it() 
     ended_without_a_transcript(&setup);
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE session_unread; PRAGMA user_version = 36;",
+        "DROP TABLE session_unread; PRAGMA user_version = 37;",
     );
     let version = || -> i64 {
         rusqlite::Connection::open_with_flags(
@@ -562,11 +562,11 @@ fn a_store_from_before_the_step_reads_as_none_and_the_first_write_upgrades_it() 
 
     assert_eq!(status(&setup)["ended_unread"], 0);
     assert_eq!(ended_line(&setup), None);
-    assert_eq!(version(), 36, "a read upgraded the store");
+    assert_eq!(version(), 37, "a read upgraded the store");
 
     assert_eq!(look(&setup), "waiting");
 
-    assert_eq!(version(), 37);
+    assert_eq!(version(), 38);
     assert!(kept_unread(&setup).is_some());
 }
 

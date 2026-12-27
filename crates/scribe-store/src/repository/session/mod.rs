@@ -4,6 +4,7 @@
 mod checkpoint;
 mod export_row;
 mod forget;
+mod profile;
 mod resolve;
 mod row;
 mod summary;
@@ -22,7 +23,8 @@ use crate::{
 
 pub(crate) use super::tombstone::{forgotten, moved};
 pub use crate::session::{
-    SessionForget, SignInRefusal, Summaries, SummarySwitch, WorkerEnd, WorkerSetup,
+    ProfileTurn, ProfileWriter, SessionForget, SignInRefusal, Summaries, SummarySwitch, WorkerEnd,
+    WorkerSetup,
 };
 pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
@@ -232,7 +234,7 @@ impl<A: Access> Sessions<'_, A> {
         row::read_pass_failures(self.read_context())
     }
 
-    /// Each ended session that passes found unread (schema 37); empty for
+    /// Each ended session that passes found unread (schema 38); empty for
     /// an older database or a store with none. Reads only.
     ///
     /// # Errors

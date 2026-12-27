@@ -28,8 +28,17 @@ struct Setup {
 }
 
 impl Setup {
-    /// `chats` due chats of one window each, with summaries on.
+    /// `chats` due chats of one window each, with summaries on. Nobody
+    /// writes the profile: these are tests of the windows, and no worker
+    /// here ends with a profile call.
     fn new(chats: usize) -> Self {
+        let setup = Self::unasked(chats);
+        setup.profile_writer(work::ProfileWriter::Nobody);
+        setup
+    }
+
+    /// [`Setup::new`] where the user has not said who writes the profile.
+    fn unasked(chats: usize) -> Self {
         let dir = private_tempdir();
         let home = dir.path().join("home");
         private_dir_all(&home.join(".claude/projects/-work"));
@@ -59,6 +68,29 @@ impl Setup {
         format!("0a1b2c3d-0000-4000-8000-{chat:012}")
             .parse()
             .unwrap()
+    }
+
+    /// The user's answer to who writes the profile.
+    fn profile_writer(&self, writer: work::ProfileWriter) {
+        work::exec(&self.ctx, work::Command::Profile { writer }).unwrap();
+    }
+
+    /// Run `statement` on the store's database, as another process would.
+    fn sql(&self, statement: &str) {
+        let db = self.ctx.store().root().join("scribe.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute_batch(statement).unwrap();
+    }
+
+    /// Whether a profile was written, and the code of the profile run's
+    /// last failure.
+    fn profile(&self) -> (bool, Option<String>) {
+        let root = self.ctx.store().root();
+        let conn = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
+        let code = conn
+            .query_row("SELECT code FROM summary_profile", [], |row| row.get(0))
+            .unwrap_or(None);
+        (root.join("memory/profile.md").exists(), code)
     }
 
     /// Write chat `chat`'s transcript, switch it on and mark it due.
@@ -104,6 +136,7 @@ impl Setup {
                 provider,
                 on,
                 forget_sign_in: false,
+                sign_in: None,
             },
         )
         .unwrap();
@@ -135,8 +168,14 @@ struct Fake<'a> {
     limit: u32,
     /// What each call was sent.
     sent: RefCell<Vec<String>>,
-    /// Run during each call, before it answers.
+    /// Run during each call for a window, before it answers.
     during: Option<&'a dyn Fn()>,
+    /// Run during each call for the profile, before it answers.
+    during_profile: Option<&'a dyn Fn()>,
+    /// How many of the next profile answers are ones `apply` refuses.
+    refused_profiles: Cell<u32>,
+    /// How the next profile call ends, where not with a profile.
+    profile_end: RefCell<Option<Result<Value, Failed>>>,
     /// Whether the provider refuses the sign-in.
     refuses: bool,
     /// How the next calls end, in order: with a failure, or with an answer
@@ -152,6 +191,9 @@ impl Fake<'_> {
             limit: work::DAILY_LIMIT,
             sent: RefCell::new(Vec::new()),
             during: None,
+            during_profile: None,
+            refused_profiles: Cell::new(0),
+            profile_end: RefCell::default(),
             refuses: false,
             ends: RefCell::default(),
         }
@@ -179,6 +221,24 @@ impl Host for Fake<'_> {
 
     fn call(&self, _ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         let text = String::from_utf8(ask.text.to_vec()).unwrap();
+        // The profile's answer is told by its schema.
+        if ask.schema.contains("milestones") {
+            self.sent.borrow_mut().push(text);
+            if let Some(during) = self.during_profile {
+                during();
+            }
+            if let Some(end) = self.profile_end.take() {
+                return end;
+            }
+            if self.refused_profiles.get() > 0 {
+                self.refused_profiles.set(self.refused_profiles.get() - 1);
+                return Ok(json!({"profile": "No headings.", "milestones": []}));
+            }
+            let profile = "## Role and work\n\n## Current focus\n\n## Projects\n\
+                           - Invented work.\n\n## Goals\n\n## Environment\n\n\
+                           ## How they work\n\n## Pinned\n\n";
+            return Ok(json!({"profile": profile, "milestones": []}));
+        }
         // The request is the text's last line.
         let sent: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
         let first = sent["request"]["messages"][0]["uuid"].clone();
@@ -254,6 +314,50 @@ impl Host for Noting<'_> {
 
     fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
         self.asked.borrow_mut().push('c');
+        self.fake.call(ctx, ask)
+    }
+}
+
+/// A host that notes what the worker asks of it, in order, and makes one
+/// change to the store at one reading of the clock.
+struct Changing<'a> {
+    fake: &'a Fake<'a>,
+    /// One letter for each thing asked: `n` the clock, `r` whether a call
+    /// can be made, `c` a call for a window, `p` a call for the profile.
+    asked: RefCell<String>,
+    /// The reading of the clock, counted from 0, at which `change` runs.
+    at: Option<usize>,
+    change: &'a dyn Fn(),
+}
+
+impl Host for Changing<'_> {
+    fn now(&self) -> OffsetDateTime {
+        let reading = self.asked.borrow().matches('n').count();
+        self.asked.borrow_mut().push('n');
+        if self.at == Some(reading) {
+            (self.change)();
+        }
+        self.fake.now()
+    }
+
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.fake.daily_limit(ctx)
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.asked.borrow_mut().push('r');
+        self.fake.ready(ctx)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        self.fake.mask_sign_in(ctx);
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+        let profile = ask.schema.contains("milestones");
+        self.asked
+            .borrow_mut()
+            .push(if profile { 'p' } else { 'c' });
         self.fake.call(ctx, ask)
     }
 }
@@ -577,6 +681,189 @@ fn a_late_answer_of_scribes_own_run_is_refused_after_off_and_on() {
     // The switch is on, so the next worker summarises both.
     let next = Fake::new().run(&setup);
     assert_eq!((next.written, next.code), (2, None), "{next:?}");
+}
+
+/// The profile's answer is refused when the turn was taken away while it
+/// was out, as a window's is: nothing is stored for it, not even a
+/// failure, and the profile is not written. The turn goes with the user's
+/// answer to who writes it, with the switch off and on again, and with a
+/// chat of another provider on record since the request was read: the
+/// rule is read again in the write that stores the answer. A call that
+/// brought no profile is kept as the run's failure in a write that reads
+/// the switch and the choice again, so with either of them changed no
+/// failure is stored; whose words the store holds is not read for it,
+/// since a failure holds nobody's. A control first: with nothing changed
+/// the same worker writes the profile, or keeps the failure.
+#[test]
+fn a_late_profile_answer_is_refused_once_its_turn_was_taken() {
+    let cases = ["nothing", "the user's answer", "off and on", "a Codex chat"];
+    let ends = [
+        ("a profile", None),
+        ("a call the provider ended", Some("model_failed")),
+        ("an answer that is no profile", Some("model_malformed")),
+    ];
+    for (case, (end, failure)) in cases
+        .into_iter()
+        .flat_map(|case| ends.map(|end| (case, end)))
+    {
+        let setup = Setup::unasked(2);
+        let change = || match case {
+            "nothing" => {}
+            "the user's answer" => {
+                setup.profile_writer(work::ProfileWriter::Provider(Provider::ClaudeCode));
+            }
+            "off and on" => {
+                setup.summaries(false);
+                setup.summaries(true);
+            }
+            // What Orbit's plugin does when it records a Codex chat, on
+            // the one column the rule reads.
+            _ => setup.sql(&format!(
+                "UPDATE sessions SET provider = 'codex' WHERE provider_session = '{}'",
+                Setup::id(1)
+            )),
+        };
+        let fake = Fake {
+            during_profile: Some(&change),
+            ..Fake::new()
+        };
+        *fake.profile_end.borrow_mut() = match end {
+            "a profile" => None,
+            "a call the provider ended" => ended().map(Err),
+            _ => Some(Ok(json!({"profile": 7, "milestones": []}))),
+        };
+
+        let report = fake.run(&setup);
+
+        let row = format!("{case}, {end}: {report:?}");
+        assert_eq!((report.written, report.calls), (2, 3), "{row}");
+        let taken = match case {
+            "nothing" => false,
+            "a Codex chat" => failure.is_none(),
+            _ => true,
+        };
+        let (ended, kept) = if taken {
+            ((None, Some("summaries_changed")), (false, None))
+        } else if failure.is_some() {
+            ((Some("failed"), None), (false, failure.map(String::from)))
+        } else {
+            ((Some("written"), None), (true, None))
+        };
+        assert_eq!((report.profile, report.code), ended, "{row}");
+        assert_eq!(setup.profile(), kept, "{row}");
+    }
+}
+
+/// A profile run that finds nothing new to send keeps that it finished,
+/// so the week counts from it, in a write that reads the switch and the
+/// choice again: with either of them changed after the request was read,
+/// nothing is kept and the worker ends. A first worker writes the profile,
+/// which is then dated eight days back, and a second shows the readings.
+/// `prepare` goes by the machine's clock, so the second worker's clock
+/// shows that time too.
+#[test]
+fn a_profile_run_with_nothing_new_keeps_nothing_once_its_turn_was_taken() {
+    let ran = |setup: &Setup| -> Option<String> {
+        let db = setup.ctx.store().root().join("scribe.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.query_row("SELECT ran FROM summary_profile", [], |row| row.get(0))
+            .unwrap()
+    };
+    let run = |case: &str, at: Option<usize>| {
+        let setup = Setup::unasked(1);
+        let first = Fake::new().run(&setup);
+        assert_eq!(first.profile, Some("written"), "{first:?}");
+        let ago = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 days')";
+        setup.sql(&format!(
+            "UPDATE summary_profile SET ran = {ago};
+             UPDATE profile_revisions SET created = {ago};"
+        ));
+        let before = ran(&setup);
+        let fake = Fake::new();
+        fake.now.set(OffsetDateTime::now_utc());
+        let host = Changing {
+            fake: &fake,
+            asked: RefCell::default(),
+            at,
+            change: &|| match case {
+                "nobody" => setup.profile_writer(work::ProfileWriter::Nobody),
+                _ => {
+                    setup.summaries(false);
+                    setup.summaries(true);
+                }
+            },
+        };
+        let report = run_with(&setup.ctx, &host).unwrap();
+        (report, host.asked.into_inner(), ran(&setup) != before)
+    };
+    let (report, asked, moved) = run("nothing", None);
+    assert_eq!(
+        (report.profile, report.calls),
+        (Some("nothing_new"), 0),
+        "{asked}: {report:?}"
+    );
+    assert!(moved, "{report:?}");
+    // The worker's last reading is for the end it keeps of itself; the one
+    // before it is the profile run's, after `prepare` and before its write.
+    let readings = asked.matches('n').count();
+    assert!(readings > 1 && !asked.contains(['c', 'p']), "{asked}");
+
+    for case in ["nobody", "off and on"] {
+        let (report, _, moved) = run(case, Some(readings - 2));
+
+        assert_eq!(report.profile, None, "{case}: {report:?}");
+        assert_eq!(report.code, Some("summaries_changed"), "{case}: {report:?}");
+        assert!(!moved, "{case}: {report:?}");
+    }
+}
+
+/// The user's choice is read again before each call of the profile run,
+/// the correction's too, last in the write that counts the call: `none`
+/// given at any reading of the clock between the last window's call and
+/// that call sends no profile request after it. A first worker on the
+/// same chats shows the readings.
+#[test]
+fn nobody_chosen_before_a_profile_call_sends_no_request() {
+    let run = |nobody_at: Option<usize>, refused: u32| {
+        let setup = Setup::unasked(1);
+        let fake = Fake::new();
+        fake.refused_profiles.set(refused);
+        let host = Changing {
+            fake: &fake,
+            asked: RefCell::default(),
+            at: nobody_at,
+            change: &|| setup.profile_writer(work::ProfileWriter::Nobody),
+        };
+        let report = run_with(&setup.ctx, &host).unwrap();
+        (report, host.asked.into_inner(), setup.profile())
+    };
+    // The answer `apply` takes is the run's first, or its second.
+    for refused in [0, 1] {
+        let (report, asked, profile) = run(None, refused);
+        assert_eq!(report.profile, Some("written"), "{refused}: {report:?}");
+        assert_eq!(asked.matches('p').count(), 1 + refused as usize, "{asked}");
+        assert_eq!(profile, (true, None));
+        // The readings of the clock before the run's last call, from the
+        // first after the last window's call: the ones before it belong
+        // to the windows.
+        let before_call = asked.rsplit_once('p').unwrap().0;
+        let readings = before_call.matches('n').count();
+        let windows = before_call.rsplit_once('c').unwrap().0;
+        let first = windows.matches('n').count();
+        assert!(first < readings, "{asked}");
+
+        for reading in first..readings {
+            let (report, asked, profile) = run(Some(reading), refused);
+
+            let chosen = asked.match_indices('n').nth(reading).unwrap().0;
+            assert!(
+                !asked[chosen..].contains('p'),
+                "{refused}, {reading}: {asked}"
+            );
+            assert_eq!(report.profile, None, "{refused}, {reading}: {report:?}");
+            assert_eq!(profile, (false, None), "{refused}, {reading}");
+        }
+    }
 }
 
 /// A provider that ended a call without an answer.

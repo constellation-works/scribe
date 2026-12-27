@@ -43,8 +43,8 @@ pub use group::{
     RowError,
 };
 pub use memory::{
-    ARCHIVED_KINDS, FileOp, HistoryRow, Memory, MemoryCommit, MemoryFiles, MemoryJournal,
-    MemoryRows, PendingRow, Revision,
+    ARCHIVED_KINDS, FileOp, HINT_KINDS, HistoryRow, Memory, MemoryCommit, MemoryFiles,
+    MemoryJournal, MemoryRows, PendingRow, Revision,
 };
 pub use session::Sessions;
 

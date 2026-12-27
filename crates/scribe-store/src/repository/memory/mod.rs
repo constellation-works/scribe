@@ -51,6 +51,10 @@ pub const MILESTONES_DIR: &str = "milestones";
 /// The history kinds of a removed `now` item or milestone.
 pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 
+/// The history kinds an old store kept of the profile it wrote then. The
+/// first profile request carries a line of each such row as a hint.
+pub const HINT_KINDS: &[&str] = &["profile", "projects"];
+
 /// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
@@ -207,6 +211,27 @@ impl<'s, A: Access> Memory<'s, A> {
             None => format!("no profile revision {count}; no profile revision has been stored yet"),
         };
         Err(refusal(WriteRefusal::RevisionNotFound, message))
+    }
+
+    /// Whether history keeps a row of [`HINT_KINDS`]. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// Store failures.
+    pub fn hints(&self) -> Result<bool> {
+        let rows = row::history_all(self.read_context().root, HINT_KINDS)?;
+        Ok(!rows.is_empty())
+    }
+
+    /// When the first profile revision was committed: since when a
+    /// profile has been there. `None` when none was. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// Store failures.
+    pub fn profile_since(&self) -> Result<Option<OffsetDateTime>> {
+        let first = row::revision_at(self.read_context().root, 1)?;
+        Ok(first.map(|first| first.created))
     }
 
     /// What the session pass reads before its model call: the open `now`

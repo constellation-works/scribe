@@ -12,6 +12,8 @@
 pub mod command;
 pub mod pass;
 pub mod schema;
+#[cfg(unix)]
+pub mod terminal;
 
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -296,9 +298,27 @@ pub fn timer_loaded() -> serde_json::Value {
 
 /// The whole JSON of `summaries on` in `fx` once the service manager loaded
 /// the job: what it recorded is the fixture's home folder and the stand-in
-/// for the provider in the fixture's `bin`, where there is one.
+/// for the provider in the fixture's `bin`, where there is one. Without a
+/// terminal nothing asks for the token, so a store with no sign-in file
+/// is told `signin_missing` and the step, word for word.
 pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
     let launcher = fx.elsewhere("bin").join("claude");
+    let file = fx.root().join("sign-in/claude-code");
+    let sign_in = if file.symlink_metadata().is_ok() {
+        serde_json::Value::Null
+    } else {
+        let file = file.display();
+        serde_json::json!({
+            "state": "unusable", "code": "signin_missing",
+            "detail": format!("{file} does not exist"),
+            "fix": format!(
+                "run `scribe summaries on` at a terminal: it asks for the token of \
+                 `claude setup-token` and saves it in {file}; or save it there by hand, mode \
+                 600, in a folder of mode 700. Deleting Scribe's copy does not cancel the token: \
+                 it stays valid until it ends, and we know of no documented way to cancel it early"
+            ),
+        })
+    };
     serde_json::json!({
         "provider": "claude-code", "summaries": "on", "changed": changed,
         "pause_ended": pause_ended, "timer": timer_loaded(),
@@ -308,7 +328,7 @@ pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json
         },
         "timer_lacks": [],
         "timer_stops_at_logout": stops_at_logout(),
-        "sign_in": null,
+        "sign_in": sign_in,
     })
 }
 
@@ -662,6 +682,66 @@ pub fn write_executable(path: &Path, bytes: &[u8], mode: u32) {
     staged.write_all(bytes).expect("write staged test program");
     let staged_path = staged.into_temp_path();
     copy_executable(&staged_path, path, mode);
+}
+
+/// One recorded session's current-format Markdown, for [`seed_records`]:
+/// `title` is written as a YAML scalar, as given, so quote it for control
+/// characters or an empty title (`''`).
+pub fn session_text(
+    id: &str,
+    project: &str,
+    started: &str,
+    updated: &str,
+    active: bool,
+    title: &str,
+) -> String {
+    let active = if active { "true" } else { "false" };
+    format!(
+        "---
+format: 33
+kind: session
+id: {id}
+status: open
+active: {active}
+keep_active: false
+active_change: null
+cataloged_by: null
+rebuilt_by: null
+project: {project}
+topics: []
+related: []
+links: []
+terms: []
+provider: claude-code
+host: host
+created: {started}
+updated: {updated}
+title: {title}
+cwd: /work/scribe
+started: {started}
+on_since: {started}
+scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
+passes: 1
+next_open: 0
+log:
+  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
+last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
+state: open, windows: 1, origin: pass, topics: [], related: []}}
+---
+## Summary
+Recorded work.
+
+## Goals
+Keep going.
+
+## Next
+- keep recording
+
+## Log
+### 1. Continue the work
+Recorded work.
+"
+    )
 }
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with

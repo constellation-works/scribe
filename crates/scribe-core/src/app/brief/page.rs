@@ -11,6 +11,7 @@ use std::path::Path;
 use time::Date;
 
 use super::rule::{self as brief, Brief, DEFAULT_SESSIONS};
+use super::subject::one_line;
 use crate::app::memory as memory_app;
 use crate::runtime::{Ctx, PortError};
 use crate::{
@@ -57,6 +58,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &BriefInput<'_>) -> crate::Res
         input.project,
         input.caller,
         input.sessions,
+        today,
     )?;
     let ids = short_ids(ctx, input.provider, &brief);
     Ok(BriefPage {
@@ -75,6 +77,7 @@ fn build<E: PortError>(
     project: Option<&Project>,
     exclude: Option<&SessionId>,
     sessions: usize,
+    today: Date,
 ) -> crate::Result<Brief> {
     let listed = crate::app::session::list_sessions(
         &ctx.store.read(),
@@ -97,6 +100,7 @@ fn build<E: PortError>(
         project,
         exclude,
         sessions,
+        today,
     );
     let items = ctx.store.read().entries().list(&EntryFilter {
         tag: crate::entry::OPEN_ITEM_TAG.parse().ok(),
@@ -114,7 +118,7 @@ fn build<E: PortError>(
     // one line without control characters.
     brief.warning = crate::app::session::health(ctx, &ctx.store.read(), false)?
         .warning()
-        .map(|line| brief::one_line(&line));
+        .map(|line| one_line(&line));
     if let Some(project) = project {
         brief.last_group = ctx.store.read().groups().last(project)?;
     }
@@ -198,7 +202,8 @@ fn memory_text<E>(ctx: &Ctx<'_, E>) -> Option<String> {
 }
 
 /// The session-start brief for `session`'s project, as text, or `None`
-/// when it has no memory, last group, session or open item, or the store
+/// when it has no memory, last group, session, handoff left out for its
+/// age or open item, or the store
 /// cannot be read (logged, so the session still starts). An open claim
 /// alone injects nothing: the hook's user notice counts it. Memory that
 /// cannot be read is left out (logged); the rest is still given. With no
@@ -219,12 +224,14 @@ pub(crate) fn at_start<E: PortError>(
         project.as_ref(),
         Some(session),
         DEFAULT_SESSIONS,
+        ctx.clock.now().date(),
     ) {
         Ok(brief)
             if brief.warning.is_none()
                 && brief.memory.is_none()
                 && brief.last_group.is_none()
                 && brief.sessions.is_empty()
+                && brief.hidden.is_none()
                 && brief.open_items.is_empty() =>
         {
             None

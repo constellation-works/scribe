@@ -2,13 +2,19 @@
 //! chats of one provider (docs/design/worker/2_design.md §6, §9). Turning
 //! them on sends chat text to the provider, so only a yes does it: the
 //! user's answer at a terminal, or `--yes`.
+//!
+//! `scribe summaries profile`: which provider's run writes the profile,
+//! which is rebuilt from all recorded chats (§6). It sends one provider
+//! what the user said to another, so only the user's own answer chooses:
+//! at a terminal, or `--writer`.
 
 use clap::{Args, Subcommand};
-use scribe_core::app::work::{self, Command, Outcome, exec};
+use scribe_core::Provider;
+use scribe_core::app::work::{self, Command, Outcome, ProfileWriter, exec};
 use scribe_core::composition::Context;
 
 use crate::error::CliError;
-use crate::output::{Output, Record, ask};
+use crate::output::{Hidden, Output, Record, ask, ask_hidden};
 
 pub(super) const EXAMPLES: &str = "\
 Each provider has its own switch; --provider names it (claude-code by default).
@@ -19,6 +25,29 @@ Examples:
   scribe summaries off
   scribe summaries off --forget-sign-in
   scribe summaries off --provider codex";
+
+pub(super) const PROFILE_EXAMPLES: &str = "\
+The profile is rebuilt once a week from all your recorded chats, so whoever
+writes it reads chats you had with the other provider. With none, chats are
+still summarised and the profile stays as it is. --provider has no meaning
+here and does not choose the writer.
+
+Examples:
+  scribe summaries profile
+  scribe summaries profile --writer claude-code
+  scribe summaries profile --writer none";
+
+/// What `summaries profile` asks, word for word as the design has it
+/// (docs/design/worker/2_design.md §6). An empty answer is none.
+pub(super) const PROFILE_QUESTION: &str = "\
+Your profile is written from all your recorded chats. Whoever writes it sees
+your current profile, saved preferences, and summaries and some messages from
+chats you had with the other company. Who should write it?
+[claude/codex/none] ";
+
+/// What `summaries profile` says once nobody writes the profile.
+const NOBODY_WRITES: &str = "\
+nobody writes the profile: it stays as it is, and chats are still summarised";
 
 /// What `summaries on` says, before it asks and among its notices, on a
 /// store that holds a summary of one of the provider's chats: the worker
@@ -65,6 +94,17 @@ const PAUSE_ENDED: &str = "\
 the pause after a refused sign-in is ended: the next worker calls again, and pauses again if \
 the sign-in is still refused";
 
+/// What `summaries on` says before it asks for the token (§4). The place
+/// of the file and what is there now follow it.
+const TOKEN_NOTICE: &str = "\
+Scribe signs in to Claude Code with a token of its own. Run `claude setup-token`
+in another terminal and paste the token here. What you paste is not shown.
+The token is valid for a year, and we know of no documented way to cancel it
+early. It needs a paid Claude plan. An API key is not accepted.";
+
+/// The way out, and the prompt itself, after the notice and the place.
+const TOKEN_PROMPT: &str = "Ctrl-C stops here and changes nothing.\nToken: ";
+
 const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
 
 const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
@@ -83,6 +123,20 @@ pub(crate) enum SummariesCommand {
     /// holds may still go out.
     #[command(after_help = EXAMPLES)]
     Off(OffArgs),
+    /// Choose which provider writes your profile, after asking
+    ///
+    /// Says what the writer reads, and asks: claude, codex or none. Without a terminal to ask
+    /// on it changes nothing unless --writer is passed. No other provider ever writes the
+    /// profile in the chosen one's place.
+    #[command(after_help = PROFILE_EXAMPLES)]
+    Profile(ProfileArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct ProfileArgs {
+    /// The user's answer, without asking: claude-code, codex or none
+    #[arg(long, value_name = "WRITER", value_parser = writer_parser)]
+    pub(super) writer: Option<ProfileWriter>,
 }
 
 #[derive(Debug, Args)]
@@ -99,41 +153,72 @@ pub(crate) struct OnArgs {
     pub(super) yes: bool,
 }
 
+/// `claude-code`, `codex` or `none`, and `claude` as the question says it;
+/// anything else is a usage error (exit 2).
+fn writer_parser(text: &str) -> Result<ProfileWriter, String> {
+    writer_of(text).ok_or_else(|| String::from("expected claude-code, codex or none"))
+}
+
+/// The writer an answer names, in any case: `claude` or `claude-code`,
+/// `codex`, or `none`.
+pub(super) fn writer_of(answer: &str) -> Option<ProfileWriter> {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "claude" | "claude-code" => Some(ProfileWriter::Provider(Provider::ClaudeCode)),
+        "codex" => Some(ProfileWriter::Provider(Provider::Codex)),
+        "none" => Some(ProfileWriter::Nobody),
+        _ => None,
+    }
+}
+
 pub(super) fn run(command: &SummariesCommand, ctx: &Context) -> Result<Output, CliError> {
-    run_asking(command, ctx, &ask)
+    run_asking(command, ctx, &ask, &ask_hidden)
 }
 
 /// [`run`], with who is asked: `ask` gets the question and returns the
-/// answer, or `None` when there is nobody to ask. The question, the
-/// reading of its answer and the write are joined here, so this is what a
-/// test of a yes and a no goes through.
+/// answer, or `None` when there is nobody to ask; `ask_token` does the
+/// same for the token, which it reads without showing it. The question,
+/// the reading of its answer and the write are joined here, so this is
+/// what a test of a yes and a no goes through.
 pub(super) fn run_asking(
     command: &SummariesCommand,
     ctx: &Context,
     ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
 ) -> Result<Output, CliError> {
+    if let SummariesCommand::Profile(args) = command {
+        return profile(args, ctx, ask);
+    }
     let provider = ctx.provider();
     // What holds for summaries written earlier is read once, before the
     // question and before the switch: it only words a text, and a read
     // error after the switch would hide that the switch was set.
     let forget_sign_in = matches!(command, SummariesCommand::Off(args) if args.forget_sign_in);
-    let (on, earlier) = match command {
-        SummariesCommand::Off(_) => (false, false),
+    let (on, earlier, sign_in) = match command {
+        SummariesCommand::Off(_) | SummariesCommand::Profile(_) => (false, false, None),
         // A provider Scribe cannot summarise is refused below, with its
         // line in the audit log: nothing is read for it and nobody is asked.
-        SummariesCommand::On(_) if !work::available(provider) => (true, false),
+        SummariesCommand::On(_) if !work::available(provider) => (true, false, None),
         SummariesCommand::On(args) => {
             let earlier = earlier(ctx)?;
             if !args.yes && !agreed(&question(earlier, work::daily_limit(ctx)?), ask)? {
                 return unchanged(ctx);
             }
-            (true, earlier)
+            // After the yes, and after everything that can refuse the
+            // switch by reading: nobody pastes a token into a command that
+            // then refuses. What would refuse it does so below, with its
+            // line in the audit log.
+            let sign_in = match work::token_to_ask_for(ctx, provider) {
+                Ok(Some((fault, file))) => token(&token_question(&fault, &file), ask_token)?,
+                Ok(None) | Err(_) => None,
+            };
+            (true, earlier, sign_in)
         }
     };
     let command = Command::Summaries {
         provider,
         on,
         forget_sign_in,
+        sign_in,
     };
     let Outcome::Switched(switched) = exec(ctx, command)? else {
         unreachable!("a switch returns its own outcome")
@@ -142,14 +227,79 @@ pub(super) fn run_asking(
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
     Ok(Output::Written {
+        // A sign-in that was saved or removed is a change, also where the
+        // switch stood as it stands: it is audited with the switch.
         changed: switched.changed
             || switched.pause_ended
             || switched
                 .sign_in
                 .as_ref()
-                .is_some_and(|sign_in| sign_in.state == "removed"),
+                .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
         notices: notices(on, earlier, folder_left, &switched),
         record: Record::Summaries(Box::new(switched)),
+    })
+}
+
+/// `summaries profile`: the answer of `--writer`, or the one `ask` gets,
+/// recorded as the profile's writer. The provider the command line names
+/// has no part in it.
+fn profile(
+    args: &ProfileArgs,
+    ctx: &Context,
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<Output, CliError> {
+    let writer = match args.writer {
+        Some(writer) => writer,
+        None => answered(ask)?,
+    };
+    let Outcome::Chosen(chosen) = exec(ctx, Command::Profile { writer })? else {
+        unreachable!("a choice returns its own outcome")
+    };
+    let mut notices = Vec::new();
+    if !chosen.changed {
+        notices.push(String::from("nothing changed"));
+    }
+    notices.push(match (&chosen.detail, writer) {
+        (Some(detail), _) => detail.clone(),
+        (None, ProfileWriter::Nobody) => String::from(NOBODY_WRITES),
+        (None, ProfileWriter::Provider(provider)) => format!(
+            "{provider}'s worker writes the profile, once a week, and no other provider does"
+        ),
+    });
+    Ok(Output::Written {
+        changed: chosen.changed,
+        notices,
+        record: Record::ProfileWriter(Box::new(chosen)),
+    })
+}
+
+/// Ask who writes the profile and return the answer. An empty line is
+/// none, the default. With no terminal to ask on nothing is asked and the
+/// command is refused, naming the flag that answers (STD-01 R27). An
+/// answer that names none of the three changes nothing either: it is not
+/// taken for none, which would be recorded as the user's choice.
+fn answered(
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+) -> Result<ProfileWriter, CliError> {
+    let answer = ask(PROFILE_QUESTION)
+        .map_err(|source| CliError::Read {
+            what: "the answer".into(),
+            source,
+        })?
+        .ok_or_else(|| {
+            CliError::Usage(String::from(
+                "summaries profile asks before one provider reads chats you had with another, \
+                 and there is no terminal to ask on; nothing changed. Pass --writer \
+                 claude-code, codex or none once the user has chosen",
+            ))
+        })?;
+    if answer.trim().is_empty() {
+        return Ok(ProfileWriter::Nobody);
+    }
+    writer_of(&answer).ok_or_else(|| {
+        CliError::Usage(String::from(
+            "the answer was not claude, codex or none; nothing changed",
+        ))
     })
 }
 
@@ -189,22 +339,40 @@ pub(super) fn notices(
     if earlier {
         notices.push(EARLIER.replace('\n', " "));
     }
-    let removed = switched.sign_in.as_ref().map(|sign_in| sign_in.state) == Some("removed");
+    let state = switched.sign_in.as_ref().map(|sign_in| sign_in.state);
     if switched.pause_ended {
         notices.push(String::from(PAUSE_ENDED));
-    } else if !switched.changed && !removed {
+    } else if !switched.changed && !matches!(state, Some("removed" | "saved")) {
         notices.insert(0, String::from("nothing changed"));
     }
     if let Some(sign_in) = &switched.sign_in {
-        notices.push(forgotten_notice(switched.provider, sign_in));
+        notices.push(sign_in_notice(switched.provider, sign_in));
     }
     notices
 }
 
-/// What `summaries off --forget-sign-in` says of Scribe's own sign-in:
-/// what became of the file, and that the token itself is not cancelled.
-fn forgotten_notice(provider: &str, sign_in: &work::Forgotten) -> String {
+/// What a switch says of Scribe's own sign-in. After `summaries on`: that
+/// the pasted token is saved and how to try it, or that there is no usable
+/// sign-in, with its code and the step. After `summaries off
+/// --forget-sign-in`: what became of the file, and that the token itself is
+/// not cancelled.
+fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
+    let said = |text: &Option<String>| text.clone().unwrap_or_default();
     let file = match sign_in.state {
+        "saved" => {
+            return format!(
+                "{}, as Scribe's own sign-in: `scribe status --check` tries it with one call",
+                said(&sign_in.detail)
+            );
+        }
+        "unusable" => {
+            return format!(
+                "Scribe has no usable sign-in, so no worker summarises ({}): {}; {}",
+                sign_in.code.unwrap_or_default(),
+                said(&sign_in.detail),
+                said(&sign_in.fix)
+            );
+        }
         "removed" => "Scribe's copy of the sign-in is deleted",
         // The failure this command ends with says why and what to do.
         "left" => "Scribe's copy of the sign-in is not deleted",
@@ -281,9 +449,10 @@ fn notice(daily_limit: u32) -> String {
         "\
 Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
-up to {daily_limit} times a day. It counts toward your plan. A timer that Scribe
-installs for your account starts `scribe work` every five minutes. Turn it
-off any time with `scribe summaries off`."
+up to {daily_limit} times a day. It counts toward your plan. Once a week it also sends
+your profile, saved preferences and recent summaries, with some of your
+messages. A timer that Scribe installs for your account starts `scribe work`
+every five minutes. Turn it off any time with `scribe summaries off`."
     )
 }
 
@@ -296,6 +465,36 @@ pub(super) fn question(earlier: bool, daily_limit: u32) -> String {
     } else {
         format!("{notice}\n{QUESTION}")
     }
+}
+
+/// What is printed before the token is read: the notice, where the token
+/// is saved or what it replaces at `file`, the way out, and the prompt. `fault` is why
+/// there is no sign-in yet.
+pub(super) fn token_question(fault: &work::SignInFault, file: &std::path::Path) -> String {
+    let place = if fault.code == "signin_missing" {
+        format!("It is saved in {}", file.display())
+    } else {
+        format!("{}: the token you paste replaces it", fault.detail)
+    };
+    format!("{TOKEN_NOTICE}\n{place}.\n{TOKEN_PROMPT}")
+}
+
+/// Ask for the token without showing it. `None` where there is nobody to
+/// ask: nothing is printed and nothing is read, and the switch goes on
+/// without a sign-in, which its notices then name with the step by hand.
+/// No flag takes the token (§4), so there is none to name (STD-01 R27).
+fn token(
+    question: &str,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
+) -> Result<Option<work::Typed>, CliError> {
+    let answer = ask_token(question).map_err(|source| CliError::Read {
+        what: "the token".into(),
+        source,
+    })?;
+    Ok(answer.map(|hidden| match hidden {
+        Hidden::Line(line) => work::Typed::line(line),
+        Hidden::MoreThanOneLine => work::Typed::more_than_one_line(),
+    }))
 }
 
 /// Ask, and return whether the answer was a yes. With no terminal to ask on
