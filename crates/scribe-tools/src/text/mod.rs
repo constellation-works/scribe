@@ -7,8 +7,9 @@
 //! (`scribe_store::digest`).
 //!
 //! Beside them: the quote check ([`verbatim`]), the claim checks
-//! ([`claim`]), the trigger phrases ([`trigger`]) and POSIX shell-word
-//! quoting ([`shell_word`], and [`replay_word`] for a printed command).
+//! ([`claim`]), the trigger phrases ([`trigger`]), the Markdown code fence
+//! tracker ([`Fence`]) and POSIX shell-word quoting ([`shell_word`], and
+//! [`replay_word`] for a printed command).
 
 pub mod claim;
 pub mod trigger;
@@ -110,6 +111,46 @@ impl SensitiveKind {
 impl fmt::Display for SensitiveKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// The Markdown code fence a reader of a text is in, if any. Three or more
+/// backticks or tildes, after any leading whitespace, open one. A line of the
+/// same mark, at least as many of them and only whitespace after, closes it.
+/// An unclosed fence runs to the end of the text.
+#[derive(Debug, Default)]
+pub struct Fence {
+    /// The open fence's mark and how many of it opened the fence.
+    open: Option<(char, usize)>,
+}
+
+impl Fence {
+    /// Whether the lines read so far leave a fence open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Read the next line of the text: whether it is part of a fence, as the
+    /// line that opens one, a line inside it or the line that closes it.
+    pub fn holds(&mut self, line: &str) -> bool {
+        let trimmed = line.trim_start();
+        if let Some((mark, len)) = self.open {
+            let after = trimmed.trim_start_matches(mark);
+            // The marks are one byte each, so the byte difference counts them.
+            if trimmed.len() - after.len() >= len && after.trim().is_empty() {
+                self.open = None;
+            }
+            return true;
+        }
+        let Some(mark @ ('`' | '~')) = trimmed.chars().next() else {
+            return false;
+        };
+        let len = trimmed.chars().take_while(|&ch| ch == mark).count();
+        if len >= 3 {
+            self.open = Some((mark, len));
+        }
+        self.is_open()
     }
 }
 

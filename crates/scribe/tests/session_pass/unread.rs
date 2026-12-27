@@ -75,6 +75,7 @@ fn the_plugin_reaches_the_chat_behind_five_without_a_transcript() {
         .map(|id| (id.clone(), String::from("waiting")))
         .collect();
     assert_eq!(results(&first), waiting, "{first}");
+    assert_eq!(first["remaining"], 6, "{first}");
     assert!(setup.record(ON).is_none());
     // The five have not failed: a pass by hand finds the chat behind them
     // ready and names no backoff.
@@ -103,6 +104,29 @@ fn the_plugin_reaches_the_chat_behind_five_without_a_transcript() {
     assert!(setup.record(ON).is_some());
 }
 
+/// A due chat with no transcript counts in `remaining` on the very first
+/// `scribe session pass` run that makes it wait, not only on later runs.
+#[test]
+fn a_cli_pass_counts_newly_waiting_unread_chats_as_remaining() {
+    let setup = Setup::new();
+    let [gone] = gone_chats(&setup, 1).try_into().unwrap();
+
+    let out = setup.run_any(&["session", "pass", "--json"], b"");
+
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        (
+            &report["passes"][0]["session"],
+            &report["passes"][0]["result"]
+        ),
+        (&json!(gone), &json!("waiting")),
+        "{report}"
+    );
+    assert_eq!(report["remaining"], 1, "{report}");
+    assert!(setup.switch_of(&gone)["retry_after"].is_string());
+}
+
 /// `/scribe on` marks a chat due at once, so a pass can meet it before its
 /// first message, with no transcript yet or an empty one. It then waits
 /// five minutes, not longer: within them no automatic pass takes it and
@@ -122,8 +146,12 @@ fn a_chat_met_before_its_first_message_is_summarised_five_minutes_later() {
         let met = plugin_pass(&setup, "prepare", json!({}));
 
         assert_eq!(
-            (&met["needs_model"], &met["settled"][0]["result"]),
-            (&json!(false), &json!("waiting")),
+            (
+                &met["needs_model"],
+                &met["settled"][0]["result"],
+                &met["cursor"]["remaining"]
+            ),
+            (&json!(false), &json!("waiting"), &json!(1)),
             "{transcript}: {met}"
         );
         let switch = setup.control();
