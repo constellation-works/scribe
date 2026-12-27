@@ -80,11 +80,11 @@ impl Store {
     /// which file it is and when it was last written or changed. Replacing
     /// or rewriting the file gives another value; nothing of what the file
     /// holds goes into it, not even its length. `None` when there is no
-    /// file or it cannot be examined.
+    /// file, the folder or file fails the store's privacy checks, or it
+    /// cannot be examined.
     #[must_use]
     pub fn claude_sign_in_file(&self) -> Option<String> {
-        let root = file::resolve_root(&self.root).ok()??;
-        let meta = file::symlink_metadata(&root.join(SIGN_IN_DIR).join(CLAUDE_CODE)).ok()??;
+        let (_, meta) = self.inspect_claude_sign_in().ok()??;
         on_disk(&meta)
     }
 
@@ -99,14 +99,13 @@ impl Store {
     /// a second hard link. The store's
     /// read errors otherwise.
     pub fn claude_sign_in(&self) -> Result<SignInFile> {
-        let Some(root) = file::resolve_root(&self.root)? else {
+        let Some((path, _)) = self.inspect_claude_sign_in()? else {
             return Ok(SignInFile::Missing);
         };
-        let dir = root.join(SIGN_IN_DIR);
-        // Before anything is read: a link at the folder or the file is
-        // refused by the read itself.
-        check_single_link(&dir.join(CLAUDE_CODE))?;
-        let Some(bytes) = file::read_private(&dir, CLAUDE_CODE)? else {
+        let Some(dir) = path.parent() else {
+            return Ok(SignInFile::Missing);
+        };
+        let Some(bytes) = file::read_private(dir, CLAUDE_CODE)? else {
             return Ok(SignInFile::Missing);
         };
         let Ok(text) = String::from_utf8(bytes) else {
@@ -147,20 +146,39 @@ impl Store {
         file::remove(&self.root, &path)?;
         Ok(found)
     }
+
+    /// Inspect `<root>/sign-in` and `<root>/sign-in/claude-code` without
+    /// opening the file: both must be this user's own private entries (no
+    /// link, directory / regular file, owner-only mode) and the file must
+    /// have a single hard link. Returns `Ok(None)` when the root, folder or
+    /// file does not exist.
+    fn inspect_claude_sign_in(&self) -> Result<Option<(PathBuf, std::fs::Metadata)>> {
+        let Some(root) = file::resolve_root(&self.root)? else {
+            return Ok(None);
+        };
+        let dir = root.join(SIGN_IN_DIR);
+        let Some(meta) = file::inspect_private(&dir, CLAUDE_CODE)? else {
+            return Ok(None);
+        };
+        let path = dir.join(CLAUDE_CODE);
+        check_single_link(&path, &meta)?;
+        Ok(Some((path, meta)))
+    }
 }
 
 /// Refuse a sign-in file that has a second name: whoever holds that name
 /// reads or replaces the file without coming here, as with a lock file.
 #[cfg(unix)]
-fn check_single_link(path: &Path) -> Result<()> {
+fn check_single_link(path: &Path, meta: &std::fs::Metadata) -> Result<()> {
     use std::os::unix::fs::MetadataExt as _;
-    match file::symlink_metadata(path)?.map(|meta| meta.nlink()) {
-        None | Some(1) => Ok(()),
-        Some(links) => Err(Error::NotRegular {
-            path: path.to_path_buf(),
-            found: format!("a file with {links} hard links"),
-        }),
+    let links = meta.nlink();
+    if links == 1 {
+        return Ok(());
     }
+    Err(Error::NotRegular {
+        path: path.to_path_buf(),
+        found: format!("a file with {links} hard links"),
+    })
 }
 
 /// No link count to check on this platform.
@@ -169,7 +187,7 @@ fn check_single_link(path: &Path) -> Result<()> {
     clippy::unnecessary_wraps,
     reason = "the Unix twin can fail, and the caller treats both alike"
 )]
-fn check_single_link(_path: &Path) -> Result<()> {
+fn check_single_link(_path: &Path, _meta: &std::fs::Metadata) -> Result<()> {
     Ok(())
 }
 

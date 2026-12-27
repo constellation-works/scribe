@@ -1374,6 +1374,11 @@ fn prepare_one<E: PortError>(
         }
         Ok(Preparation::Settled(mut payload)) => {
             payload.windows = 0;
+            // A waiting unread session stays due and returns to the queue,
+            // so count it as remaining just like the backoff branch below.
+            if payload.result == "waiting" {
+                result.cursor.remaining += 1;
+            }
             result.settled.push(*payload);
             result.cursor.advance();
         }

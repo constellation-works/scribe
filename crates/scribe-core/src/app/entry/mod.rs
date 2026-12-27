@@ -49,10 +49,8 @@ pub(crate) use rule::voice::{
     INSTRUCTION_YOURS, approved_line, captured_whose, day, instruction_theirs, outcome_text,
     speaker_of, stated_quote, stated_whose_of, words_label,
 };
-pub(crate) use rule::{STUCK_AFTER, check_reason, stuck};
-pub use rule::{
-    SettleRefusal, Settled, check_content, check_handoff, forget, required_message, required_reason,
-};
+pub(crate) use rule::{STUCK_AFTER, check_content, check_reason, stuck};
+pub use rule::{SettleRefusal, Settled, check_handoff, forget, required_message};
 pub use scope::{handoffs_for_session, of_members};
 pub use show::Shown;
 pub use written::{Actions, EntryWritten};

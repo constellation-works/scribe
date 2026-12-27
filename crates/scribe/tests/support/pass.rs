@@ -212,15 +212,12 @@ fn add_pass(passes: &mut std::collections::BTreeMap<String, Value>, mut pass: Va
     passes.insert(session, pass);
 }
 
-/// Summarise `session`, rewrite its last message's record from `kept` to
-/// `dropped`, a form no parser keeps, add the record `next`, and summarise
-/// again. Returns the message ids the second window sent.
-pub fn window_after_a_dropped_mark(
+/// The messages the second of two passes over `session` sends, where
+/// `change` rewrites the transcript between them.
+pub fn window_after_a_change(
     fixture: &Fixture,
     session: &str,
-    path: &std::path::Path,
-    (kept, dropped): (&str, &str),
-    next: &Value,
+    change: impl FnOnce(),
 ) -> Vec<Value> {
     let mut windows = Vec::new();
     let mut pass = || {
@@ -246,14 +243,29 @@ pub fn window_after_a_dropped_mark(
         assert_eq!(written["passes"][0]["result"], "written", "{written}");
     };
     pass();
-    let text = std::fs::read_to_string(path).unwrap();
-    assert_eq!(text.matches(kept).count(), 1, "{text}");
-    let text = format!("{}{next}\n", text.replace(kept, dropped));
-    std::fs::write(path, text).unwrap();
-    super::make_private(path);
+    change();
     pass();
     assert_eq!(windows.len(), 2);
     windows.remove(1)
+}
+
+/// Summarise `session`, rewrite its last message's record from `kept` to
+/// `dropped`, a form no parser keeps, add the record `next`, and summarise
+/// again. Returns the message ids the second window sent.
+pub fn window_after_a_dropped_mark(
+    fixture: &Fixture,
+    session: &str,
+    path: &std::path::Path,
+    (kept, dropped): (&str, &str),
+    next: &Value,
+) -> Vec<Value> {
+    window_after_a_change(fixture, session, || {
+        let text = std::fs::read_to_string(path).unwrap();
+        assert_eq!(text.matches(kept).count(), 1, "{text}");
+        let text = format!("{}{next}\n", text.replace(kept, dropped));
+        std::fs::write(path, text).unwrap();
+        super::make_private(path);
+    })
 }
 
 pub fn fill_window(answer: &mut Value, request: &Value, force_new: bool) {
