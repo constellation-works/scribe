@@ -888,7 +888,8 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
     assert_eq!(
         found["sign_in"]["fix"],
         format!(
-            "remove {} and save the token of `claude setup-token` there again",
+            "remove {} yourself, then run `scribe summaries on` at a terminal, which asks for \
+             the token of `claude setup-token`",
             path.display()
         ),
         "{found}"
