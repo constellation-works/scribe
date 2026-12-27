@@ -16,7 +16,7 @@ use crate::app::proposal::{
     checked_outcome, has_context_and_subject, open_under, pass_entry, written_from,
 };
 use crate::app::tag::ConfigReads;
-use crate::session::{Summaries, SummarySwitch};
+use crate::session::{Summaries, SummarySwitch, Unread};
 use crate::{
     Author, EntryId, Error, MemoryWritten, Proposal, ProposalId, ProposalKind, ProposalState,
     Redactor, Result, SessionId, SessionLink, SessionRecord, Store, Tx,
@@ -303,6 +303,14 @@ pub enum PassWrite {
     /// Nothing to read yet: stay due, and wait until this time before the
     /// next automatic attempt.
     Wait(time::OffsetDateTime),
+    /// An ended session found unread: [`PassWrite::Wait`] until the first
+    /// time, and the store keeps the second as the first such look, or no
+    /// such look where it is `None` ([`control::unread_look`]).
+    WaitEnded(time::OffsetDateTime, Option<time::OffsetDateTime>),
+    /// An ended session still unread [`control::UNREAD_END`] after the first
+    /// such look: the switch is settled as after a final pass, no record is
+    /// written, and the store keeps when.
+    EndUnread(Unread),
 }
 
 /// What `PassVerbs::write_pass_window` (scribe-core) wrote under the store lock.
@@ -524,8 +532,11 @@ fn write_pass_candidates(
                             time::OffsetDateTime::UNIX_EPOCH,
                         );
                     }
-                    PassWrite::Wait(until) => {
+                    PassWrite::Wait(until) | PassWrite::WaitEnded(until, _) => {
                         control::wait(state, session, until);
+                    }
+                    PassWrite::EndUnread(_) => {
+                        control::settle(state, session, true);
                     }
                     PassWrite::Checkpoint
                     | PassWrite::CatchUpCheckpoint
@@ -533,6 +544,21 @@ fn write_pass_candidates(
                 }
             },
         )?;
+        // What the store keeps of an ended session found unread goes with
+        // any pass that read it.
+        match kind {
+            PassWrite::Wait(_) => {}
+            PassWrite::WaitEnded(_, since) => {
+                let unread = since.map(|since| Unread { since, ended: None });
+                tx.sessions().set_unread(session, unread)?;
+            }
+            PassWrite::EndUnread(unread) => tx.sessions().set_unread(session, Some(unread))?,
+            PassWrite::Checkpoint
+            | PassWrite::CatchUpCheckpoint
+            | PassWrite::Settle(_)
+            | PassWrite::CatalogLive
+            | PassWrite::CatalogFinal => tx.sessions().set_unread(session, None)?,
+        }
         Ok(PassWritten {
             record,
             closed_candidates: claims.closed,

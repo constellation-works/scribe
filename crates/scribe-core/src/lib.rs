@@ -276,7 +276,7 @@ pub(crate) mod session {
         ControlState, LinkError, LinkType, PassFailure, ProfileTurn, ProfileWriter, Segment,
         SegmentOrigin, SegmentState, SessionControl, SessionFilter, SessionId, SessionLink,
         SessionOrder, SessionRecord, SessionStatus, ShortIds, Summaries, SummarySwitch, Term,
-        WorkerSetup,
+        Unread, WorkerSetup,
     };
 }
 
