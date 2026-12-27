@@ -306,7 +306,16 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
-        if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
+        if matches!(command, Command::Refresh)
+            && ctx.provider() == Provider::Antigravity
+            && ctx
+                .store()
+                .read()
+                .sessions()
+                .summaries(Provider::Antigravity)?
+                .position
+                == crate::session::Summaries::NeverSet
+        {
             return Err(CommandError::Usage(
                 crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
             ));

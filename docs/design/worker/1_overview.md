@@ -59,7 +59,7 @@ direction to run them as Orbit jobs.
 | Up to five minutes later | The worker summarises what is due |
 | Once a week | The worker refreshes the profile |
 | Something fails | The next chat's brief says so, with the next step |
-| Any time | `scribe status` shows the state; `scribe summaries off` stops all runs, Orbit's too |
+| Any time | `scribe status` shows the state; `scribe summaries off` stops summaries for the selected provider, including Orbit's; other providers continue according to their switches |
 
 ## 4. At a glance
 

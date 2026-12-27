@@ -137,6 +137,10 @@ fn the_plugin_is_given_no_work_once_the_switch_is_set() {
             assert_eq!(prepared["basis"], Value::Null, "{steps:?}");
             assert_eq!(prepared["window_request"], Value::Null, "{steps:?}");
             assert_eq!(prepared["cursor"]["remaining"], 0, "{steps:?}");
+            for package in ["", "orbit-codex"] {
+                let schema = schema::shipped(package, "schemas/session-pass-prepare.output.json");
+                assert_eq!(schema::violations(&schema, &prepared), Vec::<String>::new());
+            }
         }
         let run = setup.run_pass(&["session", "pass", "--json"], &[]);
         assert!(run.status.success(), "{steps:?}: {}", text(&run.stderr));
@@ -578,4 +582,50 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
     // Off says nothing of it.
     let off = switched(&setup, &["summaries", "off"]);
     assert!(!text(&off.stderr).contains("Orbit's plugin"));
+}
+
+/// A switch on one provider does not change the writer of another provider's chat.
+#[test]
+fn pass_names_the_writer_of_the_ready_codex_chat() {
+    for steps in [&["on"][..], &["off"][..]] {
+        let setup = Setup::new();
+        let chat = codex_chat(&setup);
+        set_summaries(&setup, steps);
+        for args in [
+            vec!["session", "pass"],
+            vec!["session", "pass", "--session", chat],
+        ] {
+            let out = setup.run_any(&args, b"");
+            let said = text(&out.stderr);
+            assert!(
+                said.contains("orbit run job scribe-session-pass"),
+                "{steps:?}: {said}"
+            );
+            assert!(!said.contains("scribe work"), "{steps:?}: {said}");
+        }
+    }
+}
+
+/// Every provider's switch disables the plugin's profile, and the off notice
+/// describes only that provider.
+#[test]
+fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
+    for provider in ["claude-code", "codex", "antigravity"] {
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let off = switched(&setup, &["--provider", provider, "summaries", "off"]);
+        assert!(off.status.success(), "{}", text(&off.stderr));
+        let said = text(&off.stderr);
+        assert!(
+            said.contains(&format!("summaries are off for {provider}")),
+            "{said}"
+        );
+        assert!(said.contains("other providers continue"), "{said}");
+        let config = pass::claude_config(&setup.fx);
+        let prepared =
+            pass::plugin_tool(&setup.fx, &[], "memory-refresh-prepare", json!({}), &config)
+                .unwrap();
+        assert_eq!(prepared["nothing_new"], true, "{provider}: {prepared}");
+    }
 }

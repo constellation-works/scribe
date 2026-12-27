@@ -62,9 +62,8 @@ hold words of other providers' chats.";
 const QUESTION: &str = "Summarise recorded chats? [y/N] ";
 
 /// What `summaries off` says about a request already on its way.
-const OFF_NOTICE: &str = "\
-summaries are off: nothing more is prepared or sent. A request that Orbit already holds \
-may still go out, and text already sent cannot be recalled";
+const OFF_NOTICE: &str =
+    "A request that Orbit already holds may still go out, and text already sent cannot be recalled";
 
 const ON_NOTICE: &str = "summaries are on: a timer starts `scribe work` every five minutes";
 
@@ -314,7 +313,10 @@ pub(super) fn notices(
 ) -> Vec<String> {
     let timer = &switched.timer;
     let mut notices = vec![match (on, timer.state) {
-        (false, _) => String::from(OFF_NOTICE),
+        (false, _) => format!(
+            "summaries are off for {}: nothing more is prepared or sent for its chats; other providers continue according to their switches. {OFF_NOTICE}",
+            switched.provider
+        ),
         (true, "loaded") => String::from(ON_NOTICE),
         // A load that failed is the error this command ends with, so the
         // notice says only where the switch stands.
