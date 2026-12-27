@@ -435,9 +435,11 @@ fn the_subject_is_one_plain_line_that_cannot_leave_its_line_or_its_block() {
             Some("The gate run is green"),
             None,
         ),
+        // A block of code gives its first line, and a line of the other
+        // mark does not end the block: it is that line.
         (
-            "```sh\nmake ci-fast\nmake goldens\n```\nThen prose.",
-            Some("make ci-fast"),
+            "```sh\n~~~ is not its end\nmake goldens\n```\nThen prose.",
+            Some("~~~ is not its end"),
             None,
         ),
         (

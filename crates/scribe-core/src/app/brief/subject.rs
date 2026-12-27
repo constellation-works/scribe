@@ -11,7 +11,7 @@
 //!
 //! Pure values, no I/O (STD-02 R5).
 
-use scribe_tools::text::output_escapes;
+use scribe_tools::text::{Fence, output_escapes};
 
 /// The longest subject, in characters as the brief prints them: a `<` or
 /// `>` counts as the four of its escape.
@@ -46,14 +46,16 @@ pub(super) fn subject(content: &str) -> Option<String> {
 /// first sentence.
 fn opening(state: &str) -> String {
     let mut words = String::new();
-    let mut fenced = false;
+    let mut fence = Fence::default();
     for line in state.lines() {
+        let was_open = fence.is_open();
+        let fenced = fence.holds(line);
         let line = line.trim();
-        if is_fence(line) {
+        // The line that opens a block of code, or closes it, has no words.
+        if fenced && !(was_open && fence.is_open()) {
             if !words.is_empty() {
                 break;
             }
-            fenced = !fenced;
             continue;
         }
         let (marked, rest) = if fenced {
@@ -78,11 +80,6 @@ fn opening(state: &str) -> String {
         }
     }
     words
-}
-
-/// Whether `line` opens or closes a fenced code block.
-fn is_fence(line: &str) -> bool {
-    line.starts_with("```") || line.starts_with("~~~")
 }
 
 /// `line` without the marks that begin a Markdown block (a quote, a
