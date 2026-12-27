@@ -98,6 +98,13 @@ pub enum Error {
         "a provider's summaries were switched, so Orbit no longer writes the profile; nothing was written"
     )]
     ProfileSummariesSet,
+    /// What a worker's profile run began with no longer stands: its
+    /// provider's summary switch or the user's choice of a profile writer
+    /// changed, or the profile could now hold another provider's words.
+    #[error(
+        "the summary switch or the profile's writer changed while the profile was rebuilt; nothing was written"
+    )]
+    ProfileWriterChanged,
     /// A due live session must finish its pass before rebuilding.
     #[error(
         "session {0} is on and due; run 'scribe session pass --session <id>' before rebuilding"
@@ -312,7 +319,9 @@ impl Error {
             Self::SessionNotFound { .. } => "session_not_found",
             Self::SealedSegmentChanged { .. } => "sealed_segment_changed",
             Self::RecordChanged { .. } => "record_changed",
-            Self::SummariesChanged { .. } | Self::ProfileSummariesSet => "summaries_changed",
+            Self::SummariesChanged { .. }
+            | Self::ProfileSummariesSet
+            | Self::ProfileWriterChanged => "summaries_changed",
             Self::MessageIdentity => "message_identity",
             Self::MessageCursor => "message_cursor",
             Self::MessageCoverage => "message_coverage",

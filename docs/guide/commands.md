@@ -152,10 +152,14 @@ Turn Scribe's own summaries on or off for a provider (Claude Code unless `--prov
 
 `on` also installs a timer for your account that starts `scribe work` every five minutes: a launchd agent on macOS, a systemd user timer on Linux. It records where it found the provider's program and which folders your shell names, says each, and writes the timer from that record. It tells you when no timer could be installed and why; summaries are on either way, and `scribe work` can be run by hand. On Linux it says when the timer stops at logout. `off` removes the timer once no provider's summaries are on. After `scribe update`, run `scribe summaries on` again if `scribe status` reports `timer_missing`.
 
+Once a week the worker also rebuilds your profile, from all your recorded chats, saved preferences and current profile. While everything it would send came from the one provider whose summaries are on, it does so without asking. When some of it came from another provider, or Scribe can no longer tell where it came from, the profile is paused: `scribe status` and the brief show `profile_paused`, and `scribe summaries profile` asks which provider should write it, or none. With none, chats are still summarised and the profile stays as it is. Without a terminal, pass `--writer claude-code`, `--writer codex` or `--writer none`. Codex can be chosen, but nothing writes the profile for it until Scribe has a run of its own for Codex. `scribe status` shows who writes the profile and the last profile run that failed.
+
 ```sh
 scribe summaries on
 scribe summaries off
 scribe summaries off --forget-sign-in
+scribe summaries profile
+scribe summaries profile --writer none
 ```
 
 Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls, or as many as `daily_limit` under `[summaries]` in `config.toml` says. Only one runs at a time. It prints what it did and, when it ended early, a code that says why. When the provider ends two calls in a row without an answer, the run ends with `provider_failing` and leaves the other chats for later; `scribe status` then points to `scribe status --check`, which shows what the provider says. Once an hour it also saves the messages you typed that no hook saved, as `scribe session catch-up` does. `scribe status` shows the timer, a running worker, how the last one ended and the day's calls.

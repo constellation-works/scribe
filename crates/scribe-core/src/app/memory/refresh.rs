@@ -10,6 +10,7 @@ use time::Date;
 
 use super::Error;
 use super::verb::MemoryVerbs;
+use super::writer::{Caller, NotNow};
 use crate::WriteRefusal;
 use crate::app::tag::{ConfigReads, config_and_redactor};
 use crate::runtime::{Ctx, PortError};
@@ -38,6 +39,15 @@ pub enum ApplyRefreshOutcome {
     },
 }
 
+/// What `memory prepare` came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prepared {
+    /// The request, or that nothing is new.
+    Request(Box<PreparedRefresh>),
+    /// A worker writes no profile now, and nothing was prepared.
+    NotNow(NotNow),
+}
+
 /// Prepare bounded inputs and optimistic [`Basis`] for `scribe_profile_refresh`
 /// (2_design.md §19.3.5). Replays any open `memory_journal` first and returns
 /// `{nothing_new: true}` when there is nothing to refresh.
@@ -50,22 +60,31 @@ pub enum ApplyRefreshOutcome {
 /// redactor fails closed: an unset `[redact] env` name refuses the prepare
 /// before it reads anything.
 ///
-/// For the plugin's `routine` there is nothing to do once any provider's
+/// For the plugin's routine there is nothing to do once any provider's
 /// summary switch has been set (docs/design/worker/2_design.md §9): the
 /// profile is then Scribe's own to write, and nothing is read for Orbit to
-/// send.
+/// send. For Scribe's own worker the request is prepared only while its
+/// turn stands, the rule of §6 names its provider and a run is due, all
+/// decided in the write that reads the inputs.
 ///
 /// # Errors
 ///
 /// [`Error`]: the config, the redactor, or the store.
-pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<PreparedRefresh, Error<E>> {
-    if routine && ctx.store.read().sessions().summaries_set()? {
-        return Ok(PreparedRefresh::nothing_new());
+pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, by: Caller) -> Result<Prepared, Error<E>> {
+    if by == Caller::Routine && ctx.store.read().sessions().summaries_set()? {
+        return Ok(Prepared::Request(Box::new(PreparedRefresh::nothing_new())));
     }
     let (config, redactor) = config_and_redactor(ctx, Error::Port)?;
-    let inputs = ctx.store.profile_inputs(ctx.clock.now(), &redactor)?;
+    let now = ctx.clock.now();
+    let inputs = match by {
+        Caller::Worker(turn) => match ctx.store.profile_inputs_for(now, &redactor, &turn)? {
+            Ok(inputs) => inputs,
+            Err(not_now) => return Ok(Prepared::NotNow(not_now)),
+        },
+        Caller::Hand | Caller::Routine => ctx.store.profile_inputs(now, &redactor)?,
+    };
     if inputs.nothing_new() {
-        return Ok(PreparedRefresh::nothing_new());
+        return Ok(Prepared::Request(Box::new(PreparedRefresh::nothing_new())));
     }
     let mask = |text: &str| redactor.mask(text);
     let item_ctx = |stem: &Stem, date: Date, title: &str| MemoryContext {
@@ -132,7 +151,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<Prepared
             .get(crate::config::voice::ModelUse::Profile)
             .map(|text| mask(&config.user.fill(text))),
     };
-    Ok(PreparedRefresh {
+    Ok(Prepared::Request(Box::new(PreparedRefresh {
         nothing_new: false,
         basis: Some(inputs.basis),
         cursor_to,
@@ -140,7 +159,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, routine: bool) -> Result<Prepared
         backlog: inputs.backlog,
         passed_stems,
         inputs: Some(prepared_inputs),
-    })
+    })))
 }
 
 /// A `memory apply` request parse failure with credential values masked
@@ -172,9 +191,11 @@ pub fn masked_parse_error(ctx: &crate::composition::Context, err: &serde_json::E
 /// Validate and commit a rebuilt profile answer against its prepared [`Basis`]
 /// (2_design.md §19.3.5).
 ///
-/// The plugin's `routine` is refused with `summaries_changed` once any
-/// provider's summary switch has been set, checked inside the write, so an
-/// answer that was out when the switch was set is not stored.
+/// The plugin's routine is refused with `summaries_changed` once any
+/// provider's summary switch has been set, and a worker once its turn no
+/// longer stands or the rule of §6 no longer names its provider. Both are
+/// checked inside the write, so an answer that was out when that changed
+/// is not stored.
 ///
 /// # Errors
 ///
@@ -183,7 +204,7 @@ pub fn masked_parse_error(ctx: &crate::composition::Context, err: &serde_json::E
 pub fn apply<E: PortError>(
     ctx: &Ctx<'_, E>,
     request: &ApplyRefreshRequest,
-    routine: bool,
+    by: Caller,
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
     let (config, redactor) = config_and_redactor(ctx, Error::Port)?;
     let now = ctx.clock.now();
@@ -193,7 +214,7 @@ pub fn apply<E: PortError>(
     );
     match ctx
         .store
-        .write_refresh_prepared(request, &redactor, &guard, now, routine)
+        .write_refresh_prepared(request, &redactor, &guard, now, by)
     {
         Ok(written) => Ok(ApplyRefreshOutcome::Written(written)),
         Err(err) => {

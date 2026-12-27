@@ -403,6 +403,8 @@ include!("session_pass/worker_health.rs");
 
 include!("session_pass/own_sign_in.rs");
 
+include!("session_pass/work_profile.rs");
+
 include!("session_pass/links_and_rebuild.rs");
 
 include!("session_pass/candidate_lifecycle.rs");

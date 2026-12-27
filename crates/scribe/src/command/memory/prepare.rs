@@ -1,5 +1,5 @@
 use clap::Args;
-use scribe_core::app::memory::{Command, exec};
+use scribe_core::app::memory::{Caller, Command, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
@@ -19,5 +19,8 @@ Examples:
 pub(crate) struct PrepareArgs {}
 
 pub(super) fn run(PrepareArgs {}: PrepareArgs, ctx: &Context) -> Result<Output, CliError> {
-    Ok(output(exec(ctx, Command::Prepare { routine: false })?, ctx))
+    Ok(output(
+        exec(ctx, Command::Prepare { by: Caller::Hand })?,
+        ctx,
+    ))
 }
