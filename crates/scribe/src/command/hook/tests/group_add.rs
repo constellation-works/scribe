@@ -524,6 +524,7 @@ fn submit(ctx: &Context, input: serde_json::Value) -> Output {
     crate::command::run(
         Command::Hook(HookCommand::UserPromptSubmit(HookArgs {})),
         ctx,
+        false,
     )
     .unwrap()
 }

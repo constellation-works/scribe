@@ -55,7 +55,9 @@ pub(crate) enum Command {
     /// Set up Scribe: install its skill and provider hooks
     ///
     /// Requires --provider, preserves existing edits, and never trusts hooks. Records the project
-    /// in the data directory, so scribe update converges it.
+    /// in the data directory, so scribe update converges it. At a terminal it then asks once
+    /// whether Scribe may summarise recorded chats; only a yes, or --summaries, turns summaries on.
+    #[command(after_help = init::EXAMPLES)]
     Init(init::InitArgs),
     /// Install a Scribe release and bring its files up to date
     ///
@@ -264,6 +266,31 @@ enum StdinError {
     Read(io::Error),
 }
 
+/// What follows a command once its output is out and its audit line is
+/// settled: only `init` has something, its question about summaries.
+pub(crate) struct After {
+    /// Whether `--summaries` said yes, so that nobody is asked.
+    summaries: bool,
+}
+
+impl After {
+    /// What follows `command`. Nothing does where the reply is one JSON
+    /// document, which then says it all.
+    pub(crate) fn of(command: &Command, json: bool) -> Option<Self> {
+        let Command::Init(args) = command else {
+            return None;
+        };
+        (!json).then_some(Self {
+            summaries: args.summaries,
+        })
+    }
+
+    /// Do it.
+    pub(crate) fn run(&self, ctx: &Context) -> Result<Output, CliError> {
+        summaries::after_init(self.summaries, ctx)
+    }
+}
+
 /// Display names for session ids in non-JSON output, unique across stored
 /// sessions, group members and local transcripts. Cataloged sessions use their
 /// stable aliases; others use prefixes. Failed reads leave full ids available.
@@ -293,7 +320,8 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                     | Record::Transcript(_)
             )
         }
-        Output::Init(_)
+        Output::Init { .. }
+        | Output::InitSummaries(_)
         | Output::Update(_)
         | Output::Hook(_)
         | Output::AntigravityHook(_)
@@ -341,9 +369,11 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
 
 /// Run one command: its arguments mapped to its app's command, whose `exec`
 /// declares whether it is audited and runs it inside the audit guard.
-pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
+/// `json` is whether the reply is one JSON document: `init` then says in it
+/// what [`After`] would do.
+pub(crate) fn run(command: Command, ctx: &Context, json: bool) -> Result<Output, CliError> {
     match command {
-        Command::Init(args) => init::run(args, ctx),
+        Command::Init(args) => summaries::init(&args, ctx, json),
         Command::Update(args) => update::run(args, ctx),
         Command::Group(command) => group::run(command, ctx),
         Command::Entry(command) => entry::run(command, ctx),

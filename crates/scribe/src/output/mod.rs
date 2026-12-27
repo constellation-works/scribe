@@ -47,6 +47,7 @@ pub(crate) use common::record::WarningPayload;
 pub(crate) use entry::EntryPayload;
 pub(crate) use export::ExportPayload;
 pub(crate) use hook::HookReply;
+pub(crate) use init::InitSummaries;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
     RevisionPayload,
@@ -168,7 +169,15 @@ pub(crate) enum Output {
         notices: Vec<String>,
     },
     /// Provider integration scaffold result.
-    Init(scribe_core::app::init::InitReport),
+    Init {
+        /// Init's own report.
+        report: scribe_core::app::init::InitReport,
+        /// What init did about summaries, in `--json`, where there is one
+        /// report at the end; `None` where [`Self::InitSummaries`] follows.
+        summaries: Option<Box<InitSummaries>>,
+    },
+    /// What init did about summaries, after its report.
+    InitSummaries(Box<InitSummaries>),
     /// What `update` found and did.
     Update(scribe_core::app::update::UpdateReport),
     /// A list result.
@@ -247,7 +256,8 @@ impl RenderOutput for Output {
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::Messages { .. }
-            | Self::Init(_)
+            | Self::Init { .. }
+            | Self::InitSummaries(_)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
@@ -274,7 +284,8 @@ impl RenderOutput for Output {
                 }
                 message::emit(sink, shorts, now, page, listing.as_ref())
             }
-            Self::Init(report) => init::emit(sink, report),
+            Self::Init { report, summaries } => init::emit(sink, report, summaries.as_deref()),
+            Self::InitSummaries(summaries) => init::emit_summaries(sink, now, summaries),
             Self::Update(report) => update::emit(sink, report),
             Self::List {
                 records,
@@ -323,8 +334,21 @@ impl RenderOutput for Output {
             } => status::timer_failure(switched)
                 .or_else(|| status::sign_in_left(switched))
                 .map_or(Ok(()), Err),
+            // A switch that init set ends as `summaries on` does: the
+            // report first, then the failure of the timer's load.
+            Self::Init {
+                summaries: Some(summaries),
+                ..
+            }
+            | Self::InitSummaries(summaries) => summaries
+                .switch
+                .as_deref()
+                .and_then(status::timer_failure)
+                .map_or(Ok(()), Err),
             Self::Messages { .. }
-            | Self::Init(_)
+            | Self::Init {
+                summaries: None, ..
+            }
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }

@@ -106,3 +106,19 @@ CREATE TABLE IF NOT EXISTS summary_profile (
 /// The schema version that created `summary_profile`: in a database below
 /// it the question was never answered and no worker's profile run was kept.
 pub(crate) const PROFILE_VERSION: u32 = 37;
+
+/// Version 38: that `scribe init` asked about a provider's summaries and
+/// the answer was not a yes, with when. Init asks once; a yes needs no row,
+/// since the switch is then set. `IF NOT EXISTS`, so a store set back to an
+/// earlier version replays the step.
+pub(super) const V38: &str = "
+CREATE TABLE IF NOT EXISTS summary_questions (
+    provider TEXT NOT NULL PRIMARY KEY
+        CHECK (provider IN ('claude-code', 'codex', 'antigravity')),
+    asked    TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+";
+
+/// The schema version that created `summary_questions`: in a database below
+/// it init never asked.
+pub(crate) const QUESTIONS_VERSION: u32 = 38;

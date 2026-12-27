@@ -7,14 +7,19 @@
 //! which is rebuilt from all recorded chats (§6). It sends one provider
 //! what the user said to another, so only the user's own answer chooses:
 //! at a terminal, or `--writer`.
+//!
+//! What `scribe init` does about summaries after its own work is here too:
+//! it asks the question of `summaries on`, once, and a yes turns them on
+//! through the same command.
 
 use clap::{Args, Subcommand};
 use scribe_core::Provider;
 use scribe_core::app::work::{self, Command, Outcome, ProfileWriter, exec};
 use scribe_core::composition::Context;
 
-use crate::error::CliError;
-use crate::output::{Hidden, Output, Record, ask, ask_hidden};
+use super::init::{self, InitArgs};
+use crate::error::{CliError, format_chain};
+use crate::output::{Hidden, InitSummaries, Output, Record, ask, ask_hidden};
 
 pub(super) const EXAMPLES: &str = "\
 Each provider has its own switch; --provider names it (claude-code by default).
@@ -108,6 +113,33 @@ const TOKEN_PROMPT: &str = "Ctrl-C stops here and changes nothing.\nToken: ";
 const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
 
 const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
+
+/// What `init` says where the provider's summaries were turned off.
+const INIT_OFF: &str = "summaries are off for this provider; `scribe summaries on` turns them on";
+
+/// What `init` says on a store that holds a summary of one of the
+/// provider's chats: it does not ask there, since an Enter must not
+/// change what works (docs/design/worker/2_design.md §9).
+const INIT_EARLIER: &str = "\
+init did not ask about summaries: this store holds summaries of this provider's chats already, \
+and nothing about them changed. `scribe summaries on` asks";
+
+/// What `init` says where it asked before and the answer was not a yes.
+const INIT_ASKED: &str = "\
+summaries are not turned on; init asked once and does not ask again. `scribe summaries on` asks";
+
+/// What `init` says where it asks nobody.
+const INIT_NOBODY: &str = "\
+init did not ask about summaries, and nothing about them changed: it asks only at a terminal \
+and without --json. `scribe summaries on` asks; a script passes --summaries once the user has \
+agreed";
+
+/// What `init` says where the notice cannot be worded; why follows it.
+const INIT_UNREADY: &str = "init did not ask about summaries, and nothing about them changed";
+
+/// What `init` says after an answer that was not a yes.
+const INIT_NO: &str = "\
+summaries are not turned on, and init does not ask again; `scribe summaries on` asks any time";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum SummariesCommand {
@@ -203,17 +235,41 @@ pub(super) fn run_asking(
             if !args.yes && !agreed(&question(earlier, work::daily_limit(ctx)?), ask)? {
                 return unchanged(ctx);
             }
-            // After the yes, and after everything that can refuse the
-            // switch by reading: nobody pastes a token into a command that
-            // then refuses. What would refuse it does so below, with its
-            // line in the audit log.
-            let sign_in = match work::token_to_ask_for(ctx, provider) {
-                Ok(Some((fault, file))) => token(&token_question(&fault, &file), ask_token)?,
-                Ok(None) | Err(_) => None,
-            };
-            (true, earlier, sign_in)
+            (true, earlier, token_after_yes(ctx, ask_token)?)
         }
     };
+    let (switched, notices) = set(ctx, on, earlier, forget_sign_in, sign_in)?;
+    Ok(Output::Written {
+        changed: changed(&switched),
+        notices,
+        record: Record::Summaries(Box::new(switched)),
+    })
+}
+
+/// The token to save with the switch, asked for after the yes and after
+/// everything that can refuse the switch by reading: nobody pastes a token
+/// into a command that then refuses. What would refuse it does so in the
+/// switch's own command, with its line in the audit log.
+fn token_after_yes(
+    ctx: &Context,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
+) -> Result<Option<work::Typed>, CliError> {
+    match work::token_to_ask_for(ctx, ctx.provider()) {
+        Ok(Some((fault, file))) => token(&token_question(&fault, &file), ask_token),
+        Ok(None) | Err(_) => Ok(None),
+    }
+}
+
+/// Set the provider's switch, and say what it returned and what to tell
+/// the user of it.
+fn set(
+    ctx: &Context,
+    on: bool,
+    earlier: bool,
+    forget_sign_in: bool,
+    sign_in: Option<work::Typed>,
+) -> Result<(work::Switched, Vec<String>), CliError> {
+    let provider = ctx.provider();
     let command = Command::Summaries {
         provider,
         on,
@@ -226,17 +282,136 @@ pub(super) fn run_asking(
     // After the switch's own write has returned: a worker in a call sees
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
-    Ok(Output::Written {
-        // A sign-in that was saved or removed is a change, also where the
-        // switch stood as it stands: it is audited with the switch.
-        changed: switched.changed
-            || switched.pause_ended
-            || switched
-                .sign_in
-                .as_ref()
-                .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
-        notices: notices(on, earlier, folder_left, &switched),
-        record: Record::Summaries(Box::new(switched)),
+    let notices = notices(on, earlier, folder_left, &switched);
+    Ok((switched, notices))
+}
+
+/// Whether a switch changed anything. A sign-in that was saved or removed
+/// is a change, also where the switch stood as it stands: it is audited
+/// with the switch.
+fn changed(switched: &work::Switched) -> bool {
+    switched.changed
+        || switched.pause_ended
+        || switched
+            .sign_in
+            .as_ref()
+            .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved"))
+}
+
+/// `scribe init`: its own work, and its report. In `--json` the report
+/// says what init did about summaries, and nobody is asked anything; else
+/// [`after_init`] follows once the report is out.
+///
+/// What `--summaries` cannot do is refused before anything is installed.
+pub(super) fn init(args: &InitArgs, ctx: &Context, json: bool) -> Result<Output, CliError> {
+    if args.summaries {
+        let provider = ctx.provider();
+        if !work::available(provider) {
+            return Err(CliError::Usage(format!(
+                "summaries are not available for {provider} chats yet, so --summaries cannot \
+                 turn them on; nothing was installed. Run init without it"
+            )));
+        }
+        // Reads everything that can refuse the switch.
+        work::token_to_ask_for(ctx, provider)?;
+    }
+    let report = init::run(args, ctx)?;
+    let summaries = if json {
+        let nobody = init_asking(ctx, args.summaries, &|_| Ok(None), &|_| Ok(None))?;
+        Some(Box::new(nobody))
+    } else {
+        None
+    };
+    Ok(Output::Init { report, summaries })
+}
+
+/// What `scribe init` does about summaries once its report is out and its
+/// audit line is settled: whatever becomes of the question, also Ctrl-C,
+/// init's own work stands and is on record.
+///
+/// # Errors
+///
+/// The answer's read error, or what `summaries on` fails with.
+pub(crate) fn after_init(yes: bool, ctx: &Context) -> Result<Output, CliError> {
+    let summaries = init_asking(ctx, yes, &ask, &ask_hidden)?;
+    Ok(Output::InitSummaries(Box::new(summaries)))
+}
+
+/// What `scribe init` does about summaries (docs/design/worker/2_design.md
+/// §6, §9), with who is asked as [`run_asking`] has it. Only a yes turns
+/// them on: `yes` is the script's, `--summaries`, and otherwise the user is
+/// asked, with the notice of `summaries on`. Nobody is asked for a provider
+/// Scribe cannot summarise, where the switch was set before, where the
+/// store holds a summary of one of the provider's chats, or where init
+/// asked before. Enter, any other word and the end of input are an answer
+/// that is not a yes: the switch stays as it was, and the store keeps that
+/// init asked. An answer that never came, as after Ctrl-C, is not kept.
+pub(super) fn init_asking(
+    ctx: &Context,
+    yes: bool,
+    ask: &dyn Fn(&str) -> std::io::Result<Option<String>>,
+    ask_token: &dyn Fn(&str) -> std::io::Result<Option<Hidden>>,
+) -> Result<InitSummaries, CliError> {
+    let provider = ctx.provider();
+    let state = work::summaries(ctx, provider)?;
+    let left = |asked, said: Option<String>| InitSummaries {
+        asked,
+        state,
+        changed: false,
+        switch: None,
+        notices: said.into_iter().collect(),
+    };
+    if !work::available(provider) {
+        let said = format!("summaries are not available for {provider} chats yet");
+        return Ok(left(false, Some(said)));
+    }
+    let earlier = earlier(ctx)?;
+    let mut asked = false;
+    if !yes {
+        let said = match state {
+            "on" => return Ok(left(false, None)),
+            "off" => Some(INIT_OFF),
+            _ if earlier => Some(INIT_EARLIER),
+            _ if work::asked_at_init(ctx, provider)? => Some(INIT_ASKED),
+            _ => None,
+        };
+        if let Some(said) = said {
+            return Ok(left(false, Some(String::from(said))));
+        }
+        // Init's own work does not depend on this setting, so a limit that
+        // is none is said and not init's error.
+        let limit = match work::daily_limit(ctx) {
+            Ok(limit) => limit,
+            Err(error) => {
+                let why = format_chain(&CliError::from(error));
+                return Ok(left(false, Some(format!("{INIT_UNREADY}: {why}"))));
+            }
+        };
+        let answer = match ask(&question(false, limit)) {
+            Ok(Some(answer)) => answer,
+            Ok(None) => return Ok(left(false, Some(String::from(INIT_NOBODY)))),
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => String::new(),
+            Err(source) => {
+                return Err(CliError::Read {
+                    what: "the answer".into(),
+                    source,
+                });
+            }
+        };
+        if !is_yes(&answer) {
+            exec(ctx, Command::AskedAtInit { provider })?;
+            return Ok(left(true, Some(String::from(INIT_NO))));
+        }
+        asked = true;
+    }
+    let sign_in = token_after_yes(ctx, ask_token)?;
+    let (switched, notices) = set(ctx, true, earlier, false, sign_in)?;
+    Ok(InitSummaries {
+        asked,
+        state: switched.summaries,
+        changed: changed(&switched),
+        switch: Some(Box::new(switched)),
+        notices,
     })
 }
 

@@ -206,6 +206,13 @@ pub enum Command {
         /// The provider whose run of Scribe's own writes it, or nobody.
         writer: ProfileWriter,
     },
+    /// `init` asked the user about `provider`'s summaries, and the answer
+    /// was not a yes: keep that, so that it asks once
+    /// (docs/design/worker/2_design.md §6).
+    AskedAtInit {
+        /// The provider whose chats the question was about.
+        provider: Provider,
+    },
 }
 
 impl Command {
@@ -229,16 +236,20 @@ impl Command {
                 command: "summaries profile",
                 mode: Mode::Items,
             }),
+            Self::AskedAtInit { .. } => Some(AuditMeta {
+                command: "summaries asked",
+                mode: Mode::Items,
+            }),
         }
     }
 
-    /// The record this command names: the provider of a switch, or the
-    /// writer chosen for the profile.
+    /// The record this command names: the provider of a switch or of init's
+    /// question, or the writer chosen for the profile.
     #[must_use]
     pub fn subject(&self, _ctx: &Context) -> AuditSubject {
         match self {
             Self::Check => AuditSubject::default(),
-            Self::Summaries { provider, .. } => AuditSubject {
+            Self::Summaries { provider, .. } | Self::AskedAtInit { provider } => AuditSubject {
                 target: Some(provider.as_str().to_owned()),
                 author: None,
             },
@@ -395,6 +406,8 @@ pub enum Outcome {
     Switched(Switched),
     /// Who writes the profile now.
     Chosen(Chosen),
+    /// The store keeps that init asked.
+    Asked,
 }
 
 /// What a switch does about the timer's job once its own write is
@@ -427,13 +440,16 @@ enum Done {
     Set(Box<Switched>, Follow),
     /// The profile's writer as it is written.
     Chosen(Chosen),
+    /// That init asked about a provider's summaries, and whether this
+    /// command wrote it.
+    Asked(Provider, bool),
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
 /// when it changed, ended a pause, or saved or removed the sign-in, and
 /// writes no line when it did none of these. A choice of the profile's
 /// writer names the writer when it changed, and writes no line when it did
-/// not.
+/// not. That init asked names the provider, once.
 impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
@@ -448,6 +464,9 @@ impl Audited for Done {
                         .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
             ),
             Self::Chosen(chosen) => Line::written(Some(chosen.profile.to_owned()), chosen.changed),
+            Self::Asked(provider, written) => {
+                Line::written(Some(provider.as_str().to_owned()), *written)
+            }
         }
     }
 }
@@ -506,6 +525,13 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 Done::Set(Box::new(switched), follow)
             }
             Command::Profile { writer } => Done::Chosen(choose(ctx, writer)?),
+            Command::AskedAtInit { provider } => {
+                let now = ctx.core().clock.now();
+                let written = ctx.core().store.write(|tx| -> crate::Result<_> {
+                    tx.sessions().keep_asked_at_init(provider, now)
+                })?;
+                Done::Asked(provider, written)
+            }
         })
     })?;
     Ok(match done {
@@ -517,6 +543,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             Outcome::Switched(*switched)
         }
         Done::Chosen(chosen) => Outcome::Chosen(chosen),
+        Done::Asked(..) => Outcome::Asked,
     })
 }
 
@@ -677,6 +704,16 @@ pub fn summarised(ctx: &Context, provider: Provider) -> Result<bool, CommandErro
 pub fn summaries(ctx: &Context, provider: Provider) -> Result<&'static str, CommandError> {
     let switch = ctx.store().read().sessions().summaries(provider)?;
     Ok(shown(switch.position))
+}
+
+/// Whether `init` asked about `provider`'s summaries before and the answer
+/// was not a yes: it does not ask again.
+///
+/// # Errors
+///
+/// The store's read errors.
+pub fn asked_at_init(ctx: &Context, provider: Provider) -> Result<bool, CommandError> {
+    Ok(ctx.store().read().sessions().asked_at_init(provider)?)
 }
 
 /// A position of the switch, as it is shown.
