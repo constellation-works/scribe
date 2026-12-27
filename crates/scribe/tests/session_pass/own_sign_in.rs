@@ -952,7 +952,19 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
             "{step}"
         );
     }
-    let old_file = file.metadata().unwrap().ino();
+    // The file's identity as the store names it (`Store::claude_sign_in_file`):
+    // device and inode with both times. The inode alone is not enough: a
+    // freed inode can be handed to the staged file the save renames into
+    // place, and the store's pause still ends because the times differ.
+    let old_meta = file.metadata().unwrap();
+    let old_file = (
+        old_meta.dev(),
+        old_meta.ino(),
+        old_meta.ctime(),
+        old_meta.ctime_nsec(),
+        old_meta.mtime(),
+        old_meta.mtime_nsec(),
+    );
 
     // What saves that never finished left behind, and what only looks so.
     let folder = file.parent().unwrap();
@@ -1000,7 +1012,18 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
 
     assert_eq!(shown.exit(), 0, "{}", shown.0);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{new}\n"));
-    assert_ne!(file.metadata().unwrap().ino(), old_file);
+    let new_meta = file.metadata().unwrap();
+    assert_ne!(
+        (
+            new_meta.dev(),
+            new_meta.ino(),
+            new_meta.ctime(),
+            new_meta.ctime_nsec(),
+            new_meta.mtime(),
+            new_meta.mtime_nsec(),
+        ),
+        old_file
+    );
     assert!(
         unfinished.symlink_metadata().is_err(),
         "the leftover is left"
