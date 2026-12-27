@@ -8,6 +8,7 @@
 //! [`MAX_CHARS`] so it fits one screen. Pure values, no I/O (STD-02 R5).
 
 use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
+use scribe_tools::text::Fence;
 use std::collections::BTreeSet;
 
 use crate::SessionId;
@@ -194,11 +195,11 @@ pub(super) fn inspect(text: &str) -> (Vec<(&str, &str)>, Vec<HandoffError>) {
 /// an echoed handoff into a claim or memory item.
 #[must_use]
 pub fn is_handoff(text: &str) -> bool {
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     let mut next = 0usize;
     for line in text.lines() {
         let bare = line.trim_end_matches('\r');
-        if update_fence(&mut fence, bare) {
+        if fence.holds(bare) {
             continue;
         }
         if let Some(heading) = bare.strip_prefix("## ")
@@ -252,10 +253,10 @@ fn parse_sections(text: &str) -> (bool, Vec<(&str, &str)>) {
     let mut head: Option<&str> = None;
     let mut body_start = 0usize;
     let mut offset = 0usize;
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     for line in text.split_inclusive('\n') {
         let bare = line.trim_end_matches(['\n', '\r']);
-        if !update_fence(&mut fence, bare)
+        if !fence.holds(bare)
             && let Some(heading) = bare.strip_prefix("## ")
         {
             match head {
@@ -271,29 +272,4 @@ fn parse_sections(text: &str) -> (bool, Vec<(&str, &str)>) {
         out.push((heading, &text[body_start..]));
     }
     (preamble, out)
-}
-
-/// Track opening/closing Markdown code fences (` ``` ` or `~~~`). Returns
-/// `true` when `line` is inside a fence or is a fence delimiter itself.
-fn update_fence(fence: &mut Option<(char, usize)>, line: &str) -> bool {
-    let trimmed = line.trim_start();
-    let marker = trimmed
-        .chars()
-        .next()
-        .filter(|ch| matches!(ch, '`' | '~'))
-        .and_then(|other_ch| {
-            let count = trimmed.chars().take_while(|ch| *ch == other_ch).count();
-            (count >= 3).then_some((other_ch, count))
-        });
-    if let Some((mark, len)) = *fence {
-        if marker.is_some_and(|(ch, count)| ch == mark && count >= len) {
-            *fence = None;
-        }
-        true
-    } else if let Some(marker) = marker {
-        *fence = Some(marker);
-        true
-    } else {
-        false
-    }
 }

@@ -3,12 +3,11 @@
 //! open item's answer, each read from the named sessions' transcripts on
 //! this host before the store lock.
 
-use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use super::rule::instruction;
 use crate::runtime::error::WriteError;
-use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
+use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable, resolve};
 use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal};
 
 /// A user's typed turns in one session: each turn's time and words.
@@ -16,21 +15,6 @@ pub type TypedTurns = Vec<(OffsetDateTime, String)>;
 
 fn refusal<E>(kind: WriteRefusal, message: String) -> WriteError<E> {
     WriteError::Core(crate::Error::AgentWrite { kind, message })
-}
-
-/// `session`'s `provider` transcript on this host, among those
-/// [`Transcripts::files`](crate::runtime::Transcripts::files) lists.
-fn locate<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-    session: &SessionId,
-) -> Result<Option<PathBuf>, E> {
-    Ok(ctx
-        .transcripts
-        .files(provider)?
-        .into_iter()
-        .find(|(found, _)| found == session)
-        .map(|(_, path)| path))
 }
 
 /// Refuse a quote that is not verbatim in the user's typed turns of a session
@@ -60,7 +44,8 @@ pub(crate) fn quote<E: PortError>(
         ));
     }
     let check_one = |id: &SessionId| -> Result<bool, WriteError<E>> {
-        let Some(path) = locate(ctx, provider, id).map_err(WriteError::Port)? else {
+        let Some(path) = resolve::transcript_path(ctx, provider, id).map_err(WriteError::Port)?
+        else {
             return Ok(false);
         };
         if !matches!(
@@ -160,7 +145,9 @@ pub(crate) fn self_refresh<E: PortError>(
         }
         on_path.insert(link.clone());
         pending.push(Step::Leave(link.clone()));
-        let path = locate(ctx, provider, &link).ok().flatten();
+        let path = resolve::transcript_path(ctx, provider, &link)
+            .ok()
+            .flatten();
         let bytes = path.as_ref().and_then(|path| {
             ctx.transcripts
                 .read_checked(provider, path, &link)
@@ -224,7 +211,9 @@ fn typed_sessions<'a, E: PortError>(
         .filter_map(|related| related.target().parse::<SessionId>().ok())
         .filter_map(move |session| {
             let read = || -> Result<Option<(SessionId, TypedTurns)>, WriteError<E>> {
-                let Some(path) = locate(ctx, provider, &session).map_err(WriteError::Port)? else {
+                let Some(path) =
+                    resolve::transcript_path(ctx, provider, &session).map_err(WriteError::Port)?
+                else {
                     return Ok(None);
                 };
                 let bytes = match ctx

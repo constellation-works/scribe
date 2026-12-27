@@ -20,7 +20,7 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
         said(
             "m-3",
             Speaker::User,
-            "> you should never do that\n```\nalways\n```\n    never\n#scribe always",
+            "> you should never do that\n```\n```rust\nalways\n```\n    never\n#scribe always",
         ),
         said("m-4", Speaker::User, "From now on, use tabs."),
         said("m-5", Speaker::User, "What if we cache it?"),

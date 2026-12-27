@@ -15,9 +15,13 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
+use crate::app::entry;
 use crate::app::hook::{self, HookReply, PromptInput, SessionEndInput, StopInput};
 use crate::app::session::{self, NotCaughtUp};
+use crate::capture::prompt_sha256;
 use crate::composition::Context;
+use crate::entry::{Cite, ContentFrom, EntryId, NewEntry};
+use crate::record::Topics;
 use crate::runtime::audit::{Audited, HookOutcome, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{
@@ -81,6 +85,8 @@ struct ChangingTranscripts<'a> {
     healthy_path: PathBuf,
     mode: ChangeMode,
     changing_calls: Cell<usize>,
+    check_calls: Cell<usize>,
+    read_calls: Cell<usize>,
     /// The limit of each read of the changing chat.
     limits: RefCell<Vec<Option<u64>>>,
 }
@@ -100,6 +106,7 @@ impl Transcripts for ChangingTranscripts<'_> {
     }
 
     fn check(&self, _: Provider, _: &Path, _: &SessionId) -> Result<TranscriptState, String> {
+        self.check_calls.set(self.check_calls.get() + 1);
         match self.mode {
             ChangeMode::RefusedAlways => Err(String::from(REFUSAL)),
             ChangeMode::AlwaysRetry
@@ -110,6 +117,7 @@ impl Transcripts for ChangingTranscripts<'_> {
     }
 
     fn read(&self, _: Provider, _: &Path) -> std::io::Result<Vec<u8>> {
+        self.read_calls.set(self.read_calls.get() + 1);
         Ok(user_line(&self.changing, "c-1", "Keep the queue short."))
     }
 
@@ -364,6 +372,8 @@ fn catch_up_fails_and_hooks_stay_silent_when_every_read_attempt_sees_a_change() 
             healthy_path,
             mode,
             changing_calls: Cell::new(0),
+            check_calls: Cell::new(0),
+            read_calls: Cell::new(0),
             limits: RefCell::default(),
         };
         let ctx = Ctx {
@@ -448,6 +458,8 @@ fn with_one_chat(
         healthy_path: dir.path().join(format!("{healthy}.jsonl")),
         mode,
         changing_calls: Cell::new(0),
+        check_calls: Cell::new(0),
+        read_calls: Cell::new(0),
         limits: RefCell::default(),
     };
     let ctx = Ctx {
@@ -458,10 +470,42 @@ fn with_one_chat(
     test(&ctx, &changing, &path, &transcripts);
 }
 
+fn seed_unfilled_cite(store: &Store, session: &SessionId) {
+    let draft = NewEntry {
+        tag: "preferences".parse().unwrap(),
+        project: "scribe".parse().unwrap(),
+        topics: Topics::default(),
+        related: Vec::new(),
+        provider: String::from("claude-code").try_into().unwrap(),
+        host: Label::sanitized("host", "host"),
+        created: NOW,
+        said: String::from("#scribe preferences: keep the queue short"),
+        content: String::from("keep the queue short"),
+        content_from: ContentFrom::Instruction,
+        cite: Cite {
+            session: session.clone(),
+            message: None,
+            at: NOW,
+            prompt_sha256: prompt_sha256("Keep the queue short."),
+            line: 1,
+            cwd: String::from("/work"),
+        },
+        review_after: None,
+        window: None,
+        quote: None,
+        stated_by: None,
+    };
+    let id: EntryId = "preferences-1".parse().unwrap();
+    store
+        .write(|tx| tx.entries().put(&draft.into_entry(id), true))
+        .unwrap();
+}
+
 #[test]
 fn a_refused_transcript_leaves_one_line_and_no_text() {
     for mode in [ChangeMode::RefusedAtRead, ChangeMode::RefusedAlways] {
-        with_one_chat(mode, |ctx, session, path, _| {
+        with_one_chat(mode, |ctx, session, path, transcripts| {
+            seed_unfilled_cite(ctx.store, session);
             for hook in [
                 Hook::Prompt,
                 Hook::ScribeLine,
@@ -469,6 +513,8 @@ fn a_refused_transcript_leaves_one_line_and_no_text() {
                 Hook::Stop,
                 Hook::SessionEnd,
             ] {
+                transcripts.check_calls.set(0);
+                transcripts.read_calls.set(0);
                 let reply = run_hook(ctx, session, path, hook);
                 let refusals: Vec<_> = reply
                     .outcomes
@@ -495,6 +541,27 @@ fn a_refused_transcript_leaves_one_line_and_no_text() {
                         message.starts_with("scribe: could not check for #scribe markers — "),
                         "{mode:?}: {message}"
                     );
+                    assert_eq!(
+                        transcripts.check_calls.get(),
+                        1,
+                        "{mode:?}: Stop must not re-check the refused transcript in fill_cites"
+                    );
+                    assert_eq!(
+                        transcripts.read_calls.get(),
+                        0,
+                        "{mode:?}: Stop must not read a refused transcript in fill_cites"
+                    );
+                    assert!(
+                        entry::has_unfilled_cites(ctx.store, session).unwrap(),
+                        "{mode:?}: Stop must leave the cite unfilled"
+                    );
+                    if matches!(mode, ChangeMode::RefusedAtRead) {
+                        assert_eq!(
+                            save_lines(&reply, session),
+                            [Some("provenance_failed")],
+                            "{mode:?}: {hook:?}"
+                        );
+                    }
                 }
                 if matches!(hook, Hook::Prompt | Hook::SessionEnd) {
                     assert_quiet(&reply, hook);
@@ -558,6 +625,8 @@ fn catch_up_counts_a_chat_that_succeeds_after_earlier_retries() {
         healthy_path: dir.path().join(format!("{healthy}.jsonl")),
         mode: ChangeMode::RetryTwiceThenSucceed,
         changing_calls: Cell::new(0),
+        check_calls: Cell::new(0),
+        read_calls: Cell::new(0),
         limits: RefCell::default(),
     };
     let ctx = Ctx {

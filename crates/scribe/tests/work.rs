@@ -774,6 +774,15 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(open)).unwrap();
         let found = check();
         assert_eq!(found["sign_in"]["code"], "signin_permissions", "{found}");
+        // What was found, and no step: the step is the fix, on its own.
+        assert_eq!(
+            found["sign_in"]["detail"],
+            format!(
+                "refusing {}: mode {open:o} is open to other users",
+                path.canonicalize().unwrap().display()
+            ),
+            "{found}"
+        );
         let fix = found["sign_in"]["fix"].as_str().unwrap();
 
         // Run in an empty folder, so a word that ran would leave a file.
@@ -791,6 +800,36 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
     }
     let found = check();
     assert_eq!(found["sign_in"]["code"], Value::Null, "{found}");
+
+    // A root whose name holds a mark the output would rewrite gets no
+    // command: the step says what to set by hand, and the detail stays
+    // what was found.
+    let marked = fx.elsewhere("right\u{200f}left");
+    let file = marked.join("sign-in").join("claude-code");
+    private_dir_all(file.parent().unwrap());
+    std::fs::write(&file, format!("{TOKEN}\n")).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let out = fx
+        .cmd(&["status", "--check", "--json"])
+        .env("SCRIBE_ROOT", &marked)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["sign_in"]["code"], "signin_permissions", "{found}");
+    assert_eq!(
+        found["sign_in"]["detail"],
+        format!(
+            "refusing {}: mode 644 is open to other users",
+            file.canonicalize().unwrap().display()
+        ),
+        "{found}"
+    );
+    let fix = found["sign_in"]["fix"].as_str().unwrap();
+    assert!(
+        fix.starts_with("set its mode to 600 by hand; ") && !fix.contains("chmod"),
+        "{found}"
+    );
 
     // A root whose path holds a line break: what was found and the fix
     // name the path, and each still is one line under its own name.
@@ -818,6 +857,40 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
             "{line:?} in {printed}"
         );
     }
+}
+
+/// A sign-in that is a link names what was found, and the step that replaces
+/// it is the fix, never part of the detail.
+#[test]
+fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
+    let setup = Setup::new();
+    let path = setup.sign_in_path();
+    let real = setup.fx.elsewhere("token");
+    std::fs::rename(&path, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    // The store names the link in the real folder, which the temporary
+    // folder's own path may reach through a link.
+    let folder = path.parent().unwrap().canonicalize().unwrap();
+
+    let found = setup.check("#!/bin/sh\necho ready\n");
+
+    assert_eq!(found["sign_in"]["code"], "signin_link", "{found}");
+    assert_eq!(
+        found["sign_in"]["detail"],
+        format!(
+            "refusing {}: it is a symbolic link, and the store uses only regular files",
+            folder.join("claude-code").display()
+        ),
+        "{found}"
+    );
+    assert_eq!(
+        found["sign_in"]["fix"],
+        format!(
+            "remove {} and save the token of `claude setup-token` there again",
+            path.display()
+        ),
+        "{found}"
+    );
 }
 
 #[test]
