@@ -697,7 +697,11 @@ fn memory_prepare_masks_configured_secrets_and_refuses_an_unset_redact_name() {
     // A value that spans two lines of a hand edit.
     const MULTI: &str = "Kq3vZx9Pw2\nLm7Rt4Yh8N";
     const NAME: &str = "Quillon Dravesh";
-    let setup = memory_setup();
+    // The item must still be current when this runs: dated tomorrow it
+    // stays in `now` on this run and the next day's, instead of settling
+    // into `passed` once its 14 days are past.
+    let due = (time::OffsetDateTime::now_utc().date() + time::Duration::days(1)).to_string();
+    let setup = memory_setup_dated(&due);
     // A project label long enough to be a configured value.
     let transcript = setup.transcript(ON);
     let lines = std::fs::read_to_string(&transcript).unwrap();
