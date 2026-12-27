@@ -2117,8 +2117,9 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
 
 /// The day's limit a worker holds itself to is the one in force
 /// (docs/design/worker/2_design.md §3): `[summaries] daily_limit` of the
-/// config. At the limit it makes no call and says the number; with the
-/// limit raised it goes on the same day. A config that is refused fails a
+/// config. At the limit, or lowered below the day's count, it makes no
+/// call and says the number counted, as `status` does; with the limit
+/// raised it goes on the same day. A config that is refused fails a
 /// worker that has a window to summarise, with the end on record as for any
 /// failed step, and leaves one whose summaries are off to say so.
 #[test]
@@ -2142,21 +2143,24 @@ fn a_worker_holds_itself_to_the_daily_limit_of_the_config() {
         ),
     );
 
-    limit(3);
-    let report = work(&setup);
-    assert_eq!(
-        (&report["code"], &report["calls"], &report["calls_today"]),
-        (&json!("daily_limit"), &json!(0), &json!(3)),
-        "{report}"
-    );
-    assert!(
-        report["detail"]
-            .as_str()
-            .unwrap()
-            .starts_with("3 calls were made today"),
-        "{report}"
-    );
-    assert_eq!(calls_counted(&setup), 3);
+    for calls in [3, 2] {
+        limit(calls);
+        let report = work(&setup);
+        assert_eq!(
+            (&report["code"], &report["calls"], &report["calls_today"]),
+            (&json!("daily_limit"), &json!(0), &json!(3)),
+            "limit {calls}: {report}"
+        );
+        assert!(
+            report["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("3 calls were made today"),
+            "limit {calls}: {report}"
+        );
+        assert_eq!(status(&setup)["worker"]["calls_today"], 3);
+        assert_eq!(calls_counted(&setup), 3);
+    }
 
     limit(4);
     let report = work(&setup);
