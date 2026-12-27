@@ -993,12 +993,12 @@ fn run_enrollment_case(case: Case) {
             .unwrap();
         let added = ctx
             .store()
-            .capture_group_turns(&stored, &turns, &Redactor::default())
+            .capture_group_turns(&stored, &turns, &[], &Redactor::default())
             .unwrap();
         assert_eq!(added, usize::from(timing != Timing::Before), "{row}");
         assert_eq!(
             ctx.store()
-                .capture_group_turns(&stored, &turns, &Redactor::default())
+                .capture_group_turns(&stored, &turns, &[], &Redactor::default())
                 .unwrap(),
             0,
             "{row}"

@@ -178,6 +178,168 @@ mod private_state {
         assert!(!file::inspect_root(&root).unwrap());
         assert!(file::list_root(&root).unwrap().is_empty());
     }
+
+    /// Security boundary invariant (STD-04 §R23, STD-05):
+    /// `Store::claude_sign_in_file` validates `<root>/sign-in` and
+    /// `<root>/sign-in/claude-code` via `lstat` without opening the file or
+    /// traversing an in-root symlink, returning `None` whenever any check fails.
+    #[test]
+    fn claude_sign_in_file_validates_folder_and_file_without_opening() {
+        let dir = crate::testing::private_tempdir();
+        let real = dir.path().join("real");
+        let store = crate::Store::open(&real);
+
+        // Missing root, missing sign-in directory, missing file.
+        assert_eq!(store.claude_sign_in_file(), None, "missing root");
+        cw_fs::create_private_dir(&real).unwrap();
+        assert_eq!(store.claude_sign_in_file(), None, "missing sign-in dir");
+        let folder = real.join("sign-in");
+        cw_fs::create_private_dir(&folder).unwrap();
+        assert_eq!(store.claude_sign_in_file(), None, "missing sign-in file");
+
+        // Valid private directory and private single-link regular file.
+        let file_path = folder.join("claude-code");
+        fs::write(
+            &file_path,
+            b"sk-ant-oat01-invented-for-tests-0123456789abcdefghij\n",
+        )
+        .unwrap();
+        fs::set_permissions(&file_path, Permissions::from_mode(0o600)).unwrap();
+        let identity = store
+            .claude_sign_in_file()
+            .expect("valid private sign-in file");
+
+        // A symlink at the root itself stays permitted.
+        let linked_root = dir.path().join("root-link");
+        symlink(&real, &linked_root).unwrap();
+        assert_eq!(
+            crate::Store::open(&linked_root).claude_sign_in_file(),
+            Some(identity.clone()),
+            "root symlink stays permitted"
+        );
+
+        // Owner-only mode 0000 is unreadable to open(), proving
+        // `claude_sign_in_file` never opens the file.
+        fs::set_permissions(&file_path, Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            store.claude_sign_in_file().is_some(),
+            "owner-only mode 0000 must still be inspected without opening"
+        );
+        fs::set_permissions(&file_path, Permissions::from_mode(0o600)).unwrap();
+
+        // Loosened `<root>/sign-in` directory modes.
+        for loose in [0o755, 0o750, 0o705] {
+            fs::set_permissions(&folder, Permissions::from_mode(loose)).unwrap();
+            assert_eq!(
+                store.claude_sign_in_file(),
+                None,
+                "sign-in dir mode {loose:o} must return None"
+            );
+        }
+        fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+        assert!(store.claude_sign_in_file().is_some());
+
+        // Loosened `<root>/sign-in/claude-code` file modes.
+        for loose in [0o644, 0o640, 0o604] {
+            fs::set_permissions(&file_path, Permissions::from_mode(loose)).unwrap();
+            assert_eq!(
+                store.claude_sign_in_file(),
+                None,
+                "sign-in file mode {loose:o} must return None"
+            );
+        }
+        fs::set_permissions(&file_path, Permissions::from_mode(0o600)).unwrap();
+
+        // A second hard link on `<root>/sign-in/claude-code`.
+        let second = dir.path().join("second-name");
+        fs::hard_link(&file_path, &second).unwrap();
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "second hard link must return None"
+        );
+        fs::remove_file(&second).unwrap();
+        assert!(store.claude_sign_in_file().is_some());
+
+        // A symlink at `<root>/sign-in/claude-code`.
+        let outside_file = dir.path().join("outside-file");
+        fs::write(&outside_file, b"sk-ant-oat01-outside\n").unwrap();
+        fs::set_permissions(&outside_file, Permissions::from_mode(0o600)).unwrap();
+        fs::remove_file(&file_path).unwrap();
+        symlink(&outside_file, &file_path).unwrap();
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "symlinked file must return None"
+        );
+        fs::remove_file(&file_path).unwrap();
+
+        // A directory at `<root>/sign-in/claude-code`.
+        cw_fs::create_private_dir(&file_path).unwrap();
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "directory at file path must return None"
+        );
+        fs::remove_dir(&file_path).unwrap();
+
+        // A FIFO at `<root>/sign-in/claude-code` must return None without
+        // blocking (proving no open()).
+        let made = std::process::Command::new("mkfifo")
+            .args(["-m", "600"])
+            .arg(&file_path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "FIFO at file path must return None without opening"
+        );
+        fs::remove_file(&file_path).unwrap();
+
+        // Non-directory at `<root>/sign-in`.
+        fs::remove_dir(&folder).unwrap();
+        fs::write(&folder, b"not a directory").unwrap();
+        fs::set_permissions(&folder, Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "regular file at sign-in dir must return None"
+        );
+        fs::remove_file(&folder).unwrap();
+
+        // Symlinked `<root>/sign-in` pointing to a valid outside private
+        // directory holding a valid file must never be followed.
+        let outside_dir = dir.path().join("outside-sign-in");
+        cw_fs::create_private_dir(&outside_dir).unwrap();
+        let target_file = outside_dir.join("claude-code");
+        fs::write(
+            &target_file,
+            b"sk-ant-oat01-invented-for-tests-0123456789abcdefghij\n",
+        )
+        .unwrap();
+        fs::set_permissions(&target_file, Permissions::from_mode(0o600)).unwrap();
+        symlink(&outside_dir, &folder).unwrap();
+        assert_eq!(
+            store.claude_sign_in_file(),
+            None,
+            "symlinked sign-in dir must return None"
+        );
+
+        // Even when the symlinked outside file has 2 hard links,
+        // `claude_sign_in` must refuse the symlink first without traversing it.
+        fs::hard_link(&target_file, &second).unwrap();
+        let err = store
+            .claude_sign_in()
+            .err()
+            .expect("symlink must be refused");
+        assert!(
+            matches!(err, Error::Symlink { .. }),
+            "expected Symlink without traversing linked sign-in dir, got {err:?}"
+        );
+        fs::remove_file(&second).unwrap();
+    }
 }
 
 use std::time::Duration;

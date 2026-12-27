@@ -7,7 +7,7 @@ use scribe_tools::marker::control::is_control;
 use std::path::Path;
 
 use super::HookError;
-use super::verb::GroupVerbs;
+use super::verb::{GroupVerbs, LostTurn};
 use crate::app::entry;
 use crate::app::tag::config_and_redactor;
 use crate::codex::TypedTurn;
@@ -135,7 +135,7 @@ pub fn codex<E: PortError>(
     if !ctx.store.captures_group_turns(session)? {
         return Ok(None);
     }
-    save(ctx, session, &codex_messages(session, turns))
+    save(ctx, session, &codex_messages(session, turns), &[])
 }
 
 /// Capture `session`'s typed `messages` (an Antigravity log's user turns),
@@ -149,11 +149,26 @@ pub fn messages<E: PortError>(
     _provider: Provider,
     session: &SessionId,
     messages: &[transcript::Message],
+    lost: &[LostTurn],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if !ctx.store.captures_group_turns(session)? {
         return Ok(None);
     }
-    save(ctx, session, &group_messages(session, messages.iter()))
+    // A lost turn's place is counted in the log's typed turns; capture
+    // counts in the ones it keeps.
+    let lost: Vec<LostTurn> = lost
+        .iter()
+        .map(|turn| LostTurn {
+            message: turn.message.clone(),
+            before: group_messages(session, messages.iter().take(turn.before)).len(),
+        })
+        .collect();
+    save(
+        ctx,
+        session,
+        &group_messages(session, messages.iter()),
+        &lost,
+    )
 }
 
 /// The messages to keep from a Codex rollout's typed `turns`.
@@ -243,6 +258,7 @@ fn save<E>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
     messages: &[NewMessage],
+    lost: &[LostTurn],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if messages.is_empty() {
         return Ok(None);
@@ -250,7 +266,7 @@ fn save<E>(
     let (_, redactor) = config_and_redactor(ctx, HookError::Port)?;
     let inserted = ctx
         .store
-        .capture_group_turns(session, messages, &redactor)?;
+        .capture_group_turns(session, messages, lost, &redactor)?;
     Ok(captured(session, inserted))
 }
 
