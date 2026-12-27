@@ -766,13 +766,14 @@ for nothing: its record, messages and memory are gone. A preference that
 names no chat was typed at the command line: it came from no provider and
 counts for none. One that quotes the user and names no chat is different:
 the quote is of a chat whose name `scribe entry update --remove-related` took
-off, and it counts as one that is not the worker's. So does a line that an
-old store kept of the profile it wrote then, which a request carries only
-while no profile has been written here. When the texts come from more than
-one provider, or from one that is not the worker's, the run pauses until the
-user has chosen. That can happen long after setup, so the brief says
-`profile_paused` and names `scribe summaries profile`, which asks, with none
-as the default:
+off, and it counts as one that is not the worker's. So does one that names no
+chat and was forgotten since a profile has been there: forgetting erased the
+quote. So does a line that an old store kept of the profile it wrote then,
+which a request carries only while no profile has been written here. When the
+texts come from more than one provider, or from one that is not the worker's,
+the run pauses until the user has chosen. That can happen long after setup, so
+the brief says `profile_paused` and names `scribe summaries profile`, which
+asks, with none as the default:
 
 > Your profile is written from all your recorded chats. Whoever writes it sees
 > your current profile, saved preferences, and summaries and some messages from

@@ -148,6 +148,16 @@ fn codex_preference(setup: &Setup) -> (&'static str, String) {
     (codex, related)
 }
 
+/// The same preference with the chat's name taken off again: its quote
+/// stays, and nothing says whose chat it is of.
+fn unnamed_codex_preference(setup: &Setup) {
+    let (_, related) = codex_preference(setup);
+    let args = ["entry", "update", "preferences-1", "--author", "gpt"];
+    let updated = setup.run_any(&[&args[..], &["--remove-related", &related]].concat(), b"");
+    assert!(updated.status.success(), "{}", text(&updated.stderr));
+    assert_eq!(the_entry(setup), (json!("cli"), json!([])));
+}
+
 /// The one entry of the store: the provider it says, and what it names.
 fn the_entry(setup: &Setup) -> (Value, Value) {
     let entries = setup.run(&["entry", "list", "--json"], b"");
@@ -251,10 +261,11 @@ fn a_worker_writes_the_profile_once_a_week() {
 /// the chat's name was taken off the preference and its quote stays; and so
 /// does a chat that was forgotten while a profile is there, which may
 /// still hold its words and no longer says whose they were, and a
-/// preference forgotten then, which still names its chat; and so does a
-/// line an old store kept of the profile it wrote, which the first
-/// request carries and which says nobody's name. The answer to `scribe
-/// summaries profile` ends the pause.
+/// preference forgotten then, which still names its chat, or names none
+/// and no longer says whether it quoted one; and so does a line an old
+/// store kept of the profile it wrote, which the first request carries
+/// and which says nobody's name. The answer to `scribe summaries
+/// profile` ends the pause.
 #[test]
 fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
     for case in [
@@ -264,6 +275,7 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
         "a Codex preference that no longer names its chat",
         "a forgotten Codex chat and a profile",
         "a Codex preference forgotten since a profile",
+        "a preference that names no chat, forgotten since a profile",
         "a line of an old store's profile and no profile yet",
     ] {
         let Some(setup) = profile_setup() else {
@@ -291,12 +303,7 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
             }
             "a Codex preference that no longer names its chat" => {
                 // The quote stays, and nothing says whose chat it is of.
-                let (_, related) = codex_preference(&setup);
-                let args = ["entry", "update", "preferences-1", "--author", "gpt"];
-                let updated =
-                    setup.run_any(&[&args[..], &["--remove-related", &related]].concat(), b"");
-                assert!(updated.status.success(), "{}", text(&updated.stderr));
-                assert_eq!(the_entry(&setup), (json!("cli"), json!([])));
+                unnamed_codex_preference(&setup);
                 let shown = setup.run(&["entry", "show", "preferences-1", "--json"], b"");
                 let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
                 assert_eq!(shown["quote"], "We prefer compact widgets.", "{shown}");
@@ -320,6 +327,22 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
                 assert_eq!(
                     (&shown["status"], &shown["related"], &shown["quote"]),
                     (&json!("forgotten"), &json!([related]), &Value::Null),
+                    "{shown}"
+                );
+                days_ago(&setup, "summary_profile", "ran", 8);
+                days_ago(&setup, "profile_revisions", "created", 8);
+            }
+            "a preference that names no chat, forgotten since a profile" => {
+                // Forgetting erases the quote as well, which alone told it
+                // from one typed at the command line.
+                assert_eq!(profile_run(&setup), (json!("written"), json!(1)), "{case}");
+                unnamed_codex_preference(&setup);
+                type_settlement(&setup, "#scribe forget preferences-1");
+                let shown = setup.run(&["entry", "show", "preferences-1", "--json"], b"");
+                let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+                assert_eq!(
+                    (&shown["status"], &shown["related"], &shown["quote"]),
+                    (&json!("forgotten"), &json!([]), &Value::Null),
                     "{shown}"
                 );
                 days_ago(&setup, "summary_profile", "ran", 8);
