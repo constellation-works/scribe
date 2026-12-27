@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-26
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -5922,7 +5922,7 @@ injected into every interactive session.
 | `## Now` | `- <id> · due <date> · <title>` for today and later; `- <id> · passed <date> · <title>` for the last 2 days | oldest date first, so passed items lead | open items dated today − 2 or later; a closed item is never shown. The 14-day tail stays in `now/` and in `scribe search` (§15.5), off the page |
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
-| `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
+| `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`). A session with a handoff and no record has the handoff's subject for a title ([specs/brief-handoffs.md](./specs/brief-handoffs.md)) | this project's sessions first, then the others, each group newest first; this session left out | the last 5; a session without a record is left out once its newest handoff is older than 14 days, and one line counts those |
 | `## Open items` | §18.5's line ends with ` · Review <p-id> · scribe proposal show <p-id>` for one linked proposal, or ` · Review <p-id>[, <p-id>…] · scribe proposal show ID` for several; the literal `ID` stands for one listed proposal identifier | §18.5 | §18.5's 10 lines |
 
 For example, one linked proposal yields `Review p-7 · scribe proposal show p-7`; several yield `Review p-2, p-1 · scribe proposal show ID`. In the multi-proposal cue, replace `ID` with one listed identifier, such as `p-2`, to open that proposal.
@@ -7336,8 +7336,13 @@ by `scribe_core::handoff::check`:
     `handoff_mode`; text includes the mode when present.
   - An off session with no session record at all (neither active nor
     deactivated) appears in `## Recent sessions` only through its active
-    handoff, labelled `no session record [handoff: <id>]`, with
-    `has_record: false` in JSON. An inactive session record stays hidden.
+    handoff, with `has_record: false` in JSON. Its line says what the
+    handoff is about, `<subject> [handoff: <id>]`, or `no session record
+    [handoff: <id>]` for a handoff with no words under `## State`. It leaves
+    the list once its newest handoff is older than 14 days, and one line
+    under the list counts what was left out
+    ([specs/brief-handoffs.md](./specs/brief-handoffs.md)). An inactive
+    session record stays hidden.
 - **`search`.** A `handoff` is an agent note with `author.kind: agent` and
   ranking weight 1.0. Search includes its mode when present. The retired
   `ask` also labelled handoffs as agent notes.

@@ -664,6 +664,66 @@ pub fn write_executable(path: &Path, bytes: &[u8], mode: u32) {
     copy_executable(&staged_path, path, mode);
 }
 
+/// One recorded session's current-format Markdown, for [`seed_records`]:
+/// `title` is written as a YAML scalar, as given, so quote it for control
+/// characters or an empty title (`''`).
+pub fn session_text(
+    id: &str,
+    project: &str,
+    started: &str,
+    updated: &str,
+    active: bool,
+    title: &str,
+) -> String {
+    let active = if active { "true" } else { "false" };
+    format!(
+        "---
+format: 33
+kind: session
+id: {id}
+status: open
+active: {active}
+keep_active: false
+active_change: null
+cataloged_by: null
+rebuilt_by: null
+project: {project}
+topics: []
+related: []
+links: []
+terms: []
+provider: claude-code
+host: host
+created: {started}
+updated: {updated}
+title: {title}
+cwd: /work/scribe
+started: {started}
+on_since: {started}
+scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
+passes: 1
+next_open: 0
+log:
+  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
+last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
+state: open, windows: 1, origin: pass, topics: [], related: []}}
+---
+## Summary
+Recorded work.
+
+## Goals
+Keep going.
+
+## Next
+- keep recording
+
+## Log
+### 1. Continue the work
+Recorded work.
+"
+    )
+}
+
 /// One valid current-format entry's Markdown, `preferences-<n>`, with
 /// `content` as its body, for [`seed_records`].
 pub fn entry_text(count: usize, content: &str) -> String {

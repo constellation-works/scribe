@@ -38,7 +38,7 @@ pub use instruction::Instruction;
 pub(crate) use instruction::{check as check_instruction, note as note_instruction};
 pub use list::{ListInput, Listed};
 pub use pickup::PickupInput;
-pub(crate) use rule::handoff::{check_related, is_handoff};
+pub(crate) use rule::handoff::{check_related, is_handoff, state_section};
 pub(crate) use rule::instruction::{
     Act, ClaudeGroupTurns, Instructed, Target, antigravity_conversation,
     claude_conversation_raw_typed, claude_group_turns, claude_session_conversation,
