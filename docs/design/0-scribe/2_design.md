@@ -2299,7 +2299,7 @@ unbound routing below.
 |---|---|---|---|---|
 | Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
 | Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
-| Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
+| Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 300 s wall clock per attempt; the job step allows 360 s |
 
 Orbit crews choose the provider, model and effort. Configure the three crew
 settings in the Orbit plugin. `portrait_crew` remains in the config schema and
@@ -6494,7 +6494,7 @@ anything.
    session after the cursor, no hand edit and no passed item; then no later
    step runs and nothing is written.
 2. `refresh` runs the `scribe_profile_refresh` `agent_loop` activity on that
-   crew, with no tools (120 s activity wall clock, 300 s step timeout). The crew
+   crew, with no tools (300 s activity wall clock, 360 s step timeout). The crew
    selects the model.
 3. `apply` (`scribe.memory-refresh-apply`, 60 s) takes the answer and the
    basis and runs the output checks below and the write under the lock. When
@@ -8285,7 +8285,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
      - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace, a copy of the masked Pinned `prepare` sent counting as unchanged and keeping the stored body; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
-   - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`; `prepare` and the apply steps have 60.
+   - The two agent steps (`refresh`, `refresh_retry`) have a 360-second `timeout_seconds` around the activity's 300-second wall clock; `prepare` and the apply steps have 60. The `rebuild` loop has 840 seconds and the routine `timeout_minutes: 16`, so neither ends before two attempts at their full limit; a conformance test keeps these budgets nested. The routine's timeout does not reach a workspace's existing copy: a user with one that says `timeout_minutes: 6` changes that line too.
    - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
 `scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.

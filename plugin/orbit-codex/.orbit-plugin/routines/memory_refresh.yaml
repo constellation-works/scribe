@@ -14,6 +14,9 @@ trigger:
   cron: "0 5 * * 0"
   missed_run: catch_up_once
 target: job:scribe-memory-refresh
+# The timeout covers the job with every step at its limit (15 minutes): the
+# 60-second prepare step, and the 840-second rebuild with its two model
+# attempts.
 policy:
-  timeout_minutes: 6
+  timeout_minutes: 16
   overlap: forbid

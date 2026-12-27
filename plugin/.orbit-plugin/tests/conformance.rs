@@ -1404,6 +1404,8 @@ fn the_observed_schema_change_requires_a_new_version() {
 // it, and the session-pass routine covers the job's loop gate plus one
 // window that uses every step at its limit, which includes three model
 // attempts (first crew, alternate crew after a timeout, and correction).
+// The weekly profile job nests the same way, down to its routine, with two
+// model attempts (the answer and its correction).
 #[test]
 fn session_model_budgets_nest_without_truncating_an_attempt() {
     const HEADROOM: u64 = 60;
@@ -1421,17 +1423,25 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             "activity:scribe_session_header_compress",
             wall_clock("session_header_compress"),
         ),
+        (
+            "activity:scribe_profile_refresh",
+            wall_clock("profile_refresh"),
+        ),
     ];
-    assert_eq!(model[0].1, 300);
-    assert_eq!(model[1].1, 300);
-    for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
+    for (target, wall) in &model {
+        assert_eq!(*wall, 300, "{target}");
+    }
+    for (job, group, model_steps) in [
+        ("jobs/session_pass.yaml", "windows", 4),
+        ("jobs/session_catalog.yaml", "windows", 4),
+        ("jobs/memory_refresh.yaml", "rebuild", 2),
+    ] {
         let definition = yaml(job);
-        let windows = definition["spec"]["steps"]
-            .as_sequence()
-            .expect("steps")
+        let steps = definition["spec"]["steps"].as_sequence().expect("steps");
+        let windows = steps
             .iter()
-            .find(|step| step["id"].as_str() == Some("windows"))
-            .expect("the windows loop");
+            .find(|step| step["id"].as_str() == Some(group))
+            .unwrap_or_else(|| panic!("{job}: the {group} loop"));
         let mut iteration = 0;
         let mut attempts = 0;
         for step in windows["loop"]["steps"].as_sequence().expect("loop steps") {
@@ -1453,16 +1463,40 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             }
             iteration += timeout;
         }
-        assert_eq!(attempts, 4, "{job}: model steps");
-        if job == "jobs/session_pass.yaml" {
-            let gate: u64 = windows["loop"]["timeout_seconds"]
+        assert_eq!(attempts, model_steps, "{job}: model steps");
+        let gate = || -> u64 {
+            windows["loop"]["timeout_seconds"]
                 .as_str()
                 .expect("the loop gate")
                 .parse()
-                .expect("seconds");
-            let routine = yaml("routines/session_pass.yaml")["policy"]["timeout_minutes"]
+                .expect("seconds")
+        };
+        let routine = |name: &str| {
+            yaml(&format!("routines/{name}.yaml"))["policy"]["timeout_minutes"]
                 .as_u64()
-                .expect("the routine timeout");
+                .expect("the routine timeout")
+        };
+        if job == "jobs/memory_refresh.yaml" {
+            // One iteration, so the gate is the time of the whole group.
+            let gate = gate();
+            assert!(
+                gate >= iteration,
+                "{job}: the group's {gate} seconds do not cover {iteration} seconds of steps"
+            );
+            let before: u64 = steps
+                .iter()
+                .filter_map(|step| step["timeout_seconds"].as_u64())
+                .sum();
+            let routine = routine("memory_refresh");
+            assert!(
+                routine * 60 >= before + gate,
+                "the routine's {routine} minutes do not cover {before} seconds of steps and \
+                 the {gate}-second group"
+            );
+        }
+        if job == "jobs/session_pass.yaml" {
+            let gate = gate();
+            let routine = routine("session_pass");
             assert!(
                 routine * 60 >= gate + iteration,
                 "the routine's {routine} minutes do not cover the {gate}-second gate and a \
