@@ -57,7 +57,7 @@ A prompt counts only when the conversation log's last host-attributed `<USER_REQ
 
 Among the typed controls (`/scribe on|off|status|group|catalog|continue`), `/scribe on|off|status|group|catalog` and a refused `/scribe continue` answer as an `errorMessage` step and end the invocation: `{"injectSteps":[{"errorMessage":{"userMessage":"..."}}],"terminationBehavior":"terminate"}`, spending no model turn. A successful `/scribe continue <handoff-id>` injects the restored handoff as a system message without `metadata` or `terminationBehavior`, so the invocation proceeds. A `#scribe` [marker](marks.md) or settling line does not end the invocation either; its agent-facing echo or note is injected as that system message, and its user-only echo is not printed. A prompt-verification refusal (such as an unverified or missing transcript) also reaches the agent as that system message without terminating.
 
-Each typed turn applies once: the ingestion cursor (the ID of the last processed turn) prevents replay, so a later invocation of the same turn prints `{}`. A scribe line in a prompt the log does not show yet is refused, and `Stop` applies it once the log has it.
+Each typed turn applies once: the ingestion cursor (the ID of the last processed turn) prevents replay, so a later invocation of the same turn prints `{}`. A scribe line in a prompt the log does not show yet is refused, and `Stop` applies it once the log has it. A typed input whose step number stands on more than one row runs no line; the hook that passes the last such text of the step tells the agent once, naming only the step number.
 
 ### Stop
 
@@ -86,9 +86,9 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 Each row of the log has a step number. When the number of a turn you typed stands on a second row, Scribe cannot tell which text you typed. It keeps every text of that step and takes none of them as typed by you: a `/scribe` line, an approval, an instruction or a `#scribe` marker in it does nothing, and an agent cannot quote it.
 
-What Scribe did for the first text before the number came again stays done. When Scribe meets such a turn, it tells the agent once, with the step number and none of the text; if the same prompt is ended by a `/scribe` line, you read it in that answer. If the turn was already handled, nobody is told. Send the message again if it mattered. Every other turn counts as before.
+What Scribe did for the first text before the number came again stays done. The hook that passes the last kept text of the step tells the agent once, naming only the step number; if the same prompt is ended by a `/scribe` line, you read it in that answer. That notice arrives even when the cursor had already passed the first text: a later unhandled typed copy under an already-handled step is still reported. A repeated number on a non-input row after the cursor has passed the first turn is different: it takes its standing, so nothing is refused and nobody is told. Send the message again if it mattered. Every other turn counts as before.
 
-In a recorded chat every text of the step is saved, so `scribe message list` shows it; that is no proof either.
+In a recorded chat each kept text is saved under the save's own exclusions, so `scribe message list` may show it; that is no proof either. Control lines are left out, fenced code is removed, and empty, finance-word or sensitive-event texts are not stored — the same exclusions every typed turn is saved under.
 
 ### Orbit jobs and settings
 
