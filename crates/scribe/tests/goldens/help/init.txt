@@ -32,7 +32,7 @@ Global options:
 
 Summaries send the text of recorded chats to the provider and count toward
 your plan, so init says what is sent and asks once, at a terminal. With --json
-or without a terminal it asks nothing and changes nothing about them.
+or without a terminal it asks nothing, and only --summaries turns them on.
 
 Examples:
   scribe init --provider claude-code --target .
