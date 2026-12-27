@@ -899,8 +899,8 @@ already-covered approval none. The hooks of a prompt (a `/scribe` line that
 does not switch the chat off included), of a turn's end and of a chat's end
 save; one whose save failed writes that line as a failure, with
 `transcript_changed`, `provenance_failed` (no second line where the hook
-already reports the refusal), a store code or `message_save_failed`, and
-replies as it would have. A covered approval is a change: one audit
+already reports the refusal), `redact_env_unset`, a store code or
+`message_save_failed`, and replies as it would have. A covered approval is a change: one audit
 line, target the proposal id, and no error code. Replaying it is a refusal.
 A forgotten session is absent from session listings. `session show`
 returns its ids and `forgotten` timestamp with empty content and no log.
@@ -1418,9 +1418,8 @@ samples of its start and of the text before the place match. When it does not fi
 instead, so a chat whose typed messages are all saved or forgotten is not
 counted. A change of the modification time alone is not a misfit: `status` takes
 the chat as read and does not read it again, so it does not find an edit in place
-to the same size away from the samples. `session catch-up` does. `status` reads
-at most 256 KiB at a time (a longer record takes the rest of the file in one
-read), and counts a never-read chat after the first read.
+to the same size away from the samples. `session catch-up` does. `status` reads at most 256 KiB at a time (a longer record is read whole to its
+end), and counts a never-read chat after the first read.
 
 `ended_unread` (added with database version 38) counts the chats whose pass
 ended `ended_unread` in the last seven days

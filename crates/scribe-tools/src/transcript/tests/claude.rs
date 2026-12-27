@@ -129,12 +129,14 @@ fn only_the_suffix_and_bounded_boundary_samples_are_read() {
 fn a_limited_read_takes_whole_records_and_the_next_reads_on() {
     let mut file = tempfile::tempfile().unwrap();
     let long = format!("{{\"text\":\"{}\"}}\n", "x".repeat(200));
-    let history = format!("{{\"a\":1}}\n{{\"b\":2}}\n{long}{{\"c\":3}}\n");
+    let history = format!("{{\"a\":1}}\n{{\"b\":2}}\n{long}{{\"c\":3}}\n{{\"d\":4}}\n");
     file.write_all(history.as_bytes()).unwrap();
     let meta = file.metadata().unwrap();
     let mut read = Vec::new();
     let mut place = None;
-    // The limit ends inside the second record, then inside the long one.
+    // The limit ends inside the second record, then inside the long one; the
+    // long record is read only to its own line break, not to the end of the
+    // file, and the next read goes on from the record after it.
     while let Some(window) = read_window(
         &mut file,
         &meta,
@@ -149,8 +151,74 @@ fn a_limited_read_takes_whole_records_and_the_next_reads_on() {
         read.push(String::from_utf8(window.bytes).unwrap());
         place = Some(window.position);
     }
-    assert_eq!(read.concat(), history);
-    assert_eq!(read[0], "{\"a\":1}\n");
+    assert_eq!(
+        read,
+        vec![
+            String::from("{\"a\":1}\n"),
+            String::from("{\"b\":2}\n"),
+            long.clone(),
+            String::from("{\"c\":3}\n"),
+            String::from("{\"d\":4}\n"),
+        ]
+    );
+
+    // With a large tail after the long record, reading the long record neither
+    // returns nor reads the rest of the file.
+    let mut tailed = Counted {
+        file: tempfile::tempfile().unwrap(),
+        bytes_read: 0,
+    };
+    let tail_record = b"{\"after\":true}\n";
+    let tail = tail_record.repeat(4096);
+    tailed.file.write_all(long.as_bytes()).unwrap();
+    tailed.file.write_all(&tail).unwrap();
+    let meta = tailed.file.metadata().unwrap();
+    let first = read_window(&mut tailed, &meta, None, Some(12), Touched::ReadAgain)
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.bytes, long.as_bytes());
+    assert!(
+        tailed.bytes_read < tail.len() / 2,
+        "read {} bytes past the long record (tail is {} bytes)",
+        tailed.bytes_read,
+        tail.len()
+    );
+    let next = read_window(
+        &mut tailed,
+        &meta,
+        Some(&first.position),
+        Some(tail_record.len() as u64),
+        Touched::ReadAgain,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(next.resumed);
+    assert_eq!(next.bytes, tail_record);
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage a regular file and a symlink to check modified() does not follow a final link"
+)]
+fn modified_reads_a_regular_file_time_without_following_a_final_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.jsonl");
+    std::fs::write(&target, "{\"type\":\"user\"}\n").unwrap();
+    let target_file = File::options().write(true).open(&target).unwrap();
+    let earlier = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    target_file.set_modified(earlier).unwrap();
+    drop(target_file);
+
+    let link = dir.path().join("link.jsonl");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+
+    let expected = std::fs::symlink_metadata(&target)
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert_eq!(crate::transcript::modified(&target), Some(expected));
+    assert_eq!(crate::transcript::modified(&link), None);
 }
 
 /// The head of a file can stay while the text before the saved place changes:

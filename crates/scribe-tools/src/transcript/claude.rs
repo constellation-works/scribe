@@ -2,7 +2,7 @@
 
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::digest::bytes_sha256;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 
 use super::Touched;
@@ -46,9 +46,10 @@ pub(super) fn read_window(
     let rest = len - start;
     let part = limit.map_or(rest, |limit| rest.min(limit));
     file.by_ref().take(part).read_to_end(&mut bytes)?;
-    // A record longer than the limit is read whole, or no read would pass it.
+    // A record longer than the limit is read whole, to its own line break
+    // rather than to the end of the file, or no read would pass it.
     if part < rest && !bytes.contains(&b'\n') {
-        file.take(rest - part).read_to_end(&mut bytes)?;
+        BufReader::new(file.by_ref().take(rest - part)).read_until(b'\n', &mut bytes)?;
     }
     let delimited = bytes
         .iter()
