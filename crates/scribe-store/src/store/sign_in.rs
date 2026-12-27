@@ -202,15 +202,16 @@ impl Store {
     /// file that is still there.
     pub fn forget_claude_sign_in(&self) -> Result<bool> {
         let path = self.claude_sign_in_path();
-        // A link at the folder is refused by the removal itself, before
-        // anything is removed; this only says whether there is a file.
-        let found = file::symlink_metadata(&path)?.is_some();
-        file::remove(&self.root, &path)?;
+        // Judge `sign-in` on the resolved root before the file is inspected
+        // or removed. A stat of the file first would follow a link at the
+        // folder. The bool is whether that removal unlinked a file, not a
+        // look taken beforehand.
+        let removed = file::remove(&self.root, &path)?;
         let left = match file::resolve_root(&self.root)? {
             Some(root) => file::remove_unfinished(&root.join(SIGN_IN_DIR))?,
             None => false,
         };
-        Ok(found || left)
+        Ok(removed || left)
     }
 
     /// Inspect `<root>/sign-in` and `<root>/sign-in/claude-code` without

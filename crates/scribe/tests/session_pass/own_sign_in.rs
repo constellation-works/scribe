@@ -389,6 +389,87 @@ fn forgetting_the_sign_in_deletes_nothing_that_is_not_scribes_own_file() {
     }
 }
 
+/// A link at the sign-in folder is refused before anything looks through
+/// it. The folder's existing guard names a directory that can be searched.
+/// These two targets make that search fail: a regular file (`ENOTDIR`) and
+/// a directory of mode `000` (`EACCES`). Both still end `signin_not_removed`
+/// and name the link, and neither the link nor what it names is touched
+/// (docs/design/worker/2_design.md §4, STD-05 §R7).
+#[test]
+fn forgetting_a_linked_sign_in_folder_is_refused_without_following_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    for (case, name) in [
+        ("a regular file", "sign-in-file"),
+        ("an unsearchable directory", "sign-in-locked"),
+    ] {
+        let setup = Setup::new();
+        set_summaries(&setup, &["on"]);
+        let folder = setup.fx.root().join("sign-in");
+        if folder.symlink_metadata().is_ok() {
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+        let target = setup.fx.elsewhere(name);
+        let marker = target.join("kept");
+        match case {
+            "a regular file" => {
+                std::fs::write(&target, "not a directory\n").unwrap();
+                make_private(&target);
+            }
+            "an unsearchable directory" => {
+                support::private_dir_all(&target);
+                std::fs::write(&marker, "kept\n").unwrap();
+                make_private(&marker);
+                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o000)).unwrap();
+            }
+            other => panic!("no such case: {other}"),
+        }
+        std::os::unix::fs::symlink(&target, &folder).unwrap();
+
+        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        if case == "an unsearchable directory" {
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+
+        let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{case}: {told}");
+        assert_eq!(
+            (
+                &said["summaries"],
+                &said["sign_in"]["state"],
+                &said["sign_in"]["code"]
+            ),
+            (&json!("off"), &json!("left"), &json!("signin_not_removed")),
+            "{case}: {said}"
+        );
+        let detail = said["sign_in"]["detail"].as_str().unwrap_or_default();
+        assert!(
+            detail.contains(folder.to_str().unwrap()) && detail.contains("link"),
+            "{case}: {detail}"
+        );
+        assert!(told.contains("signin_not_removed"), "{case}: {told}");
+        assert_eq!(std::fs::read_link(&folder).unwrap(), target, "{case}");
+        match case {
+            "a regular file" => {
+                assert_eq!(
+                    std::fs::read_to_string(&target).unwrap(),
+                    "not a directory\n",
+                    "{case}"
+                );
+            }
+            "an unsearchable directory" => {
+                assert_eq!(
+                    std::fs::read_to_string(&marker).unwrap(),
+                    "kept\n",
+                    "{case}"
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
 /// What the prompt for the token ends with.
 fn token_prompt() -> &'static str {
     "Token: "

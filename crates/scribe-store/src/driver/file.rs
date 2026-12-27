@@ -24,6 +24,18 @@ pub(crate) const CONFIG_FILE: &str = "config.toml";
 #[cfg(unix)]
 const WORKDIR_MODE: u32 = 0o700;
 
+/// Linux `O_DIRECTORY` on x86_64 (`00200000` in the kernel headers).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const DIRECTORY_OPEN: i32 = 0x10000;
+
+/// Linux `O_DIRECTORY` on aarch64.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const DIRECTORY_OPEN: i32 = 0x4000;
+
+/// Apple `O_DIRECTORY` (`0x00100000` in the system headers).
+#[cfg(target_os = "macos")]
+const DIRECTORY_OPEN: i32 = 0x10_0000;
+
 /// The entries directory's name under the data directory.
 pub(crate) const ENTRIES_DIR: &str = "entries";
 
@@ -288,18 +300,20 @@ pub(crate) fn list_all(dir: &Path) -> Result<Vec<OsString>> {
 }
 
 /// Remove the store file at `path`, which lies under the data directory
-/// `root`, and flush its directory. Only a link at `root` itself is
-/// resolved. Every directory between the root and the file is checked
-/// before the kit acts: a link at any of them is refused (`store_symlink`),
-/// never followed, however high in the tree it sits, and a `..` is refused
-/// so the path cannot leave the root. A `path` outside `root` is not
-/// resolved at all.
-pub(crate) fn remove(root: &Path, path: &Path) -> Result<()> {
+/// `root`, and flush its directory. `Ok(true)` when a file was unlinked and
+/// `Ok(false)` when there was nothing to remove: a missing directory on the
+/// way, or a file the unlink found already gone. Only a link at `root`
+/// itself is resolved. Every directory between the root and the file is
+/// checked before the file is inspected or removed: a link at any of them
+/// is refused (`store_symlink`), never followed, however high in the tree
+/// it sits, and a `..` is refused so the path cannot leave the root. A
+/// `path` outside `root` is not resolved at all.
+pub(crate) fn remove(root: &Path, path: &Path) -> Result<bool> {
     let Ok(rel) = path.strip_prefix(root) else {
-        return cw_fs::remove(path).map_err(Error::from);
+        return unlink_checked(path);
     };
     let Some(real) = resolve_root(root)? else {
-        return Ok(());
+        return Ok(false);
     };
     let mut target = real;
     let mut names = rel.components().peekable();
@@ -322,11 +336,105 @@ pub(crate) fn remove(root: &Path, path: &Path) -> Result<()> {
                 return Err(Error::Symlink { path: target });
             }
             Ok(_) => {}
-            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(Error::io("inspect", &target, error)),
         }
     }
-    cw_fs::remove(&target).map_err(Error::from)
+    unlink_checked(&target)
+}
+
+/// Unlink `path` once its parent and the file have been accepted, and say
+/// whether the name was removed. The parent is judged first, so a link
+/// there is refused before the file is inspected. A missing parent or file
+/// is `Ok(false)`, including when the file disappears after it was accepted.
+/// The parent's directory is flushed after a successful unlink, as
+/// `cw_fs::remove` does.
+fn unlink_checked(path: &Path) -> Result<bool> {
+    if path.as_os_str().is_empty() {
+        return cw_fs::remove(path).map_err(Error::from).map(|_| false);
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if path.file_name().is_some() && !cw_fs::inspect_dir(parent)? {
+        return Ok(false);
+    }
+    if !cw_fs::inspect_file(path)? {
+        return Ok(false);
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unlink a store file the kit has judged, and report whether the name was removed"
+    )]
+    let unlinked = std::fs::remove_file(path);
+    match unlinked {
+        Ok(()) => {
+            sync_parent(path)?;
+            Ok(true)
+        }
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(source) => Err(Error::io("remove", path, source)),
+    }
+}
+
+/// Flush the directory that holds `path`. A filesystem that cannot flush a
+/// directory answers with `EINVAL` or `ENOTSUP`; the file is already gone,
+/// so that is not a failure. The open is read-only. `O_DIRECTORY` refuses
+/// anything else at once, so it cannot wait on a FIFO, and std already sets
+/// `O_CLOEXEC`. The flag is the kernel's own value: this file is also
+/// compiled by the structure fixture, which does not depend on `rustix`.
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let dir = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    #[expect(
+        clippy::disallowed_types,
+        reason = "flush the parent directory after unlinking a store file, as cw-fs::remove does"
+    )]
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // Shipped targets only. Anywhere else the flush stays read-only; std
+    // still sets close-on-exec, and there is no `O_DIRECTORY` to name.
+    #[cfg(any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        target_os = "macos",
+    ))]
+    options.custom_flags(DIRECTORY_OPEN);
+    let opened = options.open(dir);
+    let handle = opened.map_err(|error| Error::io("sync directory", dir, error))?;
+    match handle.sync_all() {
+        Ok(()) => Ok(()),
+        // `ErrorKind` stands in for `Errno`: `InvalidInput` is `EINVAL` and
+        // `Unsupported` is `ENOTSUP`. `Unsupported` also covers `ENOSYS`,
+        // which the kit would still report; this file cannot name `Errno`.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(Error::io("sync directory", dir, error)),
+    }
+}
+
+/// This platform journals the removal; there is no directory flush.
+#[cfg(not(unix))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the Unix twin can fail, and callers treat both alike"
+)]
+fn sync_parent(_path: &Path) -> Result<()> {
+    Ok(())
 }
 
 /// Metadata of `path` without following a link, or `None` when missing.
