@@ -175,7 +175,11 @@ impl Words {
 
 /// Since when a profile has been there, from its first revision and
 /// whether its file is there: `None` for no profile at all. A profile
-/// file that no revision accounts for has been there for ever.
+/// file that no revision accounts for has been there for ever. Whatever
+/// was forgotten then counts, so a worker writes the first revision only
+/// where nothing was forgotten or the user has chosen: only a profile
+/// written by hand or by the plugin's routine can move this time past
+/// something forgotten that the file may hold.
 #[must_use]
 pub fn since(first: Option<OffsetDateTime>, file: bool) -> Option<OffsetDateTime> {
     first.or_else(|| file.then_some(OffsetDateTime::UNIX_EPOCH))

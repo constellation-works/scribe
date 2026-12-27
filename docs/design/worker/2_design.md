@@ -753,8 +753,9 @@ with each preference the user backs. A preference that an agent recorded with
 `scribe entry add` carries no provider of its own and counts for the provider
 of each chat it names, by that chat's switch. A chat need not be recorded for
 that, so a store with only Claude Code chats on record can still hold words
-said to Codex. Forgetting a chat leaves such a preference in place without
-the chat's name, and it then counts as one that is not the worker's. The
+said to Codex. A preference from a chat that Scribe holds no switch for
+counts as one that is not the worker's. Forgetting a chat leaves such a
+preference in place without the chat's name, and it then counts the same. The
 profile is rebuilt from the one before it and may hold what an earlier request
 held, so what was forgotten since a profile has been there counts too: a
 preference for the provider it counted for before, since forgetting erases
@@ -763,10 +764,15 @@ worker's, since it no longer says which provider it came from. A chat that was
 forgotten before the first profile was written is in no request and counts
 for nothing: its record, messages and memory are gone. A preference that
 names no chat was typed at the command line: it came from no provider and
-counts for none. When the texts come from more than one provider, or from one
-that is not the worker's, the run pauses until the user has chosen. That can
-happen long after setup, so the brief says `profile_paused` and names
-`scribe summaries profile`, which asks, with none as the default:
+counts for none. One that quotes the user and names no chat is different:
+the quote is of a chat whose name `scribe entry update --remove-related` took
+off, and it counts as one that is not the worker's. So does a line that an
+old store kept of the profile it wrote then, which a request carries only
+while no profile has been written here. When the texts come from more than
+one provider, or from one that is not the worker's, the run pauses until the
+user has chosen. That can happen long after setup, so the brief says
+`profile_paused` and names `scribe summaries profile`, which asks, with none
+as the default:
 
 > Your profile is written from all your recorded chats. Whoever writes it sees
 > your current profile, saved preferences, and summaries and some messages from
@@ -793,10 +799,12 @@ is in neither or pauses the run. The same is read again inside the write that
 stores the answer: an answer is stored only while the provider's summaries
 are on with the same counter, the choice has the same counter, and the rule
 above still lets this provider write. Otherwise nothing is written and the
-worker ends with `summaries_changed`. The choice and the switch are also read
-again before each call, the correction's call too, last in the write that
-counts the call against the day, so a `none` or an off between `prepare` and
-the call sends nothing and counts nothing.
+worker ends with `summaries_changed`. A run that failed, or that found nothing
+new, keeps its end in a write that reads the switch and the choice again, and
+after a change keeps nothing, not even the failure. The choice and the switch
+are also read again before each call, the correction's call too, last in the
+write that counts the call against the day, so a `none` or an off between
+`prepare` and the call sends nothing and counts nothing.
 
 *Once a week.* A run is due when neither a worker's finished run nor the
 newest revision of the profile is younger than seven days, whoever wrote that
