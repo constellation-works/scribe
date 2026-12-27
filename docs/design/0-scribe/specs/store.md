@@ -358,13 +358,22 @@ and code of the last run that failed since. It is omitted from exports, as
 the switches are. Reads of an older database find no choice, no run and no
 failure, and no read upgrades it.
 
-Version 38 adds `summary_questions`: that `scribe init` asked about a
+Version 38 adds `session_unread`: when a pass first found an ended session
+unread, and when that session stopped waiting for its transcript
+([worker design §3](../../worker/2_design.md#3-one-run)). It holds two times
+for a session id and nothing of the session. A pass that reads the session
+or fails on its transcript removes the row, a pass that cannot find the
+provider's transcripts as a whole removes it too, and `#scribe forget` does.
+It is omitted from exports, and reads of an older database find no such
+session.
+
+Version 39 adds `summary_questions`: that `scribe init` asked about a
 provider's summaries and the answer was not a yes, so that it asks once
 ([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)). It is
 omitted from exports. Reads of an older database find that init never asked,
 and no read upgrades it.
 
-### Tables (version 38)
+### Tables (version 39)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -389,7 +398,7 @@ and no read upgrades it.
 | `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
 | `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
 | `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summaries profile`, and a worker after its profile run; one row |
-| `summary_questions` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `asked TEXT NOT NULL`, when (version 38) | `scribe init`, after an answer that is not a yes; one row per provider, kept as first written |
+| `summary_questions` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `asked TEXT NOT NULL`, when (version 39) | `scribe init`, after an answer that is not a yes; one row per provider, kept as first written |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |
@@ -403,6 +412,7 @@ and no read upgrades it.
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
 | `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
+| `session_unread` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `since TEXT NOT NULL`, when a pass first found the ended session unread; `ended TEXT`, when it stopped waiting, null while it waits | an automatic session pass that finds an ended session unread; removed by a pass that reads the session or fails on its transcript, and by `#scribe forget` (version 38) |
 | `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | the `session rebuild` removed in ORB-38973 (no current command writes a row); dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |

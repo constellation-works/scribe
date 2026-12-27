@@ -285,7 +285,14 @@ impl RenderOutput for Output {
                 message::emit(sink, shorts, now, page, listing.as_ref())
             }
             Self::Init { report, summaries } => init::emit(sink, report, summaries.as_deref()),
-            Self::InitSummaries(summaries) => init::emit_summaries(sink, now, summaries),
+            // Where init set the switch, it shows as `summaries on` shows it.
+            Self::InitSummaries(summaries) => {
+                init::say_summaries(sink, summaries);
+                match &summaries.switch {
+                    Some(switched) => status::show_summaries(sink, now, switched),
+                    None => Ok(()),
+                }
+            }
             Self::Update(report) => update::emit(sink, report),
             Self::List {
                 records,

@@ -458,7 +458,7 @@ fn a_store_from_before_the_question_reads_as_never_asked() {
     assert_eq!(code, Some(0), "{told}");
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE summary_questions; PRAGMA user_version = 37;",
+        "DROP TABLE summary_questions; PRAGMA user_version = 38;",
     );
     let version = || {
         rusqlite::Connection::open(setup.fx.root().join("scribe.db"))
@@ -469,10 +469,10 @@ fn a_store_from_before_the_question_reads_as_never_asked() {
 
     let mut terminal = Terminal::start(&setup.fx, &line);
     terminal.wait_for("[y/N] ");
-    assert_eq!(version(), 37, "a read upgraded the store");
+    assert_eq!(version(), 38, "a read upgraded the store");
     terminal.send(b"\n");
     assert_eq!(terminal.finish().exit(), 0);
-    assert_eq!(version(), 38);
+    assert_eq!(version(), 39);
     let shown = Terminal::start(&setup.fx, &line).finish();
     assert!(!shown.0.contains("[y/N]"), "{}", shown.0);
 }

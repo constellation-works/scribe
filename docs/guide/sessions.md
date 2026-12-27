@@ -25,6 +25,8 @@ Hooks save what you type in a recorded Claude Code chat as you go. When a chat e
 scribe session catch-up
 ```
 
+A chat that ended while its transcript was missing waits for it. When a pass still finds none seven days after a pass first found none, the chat stops waiting and nothing saved changes. `scribe status` then counts it on its `ended unread` line for seven days, and `scribe session pass --session <id>` reads the chat by hand once its transcript is there again.
+
 ## Typed controls and links
 
 A prompt whose first line is a `/scribe` control (or `/scribe:scribe …`) is answered by the `UserPromptSubmit` hook (the hook your coding tool runs when you submit a prompt) and never reaches the model.

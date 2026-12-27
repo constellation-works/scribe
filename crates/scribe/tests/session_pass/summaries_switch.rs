@@ -338,6 +338,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         "DROP TABLE summary_switches; DROP TABLE summary_calls; DROP TABLE summary_refusals;
          DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 33;",
     );
     let before = rows_outside_the_summary_family(&setup);
@@ -364,12 +365,13 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(
         version_and_summary_tables(&setup),
         (
-            37,
+            39,
             vec![
                 String::from("summary_calls"),
                 String::from("summary_ends"),
                 String::from("summary_looks"),
                 String::from("summary_profile"),
+                String::from("summary_questions"),
                 String::from("summary_refusals"),
                 String::from("summary_setup_paths"),
                 String::from("summary_setups"),
@@ -400,6 +402,7 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
          DROP TABLE summary_refusals; DROP TABLE summary_setups;
          DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 34;",
     );
     let family = |setup: &Setup| -> Vec<String> {
@@ -437,7 +440,7 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     set_summaries(&setup, &["off"]);
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 37);
+    assert_eq!(version, 39);
     assert!(
         tables.contains(&String::from("summary_refusals")),
         "{tables:?}"

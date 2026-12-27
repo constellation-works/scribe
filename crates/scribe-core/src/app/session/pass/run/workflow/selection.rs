@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroI64;
 
 use super::Cursor;
+use crate::app::session::control;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionControl, SessionId, SessionRecord, SessionStatus};
 
@@ -55,6 +56,16 @@ pub(super) fn automatic<E: PortError>(
         .iter()
         .filter_map(|(id, _)| id.as_ref())
         .collect();
+    // An ended session that stopped waiting for its transcript is at rest
+    // until a hook marks it due, a pass by hand reads it or its switch is
+    // turned on again: it is not probed, which would warn of its missing
+    // transcript in every run.
+    let unread = ctx.store.read().sessions().unread()?;
+    let rested = |id: &SessionId, switch: &SessionControl| {
+        unread
+            .get(id)
+            .is_some_and(|kept| control::unread_end(switch, kept).is_some())
+    };
     let now = ctx.clock.now();
     let priority = |id, switch: &SessionControl, record: Option<&SessionRecord>| {
         (record.map(|record| record.updated).or(switch.since), id)
@@ -68,7 +79,7 @@ pub(super) fn automatic<E: PortError>(
             continue;
         }
         let record = records.get(id).copied();
-        if !switch.due && (switch.final_pass || is_final(record)) {
+        if !switch.due && (switch.final_pass || is_final(record) || rested(id, switch)) {
             continue;
         }
         // Bound to providers: a session whose provider has no crew waits,

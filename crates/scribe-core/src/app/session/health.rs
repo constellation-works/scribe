@@ -23,6 +23,7 @@ use time::{Duration, OffsetDateTime};
 use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
 use crate::app::memory::{NotNow, Words, refused, since};
+use crate::app::session::control;
 use crate::runtime::{Ctx, PortError};
 use crate::session::{ProfileWriter, Summaries};
 use crate::{Provider, SessionId};
@@ -34,6 +35,10 @@ pub const WORKER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(
 /// How long after summaries were turned on an installed job may go without
 /// a worker that ended a run: one whole run and the timer's next start.
 const FIRST_RUN: Duration = Duration::minutes(35);
+
+/// For how long `scribe status` says that a chat stopped waiting for a
+/// transcript ([`Health::ended_unread`]).
+pub const ENDED_SHOWN: Duration = Duration::days(7);
 
 /// The ends of a worker that say nothing is wrong: it ran out of work or
 /// time, was told to stop, or met a pause that the health check reads for
@@ -303,6 +308,10 @@ pub struct Health {
     /// Chats no longer in use whose typed messages are not all saved. Counted
     /// for `scribe status` only.
     pub unfinished: usize,
+    /// Chats that ended, were never read, and stopped waiting for a
+    /// transcript within the last [`ENDED_SHOWN`]. No problem and no step.
+    /// Counted for `scribe status` only.
+    pub ended_unread: usize,
     /// The provider that refused Scribe's sign-in and is paused, while its
     /// summaries are on.
     pub paused: Option<Paused>,
@@ -455,8 +464,32 @@ struct Waiting<'a> {
     switched: Option<OffsetDateTime>,
 }
 
+/// How many chats stopped waiting for a transcript within [`ENDED_SHOWN`]
+/// before `now`, and have not been made due, switched off, switched on
+/// again or forgotten since.
+fn ended_unread(
+    loaded: &scribe_store::LoadedSessions,
+    store: &scribe_store::Snapshot<'_>,
+    now: OffsetDateTime,
+) -> crate::Result<usize> {
+    let ended = store.sessions().unread()?;
+    Ok(ended
+        .iter()
+        .filter(|(id, unread)| {
+            !loaded.forgotten.contains_key(*id)
+                && loaded.control.get(id).is_some_and(|switch| {
+                    switch.on
+                        && !switch.due
+                        && control::unread_end(switch, unread)
+                            .is_some_and(|at| now - at < ENDED_SHOWN)
+                })
+        })
+        .count())
+}
+
 /// Read the health of session summaries. `for_status` also fills
-/// [`Health::last_hook`] when nothing waits, and [`Health::unfinished`].
+/// [`Health::last_hook`] when nothing waits, [`Health::unfinished`] and
+/// [`Health::ended_unread`].
 ///
 /// # Errors
 ///
@@ -584,6 +617,11 @@ pub(crate) fn read<E: PortError>(
         last_hook: hooks.iter().map(|run| run.at).max(),
         unfinished: if for_status {
             super::catch_up::unfinished(ctx, store)?
+        } else {
+            0
+        },
+        ended_unread: if for_status {
+            ended_unread(&loaded, store, now)?
         } else {
             0
         },

@@ -2,11 +2,9 @@
 
 use serde::Serialize;
 use std::io::Write;
-use time::OffsetDateTime;
 
 use super::common::console::{Sink, notice};
 use super::common::table::{Result, one_line};
-use super::status;
 
 /// What is said when this scribe wrote and loaded the timer's job again.
 const TIMER_RELOADED: &str = "the timer of `scribe work` was written and loaded again: the job \
@@ -73,19 +71,10 @@ pub(crate) fn emit<O: Write, E: Write>(
     })
 }
 
-/// Render what init did about summaries after its report: its lines on
-/// stderr, and the switch as `summaries on` shows it where init set it.
-pub(crate) fn emit_summaries<O: Write, E: Write>(
-    sink: &mut Sink<O, E>,
-    now: OffsetDateTime,
-    summaries: &InitSummaries,
-) -> Result {
+/// Say on stderr what init did about summaries, after its report.
+pub(crate) fn say_summaries<O: Write, E: Write>(sink: &mut Sink<O, E>, summaries: &InitSummaries) {
     for text in &summaries.notices {
         notice(sink, text);
-    }
-    match &summaries.switch {
-        Some(switched) => status::show_summaries(sink, now, switched),
-        None => Ok(()),
     }
 }
 

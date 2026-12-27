@@ -224,8 +224,9 @@ The later message catalog step lives in
 `schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`, and `V33`, which drops it), and the saved
 places `schema/place.rs` (`V32`), and the summary switches and refused
 sign-ins, the worker's records, the profile's writer and init's question
-`schema/summary.rs` (`V34` to `V38`).
-The [store schema](./store.md#tables-version-38) lists the current tables
+`schema/summary.rs` (`V34` to `V37`, and `V39`). The times of ended sessions that stay unread are in
+`schema/session.rs` (`V38`), beside its earlier steps.
+The [store schema](./store.md#tables-version-39) lists the current tables
 and their owners.
 
 ## Slices
