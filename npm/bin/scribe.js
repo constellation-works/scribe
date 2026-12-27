@@ -110,7 +110,7 @@ function runInstaller() {
 
 // Asks the installer's group to end, then forces it once the grace period is over. The shim
 // ends only after the installer is reaped, so nothing installs after the shim returns
-// (STD-03@2 §R12, §R13).
+// (STD-03@3 §R12, §R13).
 function stopInstaller(installer) {
   if (installer.killTimer) return;
 
