@@ -16,7 +16,6 @@ mod tests;
 mod turn;
 mod verb;
 
-use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use self::Error as GroupError;
@@ -444,21 +443,6 @@ pub(crate) fn inherit_seat(
     verb::GroupVerbs::inherit_seat(store, child, predecessor)
 }
 
-/// `session`'s `provider` transcript ([`crate::runtime::Transcripts::files`]).
-pub(crate) fn locate<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-    session: &SessionId,
-) -> Result<Option<PathBuf>, GroupError<E>> {
-    Ok(ctx
-        .transcripts
-        .files(provider)
-        .map_err(GroupError::Port)?
-        .into_iter()
-        .find(|(found, _)| found == session)
-        .map(|(_, path)| path))
-}
-
 /// The typed turns in an already checked transcript
 /// ([`group_turns::typed_turns`]).
 pub(crate) fn typed_turns<E>(
@@ -541,7 +525,8 @@ pub(crate) fn checked_transcript<E: PortError>(
     provider: Provider,
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, GroupError<E>> {
-    let Some(path) = locate(ctx, provider, session)? else {
+    let Some(path) = resolve::transcript_path(ctx, provider, session).map_err(GroupError::Port)?
+    else {
         return Ok(None);
     };
     match ctx.transcripts.read_checked(provider, &path, session) {
