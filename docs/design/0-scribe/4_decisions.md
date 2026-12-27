@@ -5938,9 +5938,8 @@ What stays in scribe, per the cw-kit design:
   copies a writable checkpointed main file into memory under an exclusive
   SQLite lock when sidecars are absent and `-wal` is empty (creating neither
   `-wal` nor `-shm` and never assuming a writable database is immutable),
-  refuses an ambiguous non-empty `-wal` without `-shm`, and falls back to
-  `Db::read_strict` on read-only files/filesystems where read-write/exclusive
-  acquisition cannot run. File checks (`cw-fs`) and newer-schema refusal remain
+  refuses an ambiguous non-empty `-wal` without `-shm`, and refuses a
+  read-only main file when an exclusive open is needed. File checks (`cw-fs`) and newer-schema refusal remain
   enforced on every path.
   When the directory itself denies writes, use the kit's ordinary `Db::read`
   from the start. It rechecks directory access and can read a checkpointed

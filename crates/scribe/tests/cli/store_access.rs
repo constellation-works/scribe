@@ -293,8 +293,7 @@ fn session_list_and_show_preserve_readonly_sidecars_and_refuse_ambiguous_wal() {
     use std::os::unix::fs::PermissionsExt;
 
     let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
-    // Read-only main file and root with live sidecars: exclusive lock cannot
-    // open read-write, so snapshot reads fall back to read_strict cleanly.
+    // A read-only main file and root with live sidecars can be read normally.
     {
         let fx = Fixture::seeded();
         let root = fx.root();
@@ -323,6 +322,34 @@ fn session_list_and_show_preserve_readonly_sidecars_and_refuse_ambiguous_wal() {
             text(&shown.stderr)
         );
         assert_eq!(json(&shown.stdout)["id"], id);
+    }
+
+    // A checkpointed, read-only main file needs a writable file for the
+    // exclusive snapshot lock; refusal must not create sidecars.
+    {
+        let fx = Fixture::seeded();
+        let root = fx.root();
+        support::sql(&root, "PRAGMA wal_checkpoint(TRUNCATE);");
+        for name in ["scribe.db-wal", "scribe.db-shm"] {
+            let sidecar = root.join(name);
+            if sidecar.exists() {
+                std::fs::remove_file(sidecar).unwrap();
+            }
+        }
+        let db = root.join("scribe.db");
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
+        if std::fs::OpenOptions::new().write(true).open(&db).is_err() {
+            let before = tree(&root);
+            let out = fx.check(&["session", "list", "--json"], Capture);
+            assert_eq!(out.status.code(), Some(1));
+            let error = json(&out.stderr);
+            assert_eq!(error["code"], "store_read_only");
+            let message = text(&out.stderr);
+            assert!(message.contains("may not be written"), "{message}");
+            assert!(message.contains("make the file writable"), "{message}");
+            assert_eq!(tree(&root), before);
+        }
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
 
     // Writable store with a non-empty -wal and missing -shm: refuse rather than
@@ -730,7 +757,7 @@ fn audit_free_reads_do_not_use_preflight() {
     ] {
         let out = fx.check(args, Capture);
         assert_eq!(out.status.code(), Some(1));
-        assert_ne!(json(&out.stderr)["code"], "store_too_new");
+        assert_eq!(json(&out.stderr)["code"], "store_rollback_journal");
         assert!(support::snapshot(&fx.root()) == before);
     }
     assert!(journal.exists());

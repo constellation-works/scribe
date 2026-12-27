@@ -232,8 +232,8 @@ files and the kit audit log.
   exclusive SQLite lock on the main file and copies the database into memory
   without creating sidecars or assuming a writable file is immutable; when
   `-wal` holds frames without `-shm` it refuses with `WalUnavailable`; and on
-  read-only files or filesystems where read-write/exclusive open cannot run
-  it falls back to `Db::read_strict` without creating files.
+  read-only files where the exclusive open cannot run it refuses with
+  `store_read_only`, explaining how to proceed, without creating files.
   When the directory itself denies writes, use the kit's ordinary `Db::read`
   from the start. It rechecks directory access and can read a checkpointed
   copy without sidecars while refusing to discard committed WAL content.

@@ -302,7 +302,6 @@ fn io_error(error: cw_cli::Error) -> io::Error {
     match error {
         cw_cli::Error::Output(error) => error,
         cw_cli::Error::Encode(error) => io::Error::from(error),
-        error @ cw_cli::Error::Summaries { .. } => io::Error::other(error),
     }
 }
 
