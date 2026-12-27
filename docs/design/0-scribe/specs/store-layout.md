@@ -214,7 +214,7 @@ at once, so the files are per family, not per table.
 |---|---|
 | `schema/meta.rs` | `V1` (it also creates `messages` and the first memory tables), `migrate_v1`, `store_id`, `now` |
 | `schema/memory.rs` | `V2` |
-| `schema/session.rs` | `V3`, `V4`, `V8`, `V10` |
+| `schema/session.rs` | `V3`, `V4`, `V8`, `V10`, `V38` (`session_unread`) |
 | `schema/document.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
 | `schema/group.rs` | `V9`, `V11`, `V12`, `V13`, `V15`, `V18`, `V19`, `REMOVE_GROUP_CAPTURE_SCHEMA` |
 | `schema/archive.rs` | `V6`, `V16`, `V20` |

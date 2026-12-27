@@ -17,9 +17,9 @@ use crate::{Provider, SessionId};
 const IN_USE: Duration = Duration::hours(1);
 
 /// The most transcript bytes `scribe status` reads at once, except that a
-/// record longer than this takes the rest of the file in one read. A chat with
-/// no saved place counts as unfinished after one such read, so status stays
-/// quick when many chats were never read, as after an upgrade.
+/// record longer than this is read whole to its end. A chat with no saved place
+/// counts as unfinished after one such read, so status stays quick when many
+/// chats were never read, as after an upgrade.
 #[cfg(unix)]
 const STATUS_BYTES: u64 = 256 * 1024;
 
@@ -141,7 +141,7 @@ pub(super) fn unfinished<E: PortError>(
 /// place. A changed file time alone is taken as read: the Claude app changes
 /// the times of old chats, and `session catch-up` still reads such a chat
 /// again. Each read takes at most [`STATUS_BYTES`], except that a record
-/// longer than that takes the rest of the file in one read.
+/// longer than that is read whole to its end.
 #[cfg(unix)]
 fn is_unfinished<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -157,8 +157,13 @@ fn is_unfinished<E: PortError>(
     // Only a chat read before may start again from the beginning, and only
     // with its first read: later, the file changed under this walk.
     let mut may_restart = place.is_some();
+    // Stored `message_seen` applies only while this walk resumes from the
+    // saved place; once the first read restarts from byte 0, the file was
+    // replaced or shortened and only what this walk sees counts.
+    let mut use_stored_seen = place.is_some();
     let settled = store.messages().settled_ids(session)?;
-    // The ids met in earlier reads, so a record written again is no new turn.
+    // The ids met in earlier reads of this walk, so a record written again is
+    // no new turn.
     let mut seen = BTreeMap::new();
     loop {
         let Ok(Some(ClaudeRead::Window(Some(rest)))) = ctx.transcripts.claude_window(
@@ -174,9 +179,25 @@ fn is_unfinished<E: PortError>(
         if !std::mem::take(&mut may_restart) && !rest.resumed {
             return Ok(true);
         }
-        let read = ClaudeGroupTurns::parse(&rest.bytes, session).resolve(|id| {
-            Ok::<_, crate::Error>(seen.get(id).copied().unwrap_or_else(ClaudeSeen::default))
-        })?;
+        if !rest.resumed {
+            use_stored_seen = false;
+        }
+        let batch = ClaudeGroupTurns::parse(&rest.bytes, session);
+        let read = if use_stored_seen {
+            store.messages().with_seen(session, |stored| {
+                batch.resolve(|id| {
+                    if let Some(earlier) = seen.get(id) {
+                        Ok(*earlier)
+                    } else {
+                        stored(id)
+                    }
+                })
+            })?
+        } else {
+            batch.resolve(|id| {
+                Ok::<_, crate::Error>(seen.get(id).copied().unwrap_or_else(ClaudeSeen::default))
+            })?
+        };
         if read
             .turns
             .iter()

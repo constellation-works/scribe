@@ -103,8 +103,8 @@ stops the prompt. A save's audit target is `messages:<id>`: the health check
 takes `session:<id>` from a hook as a summary that became due. The line holds a
 code and no text of the chat: `transcript_changed` when every attempt found the
 transcript or its saved place changed, `provenance_failed` when the transcript
-is refused (a hook that already reports that refusal adds no second line), a
-store code, or `message_save_failed`.
+is refused (a hook that already reports that refusal adds no second line),
+`redact_env_unset`, a store code, or `message_save_failed`.
 
 This needs a database migration, and an older Scribe refuses a newer store. By
 our release rules that is a breaking change, so it ships in one.
@@ -1087,7 +1087,13 @@ Summaries have one switch for each provider, with three positions:
 |---|---|---|
 | Never set | Orbit's plugin, as today, until it is removed | An existing store after the upgrade |
 | On | Scribe only | The user says yes |
-| Off | Nobody | The user says no, or runs `scribe summaries off` |
+| Off | Nobody | The user runs `scribe summaries off` |
+
+A no at the question leaves the switch as it was. An off names its provider and
+says what goes on: other providers, as their own switches say, and the weekly
+profile where the user chose another provider to write it and that one is on. It
+is written from all recorded chats, so it still sends some text of these, and the
+notice names `scribe summaries profile`, which stops it (§6).
 
 **Off means off.** The plugin's `prepare` skips every provider that is on or
 off, so a routine still installed cannot start sending chats again. With nothing
@@ -1122,7 +1128,7 @@ When the switch changes:
   `scribe plugin call`, which this rule covers.
 - **Cataloging a past chat** follows the chat's provider.
 - **Warnings** stop for a provider that is off.
-- **Hand-offs** name whoever writes the windows. With the switch never set,
+- **Hand-offs** name whoever writes the windows of each chat, following the chat's provider even when the command names another provider. With the switch never set,
   `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
   and `scribe memory refresh` name Orbit's job, as before. With summaries on
   they name `scribe work`; with summaries off they say that nothing writes

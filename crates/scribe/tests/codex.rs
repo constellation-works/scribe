@@ -1957,3 +1957,146 @@ fn the_end_of_a_session_saves_what_no_stop_did() {
         .count();
     assert_eq!(saves, 1);
 }
+
+/// A recorded Codex chat outside any group saves its typed messages through
+/// its hooks (`UserPromptSubmit`, `Stop`, `SessionEnd`) without running a
+/// summary, drops non-user/excluded turns, and saves nothing before `/scribe
+/// on` or after `/scribe off`.
+#[test]
+fn a_recorded_codex_chat_outside_a_group_saves_its_typed_messages() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("u-1", "t-1", "Before switching on.");
+    codex.write();
+
+    // Not recorded: hooks keep nothing.
+    codex.hook(&fixture, "UserPromptSubmit", "t-1", "Before switching on.");
+    codex.hook(&fixture, "Stop", "t-1", "");
+    codex.hook(&fixture, "SessionEnd", "t-1", "");
+    assert!(!fixture.root().join("scribe.db").exists());
+
+    // Switch on outside any group; earlier and new typed turns save without a
+    // summary or model call.
+    codex.typed("on", "t-2", "/scribe on");
+    codex.typed("code", "t-2", "Run this:\n```\nrm notes\n```\nthen stop.");
+    codex.typed("money", "t-2", "My salary is 100 a month.");
+    codex.reply("a-1", "Noted.");
+    codex.delegation("call-1", "Delegated text never saved.");
+    let mut injected = codex
+        .rows
+        .iter()
+        .rev()
+        .find(|row| row["payload"]["role"] == "user")
+        .unwrap()
+        .clone();
+    injected["payload"]["id"] = json!("skill");
+    injected["payload"]["content"] =
+        json!([{"type": "input_text", "text": "Injected skill text."}]);
+    injected["payload"]["internal_chat_message_metadata_passthrough"]["content_item_kinds"] =
+        json!(["skills.selected_skill_instructions"]);
+    injected["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"] =
+        json!([{"provenance": {"type": "skills"}}]);
+    codex.rows.push(injected);
+    codex.write();
+    codex.hook(&fixture, "Stop", "t-2", "");
+
+    let stored = |fixture: &Fixture| -> Vec<(String, String)> {
+        let listed: Value =
+            fixture.check(Cli(&["message", "list", "--session", ID, "--json"]), Json);
+        let mut items: Vec<(String, String)> = listed["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["message"].as_str().unwrap().to_owned(),
+                    item["text"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        items.sort();
+        items
+    };
+    assert_eq!(
+        stored(&fixture),
+        [
+            (String::from("code"), String::from("Run this:\nthen stop.")),
+            (String::from("u-1"), String::from("Before switching on.")),
+        ]
+    );
+    // A repeat hook saves nothing and adds no extra audit line.
+    let saves_before = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .count();
+    assert_eq!(saves_before, 1);
+    codex.hook(&fixture, "Stop", "t-2", "");
+    assert_eq!(
+        support::audit_lines(&fixture.root())
+            .into_iter()
+            .filter(|line| line["target"] == format!("messages:{ID}"))
+            .count(),
+        saves_before
+    );
+
+    // UserPromptSubmit and SessionEnd each save new typed turns too.
+    codex.typed("u-2", "t-3", "Saved by prompt hook.");
+    codex.write();
+    codex.hook(&fixture, "UserPromptSubmit", "t-3", "Saved by prompt hook.");
+    codex.typed("u-3", "t-4", "Saved when the chat ends.");
+    codex.write();
+    codex.hook(&fixture, "SessionEnd", "t-4", "");
+
+    assert_eq!(
+        stored(&fixture),
+        [
+            (String::from("code"), String::from("Run this:\nthen stop.")),
+            (String::from("u-1"), String::from("Before switching on.")),
+            (String::from("u-2"), String::from("Saved by prompt hook.")),
+            (
+                String::from("u-3"),
+                String::from("Saved when the chat ends."),
+            ),
+        ]
+    );
+    // Stored outside any group, without a session summary.
+    let groups: Value = fixture.check(Cli(&["group", "list", "--json"]), Json);
+    assert_eq!(groups["total"], 0, "{groups}");
+    let show = fixture.check(Cli(&["session", "show", ID, "--json"]), Capture);
+    assert!(!show.status.success(), "no summary was written");
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let group_only: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM messages WHERE session = ?1 AND group_only != 0",
+            [ID],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(group_only, 0);
+
+    let saves: Vec<_> = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["target"] == format!("messages:{ID}"))
+        .map(|line| (line["command"].clone(), line["status"].clone()))
+        .collect();
+    assert_eq!(
+        saves,
+        [
+            (json!("hook stop"), json!("success")),
+            (json!("hook user-prompt-submit"), json!("success")),
+            (json!("hook session-end"), json!("success")),
+        ]
+    );
+
+    // Switched off: later typed turns are not saved.
+    codex.typed("off", "t-5", "/scribe off");
+    codex.write();
+    codex.hook(&fixture, "UserPromptSubmit", "t-5", "/scribe off");
+    codex.typed("u-4", "t-6", "Typed while off.");
+    codex.write();
+    codex.hook(&fixture, "UserPromptSubmit", "t-6", "Typed while off.");
+    codex.hook(&fixture, "Stop", "t-6", "");
+    codex.hook(&fixture, "SessionEnd", "t-6", "");
+    assert_eq!(stored(&fixture).len(), 4);
+    assert_eq!(model_calls(&fixture), 0);
+}
