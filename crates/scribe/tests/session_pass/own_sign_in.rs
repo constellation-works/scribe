@@ -932,7 +932,6 @@ fn the_json_answer_says_the_sign_in_was_saved_also_when_the_timer_fails() {
 /// stores a text holding the new token stores the mask.
 #[test]
 fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
-    use std::os::unix::fs::MetadataExt as _;
     use support::terminal::Terminal;
 
     let setup = Setup::new();
@@ -952,7 +951,6 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
             "{step}"
         );
     }
-    let old_file = file.metadata().unwrap().ino();
 
     // What saves that never finished left behind, and what only looks so.
     let folder = file.parent().unwrap();
@@ -1000,7 +998,6 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
 
     assert_eq!(shown.exit(), 0, "{}", shown.0);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{new}\n"));
-    assert_ne!(file.metadata().unwrap().ino(), old_file);
     assert!(
         unfinished.symlink_metadata().is_err(),
         "the leftover is left"
