@@ -4,8 +4,8 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-26
-last_validated: 2026-12-25
+updated_date: 2026-12-27
+last_validated: 2026-12-27
 ---
 
 # `scribe-core`
@@ -81,7 +81,7 @@ Mutating operations declare their audit metadata up front so refusals and partia
 | Standard apps | `mod.rs` implements `Command::audit()` (command path and commit mode, or `None` for reads; STD-01 R31) and `Command::subject(&Context)` (resolves record and author before running). |
 | Apps without command audit methods (`brief`, `mark`, `search`, `message`) | Declare neither method and pass `None` to `composition::execute`. `mark::Command::List` is read-only; `mark::record_marks` is a write helper called by `hook`. |
 | `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |
-| `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { routine: true, .. }`. |
+| `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { by: Caller::Routine, .. }`. |
 
 Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch through `cw_app::exec` in `composition/execute.rs`. Single mutations start before dispatch, itemized commands admit ordered effects inside the store transaction before commit, and the binary settles pending outcomes after output.
 
