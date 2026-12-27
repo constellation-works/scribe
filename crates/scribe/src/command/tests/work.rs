@@ -136,6 +136,7 @@ impl Setup {
                 provider,
                 on,
                 forget_sign_in: false,
+                sign_in: None,
             },
         )
         .unwrap();

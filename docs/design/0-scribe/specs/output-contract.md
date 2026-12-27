@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-23
+updated_date: 2026-12-26
 last_validated: 2026-11-29
 ---
 
@@ -1454,13 +1454,24 @@ writer's name as its target.
 `summaries on` and `summaries off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
 "recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with
-`summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null` unless
-`summaries off --forget-sign-in` asked for Scribe's own sign-in file to be
-deleted, and then `{"state", "code", "detail", "fix"}`: `removed`; `none`
+`summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null`, or
+`{"state", "code", "detail", "fix"}`. After `summaries on` for Claude Code it
+is `saved`, with where, when the token was asked for at a terminal and saved;
+`unusable`, with the sign-in's code, what was found and the step, when the
+store has no usable sign-in and none was saved, as without a terminal; and
+`null` with a usable sign-in. The token is asked for on the terminal, never on
+stdout, and no field holds it or its length. A paste that is refused exits 1
+with its code (`signin_empty`, `signin_malformed`, `signin_api_key`, a place
+code, or `signin_not_saved`) before anything is saved or switched. A saved
+sign-in is a change and is audited, also where the switch was on already; a
+switch or timer that fails after it leaves the token saved, and the error says
+so. After `summaries off --forget-sign-in`, which asks for Scribe's own
+sign-in file to be deleted, it is `removed`; `none`
 where there was no file, as for a provider Scribe keeps no sign-in for,
 which the notice then says of the provider; or
 `left` with `signin_not_removed`, what was found and the step, for a link at
-the file's place or the folder's or a file that could not be removed. The
+the file's place or the folder's, or a file, or what an interrupted save left
+beside it, that could not be removed. The
 switch is set first; with `left` the command prints where it stands and exits
 1 with `signin_not_removed`. A removal is a change and is audited, also where
 the switch was off already. A notice says what became of the file and that
@@ -1593,8 +1604,20 @@ per session, `<p>`'s first, each part newest first (or
 `(none)`): a recorded session with an active handoff ends in
 `[handoff: <entry-id>]`, or `[handoff: <entry-id>, mode: <continue|new>]`
 when its newest handoff has a mode. An off session with a handoff and no
-session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · no
-session record [handoff: <entry-id>]`, or with the same mode suffix when set.
+session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> ·
+<subject> [handoff: <entry-id>]`, or with the same mode suffix when set.
+`<subject>` is the beginning of the first sentence under `## State` of its
+newest active handoff, one plain line of at most 100 characters as printed,
+cut with `…`; a handoff with no words there prints `no session record` in
+its place. Such a session is left out once that handoff is older than 14
+days. When any was left out, one line follows the list, outside its fence:
+`(+<n> handoffs older than 14 days: scribe entry list --tag handoff --status
+active --until <YYYY-MM-DD> --project <p>)`, `handoff` for one. It counts
+those of `<p>`; with no project it counts all and has no `--project`. JSON
+adds `sessions[].subject` (the subject with `<` and `>` as written, or
+`null` for a recorded session and for a handoff without one) and
+`hidden_handoffs` (the number left out, `0` for none)
+([specs/brief-handoffs.md](./brief-handoffs.md)).
 Both text and JSON exclude the calling session before the cap when its
 provider supplies a valid caller id; without one no caller is excluded.
 The hook uses the session-start payload id. Explicit `session show <id>`

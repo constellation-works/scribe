@@ -2,7 +2,7 @@
 type: guide
 summary: Catalog a session, run a pass over it, switch it off and on, and carry it on in another with handoff and link controls.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-26
 reader: someone who wants scribe to keep a record of a chat session
 question: how do I catalog a session, run a pass, deactivate or activate it, and link it to another?
 ---
@@ -48,6 +48,8 @@ A **handoff** is an agent-written summary entry that lets the next session pick 
 When that session's newest active handoff has mode `continue`, the `SessionStart` hook places its body in a labeled untrusted data block before the brief (the summary injected at session start), carries over the recording switch, and writes a `continues` link.
 
 If the session ancestry is missing, type `/scribe continue <handoff-id>` to apply the handoff manually. A handoff with mode `new` starts with the ordinary brief instead. Orbit runs session distillation (turning transcript windows into structured records) when a pass needs it.
+
+The brief lists a session that has a handoff and no record with what the handoff is about: the beginning of its first sentence under `## State`. Once its newest handoff is older than 14 days the session leaves the list. A line under the list then says how many did and gives the `scribe entry list` command that lists their handoffs.
 
 ## Deactivate and activate
 
