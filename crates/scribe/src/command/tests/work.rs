@@ -621,6 +621,22 @@ fn the_daily_limit_holds_until_midnight_utc() {
         (0, 0, Some("daily_limit")),
         "{same_day:?}"
     );
+    // A limit lowered below the day's count: the count is still what was
+    // made, not the limit.
+    let lowered = Fake {
+        limit: 1,
+        ..Fake::new()
+    }
+    .run(&setup);
+    assert_eq!(
+        (lowered.calls, lowered.calls_today, lowered.code),
+        (0, 2, Some("daily_limit")),
+        "{lowered:?}"
+    );
+    assert_eq!(
+        lowered.detail.as_deref(),
+        Some("2 calls were made today; work goes on after midnight UTC"),
+    );
     assert_eq!(setup.summarised(3), 2);
 
     fake.now.set(datetime!(2026-12-24 00:00 UTC));
