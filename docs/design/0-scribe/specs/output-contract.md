@@ -1014,7 +1014,7 @@ extends past the numeric form (or to the whole id), since row numbers resolve
 before prefixes. Either form is accepted back as a session id.
 `--json` keeps the provider id in `session`. An empty list prints nothing on
 stdout and `no #scribe markers without an entry from scribe` on stderr. It
-is read-only and not audited. `scribe entry mark retry` was removed in ORB-27911
+is read-only and not audited. `scribe mark retry` was removed in ORB-27911
 step 2a: no model catalogs a marker any more.
 
 The single-line commands `/scribe group move <session-id> <slug>`, `/scribe group remove <session-id>`, and `/scribe session update <session-id> project|title <value>` have provider-specific replies. Claude Code blocks with `scribe: session <id> moved|removed|updated` on success, or `scribe: <verb> refused — <reason>` on refusal. Codex returns a verified command's reply as `systemMessage` and `hookSpecificOutput.additionalContext`, without `decision: "block"`. Their audit targets contain session ids and error codes only.

@@ -5099,7 +5099,7 @@ Not built until seen:
 > marker `refused` `agent_handoff`. Daniel: "Any operations that require
 > agent invocations … should be executed as orbit jobs". §14.2's model
 > call, §14.3's window and call, §14.4's scribe-written entry and §14.5's
-> retries and `scribe entry mark retry` describe the removed design. Detection
+> retries and `scribe mark retry` describe the removed design. Detection
 > (§14.1) and the echo at submit remain. SQLite's `marks` table holds
 > marker outcomes ([§15.11](#1511-every-record-kind-and-state-file-fate-and-migration)).
 > The current
@@ -5386,13 +5386,13 @@ differs from the text above:
   settings command's, §4.1), read apart from its `<command-…>` tags so a
   marker right after `<command-args>` counts. A session never switched on is cataloged too.
 - **Given up** ([ORB-27648]). A marker `refused` `model_failed` is not
-  lost. The Stop echo names `scribe entry mark retry <session>`; the agent's
+  lost. The Stop echo names `scribe mark retry <session>`; the agent's
   context (`additionalContext` on the Stop reply) carries the echo, the
   marked line and a note: record it yourself with the user's exact words
   (`scribe entry add`) if they want it kept, or ask them to retry. So the
   prompt hook's agent note says scribe will tell the agent if it gives up,
-  and to record it only then. `scribe entry mark` lists pending and given-up
-  markers; `scribe entry mark retry <session>` turns the session's given-up
+  and to record it only then. `scribe mark list` lists pending and given-up
+  markers; `scribe mark retry <session>` turns the session's given-up
   markers back to `pending` with no attempts and catalogs its transcript
   as Stop does, unbounded by turns, exiting `model_failed` if a call fails
   again. A hook runs with the environment of the app that launched the
@@ -5411,8 +5411,8 @@ differs from the text above:
   code; a refusal audits its code (`quote_not_verbatim`, `unknown_tag`,
   `annotation_out_of_bounds`, `covered`, `needs_redaction`,
   `model_failed`, or the two above); a pending retry audits nothing.
-  `scribe entry mark retry` writes one line (`mark retry`, `session:<id>`, the
-  code when it fails); `entry mark` is read-only and not audited.
+  `scribe mark retry` writes one line (`mark retry`, `session:<id>`, the
+  code when it fails); `mark list` is read-only and not audited.
 - **Codex** ([ORB-26535]). Under `--provider codex` the prompt hook
   (`hook/codex.rs`) echoes a marker once the typed turn is verified in the
   rollout (before that it says Stop will retry), and Stop catalogs it from
