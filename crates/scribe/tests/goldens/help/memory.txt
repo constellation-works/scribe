@@ -8,9 +8,9 @@ Commands:
   show     Show the memory block, one memory file, or a profile revision
   rules    Show memory's fixed rules
   ack      Mark a now item as raised in this session
-  forget   Forget a now item or milestone for good
   restore  Write a stored profile revision back as the profile
   refresh  Run deterministic refresh checks or point to the Orbit refresh job
+  forget   Forget a now item or milestone for good
   help     Print this message or the help of the given subcommand(s)
 
 Options:

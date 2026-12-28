@@ -3,10 +3,10 @@ Moved: use `scribe entry tag`
 Usage: scribe tag [OPTIONS] <COMMAND>
 
 Commands:
-  add     Create an agent-owned tag in the store
-  update  Update an agent-owned store tag
   list    List config and store tags, their aliases, sources and entry counts
   show    Show one tag's settings and capture rules, with each field's origin
+  add     Create an agent-owned tag in the store
+  update  Update an agent-owned store tag
   help    Print this message or the help of the given subcommand(s)
 
 Options:

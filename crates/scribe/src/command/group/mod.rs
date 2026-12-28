@@ -33,24 +33,25 @@ pub(super) const EXAMPLES: &str = "Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum GroupCommand {
     /// Open a group on a verbatim quote from the calling session
-    #[command(after_help = open::OPEN_EXAMPLES)]
+    #[command(display_order = 4, after_help = open::OPEN_EXAMPLES)]
     Open(OpenArgs),
     /// Join a named seat under your own author name
-    #[command(after_help = join::JOIN_EXAMPLES)]
+    #[command(display_order = 5, after_help = join::JOIN_EXAMPLES)]
     Join(JoinArgs),
     /// Remove the calling session from its seat
-    #[command(after_help = leave::LEAVE_EXAMPLES)]
+    #[command(display_order = 6, after_help = leave::LEAVE_EXAMPLES)]
     Leave(LeaveArgs),
     /// Close the group with a supplied summary or explicit --no-summary
-    #[command(after_help = close::CLOSE_EXAMPLES)]
+    #[command(display_order = 7, after_help = close::CLOSE_EXAMPLES)]
     Close(CloseArgs),
     /// Read bounded evidence for drafting a close summary
+    #[command(display_order = 3)]
     Evidence(EvidenceArgs),
     /// Show one group, its references and its seat chains
-    #[command(after_help = show::SHOW_EXAMPLES)]
+    #[command(display_order = 2, after_help = show::SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// List groups newest first with their rosters
-    #[command(after_help = list::LIST_EXAMPLES)]
+    #[command(display_order = 1, after_help = list::LIST_EXAMPLES)]
     List(ListArgs),
 }
 

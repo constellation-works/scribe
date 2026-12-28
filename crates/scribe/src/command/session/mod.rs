@@ -71,19 +71,19 @@ pub(crate) enum SessionCommand {
     ///
     /// Lists session records, newest first by when each was last updated, with whether a pass is
     /// due; inactive sessions are included only with --include-inactive.
-    #[command(after_help = LIST_EXAMPLES)]
+    #[command(display_order = 1, after_help = LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one session record
     ///
     /// Shows one session record: its metadata, links, children, header and the log's table of
     /// contents.
-    #[command(after_help = SHOW_EXAMPLES)]
+    #[command(display_order = 2, after_help = SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// Settle due or named sessions when no new window needs distillation
     ///
     /// Settles eligible sessions deterministically and prints the Orbit job command when new
     /// windows need distillation. Orbit runs the configured session distill and header crews.
-    #[command(after_help = pass::PASS_EXAMPLES)]
+    #[command(display_order = 7, after_help = pass::PASS_EXAMPLES)]
     Pass(pass::PassArgs),
     /// Prepare one session window or settle a session without a model
     ///
@@ -100,26 +100,26 @@ pub(crate) enum SessionCommand {
     /// Hide an outdated session with a reason
     ///
     /// Hides a session whose content no longer describes something current, with a reason.
-    #[command(after_help = activity::DEACTIVATE_EXAMPLES)]
+    #[command(display_order = 6, after_help = activity::DEACTIVATE_EXAMPLES)]
     Deactivate(activity::DeactivateArgs),
     /// Show an inactive session again, or set or clear its pin
     ///
     /// Shows an inactive session again, or sets or clears keep_active, which marks a session to
     /// keep.
-    #[command(after_help = activity::ACTIVATE_EXAMPLES)]
+    #[command(display_order = 3, after_help = activity::ACTIVATE_EXAMPLES)]
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging
     ///
     /// Switches a past session on by name and prints the Orbit job command that catalogs every
     /// window of its transcript.
-    #[command(after_help = catalog::EXAMPLES)]
+    #[command(display_order = 4, after_help = catalog::EXAMPLES)]
     Catalog(catalog::CatalogArgs),
     /// Save the typed messages of recorded chats that no hook saved
     ///
     /// Reads every recorded Claude Code chat to the end of its transcript and saves the messages
     /// you typed that are not stored yet, without a model. Hooks do this while a chat is in use;
     /// `scribe status` says when a chat that is no longer in use needs it.
-    #[command(name = "catch-up", after_help = CATCH_UP_EXAMPLES)]
+    #[command(display_order = 5, name = "catch-up", after_help = CATCH_UP_EXAMPLES)]
     CatchUp,
 }
 

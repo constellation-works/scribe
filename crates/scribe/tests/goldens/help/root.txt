@@ -17,17 +17,15 @@ Find:
 Records:
   entry        Preferences, decisions, notes and open items
   session      What happened in each chat recorded with /scribe on
-  memory       What Scribe has noticed about you
-
-Shared:
   group        The chats that worked together on one piece of work
+  memory       What Scribe has noticed about you
   proposal     Suggested entries and changes waiting for a decision
+  mark         #scribe lines typed in a chat that have no entry yet
 
 Upkeep:
   status       Whether chats are still being summarised, and what to do if not
   summaries    Turn Scribe's own summaries of recorded chats on or off
   work         Summarise the recorded chats that are due, then stop
-  mark         #scribe lines typed in a chat that have no entry yet
   export       Save a copy of every session as Markdown or JSONL
   store        Import archives left by versions that kept records in files
 

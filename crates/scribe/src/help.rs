@@ -31,15 +31,11 @@ pub(crate) const ROOT_GROUPS: &[Group] = &[
     },
     Group {
         heading: "Records",
-        commands: &["entry", "session", "memory"],
-    },
-    Group {
-        heading: "Shared",
-        commands: &["group", "proposal"],
+        commands: &["entry", "session", "group", "memory", "proposal", "mark"],
     },
     Group {
         heading: "Upkeep",
-        commands: &["status", "summaries", "work", "mark", "export", "store"],
+        commands: &["status", "summaries", "work", "export", "store"],
     },
     Group {
         heading: "Integration",
@@ -55,16 +51,12 @@ pub(crate) const ENTRY_GROUPS: &[Group] = &[
         commands: &["list", "show"],
     },
     Group {
-        heading: "Write",
-        commands: &["add", "update", "supersede", "retire", "forget"],
+        heading: "Change",
+        commands: &["add", "update", "pickup", "answer", "tag"],
     },
     Group {
-        heading: "Review",
-        commands: &["answer", "close", "pickup"],
-    },
-    Group {
-        heading: "Labels",
-        commands: &["tag"],
+        heading: "Finish",
+        commands: &["close", "retire", "supersede", "forget", "help"],
     },
 ];
 
