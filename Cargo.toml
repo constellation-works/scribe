@@ -28,9 +28,9 @@ repository = "https://github.com/constellation-works/scribe"
 # (cw-sandbox). Pin all kit crates together.
 cw-base = "=0.1.1"
 cw-fs = "=0.1.1"
-cw-sqlite = "=0.2.1"
-cw-cli = "=0.1.3"
-cw-app = "=0.1.2"
+cw-sqlite = "=0.3.0"
+cw-cli = "=0.2.0"
+cw-app = "=0.2.0"
 cw-supervise = "=0.1.2"
 cw-sandbox = "=0.2.0"
 scribe-store = { path = "crates/scribe-store" }
