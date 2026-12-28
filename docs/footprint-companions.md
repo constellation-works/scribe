@@ -26,6 +26,12 @@ A **coupled set** pairs a canonical source with derived or mirrored files that m
 | Generated Codex Orbit package set | [plugin/.orbit-plugin/](../plugin/.orbit-plugin/) | [plugin/orbit-codex/.orbit-plugin/](../plugin/orbit-codex/.orbit-plugin/), generated from the canonical package (its manifest and config schema carry the Codex variant transforms in the generator) | `python3 scripts/sync-orbit-package.py` regenerates the derived package from the canonical one; `python3 scripts/sync-orbit-package.py --check` runs in `make structure` ([Makefile](../Makefile)) and fails on stale, missing, or extra generated files | Any edit under `plugin/.orbit-plugin/`; regenerate and commit the derived package with the canonical edit, and declare both package directories up front before implementing. `README.md` and `tests/conformance.rs` are not mirrored: the Codex package keeps its own [README.md](../plugin/orbit-codex/README.md), and the canonical conformance test compiles once |
 | Persisted-shape set | [schema/](../crates/scribe-store/src/driver/sqlite/schema/) and [codec/](../crates/scribe-store/src/codec/) | [store spec](design/0-scribe/specs/store.md) and [scribe-store map](architecture/scribe-store.md) | Same-commit rule in [AGENTS.md](../AGENTS.md) (stale docs are updated in the same PR); `python3 scripts/check-store-format-claim.py` checks the format claim in the store spec against `FORMAT` in `codec/mod.rs` | A schema step under `schema/` or a record-format change under `codec/`; declare the whole set before implementing |
 
+**Contents**
+
+- [Set details](#set-details)
+- [Checked entries](#checked-entries)
+- [Task References](#task-references)
+
 ## Set details
 
 ### Architecture contract set
