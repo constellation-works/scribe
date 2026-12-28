@@ -235,7 +235,28 @@ MD
 `crates/scribe-core/src/app/alpha/mod.rs` and `scribe-core/src/app/beta/mod.rs`.
 `app/alpha/mod.rs::run` and `<root>/runtime/path`.
 There is no `app/common`, `app/shared` or `app/util`.
+## `scribe-core`
+```
+lib.rs            the crate root
+app/              apps, listed (historical_note.rs) in prose
+  <app>/          a placeholder directory
+    mod.rs        under the placeholder
+  alpha/          one app
+    mod.rs        its dispatch
+  alpha/mod.rs, beta/mod.rs   two entries in one row
+  <noun>.rs       a placeholder file
+```
+```rust
+schematic/absent.rs  // code, not a file tree
+```
+```
+alpha  <  beta
+```
 ## Where each current file goes
+## `scribe-core`
+```
+historical.rs     the tree before the move
+```
 `crates/scribe-core/src/app/historical.rs`
 MD
 }
@@ -245,7 +266,7 @@ arch_scribe="$work/arch-scribe"
 architecture_map_expect pass bash "$arch_scribe" "current paths and matching app inventory"
 
 # Mutate one contract at a time, restoring the fixture after each check.
-arch_scribe_case() { # arch_scribe_case <file> <old> <new> <description>
+arch_scribe_case() { # arch_scribe_case <file> <old> <new> <description> [diagnostic]
   local file="$arch_scribe/$1"
   cp "$file" "$work/arch-scribe-original"
   python3 - "$file" "$2" "$3" <<'PYCASE'
@@ -257,12 +278,31 @@ assert sys.argv[2] in text
 path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
 PYCASE
   architecture_map_expect fail bash "$arch_scribe" "$4"
+  if [[ -n "${5:-}" ]] && ! grep -Fq -- "$5" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $4: missing diagnostic: $5" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
   cp "$work/arch-scribe-original" "$file"
 }
 arch_scribe_case docs/design/0-scribe/specs/architecture.md 'app/alpha/mod.rs' 'app/removed.rs' \
   'a stale current spec path'
 arch_scribe_case docs/design/0-scribe/specs/architecture.md '## Crates' '## Former crates' \
   'a missing spec boundary'
+# Each stale fenced-tree entry names the spec line it is on.
+arch_scribe_spec=docs/design/0-scribe/specs/architecture.md
+
+arch_scribe_line() { # arch_scribe_line <text>
+  grep -nF -m1 -- "$1" "$arch_scribe/$arch_scribe_spec" | cut -d: -f1
+}
+for spec in 'lib.rs            the|missing.rs        the|missing.rs' \
+  'app/              apps|gone/             apps|gone/' \
+  '    mod.rs        its|    gone.rs       its|app/alpha/gone.rs' \
+  'alpha/mod.rs, beta|alpha/gone.rs, beta|app/alpha/gone.rs'; do
+  IFS='|' read -r old new named <<<"$spec"
+  arch_scribe_case "$arch_scribe_spec" "$old" "$new" "a stale spec tree entry $named" \
+    "$arch_scribe_spec:$(arch_scribe_line "$old"): \`scribe-core\`: the tree names \`$named\`"
+done
 arch_scribe_case docs/architecture/scribe.md '| `two` | `beta` |' '| `two` | `alpha` |' \
   'an app missing from the binary mapping'
 arch_scribe_case docs/architecture/scribe-core.md '`alpha`, `beta` | None' '`alpha` | None' \
