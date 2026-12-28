@@ -1491,8 +1491,10 @@ failed is one audit line with the target `messages:<id>`.
 because the chosen provider has no run of Scribe's own or its summaries are
 not on. It asks at a terminal and takes `--writer` otherwise; an answer that
 is none of the three words, and no terminal without `--writer`, change
-nothing and exit 2. A change is audited as `summary profile` with the
-writer's name as its target.
+nothing and exit 2. A change is audited as `summaries profile` with the
+writer's name as its target. `summaries profile` is the stable command
+identifier stored in audit records, distinct from the
+`scribe summary profile` CLI spelling.
 
 `init --json` carries, beside its own fields, `summaries`: `{"asked",
 "state", "changed", "switch"}`. `asked` is `false`: with `--json` nobody is

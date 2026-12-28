@@ -917,8 +917,9 @@ for this command and does not choose the writer. `codex` is recorded although
 Codex has no run of Scribe's own yet: the answer says at once that nothing
 writes the profile until it has one, and the profile stays as it is. The same
 is said of a provider whose summaries are not on. The choice is one row of the
-store with a counter, and it is audited as `summary profile` with the
-writer's name.
+store with a counter, and it is audited as `summaries profile` with the
+writer's name. `summaries profile` is the stable command identifier stored
+in audit records, distinct from the `scribe summary profile` CLI spelling.
 
 *One read.* Whose words the store holds, the user's choice, the provider's
 switch and the request itself are read inside one write of the store, so a
