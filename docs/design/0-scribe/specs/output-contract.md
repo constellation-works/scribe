@@ -1571,16 +1571,21 @@ another provider's crew for these chats, they may hold words of other
 providers' chats.` Without such a summary it does not ([worker design
 §6](../../worker/2_design.md#6-what-the-user-is-told)).
 
-`summary off` notices are provider-scoped: they name only the provider
-switched off. Each begins `summaries are off for <provider>: `, followed by
-what stops for its chats, then `Other providers go on as their own switches
-say.`, then that a request Orbit already holds may still go out and text
-already sent cannot be recalled. What stops is `nothing more is prepared or
-sent for its chats`, unless another provider was chosen to write the weekly
-profile and that provider's summaries are on: the profile is written from
-all recorded chats, so the notice instead warns that that provider still
-reads some of their text, and names `scribe summary profile --writer none`
-as what stops that.
+`summary off` notices name the provider switched off in their prefix: each
+begins `summaries are off for <provider>: `, followed by what stops for its
+chats, then `Other providers go on as their own switches say.`, then that a
+request Orbit already holds may still go out and text already sent cannot be
+recalled. What stops is `nothing more is prepared or sent for its chats`,
+unless the notice names one other provider as well. It does so only when all
+three hold: the user chose that provider to write the weekly profile with
+`scribe summary profile --writer <provider>`, it is not the provider switched
+off, and its summary switch is on. The profile is written from all recorded
+chats, so the notice then warns that that provider still reads some of their
+text, and names `scribe summary profile --writer none` as what stops that.
+With no choice, with `--writer none`, with a chosen provider whose switch is
+off or was never set, or with the switched-off provider itself as the chosen
+writer, no other provider is named and the notice says `nothing more is
+prepared or sent for its chats`.
 
 ### Who is named
 
