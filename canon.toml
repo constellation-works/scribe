@@ -132,6 +132,30 @@ decision = "docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what
 kind = "waiver"
 scope = "live forgets call legacy/forget.rs to erase imported archive rows"
 
+[[adopt.deviation]]
+rule = "STD-02@21 §R58"
+decision = "docs/design/0-scribe/4_decisions.md#where-scribe-stands-against-std-02-r58-to-r61"
+kind = "waiver"
+scope = "crates/scribe-store/src/lib.rs re-exports contract, driver, legacy, store and repository contents at the crate root; repository/mod.rs and repository/{group,memory,session}/mod.rs forward from their leaves; crates/scribe-tools/src/transcript/mod.rs forwards parse::* and attribution, and session_distill.rs forwards check::{check, repair}"
+
+[[adopt.deviation]]
+rule = "STD-02@21 §R59"
+decision = "docs/design/0-scribe/4_decisions.md#where-scribe-stands-against-std-02-r58-to-r61"
+kind = "waiver"
+scope = "185 visible free functions in scribe-store (72 in repository, 57 in driver) and 124 in scribe-tools (43 in transcript, 23 in text, 20 in fs.rs), not yet sorted against R59's allowed forms"
+
+[[adopt.deviation]]
+rule = "STD-02@21 §R60"
+decision = "docs/design/0-scribe/4_decisions.md#where-scribe-stands-against-std-02-r58-to-r61"
+kind = "waiver"
+scope = "the store reads the clock itself instead of taking the time as an argument: store/tx.rs (transaction, transaction_and_cleanup, write_step_with_cleanup), repository/memory/write.rs (replace_portrait, test support), driver/sqlite/schema/meta.rs (store_id, now)"
+
+[[adopt.deviation]]
+rule = "STD-02@21 §R61"
+decision = "docs/design/0-scribe/4_decisions.md#where-scribe-stands-against-std-02-r58-to-r61"
+kind = "waiver"
+scope = "scripts/check-dependency-direction.sh declares in-layer orders (STORE_ORDER, CONTRACTS_ORDER, REPOSITORY_ORDER, TOOLS_ORDER) rather than each subdomain's permitted direct sibling imports"
+
 # --- Debts ---
 
 [[adopt.deviation]]
