@@ -1569,12 +1569,31 @@ another provider's crew for these chats, they may hold words of other
 providers' chats.` Without such a summary it does not ([worker design
 §6](../../worker/2_design.md#6-what-the-user-is-told)).
 
+`summary off` notices are provider-scoped: they name only the provider
+switched off. Each begins `summaries are off for <provider>: `, followed by
+what stops for its chats, then `Other providers go on as their own switches
+say.`, then that a request Orbit already holds may still go out and text
+already sent cannot be recalled. What stops is `nothing more is prepared or
+sent for its chats`, unless another provider was chosen to write the weekly
+profile and that provider's summaries are on: the profile is written from
+all recorded chats, so the notice instead warns that that provider still
+reads some of their text, and names `scribe summary profile --writer none`
+as what stops that.
+
 ### Who is named
 
 A text that hands work on names whoever writes the provider's windows, which
 its summary switch decides
 ([worker design §9](../../worker/2_design.md#9-moving-over)). With the switch
 never set every text is Orbit's, as before the switch existed. Otherwise:
+
+`session pass` with windows ready is the one text here that can name
+several writers at once. Once any provider's summary switch is set, it
+emits one notice per provider with ready chats rather than a single
+notice: each is prefixed `<provider>: ` and follows that provider's own
+switch, as the tables below show for that provider. Only while every
+provider's switch is never set does it emit the single unprefixed
+`session windows are ready; ...` notice.
 
 | Text | Summaries on | Summaries off |
 |---|---|---|
