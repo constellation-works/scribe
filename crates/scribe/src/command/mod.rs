@@ -209,11 +209,11 @@ impl ListNotice<'_> {
 /// `--since` and `--until`, shared by every list and the search.
 #[derive(Debug, Args)]
 pub(crate) struct DateArgs {
-    /// Only records on or after this day, YYYY-MM-DD [default: no lower bound]
+    /// Records on or after YYYY-MM-DD [default: no lower bound]
     #[arg(long, value_name = "DATE", value_parser = day_parser)]
     pub(crate) since: Option<Date>,
 
-    /// Only records on or before this day, YYYY-MM-DD [default: no upper bound]
+    /// Records on or before YYYY-MM-DD [default: no upper bound]
     #[arg(long, value_name = "DATE", value_parser = day_parser)]
     pub(crate) until: Option<Date>,
 }

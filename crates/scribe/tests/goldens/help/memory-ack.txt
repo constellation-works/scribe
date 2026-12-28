@@ -5,34 +5,19 @@ Marks a now item as raised in this session, so it is not raised again unprompted
 Usage: scribe memory ack [OPTIONS] --session <ID> --author <NAME> <ID>
 
 Arguments:
-  <ID>
-          The now item's file stem
+  <ID>  The now item's file stem
 
 Options:
-      --session <ID>
-          The session the item was raised in (an id or a unique prefix of it)
-
-      --author <NAME>
-          Your crew or model name
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --session <ID>   The session the item was raised in (an id or a unique prefix of it)
+      --author <NAME>  Your crew or model name
+  -h, --help           Print help
+  -V, --version        Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Run it after raising a now item the user did not bring up themselves, so the
 next session does not raise it again unprompted.

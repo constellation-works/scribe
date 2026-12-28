@@ -5,57 +5,26 @@ Ranks entries, session headers and segments for words, best first, with no model
 Usage: scribe search [OPTIONS] <TERMS>
 
 Arguments:
-  <TERMS>
-          The words to look for; stopwords and words under three letters are ignored
+  <TERMS>  The words to look for; stopwords and words under three letters are ignored
 
 Options:
-      --kind <KIND>
-          Only this kind of record [default: entries and sessions]
-          
-          [possible values: entry, session, message, memory]
-
-      --tag <TAG>
-          Only entries filed under this tag's name or alias; sessions and messages carry no tag [default: any]
-
-      --project <PROJECT>
-          Only records of this project (a repository slug, or global) [default: any]
-
-      --group <ID>
-          Only records of member sessions in this group (id, unique prefix, or project group slug)
-
-      --topic <TOPIC>
-          Only records carrying this topic (a segment: its session's or its own); repeat it to require every one [default: any]
-
-      --since <DATE>
-          Only records on or after this day, YYYY-MM-DD [default: no lower bound]
-
-      --until <DATE>
-          Only records on or before this day, YYYY-MM-DD [default: no upper bound]
-
-      --include-hidden
-          Include superseded and retired entries and inactive sessions
-
-      --limit <N>
-          Show at most this many hits, 1 or more; --json reports the total and whether the list was cut [default: 20]
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --kind <KIND>        entry, session, message or memory [default: entries and sessions]
+      --tag <TAG>          Only entries under this tag or alias [default: any]
+      --project <PROJECT>  Only records in this project slug or global [default: any]
+      --group <ID>         Only records from this group (id, prefix or slug)
+      --topic <TOPIC>      Require topic; repeatable (all must match) [default: any]
+      --since <DATE>       Records on or after YYYY-MM-DD [default: no lower bound]
+      --until <DATE>       Records on or before YYYY-MM-DD [default: no upper bound]
+      --include-hidden     Include superseded and retired entries and inactive sessions
+      --limit <N>          Max hits to show, 1 or more [default: 20]
+  -h, --help               Print help
+  -V, --version            Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Ranks each entry, each session header and each segment of a session's log
 with BM25 and prints the best first; the user's own

@@ -5,27 +5,15 @@ Shows the chats waiting for a summary, the last one that succeeded, recent failu
 Usage: scribe status [OPTIONS]
 
 Options:
-      --check
-          Make one small confined run with Scribe's own sign-in, and report only that
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --check    Make one small confined run with Scribe's own sign-in, and report only that
+  -h, --help     Print help
+  -V, --version  Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 --check sends one invented sentence to Anthropic with Scribe's own sign-in
 (<root>/sign-in/claude-code), from a sandbox that hides the home folder, the

@@ -651,6 +651,12 @@ pub(super) fn every_session_shown(fx: &Fixture) -> Value {
     json!({"list": list, "shown": shown})
 }
 
+/// Read a checked-in golden fixture relative to `tests/goldens/`.
+pub(super) fn read_golden(rel: &str) -> String {
+    let path = golden_dir().join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
+}
+
 /// Compare `actual` to the golden at `rel`, or rewrite it when updating.
 /// Returns a failure description instead of panicking so one run reports
 /// every stale golden at once.

@@ -5,37 +5,20 @@ Records that a consumer picked up an action entry, or that its result was reject
 Usage: scribe entry pickup [OPTIONS] --author <AUTHOR> <ID>
 
 Arguments:
-  <ID>
-          The action entry's id or a unique prefix (at least four characters)
+  <ID>  The action entry's id or a unique prefix (at least four characters)
 
 Options:
-      --author <AUTHOR>
-          The consumer's name
-
-      --result <REF>
-          What the consumer made of it (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or session:<id>, whose id may be a unique prefix)
-
-      --rejected
-          The user rejected the result
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <AUTHOR>  The consumer's name
+      --result <REF>     Outcome reference (task:, pr:, repo: or session:)
+      --rejected         The user rejected the result
+  -h, --help             Print help
+  -V, --version          Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe entry pickup <id> --author standards-intake --result task:<id>

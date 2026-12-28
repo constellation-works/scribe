@@ -54,7 +54,7 @@ pub(crate) struct AddArgs {
     /// Tag name or alias
     #[arg(long)]
     tag: TagName,
-    /// Agent name (always recorded as the agent channel; reserved names are refused)
+    /// Agent name (recorded as agent; reserved names refused)
     #[arg(long)]
     author: scribe_core::AuthorName,
     /// Project slug
@@ -63,26 +63,22 @@ pub(crate) struct AddArgs {
     /// Topic, repeatable (at most five)
     #[arg(long)]
     topic: Vec<Topic>,
-    /// Related reference, repeatable (task:, pr:, repo:, doc:, session:, proposal:p-<n>); name
-    /// the source session for checked quotes or the writing session for action tags
+    /// Related ref, repeatable (task/pr/repo/doc/session/proposal)
     #[arg(long)]
     related: Vec<scribe_core::Related>,
-    /// The user's verbatim words from a related session; required for a user decision and by quote
-    /// tags except a verified self-refresh handoff
+    /// The user's verbatim words from a related session
     #[arg(long)]
     quote: Option<String>,
     /// Handoff refresh mode: continue or new
     #[arg(long)]
     mode: Option<scribe_core::handoff::Mode>,
-    /// Evidence pointer (a path, task, run, experiment or commit); required under a
-    /// require_evidence tag, refused under any other tag
+    /// Evidence pointer (required under require_evidence tags only)
     #[arg(long, value_name = "POINTER")]
     evidence: Option<String>,
-    /// The date a require_evidence entry's result was true, as YYYY-MM-DD [default: today]
+    /// Date result held, YYYY-MM-DD [default: today]
     #[arg(long, value_name = "DATE", value_parser = scribe_core::parse_day)]
     as_of: Option<time::Date>,
-    /// Record an ordinary memory note on the user's spoken instruction; sets stated_by to --author
-    /// and requires --quote and --related session:<id>
+    /// Record a spoken note (requires --quote and --related session)
     #[arg(long)]
     spoken: bool,
     #[command(flatten)]

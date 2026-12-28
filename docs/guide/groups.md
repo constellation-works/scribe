@@ -24,6 +24,10 @@ scribe group join <slug> --author <name>
 scribe group join <group> --as reviewer --author aide
 ```
 
+On `group join`, `--role` is a single line of up to 128 characters; it defaults to `member` for a new project-group seat and otherwise to the seat name, and omitting it on an existing seat keeps its current role.
+
+On `group close`, a session that holds no seat in the group may still close it with `--quote` carrying words you typed in that session that contain the whole group id (`g-1` does not match `g-12`).
+
 ## Add past sessions to a group
 
 Type `/scribe group add <slug> <session-id>...` to add only the named sessions to `<slug>`, creating the group when absent. The session where you type the line is included only when its ID is explicitly named. This is a typed line only; there is no terminal command for it.

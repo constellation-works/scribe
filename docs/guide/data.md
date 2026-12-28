@@ -27,7 +27,12 @@ The full directory layout and every config key are documented in the [store spec
 
 ## Export your data
 
-Run `scribe export <dir>` to write your records out as Markdown files, or pass `--as jsonl` to write one JSONL file per table. Neither export includes the legacy archive tables.
+Run `scribe export <dir>` to write your records out as Markdown (the default, `--as markdown`), or pass `--as jsonl`:
+
+- `markdown`: writes the old store's files (`sessions/`, `entries/`, `control.json`, `proposals.json`, `tags.json`, `marks.json`, `pickups.json`, `audit.jsonl`).
+- `jsonl`: writes one line per row, `<table>.jsonl` per table.
+
+Neither export includes the legacy archive tables.
 
 Scribe creates `<dir>` owner-only. An existing directory must be empty, belong to you and be owner-only (`chmod 700 <dir>`); any other is refused and nothing is written. A path that goes back up with `..` from a directory that does not exist is refused too.
 

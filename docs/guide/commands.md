@@ -37,6 +37,17 @@ scribe entry show <id> --window
 
 `--user-backed` keeps only entries you typed or approved, or that carry your words as a quote scribe verified: it leaves out agent notes, the entries an agent wrote under its own name with no quote, and the entries scribe's session pass wrote itself without your approval. Agents read preferences with it, so an agent note filed under `preferences` is never followed as your preference; the memory refresh reads preferences the same way, so such a note never shapes your profile or brief.
 
+Other `entry list` filter and output options:
+
+- `--project` filters by a repository slug or `global`; `--review-project` selects a project (a repository slug or `global`) for open-item review cues without filtering entries, defaulting to `--project` and then the current directory's discovered project.
+- `--group` keeps entries of member sessions in a group (by group id, unique prefix, or project group slug).
+- `--topic` repeats to require every named topic. `--related` repeats to accept any matching reference: `task:<id>`, `pr:<owner>/<repo>#<n>`, `repo:<slug>`, `doc:<repo>/<path>#<anchor>`, `proposal:p-<n>`, or `session:<id>` (with a unique prefix).
+- `--after` keeps entries created strictly after an RFC 3339 instant (such as `2026-11-15T09:00:00Z`), for use as an intake cursor.
+- `--window` on `entry list` includes each entry's transcript window (an action entry's chat before its `#scribe` line; omitted by default).
+- `--author` matches `user` or an agent's `--author` name. `--author-kind` filters by write channel: `user` (a `#scribe` line or an approval), `agent` (`entry add`), or `scribe` (an idea the session pass captured).
+- `--state` filters open items by derived state (`open`, `answered`, `closed`, `withdrawn`) and repeats to accept any of them.
+- `--limit` takes `1` or more; `--json` reports the total and whether the list was cut. Do not advance an intake cursor (`--after`) from a cut list.
+
 `entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field; when the label leaves at least eight columns for the value, later turns continue on indented lines, while narrower terminals put the label on its own line and wrap values from the left edge. An entry with no window (no new entry keeps one: a typed `#scribe` line under an action tag is handed to the agent at Stop and recorded with `entry add`, which stores none; only already-stored entries still show one) shows `none (no new entry keeps a transcript window)` for the `window` field, on a separate value line at narrow table widths, so the flag never looks ignored.
 
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
@@ -49,6 +60,14 @@ scribe entry add --tag decision --author opus --decided-by user --quote '<their 
 scribe entry add --tag open-item --author opus --asked-by 0-chief --blocked 'Local checks' --answer-in hand 'Restart the dashboard'
 ```
 
+On `entry add`, `--author` is always recorded on the agent channel. Key flags:
+
+- `--related` repeats and accepts `task:<id>`, `pr:<owner>/<repo>#<n>`, `repo:<slug>`, `doc:<repo>/<path>#<anchor>`, `proposal:p-<n>`, and `session:<id>`; name the source session for checked quotes or the writing session for action tags.
+- `--quote` carries your verbatim words from a related session and is required for a user decision and by quote tags except a verified self-refresh handoff.
+- `--spoken` records an ordinary memory note on your spoken instruction, sets `stated_by` to `--author`, and requires `--quote` and `--related session:<id>`.
+- `--evidence` takes a path, task, run, experiment, or commit; it is required under a `require_evidence` tag and refused under any other tag, with `--as-of` giving the `YYYY-MM-DD` date the result held (defaulting to today).
+- `--answer-in` sets where to answer an open item: `any` (default), `session:<id>`, or `hand`.
+
 Track open items and record consumer pickups on [action tags](marks.md#action-tags):
 
 ```sh
@@ -58,6 +77,8 @@ scribe entry close <id> --author opus --decision <id>
 scribe entry close <id> --author opus --note 'Restarted; nothing lasting'
 scribe entry pickup <id> --author standards-intake --result task:<id>
 ```
+
+On `entry pickup`, `--result` records what the consumer made of the entry (`task:<id>`, `pr:<owner>/<repo>#<n>`, `repo:<slug>`, or `session:<id>`, whose id may be a unique prefix). On `entry answer`, `--related` repeats `session:<id>` (a unique prefix is accepted) to name where you typed `--quote`.
 
 Edit an entry's metadata, hide it (`retire`), or blank its text (`forget`):
 
@@ -90,6 +111,8 @@ scribe proposal settle <id> --approve --author opus
 scribe proposal settle <id> --reject --author opus --session <id> --instruction '<their words>'
 ```
 
+On `proposal list`, `--entry` matches proposals where the entry (by id or a unique prefix of at least four characters) is either the older or the newer one. `--author-kind` filters by who opened the proposal: `user`, `agent` (`proposal add`), or `scribe` (the session pass, or the consistency routine before 0.8.0).
+
 ## Inspect and run sessions
 
 Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog past sessions, and toggle active state.
@@ -103,7 +126,15 @@ scribe session show <id> --log
 scribe session show <id> --json
 ```
 
-`scribe session list` shows the newest session first, by when it was last updated (ties broken by id), in the table, piped output, and `--json`. Passing `--limit N` keeps the `N` most recently updated sessions.
+`scribe session list` shows the newest session first, by when it was last updated (ties broken by id), in the table, piped output, and `--json`. Passing `--limit N` keeps the `N` most recently updated sessions, and `--json` reports the total and whether the list was cut.
+
+Other `session list` and `session show` options:
+
+- `--status` filters `open` (more passes may update it) or `final` (the session-end pass ran).
+- `--group` filters member sessions by group id, unique prefix, or project group slug.
+- `--topic` repeats to require every topic; `--related` repeats to accept any of `task:<id>`, `pr:<owner>/<repo>#<n>`, `repo:<slug>`, or `session:<id>` (unique prefix accepted).
+- `--tree` orders each session under the session it was spawned from (else the one it continues), adding a `PARENT` column (`--json` keeps the envelope in tree order).
+- `scribe session show` accepts a session id, a unique prefix of at least four characters, `session:<id>`, or `session:<id>#<n>` for one segment.
 
 Run a [session pass](sessions.md) or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
 
@@ -170,7 +201,7 @@ Summarise the recorded chats that are due, then stop. It does nothing unless sum
 scribe work
 ```
 
-Print the brief (the summary injected at session start) and inspect or refresh memory:
+Print the brief (the summary injected at session start; `--project` defaults to the current directory's discovered project) and inspect or refresh memory:
 
 ```sh
 scribe brief
@@ -185,6 +216,10 @@ Search records by keyword:
 scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
 ```
+
+On `search`, `--tag` filters entries only (sessions, messages, and memory carry no tag, so `--tag` is refused with those `--kind` values). `--project` takes a repository slug or `global`, and `--group` filters member sessions by group id, unique prefix, or project group slug.
+
+`--topic` repeats to require every topic (for a session segment, matching either its session's topics or its own). `--limit` takes `1` or more (20 by default), and `--json` reports the total and whether the list was cut.
 
 List stored messages, then show one by its ID:
 
@@ -208,11 +243,13 @@ scribe --provider codex transcript list --since 2026-10-01 --min-turns 1 --json
 scribe --provider codex transcript show <id> --json
 ```
 
+On `transcript list`, `--since` matches transcripts whose span from first message to last overlaps that day or later (`YYYY-MM-DD`); `--project` repeats to accept any attributed project; `--min-turns` filters by minimum user turns (20 by default); `--limit` takes `1` or more and `--json` reports the total and whether the list was cut.
+
 ## Authors, help, and repeated writes
 
 These lines match what `scribe --help` and each subcommand's `--help` document. `<id>` is a full id or a unique prefix of at least four characters.
 
-`--author` names the agent on a write. Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
+`--author` names the agent on a write: 1–40 characters made of lowercase letters, digits, `.`, `_`, or `-` (such as your crew or model). Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
 
 An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating `entry add` with text an active entry already covers is refused with exit 1 (`already_covered`: `error: already covered by <id>; nothing written`) and an [audit event](data.md#the-audit-log) carrying that code. Repeating `entry update` with no effective change, or repeating `entry retire` / `entry forget`, prints the record with `nothing changed` on stderr, exits 0, and writes no audit event.
 

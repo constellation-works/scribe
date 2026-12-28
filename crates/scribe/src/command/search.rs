@@ -5,7 +5,7 @@
 //! `--kind message` searches the messages in `scribe.db` instead, ranked by
 //! FTS5's `bm25()` (§15.7).
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use scribe_core::app::message::Holders;
 use scribe_core::app::search::Searched;
 use scribe_core::composition::Context;
@@ -15,6 +15,7 @@ use std::num::NonZeroUsize;
 
 use super::{DateArgs, ListNotice, list_output};
 use crate::error::CliError;
+use crate::help::one_of;
 use crate::output::common::replay::flag_words;
 use crate::output::{HitPayload, Output, Records};
 
@@ -66,25 +67,28 @@ pub(crate) struct SearchArgs {
     #[arg(value_name = "TERMS")]
     pub(crate) terms: String,
 
-    /// Only this kind of record [default: entries and sessions]
-    #[arg(long, value_name = "KIND", value_enum)]
+    #[arg(
+        long,
+        value_name = "KIND",
+        value_enum,
+        hide_possible_values = true,
+        help = format!("{} [default: entries and sessions]", kind_values())
+    )]
     pub(crate) kind: Option<KindArg>,
 
-    /// Only entries filed under this tag's name or alias; sessions and messages carry no tag
-    /// [default: any]
+    /// Only entries under this tag or alias [default: any]
     #[arg(long, value_name = "TAG")]
     pub(crate) tag: Option<TagName>,
 
-    /// Only records of this project (a repository slug, or global) [default: any]
+    /// Only records in this project slug or global [default: any]
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 
-    /// Only records of member sessions in this group (id, unique prefix, or project group slug)
+    /// Only records from this group (id, prefix or slug)
     #[arg(long, value_name = "ID")]
     pub(crate) group: Option<String>,
 
-    /// Only records carrying this topic (a segment: its session's or its own); repeat it to require
-    /// every one [default: any]
+    /// Require topic; repeatable (all must match) [default: any]
     #[arg(long, value_name = "TOPIC")]
     pub(crate) topic: Vec<Topic>,
 
@@ -96,10 +100,19 @@ pub(crate) struct SearchArgs {
     #[arg(long)]
     pub(crate) include_hidden: bool,
 
-    /// Show at most this many hits, 1 or more; --json reports the total and whether the list was
-    /// cut [default: 20]
+    /// Max hits to show, 1 or more [default: 20]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
+}
+
+/// The allowed `--kind` names, derived from [`KindArg`] (STD-01 R25).
+fn kind_values() -> String {
+    let names: Vec<String> = KindArg::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .collect();
+    one_of(&names)
 }
 
 /// Run `search`.

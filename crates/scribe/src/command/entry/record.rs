@@ -22,7 +22,7 @@ pub(super) struct RecordArgs {
     /// For an agent decision, why the agent chose it
     #[arg(long)]
     rationale: Option<String>,
-    /// For a user decision, their verbatim reason from a related session
+    /// User decision's verbatim reason from a related session
     #[arg(long)]
     reason_quote: Option<String>,
     /// The active decision this decision reverses
@@ -37,7 +37,7 @@ pub(super) struct RecordArgs {
     /// For an open item, what waits meanwhile (or 'nothing')
     #[arg(long)]
     blocked: Option<String>,
-    /// Where to answer an open item: any (default), session:<id>, or hand
+    /// Where to answer: any, session:<id> or hand [default: any]
     #[arg(long)]
     answer_in: Option<AnswerIn>,
     /// An option shown in full, repeatable; supply zero or two to six

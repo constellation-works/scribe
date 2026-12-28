@@ -54,7 +54,7 @@ pub(crate) struct List {
     /// Only this project
     #[arg(long)]
     project: Option<Project>,
-    /// Which page to show, counted from 1; new messages can shift a page
+    /// Page number, from 1
     #[arg(long, value_name = "N", default_value = "1")]
     page: NonZeroUsize,
     /// Continuation from the same listing. Use `--page`.

@@ -7,8 +7,8 @@ Arguments:
 
 Options:
       --author <AUTHOR>  Agent name of the session recording the answer
-      --quote <QUOTE>    The user's answer, verbatim from a typed turn of theirs in a related session
-      --related <REF>    The session the user typed the answer in, as session:<id> (a unique prefix is accepted); repeatable
+      --quote <QUOTE>    The user's verbatim answer from a typed turn in a related session
+      --related <REF>    Source session, as session:<id> (prefix accepted), repeatable
   -h, --help             Print help
   -V, --version          Print version
 

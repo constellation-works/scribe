@@ -45,7 +45,7 @@ pub(crate) struct InitArgs {
     /// Existing project directory to initialize; unrelated configuration is preserved
     #[arg(long, value_name = "DIR")]
     pub(super) target: PathBuf,
-    /// Turn summaries on without being asked: the user has read what is sent and agreed
+    /// Turn summaries on without asking: the user has read what is sent and agreed
     #[arg(long)]
     pub(super) summaries: bool,
 }

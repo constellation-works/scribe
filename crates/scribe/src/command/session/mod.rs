@@ -130,21 +130,19 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 
-    /// Only session records of this group's members (id, unique prefix, or project group slug)
+    /// Only member sessions of this group (id, prefix or slug)
     #[arg(long, value_name = "ID")]
     pub(crate) group: Option<String>,
 
-    /// Only sessions carrying this topic; repeat it to require every one [default: any]
+    /// Require topic; repeatable (all must match) [default: any]
     #[arg(long, value_name = "TOPIC")]
     pub(crate) topic: Vec<Topic>,
 
-    /// Only sessions mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or
-    /// session:<id>, whose id may be a unique prefix); repeat it to accept any of them [default:
-    /// any]
+    /// Match related ref; repeatable (any matches) [default: any]
     #[arg(long, value_name = "REF")]
     pub(crate) related: Vec<Related>,
 
-    /// Only sessions with this status: open (more passes may update it) or final [default: any]
+    /// Session status [default: any]
     #[arg(long, value_name = "STATUS", value_enum)]
     pub(crate) status: Option<StatusArg>,
 
@@ -152,13 +150,11 @@ pub(crate) struct ListArgs {
     #[command(flatten)]
     pub(crate) dates: DateArgs,
 
-    /// Show at most this many of the matching sessions, the most recently updated, 1 or more;
-    /// --json reports the total and whether the list was cut [default: all]
+    /// Max matching sessions, 1 or more [default: all]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
 
-    /// Order the sessions as a tree: each one under the session it was spawned from (else the one
-    /// it continues), with a PARENT column; --json keeps the envelope, in tree order
+    /// Order sessions as a spawn/continues tree, with PARENT column
     #[arg(long)]
     pub(crate) tree: bool,
 
@@ -188,8 +184,7 @@ impl From<StatusArg> for SessionStatus {
 /// Arguments to `session show`.
 #[derive(Debug, Args)]
 pub(crate) struct ShowArgs {
-    /// The session's id, as printed by `session list`, or a unique prefix of it (at least four
-    /// characters), or a cite: session:<id>, or session:<id>#<n> for one segment
+    /// Session id, unique prefix (4+ chars), session:<id>, or session:<id>#<n>
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 

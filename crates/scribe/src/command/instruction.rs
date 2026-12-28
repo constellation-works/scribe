@@ -17,14 +17,11 @@ use scribe_core::composition::Context;
 /// The instruction a write is run on: given together or not at all.
 #[derive(Debug, Args)]
 pub(crate) struct InstructionArgs {
-    /// The session you run in, whose transcript holds the user's instruction (an id or a unique
-    /// prefix of it); requires --instruction
+    /// Session holding the user's instruction (requires --instruction)
     #[arg(long, value_name = "ID", requires = "instruction")]
     pub(crate) session: Option<SessionId>,
 
-    /// The user's instruction, word for word from one of their last three typed turns of --session
-    /// within 30 minutes, naming the id (or answering your reply that names it) and the act;
-    /// requires --session
+    /// User's verbatim instruction from --session (requires --session)
     #[arg(long, value_name = "WORDS", requires = "session")]
     pub(crate) instruction: Option<String>,
 }

@@ -5,34 +5,19 @@ Switches a past session on by name and prints the Orbit job command that catalog
 Usage: scribe session catalog [OPTIONS] --author <NAME> <ID>
 
 Arguments:
-  <ID>
-          The transcript's id, or a unique prefix of it (at least four characters)
+  <ID>  The transcript's id, or a unique prefix of it (at least four characters)
 
 Options:
-      --author <NAME>
-          Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters
-
-      --project <PROJECT>
-          Record this project instead of the transcript's attribution [default: the attribution transcript list would use]
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <NAME>      Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
+      --project <PROJECT>  Override project [default: transcript attribution]
+  -h, --help               Print help
+  -V, --version            Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Switches one past session on with cataloged_by and prints the Orbit job
 command that runs every window, with no deadline. Refuses a session that

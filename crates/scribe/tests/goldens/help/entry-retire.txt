@@ -5,40 +5,21 @@ Retires an agent note, or the user's entry on their instruction.
 Usage: scribe entry retire [OPTIONS] --author <AUTHOR> --reason <REASON> <ID>
 
 Arguments:
-  <ID>
-          Entry id or unique prefix
+  <ID>  Entry id or unique prefix
 
 Options:
-      --author <AUTHOR>
-          Agent name
-
-      --reason <REASON>
-          Why the note no longer applies
-
-      --session <ID>
-          The session you run in, whose transcript holds the user's instruction (an id or a unique prefix of it); requires --instruction
-
-      --instruction <WORDS>
-          The user's instruction, word for word from one of their last three typed turns of --session within 30 minutes, naming the id (or answering your reply that names it) and the act; requires --session
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <AUTHOR>      Agent name
+      --reason <REASON>      Why the note no longer applies
+      --session <ID>         Session holding the user's instruction (requires --instruction)
+      --instruction <WORDS>  User's verbatim instruction from --session (requires --session)
+  -h, --help                 Print help
+  -V, --version              Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 The user's entry retires only on their instruction: --session and --instruction.
 Before the first try, name each id in your reply and wait for the user. Their own
