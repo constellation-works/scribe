@@ -268,15 +268,88 @@ for crate in crates:
         if path:
             needs_doc(path, f"{name}::{module}")
 
-# Every shipped catalog app needs its own CLI mapping and import-order row.
+# Scribe-specific contracts are checked only in the Scribe workspace.
 if split_mode and "scribe-core" in by_name and "scribe" in by_name:
-    for app in ("message",):
-        for component in ("scribe", "scribe-core"):
-            page = os.path.join(ARCH_DIR, component + ".md")
-            if os.path.isfile(page) and not any(
-                line.startswith(f"| `{app}` |") for line in open(page, encoding="utf-8")
-            ):
-                fail(f"{page}: missing catalog app `{app}`")
+    app_dir = os.path.join(by_name["scribe-core"]["src"], "app")
+    apps = {name for name in os.listdir(app_dir)
+            if os.path.isdir(os.path.join(app_dir, name))}
+
+    def table_rows(text, heading):
+        match = re.search(r"(?ms)^### " + re.escape(heading) + r"\s*\n(.*?)(?=^#{1,3} |\Z)", text)
+        if not match:
+            return None
+        return [line.split("|") for line in match.group(1).splitlines()
+                if line.startswith("| `")]
+
+    for component, heading, column in (("scribe", "Command-to-app mapping", 2),
+                                       ("scribe-core", "App import order", 1)):
+        page = os.path.join(ARCH_DIR, component + ".md")
+        if not os.path.isfile(page):
+            continue
+        text = open(page, encoding="utf-8").read()
+        rows = table_rows(text, heading)
+        if not rows:
+            fail(f"{page}: missing {heading} table")
+            continue
+        listed = set()
+        for row in rows:
+            # Binary mappings may describe additional calls in parentheses; the
+            # first code span is the owning app. Core rows group several apps.
+            cell = row[column].split("(")[0]
+            listed.update(SPAN.findall(cell))
+        for app in sorted(apps - listed):
+            fail(f"{page}: missing app `{app}` in {heading} table")
+        for app in sorted(listed - apps):
+            fail(f"{page}: unknown app `{app}` in {heading} table")
+
+    core_page = os.path.join(ARCH_DIR, "scribe-core.md")
+    if os.path.isfile(core_page):
+        text = open(core_page, encoding="utf-8").read()
+        counts = re.findall(r"\b(\d+) subject apps\b", text)
+        if not counts or any(int(count) != len(apps) for count in counts):
+            fail(f"{core_page}: subject app count must be {len(apps)}")
+        match = re.search(r"(?m)^\| Apps without command audit methods \(([^|]+)\) \|", text)
+        if not match:
+            fail(f"{core_page}: missing apps without command audit methods list")
+        else:
+            listed = set(SPAN.findall(match.group(1)))
+            # Hook declares its audit on Event rather than on Command.
+            if re.search(r"(?m)^\| `hook` \| Declares `audit\(\)`.*app/hook/stdin\.rs", text):
+                listed.add("hook")
+            actual = set()
+            for app in apps:
+                module = os.path.join(app_dir, app, "mod.rs")
+                if not os.path.isfile(module):
+                    fail(f"{rel(module)}: app module is missing")
+                elif not re.search(r"\bfn\s+audit\s*\(", open(module, encoding="utf-8").read()):
+                    actual.add(app)
+            if listed != actual:
+                fail(f"{core_page}: apps without command audit methods: "
+                     f"expected {sorted(actual)}, found {sorted(listed)}")
+
+    spec = "docs/design/0-scribe/specs/architecture.md"
+    if not os.path.isfile(spec):
+        fail(f"{spec}: architecture spec is missing")
+    else:
+        lines = open(spec, encoding="utf-8").read().splitlines()
+        starts = [i for i, line in enumerate(lines) if line == "## Crates"]
+        ends = [i for i, line in enumerate(lines) if line == "## Where each current file goes"]
+        if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
+            fail(f"{spec}: missing or invalid current crate section boundaries")
+        else:
+            bases = [root, os.path.join(root, "crates")]
+            bases.extend(crate["src"] for crate in crates)
+            for i in range(starts[0] + 1, ends[0]):
+                line = lines[i]
+                for span in SPAN.findall(line):
+                    path = span.split("::", 1)[0].rstrip("/")
+                    if ("/" not in path or path.startswith("/") or
+                            PLACEHOLDER.search(path) or not PATHISH.fullmatch(path)):
+                        continue
+                    if path in ("app/common", "app/shared", "app/util") and "There is no" in line:
+                        continue
+                    if not any(os.path.exists(os.path.join(base, path)) for base in bases):
+                        fail(f"{spec}:{i + 1}: path `{span}` does not exist")
 
 for message in fails:
     print(f"architecture-map: {message}", file=sys.stderr)

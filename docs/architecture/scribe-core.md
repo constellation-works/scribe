@@ -135,6 +135,8 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 ### Guards
 
+`scripts/check-architecture-map.sh` checks the app table, audit-method list, and subject-app counts against the app directories and their modules.
+
 | Guard | Rule | Why |
 |---|---|---|
 | Composition isolation | `composition.rs` imports no app. | Keeps host wiring below all subject apps so apps can depend on `Context`. |
