@@ -24,13 +24,17 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 - `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
   on the next `scribe-session-pass` Orbit job run.
 
-In Antigravity, direct `session catalog` calls are refused only at the
-provider level, and only while Antigravity's summary switch was never set
-(the Orbit path), before the author, the target or the catalog switch is
-checked. They report
-`antigravity is a transcript-only provider; run model work through the Orbit jobs
-scribe-session-pass, scribe-session-catalog or scribe-memory-refresh`,
-and print no job command.
+In Antigravity, the audited direct `session catalog` command first resolves
+the named id against the transcripts on disk, only to attribute its audit
+line; an id that does not resolve names no target there. That resolution is
+not catalog validation.
+
+Inside the command, while Antigravity's summary switch was never set (the
+Orbit path), the provider-level refusal fires next, before the
+reserved-author check and before full catalog validation in `begin`. They
+report `antigravity is a transcript-only provider; run model work through
+the Orbit jobs scribe-session-pass, scribe-session-catalog or
+scribe-memory-refresh`, and print no job command.
 
 Use the Orbit jobs directly instead. For a catalog, the job checks and
 writes the switch, then runs its windows:
@@ -40,22 +44,24 @@ orbit run job scribe-session-catalog --input session=<id> --input author=<name> 
 ```
 
 Once Antigravity summaries are off (`scribe --provider antigravity summary
-off`), that provider-level refusal no longer applies. A direct
-`session catalog` call still runs the normal catalog validation: the author
-must not be a reserved name, the target must resolve to a readable,
-not-forgotten Antigravity transcript, and the catalog gate must admit it.
+off`), that provider-level refusal no longer applies. The reserved-author
+check runs next. Full validation in `begin` then requires the target to
+resolve to a readable, not-forgotten Antigravity transcript.
 
-The gate may start a new due catalog switch or resume an existing due one
-without writing a new switch; it refuses an incompatible target instead,
-such as a session that already has a record or a switch belonging to
-another provider.
+The catalog gate writes a new due catalog switch when none stands and no
+record exists. A same-provider catalog switch that is on and due resumes
+without a new switch, even with a partial record. Incompatible targets are
+refused instead: any existing switch that is not a resumable catalog
+switch, a record with no switch, or a resumable catalog switch belonging
+to another provider.
 
-On success the call prints the pass report — the session
-as `waiting`, with `remaining` 1 — together with the notice
-`the catalog switch is on; summaries are off for antigravity, so nothing
-writes its windows; Scribe cannot summarise antigravity chats yet`. It
-prints no Orbit job command, and nothing writes the windows while summaries
-are off.
+On success, `--json` carries `remaining: 1` beside the session's `waiting`
+pass. Plain and table output show only the `waiting` row, with no
+`remaining`. In every mode, the notice `the catalog switch is on;
+summaries are off for antigravity, so nothing writes its windows; Scribe
+cannot summarise antigravity chats yet` goes to stderr. No Orbit job
+command is printed, and nothing writes the windows while summaries are
+off.
 
 For Claude Code or Codex transcripts, run
 `scribe --provider <provider> session catalog <id> --author <name>` under your
