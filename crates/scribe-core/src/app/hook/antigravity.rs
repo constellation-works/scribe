@@ -126,20 +126,23 @@ pub fn refused(event: &'static str, reason: &str) -> HookReply {
     }
 }
 
-/// Whether the chat is recorded: switched on as this provider's chat,
-/// as [`typed::whole`] saves it only then.
+/// [`typed::whole`] saves a switched-on chat. An open group can also
+/// capture its member's turns independently of the session switch.
 fn recorded<E: HookPortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
     session: &SessionId,
 ) -> Result<bool, HookError<E>> {
-    Ok(ctx
-        .store
-        .read()
+    let read = ctx.store.read();
+    let switched_on = read
         .sessions()
         .control()?
         .get(session)
-        .is_some_and(|control| control.on && control.provider == provider))
+        .is_some_and(|control| control.on && control.provider == provider);
+    Ok(switched_on
+        || read
+            .groups()
+            .read_rows(|rows| Ok(rows.capture_state(session)?.is_some()))?)
 }
 
 /// The `transcript.jsonl` beside a named `transcript_full.jsonl`, in the

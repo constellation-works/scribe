@@ -683,28 +683,35 @@ fn refused_transcript_is_told_with_a_scribe_line_or_in_a_recorded_chat() {
     assert_eq!(stop, json!({}));
     assert_eq!(provenance_failures(&fixture), before + 1);
 
-    // A recorded chat with an ordinary prompt.
-    let fixture = support::Fixture::new();
-    let mut agy = Agy::new(&fixture);
-    agy.typed("/scribe on");
-    agy.write();
-    Agy::hook(
-        &fixture,
-        "user-prompt-submit",
-        &agy.invocation("/scribe on", 1),
-    );
-    assert_eq!(
-        support::control(&fixture.root())["sessions"][ID]["on"],
-        true
-    );
-    agy.write_oversize_full();
-    let before = provenance_failures(&fixture);
-    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
-    assert!(injected_system(&reply).contains("not recorded"), "{reply}");
-    assert_eq!(provenance_failures(&fixture), before + 1);
-    let stop = Agy::hook(&fixture, "stop", &agy.stop("hello", false));
-    assert_eq!(stop, json!({}));
-    assert_eq!(provenance_failures(&fixture), before + 2);
+    // An open group captures turns even when the session switch is off.
+    for line in ["/scribe on", "/scribe group demo"] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.typed(line);
+        agy.write();
+        let opened = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+        let on = &support::control(&fixture.root())["sessions"][ID]["on"];
+        if line == "/scribe on" {
+            assert_eq!(on, true);
+        } else {
+            assert_ne!(on, true);
+            assert!(
+                user_message(&opened).contains("joined group demo"),
+                "{opened}"
+            );
+        }
+        agy.write_oversize_full();
+        let before = provenance_failures(&fixture);
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
+        assert!(
+            injected_system(&reply).contains("not recorded"),
+            "{line}: {reply}"
+        );
+        assert_eq!(provenance_failures(&fixture), before + 1);
+        let stop = Agy::hook(&fixture, "stop", &agy.stop("hello", false));
+        assert_eq!(stop, json!({}));
+        assert_eq!(provenance_failures(&fixture), before + 2);
+    }
 }
 
 #[test]

@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -8638,7 +8638,9 @@ that cannot be read is passed over in silence by `PreInvocation` and
 recorded and the prompt asks nothing of scribe (no `/scribe` or
 `#scribe` line): `PreInvocation` runs at every model step, so a refusal
 at every step would bury a real failure. A prompt with such a line, and
-any recorded chat, still hears the refusal and is audited for it. The session's
+any recorded chat, still hears the refusal and is audited for it. This
+includes a chat whose turns an open group captures even when the
+session switch is off. The session's
 ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
 invocations it has. On a checked Antigravity `SessionStart`, an absent cursor
