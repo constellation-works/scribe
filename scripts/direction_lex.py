@@ -1,4 +1,4 @@
-"""Shared Rust lexer and item scanner for scripts/check-dependency-direction.sh.
+"""Shared Rust lexer and item scanner for scripts/dependency_direction.py.
 
 Every Rust-source guard in the direction gate uses this module so comments,
 string/char literals, raw identifiers (`r#name`), `#[cfg(...)]` attributes,
