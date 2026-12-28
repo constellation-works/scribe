@@ -1167,4 +1167,19 @@ fn automatic_join_never_replaces_a_holder_and_reuses_a_named_membership() {
     let closed = show_group(&fixture, SESSION_A, "g-1");
     invoke(&fixture, SESSION_B, &args, 1);
     assert_eq!(show_group(&fixture, SESSION_A, "g-1"), closed);
+
+    // A member of one group, or a holder since replaced, gets no second seat.
+    open(&fixture);
+    let second = ["group", "join", "g-2", "--author", "aide"];
+    assert_eq!(
+        invoke(&fixture, SESSION_A, &second, 1)["code"],
+        "group_membership"
+    );
+    join(&fixture, SESSION_B, "g-2", &[], 0);
+    let replaced = join(&fixture, SESSION_C, "g-2", &["--replace"], 0);
+    assert_eq!(
+        invoke(&fixture, SESSION_B, &second, 1)["code"],
+        "seat_occupied"
+    );
+    assert_eq!(show_group(&fixture, SESSION_A, "g-2"), replaced);
 }

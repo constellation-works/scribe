@@ -80,6 +80,8 @@ pub trait GroupVerbs {
 
     /// Append a member, or return false on retry. An ended transcript is named
     /// explicitly so a stale liveness check cannot authorize a different replacement.
+    /// An unnamed seat is chosen inside this write, so joins that run at once
+    /// each get their own.
     fn join_group(&self, join: JoinGroup<'_>, redactor: &Redactor) -> Result<bool>;
 
     /// Remove only the caller from its chain and remove a seat left empty.
@@ -302,11 +304,10 @@ impl GroupVerbs for Store {
             refuse_forgotten(self, join.session)?;
             let count = tx.groups().number(join.group)?;
             tx.groups().rows("join group in", |rows| {
-                let seat = join.seat.as_str();
                 let closed = rows.is_closed(count)?;
                 let held = rows.membership(join.session)?;
                 if let Some((group, name)) = &held
-                    && (*group != count || name != seat)
+                    && (*group != count || join.seat.is_some_and(|seat| seat.as_str() != name))
                 {
                     return Err(refusal(
                         WriteRefusal::GroupMembership,
@@ -322,6 +323,19 @@ impl GroupVerbs for Store {
                         "the group is already closed",
                     ));
                 }
+
+                // An unnamed seat is chosen here, under the write lock: a name
+                // that was free before it may be taken by now.
+                let chosen = match (join.seat, &held) {
+                    (Some(seat), _) => seat.as_str().to_owned(),
+                    (None, Some((_, name))) => name.clone(),
+                    (None, None) => {
+                        automatic_seat(join.session, |name| rows.seat_exists(count, name))?
+                            .as_str()
+                            .to_owned()
+                    }
+                };
+                let seat = chosen.as_str();
 
                 let role = join.role.map(|role| redactor.mask(role.as_str()));
                 let current = rows.seat_holder(count, seat)?;
@@ -363,7 +377,13 @@ impl GroupVerbs for Store {
                         ));
                     }
                 } else {
-                    let role = role.unwrap_or_else(|| redactor.mask(seat));
+                    let role = role.unwrap_or_else(|| {
+                        redactor.mask(if join.seat.is_none() {
+                            "member"
+                        } else {
+                            seat
+                        })
+                    });
                     rows.insert_seat(count, seat, &role)?;
                 }
                 rows.insert_member(
