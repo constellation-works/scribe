@@ -509,9 +509,10 @@ impl<E: PortError> Job<'_, E> {
         };
         let (entries, proposals) = if self.provider_bound {
             let own = self.provider.as_str();
-            // `scribe entry add` stamps `cli`, so a hand-recorded entry
-            // belongs to the provider of the sessions it names, and to none
-            // when it names no session or any session of another provider.
+            // `scribe entry add` keeps the provider of a checked quote and
+            // stamps `cli` otherwise. A `cli` entry belongs to the provider
+            // of the sessions it names, and to none when it names no session
+            // or any session of another provider.
             let from_own_session = |entry: &Entry| {
                 let mut sessions = entry
                     .related

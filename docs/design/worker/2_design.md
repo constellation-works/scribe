@@ -867,33 +867,38 @@ from three of them. A provider's worker makes it after its windows, with one
 call and one more for an answer that was refused, through the same `prepare`
 and `apply` as the plugin's routine, audited as `memory refresh`.
 
-*Whose words.* The run goes by every provider that a text the request can
-hold came from: the provider kept with each recorded chat, active or not, and
-with each preference the user backs. A preference that an agent recorded with
-`scribe entry add` carries no provider of its own and counts for the provider
-of each chat it names, by that chat's switch. A chat need not be recorded for
-that, so a store with only Claude Code chats on record can still hold words
-said to Codex. A preference from a chat that Scribe holds no switch for
-counts as one that is not the worker's. Forgetting a chat leaves such a
-preference in place without the chat's name, and it then counts the same. The
-profile is rebuilt from the one before it and may hold what an earlier request
-held, so what was forgotten since a profile has been there counts too: a
-preference for the provider it counted for before, since forgetting erases
-its words and keeps the chats it names, and a chat as one that is not the
-worker's, since it no longer says which provider it came from. A chat that was
-forgotten before the first profile was written is in no request and counts
-for nothing: its record, messages and memory are gone. A preference that
-names no chat was typed at the command line: it came from no provider and
-counts for none. One that quotes the user and names no chat is different:
-the quote is of a chat whose name `scribe entry update --remove-related` took
-off, and it counts as one that is not the worker's. So does one that names no
-chat and was forgotten since a profile has been there: forgetting erased the
-quote. So does a line that an old store kept of the profile it wrote then,
-which a request carries only while no profile has been written here. When the
-texts come from more than one provider, or from one that is not the worker's,
-the run pauses until the user has chosen. That can happen long after setup, so
-the brief says `profile_paused` and names `scribe summaries profile`, which
-asks, with none as the default:
+*Whose words.* The run goes by every provider that a text the request can hold
+came from: the provider kept with each recorded chat, active or not, and with
+each preference the user backs. A preference that an agent recorded with
+`scribe entry add` and a quote is kept with the provider whose transcript the
+quote was found in. It counts for that provider, whether or not the chat was
+ever recorded or switched, and no `entry update` changes it: taking off or
+replacing the chat it names, or forgetting that chat, leaves it as it was. A
+chat need not be recorded for its words to be in a preference, so a store with
+only Claude Code chats on record can still hold words said to Codex. A
+preference stored as `cli`, which `entry add` writes without a quote and wrote
+for every entry before it kept the provider of a quote, counts for the
+provider of each chat it names, by that chat's switch. From a chat that Scribe
+holds no switch for, it counts as one that is not the worker's. Forgetting a
+chat leaves such a preference in place without the chat's name, and it then
+counts the same. The profile is rebuilt from the one before it and may hold
+what an earlier request held, so what was forgotten since a profile has been
+there counts too: a preference for the provider it counted for before, since
+forgetting erases its words and keeps its provider and the chats it names, and
+a chat as one that is not the worker's, since it no longer says which provider
+it came from. A chat that was forgotten before the first profile was written
+is in no request and counts for nothing: its record, messages and memory are
+gone. A `cli` preference that names no chat was typed at the command line: it
+came from no provider and counts for none. One that quotes the user and names
+no chat is different: the quote is of a chat whose name `scribe entry update
+--remove-related` took off, and it counts as one that is not the worker's. So
+does one that names no chat and was forgotten since a profile has been there:
+forgetting erased the quote. So does a line that an old store kept of the
+profile it wrote then, which a request carries only while no profile has been
+written here. When the texts come from more than one provider, or from one
+that is not the worker's, the run pauses until the user has chosen. That can
+happen long after setup, so the brief says `profile_paused` and names `scribe
+summaries profile`, which asks, with none as the default:
 
 > Your profile is written from all your recorded chats. Whoever writes it sees
 > your current profile, saved preferences, and summaries and some messages from

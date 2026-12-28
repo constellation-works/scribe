@@ -321,7 +321,7 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
         .record
         .into_records(ctx, provider, &def.name)
         .map_err(every_fault)?;
-    let draft = AgentEntry {
+    let mut draft = AgentEntry {
         tag: input.tag,
         content: input.content,
         project: input.project,
@@ -329,6 +329,7 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
         related,
         host: input.host,
         quote: input.quote,
+        quote_provider: None,
         evidence: input.evidence,
         as_of: input.as_of,
         spoken: input.spoken,
@@ -350,6 +351,7 @@ pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritt
         } else {
             entry_verify::quote(ctx, provider, &draft.related, quote)?;
         }
+        draft.quote_provider = Some(provider);
     }
     let redactor = redactor(ctx)?;
     let entry = ctx

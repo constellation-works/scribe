@@ -19,8 +19,8 @@ use crate::runtime::resolve::refuse_forgotten;
 use crate::store::refusal;
 use crate::{
     Author, AuthorKind, AuthorName, ContentFrom, Decision, Entry, EntryId, EntryStatus, Error,
-    ItemAnswer, ItemClosure, ItemState, Label, Redactor, Related, RelatedKind, Result, SessionId,
-    Skipped, Store, TagDef, TagName, Topics, Tx, WriteRefusal,
+    ItemAnswer, ItemClosure, ItemState, Label, Provider, Redactor, Related, RelatedKind, Result,
+    SessionId, Skipped, Store, TagDef, TagName, Topics, Tx, WriteRefusal,
 };
 
 /// The entry verbs, implemented for [`Store`]. Authors always describe the
@@ -706,6 +706,9 @@ fn build_agent_entry(
     now: OffsetDateTime,
     redactor: &Redactor,
 ) -> Entry {
+    // A checked quote says whose chat the words were typed in. A note
+    // without one says only that it came through the CLI.
+    let provider = draft.quote_provider.map_or("cli", Provider::as_str);
     let mut entry = Entry {
         id,
         tag: tag.name.clone(),
@@ -713,7 +716,7 @@ fn build_agent_entry(
         project: draft.project,
         topics: draft.topics,
         related: draft.related,
-        provider: Label::sanitized("cli", "cli"),
+        provider: Label::sanitized(provider, provider),
         host: draft.host,
         author: Author::agent(author.clone()),
         updated_by: None,

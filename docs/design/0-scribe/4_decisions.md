@@ -7795,6 +7795,14 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.
+- Amended 2026-12-27 ([ORB-42003]): `scribe entry add` now keeps the
+  provider whose transcript it found the quote in as the entry's `provider`,
+  and stamps `cli` only without a quote. A quoted entry is its own provider's
+  whatever sessions it names; the `cli` rule above covers the rest. The
+  existing field takes the value, with no new field or format step, because
+  `provider` already means the tool an entry was recorded through. The weekly
+  profile reads the same value, so a quote counts for its provider also where
+  the chat has no switch or an `entry update` renamed it.
 - Amended 2026-12-19 ([ORB-39042]): the binding was meant to gate session
   distillation only, and refusing memory refresh misread that scope; this is
   the admiral's decision. `scribe.memory-refresh-prepare` is no longer refused
