@@ -682,9 +682,12 @@ file. No later worker starts a window for it, and none counts a call.
 
 Two things end the pause, and nothing else does: no clock and no retry.
 
-1. **Replacing or rewriting the file.** That is the step every unusable
-   sign-in already names, remove the file and save the token of
-   `claude setup-token` there again. The brief and `scribe status` find a
+1. **Replacing or rewriting the file.** That is the step the refused sign-in
+   already names: run `scribe summaries off --forget-sign-in`, then
+   `scribe summaries on` at a terminal, which asks for a new token of
+   `claude setup-token`; or replace the file by hand. A file that is missing,
+   empty, malformed or holds an API key needs only `scribe summaries on`, which
+   asks for the token and saves it. The brief and `scribe status` find a
    pause by comparing the row with the file's metadata, so they still only
    read, and they stop showing it as soon as the file is another one. The next
    worker removes the row and calls.
