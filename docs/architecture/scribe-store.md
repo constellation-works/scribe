@@ -57,7 +57,7 @@ testing.rs           test support
 
 Apps compose repositories through a `Snapshot` (`ReadOnly` handles with a `NoDatabase` callback when `scribe.db` is absent) or a `Tx` (`ReadWrite` handles carrying the active connection and database path).
 
-Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. An `after_commit` step queues memory journal updates, format stamps, and archive file removals until commit succeeds, and `Store::transaction` admits kit audit starts before commit.
+Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. While the transaction is open, the `request_after_commit` callback queues memory journal updates, format stamps, and archive file removals (`Later` work) on the pending write. Only after `commit_outer` succeeds does `Store::after_commit` consume and execute that queued work; a cleanup failure there does not roll the commit back — `Store::transaction_and_cleanup` returns it separately from the committed result, so the caller's audit outcome for the committed effects stands. Kit audit starts are not admitted by `Store::transaction` itself: the itemized app wrapper in `crates/scribe-core/src/composition/execute.rs` admits them (`handle.admit`) inside its `transaction_and_cleanup` closure, before that transaction commits.
 
 ### Layer and module orders
 
@@ -115,7 +115,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 |---|---|
 | Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, `init_target.rs`, `place.rs`, and `summary.rs`. Writers apply pending steps on open; readers refuse newer versions. |
 | Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`) checks for unmigrated file stores before a writer is opened (`refuse_before_write`, via `Store::preflight_write` and `Store::begin`) and at write start (`import_at_write`), and via `Snapshot`'s `NoDatabase` port. |
-| Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes files via `after_commit`. |
+| Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables, queues their removal via `request_after_commit`, and `Store::after_commit` removes the files after commit. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |
 
 ### Public API
