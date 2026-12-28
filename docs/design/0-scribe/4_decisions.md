@@ -3717,7 +3717,7 @@ Alternatives considered:
 ## scribe keeps a descriptive memory the pass writes without approval
 
 **Recorded:** 2026-11-21 · [ORB-26219] · **Overridable by Daniel** · steps (a) built (ORB-26258, store format 19), (b) built (ORB-26259, store format 20) and (c) built (ORB-26260, store format 21)
-**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
+**Reverses:** [1_overview.md, Out of scope](./1_overview.md#out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
 **Code anchors:** `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-core/src/app/consistency/scan.rs`; `crates/scribe-core/src/app/hook/session_start.rs`
 
 **Superseded by:** [Memory has a personal base from every typed session and a work layer from on sessions](#memory-has-a-personal-base-from-every-typed-session-and-a-work-layer-from-on-sessions) (in part, points 2 and 9)
@@ -3896,7 +3896,7 @@ since items are scribe-authored; personal life is kept only with
 
 **Recorded:** 2026-11-21 · [ORB-26240] · **Overridable by Daniel** · proposed, not built · **points 1–7 parked 2026-11-21** ([ORB-26256], below)
 **Supersedes in part:** [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval), points 2 (on sessions as the only source) and 9 (`personal = false` by default, and the presets)
-**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
+**Reverses:** [1_overview.md, Out of scope](./1_overview.md#out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
 **Code anchors:** `crates/scribe-core/src/memory.rs::MemoryConfig` at `1d102b175130` (`personal`, the surviving default at the time; the personal base was parked).
 
 > **Parked 2026-11-21 ([ORB-26256]).** Daniel: "park 2-5, keep 1, 6, 7".

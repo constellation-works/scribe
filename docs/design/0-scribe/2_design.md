@@ -3996,7 +3996,7 @@ earlier (§5.3's "A pass writes no tag entries" and its bounds, §7's
 steps, the `SessionStart` hook of §1, which today tells only Daniel and
 never the agent), the earlier text describes what is built today and
 carries a pointer here. It reverses
-[3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope) for descriptive
+[1_overview.md, Out of scope](./1_overview.md#out-of-scope) for descriptive
 memory only. The reasons and the alternatives are in
 [4_decisions.md](./4_decisions.md#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval).
 
@@ -7502,6 +7502,8 @@ and goes through to the agent. A refused selection blocks the command with
 its reason. Both routes audit the write or refusal against the child id.
 
 ## 17. Session groups and seats
+
+The [session label proposal](specs/session-labels.md) is under review. This section describes the shipped behavior.
 
 A group names a piece of work shared by sessions on this host. Its kind and its
 seats’ roles are labels chosen by the caller. The public id is `g-<n>`.

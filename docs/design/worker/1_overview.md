@@ -1,5 +1,6 @@
 ---
 title: Worker — Overview
+id: DS-01
 owner: claude
 created_date: 2026-12-22
 updated_date: 2026-12-28
