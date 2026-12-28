@@ -483,7 +483,7 @@ by fields before any ranking. Every record carries:
 | `related` | references the record mentions: `task:ORB-123`, `pr:<owner>/<repo>#7`, `repo:<slug>`, `session:<id>` (model-extracted for a session) |
 | `links` | sessions only: `[{type, session}]`, `type` `spawned_from` or `continues`; the session structure set by a typed command or a continue handoff ([§5.4](#54-session-links)), stored on the child only |
 | `terms` | sessions only: phrases Daniel coins or defines, each `{term, said, message}` where `said` is a verbatim span of Daniel's own turn that defines or first uses it |
-| `provider`, `host` | where it was recorded |
+| `provider`, `host` | where it was recorded. An entry written with `entry add` has the provider whose transcript its quote was found in (`claude-code`, `codex`, `antigravity`), or `cli` without a quote; no update changes it. Quoted entries stored before this say `cli` and stay so |
 | `author` | entries and proposals, from S8: `{kind, name}`; `kind` is `daniel` (a typed `#scribe` turn), `agent` (a CLI write verb, `name` from `--author`) or `scribe` (scribe's own routine, proposals only) |
 | `active` | sessions only, from S8: `true` while the record still describes something current ([§5.7](#57-active-and-inactive-sessions)); distinct from `status` |
 | `created`, `updated` | RFC 3339 UTC |
@@ -2259,7 +2259,8 @@ window apart. While it is on:
   provider and never falls back to Orbit's run crew;
 - the window's capture exclusions (the already-recorded statements and the
   `write` tags' recorded entries the model is asked to leave out) keep only
-  entries and candidates recorded through the window's own provider, and
+  entries and candidates recorded through the window's own provider (for an
+  `entry add` quote, the provider whose transcript it was found in), and
   `cli` entries whose `session:` references all name that provider's
   sessions; the store's lexical duplicate check still sees every entry, so
   the cost is an occasional reworded duplicate across providers;

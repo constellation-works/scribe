@@ -18,6 +18,7 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::str::FromStr;
 use time::{Date, OffsetDateTime};
 
+use crate::Provider;
 use crate::record::{
     Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, Related, Topic, Topics,
     nullable, nullable_date,
@@ -823,6 +824,9 @@ pub struct AgentEntry {
     /// Daniel's correction that prompted it, verbatim; required under a
     /// tag configured with `require_quote`, refused under a memory tag.
     pub quote: Option<String>,
+    /// The provider whose transcript `quote` was found in, which becomes the
+    /// entry's `provider`; `None` while no quote was checked.
+    pub quote_provider: Option<Provider>,
     /// Decision fields, required for new decision entries.
     pub decision: Option<Decision>,
     /// Open-item fields, required for new open items.

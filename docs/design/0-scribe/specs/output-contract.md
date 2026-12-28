@@ -195,7 +195,11 @@ are RFC 3339 with offset.
 
 **Entry** (`entries[]`, `entry show`): `id`, `tag`, `status` (`active`,
 `superseded`, `retired`, `forgotten`), `project`, `topics` (strings),
-`related` (strings `kind:target`), `provider`, `host`, `created`,
+`related` (strings `kind:target`), `provider` (`claude-code`, `codex` or
+`antigravity`: the tool a typed line was recorded through, or the provider
+whose transcript an `entry add` quote was found in, which no update changes;
+`cli` for an `entry add` without a quote, and for every `entry add` entry
+stored before the quote's provider was kept), `host`, `created`,
 `updated`, `said`, `content`, `content_from` (`{kind, role, message, at}`;
 `kind` is `instruction` or `message`, the other three `null` for an
 instruction), `cite` (`{session, message, at, prompt_sha256, line, cwd}`;
@@ -2109,8 +2113,9 @@ true:
   when one crew is named for two providers or the switch is not a boolean.
 - The pass basis carries `provider_bound: true` (sealed); the window's
   `candidate_exclusions` and `write_exclusions` hold only entries and
-  candidates recorded through the window's provider, plus `cli` entries whose
-  `session:` references all name sessions of that provider. Its `topics` and
+  candidates recorded through the window's provider (for an `entry add`
+  quote, the provider whose transcript it was found in), plus `cli` entries
+  whose `session:` references all name sessions of that provider. Its `topics` and
   `terms` come only from that provider's session records, and `memory_now`
   lists only open items whose every source session is that provider's (an
   item whose sources span providers is in neither provider's list).

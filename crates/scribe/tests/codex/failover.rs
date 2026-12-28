@@ -1577,7 +1577,8 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
     let other = format!("session:{CLAUDE}");
     // Each note is added without `--provider`, so the CLI defaults to Claude
     // Code; `from_codex` runs it inside the Codex session. Neither decides
-    // which window sees it: only the providers of the sessions it names.
+    // which window sees a note without a quote: only the providers of the
+    // sessions it names. One with a quote is its quote's provider's.
     // (marker, related, from_codex, in the Codex window, in the Claude window)
     let cases = [
         ("codexcompanion", vec![own.as_str()], false, true, false),
@@ -1619,6 +1620,13 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
             false,
         ),
         ("codexcalleruntied", vec![], true, false, false),
+        (
+            "quotedcompanion",
+            vec![own.as_str(), other.as_str()],
+            false,
+            false,
+            true,
+        ),
     ];
     for (marker, related, from_codex, _, _) in &cases {
         let content = format!("Decision 0: keep widget-0 compact, per the {marker} rule.");
@@ -1634,6 +1642,9 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
         ];
         for reference in related {
             args.extend(["--related", reference]);
+        }
+        if *marker == "quotedcompanion" {
+            args.extend(["--quote", "keep widget-0 compact", "--spoken"]);
         }
         args.push(&content);
         if *from_codex {

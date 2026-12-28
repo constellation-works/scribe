@@ -893,6 +893,10 @@ Frontmatter is read strictly:
 (`{kind: instruction}` or `{kind: message, role: user|assistant, message,
 at}`), `cite` (`{session, message, at, prompt_sha256, line, cwd}`),
 `superseded_by`, `review_after`. The body is the entry's content, verbatim.
+`provider` is a short label. `entry add` writes the provider whose transcript
+it found the quote in (`claude-code`, `codex`, `antigravity`) and `cli`
+without a quote; quoted entries stored before that say `cli` and are not
+rewritten. The shape is unchanged, so this is no format step.
 Format 12 adds `inactive_since` (RFC 3339 or `null`): when the entry left
 `active`, `null` while it is active; any other combination is
 `store_corrupt`. Stop recovery reads it to tell which turns the entry still

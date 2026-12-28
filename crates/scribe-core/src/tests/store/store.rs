@@ -256,6 +256,7 @@ None.
             handoff_mode: None,
             decision: None,
             item: None,
+            quote_provider: None,
             self_refresh_verified: false,
         };
 
