@@ -222,8 +222,8 @@ at once, so the files are per family, not per table.
 The later message catalog step lives in
 `schema/message.rs` (`migrate_v26`); the anchor generation step appends
 `schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`, and `V33`, which drops it), and the saved
-places `schema/place.rs` (`V32`), and the summary switches and refused
-sign-ins `schema/summary.rs` (`V34`, `V35`, `V36`).
+places `schema/place.rs` (`V32`), and the summary switches, refused
+sign-ins, and summary profile `schema/summary.rs` (`V34`, `V35`, `V36`, `V37`).
 The [store schema](./store.md#tables-version-38) lists the current tables
 and their owners.
 
