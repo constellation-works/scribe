@@ -2,7 +2,7 @@
 type: guide
 summary: Catalog a session, run a pass over it, switch it off and on, and carry it on in another with handoff and link controls.
 created_date: 2026-12-09
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 reader: someone who wants scribe to keep a record of a chat session
 question: how do I catalog a session, run a pass, deactivate or activate it, and link it to another?
 ---

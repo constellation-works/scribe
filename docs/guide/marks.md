@@ -2,7 +2,7 @@
 type: guide
 summary: Mark a sentence with #scribe, settle what scribe proposes, and retire or forget a record.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-28
 reader: someone who wants scribe to remember a sentence they typed to an agent
 question: how do I mark a sentence, settle what scribe proposes, and retire or forget a record?
 ---

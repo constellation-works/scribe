@@ -2,7 +2,7 @@
 type: guide
 summary: Put sessions in a group with a typed /scribe group line, and see who scribe takes as the caller.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-28
 reader: someone who runs several sessions on one piece of work and wants them together
 question: how do I put sessions in a group, and which session does scribe take as the caller?
 ---
