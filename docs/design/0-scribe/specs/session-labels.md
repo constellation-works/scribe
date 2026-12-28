@@ -4,7 +4,7 @@ status: Draft
 owner: codex
 created_date: 2026-12-28
 updated_date: 2026-12-28
-summary: "Keep session labels and consent in Scribe. Give Formation sole ownership of its roster and handoff."
+summary: "Keep session labels and consent in Scribe while Formation owns its roster and handoff."
 ---
 
 # Session labels and typed messages
@@ -36,8 +36,11 @@ no Formation authority.
 Keep lookup by stable ID, and by unique open project slug. Keep the existing
 group filters. Formation's records guide directs seats to `scribe search --group`
 and `scribe ask --group`. How often people use those filters is unknown.
-The current CLI directs former ask users to search. A count of saved rows
-would tell us nothing about how often someone searched them.
+Running the removed `scribe ask` command returns clap's generic
+`unrecognized subcommand 'ask'` error and exits 2; it has no redirect. Only
+the hidden `scribe context` command directs callers to `scribe search`. A
+count of saved rows would tell us nothing about how often someone searched
+them.
 
 **Cost.** A list of sessions cannot answer who was on duty. That answer needs
 Formation's records, including when its roster disagrees with old Scribe data.
