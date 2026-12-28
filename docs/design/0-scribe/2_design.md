@@ -7617,7 +7617,12 @@ that project on stderr.
 A role is one line of 1-128 characters whose only whitespace is the space
 between words; a blank role, a longer one, or one holding a tab, line break or
 other control character is refused as a usage error before the store is read.
-A project-group seat defaults to `member`. When `--role` is omitted for an
+A full group ID also accepts a join without `--as`. Scribe reuses this
+session's existing membership or picks a free automatic name by the project
+group rule. It refuses `--replace` without an explicit seat. The generated
+name stays visible during the transition and grants no Formation authority.
+Scribe stores no Formation link at join. A new automatic or project-group
+seat defaults to `member`. When `--role` is omitted for an
 existing seat, its role is preserved on retries and replacements. A
 replacement inherits that role. A transcript can occur in only one
 seat across the store, including earlier positions in a chain. Repeating

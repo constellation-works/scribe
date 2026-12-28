@@ -20,11 +20,16 @@ Typing `/scribe group <slug>` from another session joins the same existing open 
 An agent joining from the CLI can use an automatic seat or pick a seat name directly with `--as`:
 
 ```sh
+scribe --provider codex group join g-12 --author aide
 scribe group join <slug> --author <name>
 scribe group join <group> --as reviewer --author aide
 ```
 
-On `group join`, `--role` is a single line of up to 128 characters; it defaults to `member` for a new project-group seat and otherwise to the seat name, and omitting it on an existing seat keeps its current role.
+Use the full group ID when joining without a seat name. Scribe reuses your membership or chooses a free name based on your session ID. The generated name appears in `seats` for compatibility and grants no Formation role. A project slug still works. Only use `--replace` with an explicit seat.
+
+Opening and joining let Scribe save eligible typed messages, including earlier turns. Ongoing capture follows the current holder of each seat while the group is open. An opener joins separately for ongoing capture.
+
+On `group join`, `--role` is a single line of up to 128 characters; it defaults to `member` for a new automatic or project-group seat and otherwise to the seat name, and omitting it on an existing seat keeps its current role.
 
 On `group close`, a session that holds no seat in the group may still close it with `--quote` carrying words you typed in that session that contain the whole group id (`g-1` does not match `g-12`).
 
