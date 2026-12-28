@@ -313,7 +313,7 @@ fn import_leftovers(
 pub(crate) fn remove_archive(root: &Path, path: &Path) -> Result<()> {
     if !is_dir(path)? {
         return if cw_fs::inspect_file(path)? {
-            file::remove(root, path).map(|_| ())
+            file::remove(root, path)
         } else {
             Ok(())
         };

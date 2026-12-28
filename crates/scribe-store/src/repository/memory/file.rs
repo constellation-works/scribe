@@ -75,9 +75,7 @@ impl<'r> Files<'r> {
                         profile_sha = Some(sha256(content));
                     }
                 }
-                None => {
-                    file::remove(self.root, &path)?;
-                }
+                None => file::remove(self.root, &path)?,
             }
         }
         Ok(profile_sha)
