@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -7501,6 +7501,8 @@ and goes through to the agent. A refused selection blocks the command with
 its reason. Both routes audit the write or refusal against the child id.
 
 ## 17. Session groups and seats
+
+The [session label proposal](specs/session-labels.md) is under review. This section describes the shipped behavior.
 
 A group names a piece of work shared by sessions on this host. Its kind and its
 seats’ roles are labels chosen by the caller. The public id is `g-<n>`.
