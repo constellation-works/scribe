@@ -1333,7 +1333,8 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
 "waiting", "failing", "last_hook", "unfinished", "ended_unread", "summaries",
-"worker", "sign_in", "profile", "next"}`. `problem` is `signin_expired`,
+"worker", "sign_in", "profile", "profile_not_renewed_since", "next"}`.
+`problem` is `signin_expired`,
 `worker_stuck`,
 `config_invalid`, `timer_missing`,
 `passes_failing`, a code of the worker's last end, `no_pass_ran`,
@@ -1351,7 +1352,17 @@ now, because it has no run of Scribe's own yet or its summaries are not on,
 and `null` otherwise; `last_run` is when a worker's profile run last finished;
 `last_failure` is `{"code", "at"}` for the last run that failed since, or
 `null`. The text has a `profile:` line for it and a `profile run:` line for
-the failure. `failing` lists `{"session", "failures",
+the failure. `profile_not_renewed_since` is the day, `YYYY-MM-DD`, since which
+the profile has not been renewed, where it is older than 14 days and a refresh
+is expected, and absent otherwise, so a profile renewed in time, or none,
+leaves the output as it was. A profile is renewed by its last revision or by
+the last worker run that finished, whichever is later. A refresh is expected
+from Orbit's job while no provider's summaries were ever set, and from Scribe's
+own worker while summaries are on and the profile is its to write: not paused,
+and not chosen away. The text has a `profile age:` line for it, and `next`
+names the step: `orbit run job scribe-memory-refresh` for Orbit's job, `scribe
+work` for Scribe's own worker. It changes neither `problem` nor `summaries`,
+and the brief does not show it. `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in

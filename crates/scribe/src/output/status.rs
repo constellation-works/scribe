@@ -2,7 +2,7 @@
 
 use cw_cli::Mode;
 use scribe_core::app::session::{
-    Cause, ENDED_SHOWN, Health, PROFILE_COMMAND, ProfileState, SignInFault, Worker,
+    Cause, ENDED_SHOWN, Health, PROFILE_COMMAND, ProfileState, Renewer, SignInFault, Worker,
 };
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
@@ -27,6 +27,13 @@ const END_PAUSE: &str = "If `scribe status --check` finds every part in order, e
 /// The step that runs Scribe's own worker by hand, for a provider whose
 /// summaries are on: Orbit's plugin gets no work for it.
 const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
+
+/// The step that renews a profile the weekly refresh has not renewed for
+/// two weeks, where Orbit's job writes it: the job, run now.
+const RENEW_ORBIT: &str = "Run Orbit's weekly profile job now: orbit run job scribe-memory-refresh";
+
+/// The step that renews such a profile where Scribe's own worker writes it.
+const RENEW_WORKER: &str = "Run Scribe's worker, which writes the profile weekly: scribe work";
 
 /// What an unusable sign-in file means for everything that is saved.
 const NOT_MASKED: &str = "what Scribe saves is masked without the sign-in's value";
@@ -242,6 +249,12 @@ pub(crate) struct StatusPayload {
     pub(crate) sign_in: Option<SignInPayload>,
     /// Who writes the profile; `null` while no provider's summaries are on.
     pub(crate) profile: Option<ProfilePayload>,
+    /// The day, `YYYY-MM-DD`, since which the profile has not been renewed,
+    /// where it is older than two weeks and a refresh is expected. Absent
+    /// otherwise, so the output of a profile that is renewed in time is
+    /// unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) profile_not_renewed_since: Option<String>,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
 }
@@ -275,6 +288,7 @@ impl StatusPayload {
             worker: health.worker.as_ref().map(WorkerPayload::new),
             sign_in: health.sign_in.as_ref().map(SignInPayload::new),
             profile: health.profile.as_ref().map(ProfilePayload::new),
+            profile_not_renewed_since: health.stale_profile.map(|stale| stale.since.to_string()),
             next,
         }
     }
@@ -374,6 +388,14 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
         steps.push(format!(
             "Choose which provider writes your profile, or none: {PROFILE_COMMAND}"
         ));
+    }
+    // A profile that no refresh has renewed for two weeks: the step that
+    // renews it, for whoever writes it.
+    if let Some(stale) = health.stale_profile {
+        steps.push(String::from(match stale.renewer {
+            Renewer::Orbit => RENEW_ORBIT,
+            Renewer::Worker => RENEW_WORKER,
+        }));
     }
     steps
 }
@@ -575,6 +597,9 @@ pub(crate) fn show<O: Write, E: Write>(
         }
         if let Some(profile) = &status.profile {
             write_profile(out, profile)?;
+        }
+        if let Some(since) = &status.profile_not_renewed_since {
+            writeln!(out, "profile age:  not renewed since {since}")?;
         }
         writeln!(out, "last success: {}", at(status.last_success))?;
         writeln!(out, "waiting:      {}", status.waiting)?;
