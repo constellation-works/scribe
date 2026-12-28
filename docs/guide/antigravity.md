@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -94,7 +94,7 @@ In a recorded chat, `scribe message list` may still show those texts. Their pres
 
 Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass` and `scribe-session-catalog`.
 
-A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity and prints no job command.
+A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity only while its summary switch was never set (the Orbit path): it is refused before the catalog switch begins and prints no job command. Once `scribe --provider antigravity summary off` has set that switch to off, the direct command is no longer refused; it sets the catalog switch and prints no job command, only the no-writer notice `summaries are off for antigravity, so nothing writes its windows; Scribe cannot summarise antigravity chats yet`.
 
 Orbit jobs run in a sandbox and do not search `$HOME`. Set `antigravity_home` in the [Orbit plugin](../../plugin/.orbit-plugin/README.md) (or the [generated Codex package](../../plugin/orbit-codex/README.md)) to one absolute app-data directory, such as `/home/<user>/.gemini/antigravity-cli`, never `~/.gemini` as a whole.
 

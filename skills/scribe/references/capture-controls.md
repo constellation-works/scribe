@@ -24,16 +24,23 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 - `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
   on the next `scribe-session-pass` Orbit job run.
 
-In Antigravity, direct CLI calls for `session catalog` are refused before the
+In Antigravity, direct `session catalog` calls are refused only while
+Antigravity's summary switch was never set (the Orbit path), before the
 catalog switch begins. They report
 `antigravity is a transcript-only provider; run model work through the Orbit jobs
 scribe-session-pass, scribe-session-catalog or scribe-memory-refresh`,
-and do not print a job command. Use the Orbit jobs directly instead. For a catalog,
+and print no job command. Use the Orbit jobs directly instead. For a catalog,
 the job checks and writes the switch, then runs its windows:
 
 ```sh
 orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity
 ```
+
+Once Antigravity summaries are off (`scribe --provider antigravity summary
+off`), a direct `session catalog` call is no longer refused: it sets the
+catalog switch and prints no job command, only the no-writer notice
+`summaries are off for antigravity, so nothing writes its windows; Scribe
+cannot summarise antigravity chats yet`.
 
 For Claude Code or Codex transcripts, run
 `scribe --provider <provider> session catalog <id> --author <name>` under your
