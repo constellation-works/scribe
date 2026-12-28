@@ -2721,18 +2721,80 @@ class DownloadAuthContractTests(unittest.TestCase):
             '  fail "signed release tag mismatch or missing tag in an older list. '
             'Nothing was replaced."'
         )
-        self.assertIn(sig_verify_block, self.install_sh)
-        self.assertIn(tag_block, self.install_sh)
+        ack_gate_block = (
+            '  [ "${SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE:-}" = "1" ] ||\n'
+            '    fail "set SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1 '
+            'to trust it"\n'
+        )
+        manifest_download = (
+            'download "$release_url/scribe-checksums.txt" "$scratch/scribe-checksums.txt"\n'
+        )
+        sig_download = (
+            'download "$release_url/scribe-checksums.txt.sig" "$scratch/scribe-checksums.txt.sig"\n'
+        )
+        binary_download = 'download "$release_url/$asset" "$scratch/scribe"\n'
+        checksum_compare = (
+            '[ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $asset"\n'
+        )
+        # Narrow fixture (STD-04 §R5): only the commands check_install_sh
+        # inspects, in order, so negative cases exercise the guard without
+        # making live installer indentation part of the contract. The live
+        # installer is still checked as-is by
+        # test_clean_tree_satisfies_all_download_auth_contracts.
+        fixture = (
+            "#!/bin/sh\n"
+            "set -eu\n"
+            "fail() {\n"
+            "  printf 'scribe installer: %s\\n' \"$*\" >&2\n"
+            "  exit 1\n"
+            "}\n"
+            "download() {\n"
+            "  curl --disable --fail --silent --show-error --location --retry 3 \\\n"
+            "    --proto '=https' --proto-redir '=https' --output \"$2\" \"$1\" ||\n"
+            '    fail "could not download $1"\n'
+            "}\n"
+            'signing_pub="$scratch/release-signing.pub"\n'
+            'if [ -n "${SCRIBE_RELEASE_PUBLIC_KEY_FILE:-}" ]; then\n'
+            + ack_gate_block
+            + '  cat "$SCRIBE_RELEASE_PUBLIC_KEY_FILE" >"$signing_pub"\n'
+            "else\n"
+            "  cat >\"$signing_pub\" <<'SIGNING_PUB'\n"
+            + self.signing_pub.strip()
+            + "\nSIGNING_PUB\n"
+            "fi\n" + manifest_download + sig_download + sig_verify_block + "\n" + tag_block + "\n"
+            "expected=$(awk -v asset=\"$asset\" '\n"
+            "  /^# scribe-release / { next }\n"
+            "  NF != 2 || length($1) != 64 { bad = 1 }\n"
+            "  $2 == asset { digest = $1 }\n"
+            '  END { if (bad || digest == "") exit 1; print digest }\n'
+            "' \"$scratch/scribe-checksums.txt\") || "
+            'fail "missing signed checksum for $asset"\n'
+            + binary_download
+            + checksum_compare
+            + 'install -m 0755 "$scratch/scribe" "$staged"\n'
+        )
+        check_install_sh(fixture, self.signing_pub)
+
+        # Indenting continuations without changing the parsed commands must
+        # still pass: installer indentation is not the contract.
+        reindented_sig_block = sig_verify_block.replace("\n  ", "\n    ")
+        reindented_tag_block = tag_block.replace('\n  fail "', '\n    fail "', 1)
+        whitespace_variant = fixture.replace(sig_verify_block, reindented_sig_block, 1).replace(
+            tag_block, reindented_tag_block, 1
+        )
+        self.assertNotEqual(whitespace_variant, fixture)
+        self.assertEqual(parse_shell_commands(whitespace_variant), parse_shell_commands(fixture))
+        check_install_sh(whitespace_variant, self.signing_pub)
 
         mutations = (
             (
                 "dropped openssl verify",
-                self.install_sh.replace(sig_verify_block, "", 1),
+                fixture.replace(sig_verify_block, "", 1),
                 "missing openssl dgst -sha256 -verify",
             ),
             (
                 "signature failure ignored",
-                self.install_sh.replace(
+                fixture.replace(
                     'fail "release checksum signature verification failed for scribe-checksums.txt"',
                     "true",
                     1,
@@ -2741,81 +2803,61 @@ class DownloadAuthContractTests(unittest.TestCase):
             ),
             (
                 "wrong embedded key",
-                self.install_sh.replace("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8A", "AAAA", 1),
+                fixture.replace("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8A", "AAAA", 1),
                 "embedded SIGNING_PUB does not match",
             ),
             (
                 "dropped override ack gate",
-                self.install_sh.replace(
-                    '[ "${SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE:-}" = "1" ] ||\n'
-                    '    fail "set SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1 '
-                    'to trust it"\n',
-                    "",
-                    1,
-                ),
+                fixture.replace(ack_gate_block, "", 1),
                 "ACKNOWLEDGE_TRUST_CHANGE=1 fail-closed",
             ),
             (
                 "dropped .sig download",
-                self.install_sh.replace(
-                    'download "$release_url/scribe-checksums.txt.sig" '
-                    '"$scratch/scribe-checksums.txt.sig"\n',
-                    "",
-                    1,
-                ),
+                fixture.replace(sig_download, "", 1),
                 "missing download of scribe-checksums.txt.sig",
             ),
             (
                 "dropped tag binding",
-                self.install_sh.replace(tag_block, "", 1),
+                fixture.replace(tag_block, "", 1),
                 "missing exact single `# scribe-release <version>`",
             ),
             (
                 "weakened tag count check",
-                self.install_sh.replace("count == 1 && valid", "valid", 1),
+                fixture.replace("count == 1 && valid", "valid", 1),
                 "missing exact single `# scribe-release <version>`",
             ),
             (
                 "binary download before verify",
-                self.install_sh.replace(
-                    'download "$release_url/$asset" "$scratch/scribe"\n', "", 1
-                ).replace(
-                    'download "$release_url/scribe-checksums.txt" "$scratch/scribe-checksums.txt"',
-                    'download "$release_url/$asset" "$scratch/scribe"\n'
-                    'download "$release_url/scribe-checksums.txt" "$scratch/scribe-checksums.txt"',
-                    1,
+                fixture.replace(binary_download, "", 1).replace(
+                    manifest_download, binary_download + manifest_download, 1
                 ),
                 "auth steps must run in order",
             ),
             (
                 "unsigned sidecar download",
-                self.install_sh.replace(
-                    'download "$release_url/$asset" "$scratch/scribe"\n',
+                fixture.replace(
+                    binary_download,
                     'download "$release_url/$asset.sha256" "$scratch/scribe.sha256"\n'
-                    'download "$release_url/$asset" "$scratch/scribe"\n',
+                    + binary_download,
                     1,
                 ),
                 "unsigned .sha256 sidecar",
             ),
             (
                 "dropped binary checksum compare",
-                self.install_sh.replace(
-                    '[ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $asset"\n',
-                    "",
-                    1,
-                ),
+                fixture.replace(checksum_compare, "", 1),
                 "missing fail-closed SHA-256 comparison",
             ),
             (
                 "dropped https proto-redir",
-                self.install_sh.replace("--proto-redir '=https'", "", 1),
+                fixture.replace("--proto-redir '=https'", "", 1),
                 "--proto-redir '=https'",
             ),
         )
         for label, mutated, pattern in mutations:
             with self.subTest(mutation=label):
                 self.assertNotEqual(
-                    mutated, self.install_sh, f"mutation {label!r} did not alter install.sh"
+                    mutated, fixture, f"mutation {label!r} did not alter the fixture"
                 )
                 with self.assertRaisesRegex(AssertionError, pattern):
                     check_install_sh(mutated, self.signing_pub)
