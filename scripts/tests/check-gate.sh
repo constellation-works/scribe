@@ -5410,10 +5410,21 @@ fi
 board_template="$REPO_ROOT/docs/design/_templates/1_overview.md"
 
 # board_scaffold <tree> <template>: the generator plus one feature folder built from <template>
+# The scaffold also takes the first feature id, DS-01 (STD-06 R18), as CONVENTIONS.md asks.
 board_scaffold() {
   mkdir -p "$1/scripts" "$1/docs/design/feature-x"
   cp "$GATES/generate-feature-board.py" "$GATES/generated_document.py" "$1/scripts/"
-  sed 's/^stage: .*/stage: idea/' "$2" >"$1/docs/design/feature-x/1_overview.md"
+  sed -e 's/^stage: .*/stage: idea/' -e 's/^id: .*/id: DS-01/' "$2" \
+    >"$1/docs/design/feature-x/1_overview.md"
+}
+
+# board_project <tree> <folder> <id>: a project folder with its entry doc and a vision (STD-06 R18)
+board_project() {
+  mkdir -p "$1/docs/design/$2"
+  printf 'codebase: fixture\n' >"$1/about.md"
+  sed -e 's/^stage: .*/stage: building/' -e "s/^id: .*/id: $3/" "$board_template" \
+    >"$1/docs/design/$2/1_overview.md"
+  touch "$1/docs/design/$2/3_vision.md"
 }
 
 # expect_board <pass|fail> <tree> <what>: render the board in <tree>
@@ -5423,6 +5434,18 @@ expect_board() {
   python3 "$2/scripts/generate-feature-board.py" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
     echo "check-gate: FAIL: generate-feature-board.py on $3: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+# expect_board_check <pass|fail> <tree> <what>: check, without rewriting, the board in <tree>
+expect_board_check() {
+  case_count=$((case_count + 1))
+  local got=pass
+  python3 "$2/scripts/generate-feature-board.py" --check >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gate: FAIL: generate-feature-board.py --check on $3: expected $1, got $got" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -5539,6 +5562,150 @@ mv "$board_no_overview/docs/design/feature-x/1_overview.md" \
 expect_board fail "$board_no_overview" "a feature with no 1_overview.md"
 if ! grep -Fq "missing 1_overview.md" "$work/out"; then
   echo "check-gate: FAIL: board fixture lacks its missing-overview diagnostic" >&2
+  fail=1
+fi
+
+# STD-06 R18: every entry doc carries a permanent id, DS-nn, unique across the designs.
+board_no_id="$work/board-no-id"
+board_scaffold "$board_no_id" "$board_template"
+# sed -i takes a backup suffix on BSD (macOS) and GNU alike; the backup is removed,
+# because the generator refuses any numbered file in a feature folder it does not permit.
+sed -i.bak '/^id:/d' "$board_no_id/docs/design/feature-x/1_overview.md"
+rm "$board_no_id/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_no_id" "an entry doc with no id"
+if ! grep -Fq "missing id" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its missing-id diagnostic" >&2
+  fail=1
+fi
+
+board_bad_id="$work/board-bad-id"
+board_scaffold "$board_bad_id" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-1/' "$board_bad_id/docs/design/feature-x/1_overview.md"
+rm "$board_bad_id/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_bad_id" "an entry doc with a malformed id"
+if ! grep -Fq "malformed id 'DS-1'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its malformed-id diagnostic" >&2
+  fail=1
+fi
+
+board_dup_id="$work/board-dup-id"
+board_scaffold "$board_dup_id" "$board_template"
+mkdir -p "$board_dup_id/docs/design/feature-y"
+cp "$board_dup_id/docs/design/feature-x/1_overview.md" "$board_dup_id/docs/design/feature-y/"
+expect_board fail "$board_dup_id" "two features with the same id"
+if ! grep -Fq "duplicate id DS-01" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its duplicate-id diagnostic" >&2
+  fail=1
+fi
+
+board_ds00_feature="$work/board-ds00-feature"
+board_scaffold "$board_ds00_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-00/' "$board_ds00_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds00_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds00_feature" "a feature that carries the project id DS-00"
+if ! grep -Fq "belongs to the project folder" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its project-id diagnostic" >&2
+  fail=1
+fi
+
+# The id is canonical (STD-06 R18): no zero padding beyond two digits, so DS-001 cannot
+# stand in for DS-01 and slip past the duplicate check.
+board_ds000_feature="$work/board-ds000-feature"
+board_scaffold "$board_ds000_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-000/' "$board_ds000_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds000_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds000_feature" "an entry doc with the id DS-000"
+if ! grep -Fq "malformed id 'DS-000'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its DS-000 diagnostic" >&2
+  fail=1
+fi
+
+board_ds001_feature="$work/board-ds001-feature"
+board_scaffold "$board_ds001_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-001/' "$board_ds001_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds001_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds001_feature" "an entry doc with the zero-padded id DS-001"
+if ! grep -Fq "malformed id 'DS-001'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its zero-padded-id diagnostic" >&2
+  fail=1
+fi
+
+board_dup_padded="$work/board-dup-padded"
+board_scaffold "$board_dup_padded" "$board_template"
+mkdir -p "$board_dup_padded/docs/design/feature-y"
+cp "$board_dup_padded/docs/design/feature-x/1_overview.md" \
+  "$board_dup_padded/docs/design/feature-y/"
+sed -i.bak 's/^id: .*/id: DS-001/' "$board_dup_padded/docs/design/feature-y/1_overview.md"
+rm "$board_dup_padded/docs/design/feature-y/1_overview.md.bak"
+expect_board fail "$board_dup_padded" "DS-001 beside DS-01, a duplicate in zero-padded form"
+if ! grep -Fq "malformed id 'DS-001'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks the zero-padded duplicate diagnostic" >&2
+  fail=1
+fi
+
+# The check compares the whole board, frontmatter included: a stale summary fails it, and
+# regenerating an unchanged board leaves it byte-identical (dates kept).
+board_summary="$work/board-summary"
+board_scaffold "$board_summary" "$board_template"
+python3 "$board_summary/scripts/generate-feature-board.py" >"$work/out" 2>&1 || {
+  echo "check-gate: FAIL: the board fixture did not generate" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+}
+cp "$board_summary/docs/design/FEATURES.md" "$work/board-summary-before.md"
+python3 "$board_summary/scripts/generate-feature-board.py" >"$work/out" 2>&1
+if ! cmp -s "$work/board-summary-before.md" "$board_summary/docs/design/FEATURES.md"; then
+  echo "check-gate: FAIL: regenerating an unchanged board rewrote it" >&2
+  fail=1
+fi
+expect_board_check pass "$board_summary" "a board generated from the current entry docs"
+stale_summary="summary: Every feature under docs/design/ by stage and by id,"
+stale_summary+=" with its owner and next step."
+sed -i.bak "s|^summary: .*|$stale_summary|" "$board_summary/docs/design/FEATURES.md"
+rm "$board_summary/docs/design/FEATURES.md.bak"
+expect_board_check fail "$board_summary" "a board whose frontmatter summary went stale"
+if ! grep -Fq "is stale" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its stale-board diagnostic" >&2
+  fail=1
+fi
+
+# STD-06 R18: the project folder is 0-<repository>, carries DS-00 and holds 3_vision.md.
+board_project_ok="$work/board-project-ok"
+board_scaffold "$board_project_ok" "$board_template"
+board_project "$board_project_ok" 0-fixture DS-00
+expect_board pass "$board_project_ok" "a project folder for the repository, with DS-00 and a vision"
+by_id="$(sed -n '/^## By id/,$p' "$board_project_ok/docs/design/FEATURES.md" |
+  grep '^| DS-' | cut -d'|' -f2 | tr -d ' ')"
+if [[ "$by_id" != $'DS-00\nDS-01' ]]; then
+  echo "check-gate: FAIL: board fixture's by-id view is not in id order: $by_id" >&2
+  fail=1
+fi
+
+board_project_no_vision="$work/board-project-no-vision"
+board_scaffold "$board_project_no_vision" "$board_template"
+board_project "$board_project_no_vision" 0-fixture DS-00
+rm "$board_project_no_vision/docs/design/0-fixture/3_vision.md"
+expect_board fail "$board_project_no_vision" "a project folder without its 3_vision.md"
+if ! grep -Fq "missing 3_vision.md" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its missing-vision diagnostic" >&2
+  fail=1
+fi
+
+board_project_misnamed="$work/board-project-misnamed"
+board_scaffold "$board_project_misnamed" "$board_template"
+board_project "$board_project_misnamed" 0-other DS-00
+expect_board fail "$board_project_misnamed" "a project folder not named for the repository"
+if ! grep -Fq "misnamed project folder" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its misnamed-folder diagnostic" >&2
+  fail=1
+fi
+
+board_project_id="$work/board-project-id"
+board_scaffold "$board_project_id" "$board_template"
+board_project "$board_project_id" 0-fixture DS-01
+expect_board fail "$board_project_id" "a project folder that does not carry DS-00"
+if ! grep -Fq "must carry DS-00" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its project-folder-id diagnostic" >&2
   fail=1
 fi
 

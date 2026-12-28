@@ -1,8 +1,9 @@
 ---
 title: Worker — Overview
+id: DS-01
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-23
+updated_date: 2026-12-27
 last_validated: 2026-12-22
 status: Accepted
 stage: building
