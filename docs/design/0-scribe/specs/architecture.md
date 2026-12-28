@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-25
+updated_date: 2026-12-27
 last_validated: 2026-12-18
 ---
 
@@ -253,8 +253,10 @@ sees it.
   redaction port by building a redactor from the supplied config and the live
   values of configured `[redact] env` variables. It also reads Scribe's own
   sign-in (`<root>/sign-in/claude-code`) once per context when that file gives
-  a secret, and continues with the existing masks if it is absent or
-  unusable. An app's `exec` lends a flow the `Ctx` built from it.
+  a secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread. An app's `exec` lends a flow the
+  `Ctx` built from it.
 - `Ctx` is the borrowed view a flow receives: `store`, `clock`, `transcripts`,
   `redaction`, `locale`, `machine`. It has no `config` field. The port traits
   (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`) are
@@ -295,8 +297,10 @@ sees it.
   hand. Redactor construction uses a separate source: `Context::redactor` reads
   default and configured `[redact] env` names live from the process environment when it
   builds a redactor. It also reads Scribe's own sign-in file
-  (`<root>/sign-in/claude-code`) once per context when usable, and continues
-  with the existing masks if that file is absent or unusable.
+  (`<root>/sign-in/claude-code`) once per context when that file gives a
+  secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread.
 - `Context::resolve` selects the data directory (`--root` > `SCRIBE_ROOT` >
   `$HOME/.scribe`), opens a `Store` handle and resolves host paths and provider
   state. `Context::at` wraps the root and optional transcript path supplied by
@@ -307,8 +311,10 @@ sees it.
   `Context::redactor` builds a redactor
   on demand from the supplied config and live process values for the default and configured
   `[redact] env` names. It also reads Scribe's own sign-in file
-  (`<root>/sign-in/claude-code`) once per context when usable, and continues
-  with the existing masks if that file is absent or unusable.
+  (`<root>/sign-in/claude-code`) once per context when that file gives a
+  secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread.
 - Outside `composition.rs`, nothing in the core reads an environment variable
   or discovers a path. Outside `composition.rs`, nothing in
   the core touches a file: it reaches the data root through the store and

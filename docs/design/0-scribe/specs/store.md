@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-24
+updated_date: 2026-12-27
 last_validated: 2026-11-26
 ---
 
@@ -154,7 +154,7 @@ user's file could pass for one of Daniel's records.
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
 ├── audit.jsonl                          0600, kit audit starts and outcomes
 ├── sign-in/                             0700, Scribe's own provider sign-ins, made by the user ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); never exported
-├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read by every writer's redactor (`Context::redactor`) and by `scribe status`, refused unread when it is a link, another user's, open to others, not a regular file or multi-hard-link
+├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read by every writer's redactor (`Context::redactor`), by worker runs (`scribe work` / `scribe status --check`) and `scribe summaries on`, and by `scribe status`, refused unread when it is a link, another user's, open to others, not a regular file or multi-hard-link
 ├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
