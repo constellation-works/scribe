@@ -15,6 +15,15 @@ The original proposal (Constellation PROP-04, ORB-26936 through ORB-26938) preda
 Formation's stored groups (ORB-39292). Having two rosters now makes the same
 clear, replacement and close require two decisions about who held a seat.
 
+**Contents**
+
+- [1. What membership means](#1-what-membership-means)
+- [2. Commands and the one handoff](#2-commands-and-the-one-handoff)
+- [3. Continuation and consent boundaries](#3-continuation-and-consent-boundaries)
+- [4. Existing records](#4-existing-records)
+- [5. Work outside Formation](#5-work-outside-formation)
+- [6. One lifecycle across two tools](#6-one-lifecycle-across-two-tools)
+
 ## 1. What membership means
 
 Keep a local group ID and one group label per member session. Joining an open
@@ -25,7 +34,8 @@ assistant capture, summarization or sharing with a provider. Membership conveys
 no Formation authority.
 
 Keep lookup by stable ID, and by unique open project slug. Keep the existing
-group filters. Frequency of use of `--group` in search and ask is unknown.
+group filters. Formation's records guide directs seats to `scribe search --group`
+and `scribe ask --group`. How often people use those filters is unknown.
 The current CLI directs former ask users to search. A count of saved rows
 would tell us nothing about how often someone searched them.
 
@@ -46,12 +56,20 @@ and its closing handoff record. Never infer it from a matching display name.
 Show the identifier even when Formation is unavailable. Resolve it only on
 explicit request in Formation. Never execute a reference, embed handoff text
 or make a Scribe read call another program. If the handoff is missing, show
-that the reference is pending. An authorized retry may fill an empty reference
-for the same group, and must refuse a conflicting one.
+that the reference is pending. For an already closed group with no reference,
+only the opening session, its verified continuation or a caller with a verified
+typed close instruction naming the group may supply the missing reference.
+Check the same immutable IDs. Reject a conflicting reference. A Formation rank
+grants no permission in Scribe.
 
 **Cost.** A Scribe-only user loses seat replacement, role and roster reports,
 the evidence command and new group summaries. An ordinary handoff entry
-remains available. Consumers need a transition period to change scripts.
+remains available. List and show lose the per-seat `newest_handoff`. The
+SessionStart note that named the held seat and suggested `scribe group join`
+also goes away. Formation's unnamed `mail join` reads `items[].seats[].name`
+and `.transcripts` from `group list --json`. Return `"seats": []` for new
+seatless groups. Omitting the key would signal that Scribe is unavailable.
+This preserves the response shape but cannot infer a new seat from a label.
 
 ## 3. Continuation and consent boundaries
 
@@ -71,8 +89,15 @@ the already stored history. Check the open state again when committing a
 capture racing close. Only the opening session, its verified continuation or
 the existing checked typed close instruction can close a group.
 
-**Cost.** Ambiguous continuations can leave a gap. Surface it to the caller.
-Never repair a gap by silently widening a capture interval.
+**Changes that need approval.** Today only the current holder of a seat gets
+group capture. Under labels, handing a seat to a different chat would leave
+the former holder eligible for typed-message capture until it leaves or the
+group closes. Disclose this wider scope before joining and require approval
+before adopting it. Never expand past memberships during migration. A new
+colonel chat taking the opener's seat would also lose the right to close by
+succession alone. Without a verified continuation it needs the operator's typed
+close instruction naming the group. Report gaps from ambiguous continuations
+and never silently widen capture to fill one.
 
 ## 4. Existing records
 
@@ -107,7 +132,10 @@ Keep typed `/scribe group <slug>` and the existing Codex spellings. A verified
 user turn opens or joins a project group under the same slug rules. Keep
 `/scribe group add <slug> <session-id>...` as the explicit way to include past
 sessions. Preserve its provenance checks and all-or-nothing admission.
-The typing session joins only if named. An agent prompt or a peer message
+Keep typed `/scribe group move` with its atomic transfer of history and cursor,
+`/scribe group remove` with leave's erasure rules, and `/scribe session update`
+for project and title changes. For group add, the typing session joins only
+if named. An agent prompt or a peer message
 cannot supply that consent. A project group stays open until explicitly closed.
 
 **Cost.** Users still have to close their own project groups. A forgotten open
@@ -118,11 +146,11 @@ label can continue to permit capture, so show membership and how to leave.
 The proposed interface extends Formation ORB-42668. That task covers join only.
 Both tools must remain independently usable.
 
-| Event | Caller and effect | Failure and retry |
+| Event | Who invokes Scribe | Outcome |
 | --- | --- | --- |
-| Open | The colonel opens Scribe once on a verified typed instruction, then passes its returned ID to Formation via `--scribe-id`. Persist both IDs. | On retry reuse the recorded ID. If the first result was lost, reconcile by the unique opening reference before attempting another open. Without a verified link, leave capture off. |
-| Join | Formation binds the caller first. Only for an explicitly linked group, invoke `scribe --provider <provider> group join <scribe-id> --author <model> --json` with the caller's provider identity. | No link means no Scribe invocation. Missing tool, uncertain identity, refusal or timeout yields a one-line result. Keep the seat. After a timeout, read membership first. Never retry an ambiguous write blindly. Retry only a confirmed missing join. The same session and group must leave cutoffs and cursors untouched. |
-| Close | The colonel seals Scribe capture once as part of closing, then records the Formation handoff reference. Formation owns the handoff and final roster. | Track closure and reference delivery separately. Never report Scribe capture stopped until confirmed. If offline, warn that capture may continue, retain the pending close and retry with the original IDs. Never reopen either group. |
+| Open | The colonel manually runs `scribe group open` once on a verified typed instruction, then passes the returned ID to Formation with `--scribe-id`. | If the result is lost, the colonel checks the existing group before another open. Without a verified link, Formation makes no Scribe call. |
+| Join | After a successful binding and only with an explicit link, Formation invokes `scribe --provider <provider> group join <scribe-id> --author <model> --json` as the caller, once. | Report one line and keep the seat even on refusal, a missing tool, uncertain identity or timeout. No automatic retry. A later explicit join of the same session and group leaves cutoffs and cursors intact. |
+| Close | The colonel closes Formation first and gets its immutable handoff reference. The colonel then manually runs one `scribe group close` that ends capture and stores that reference in one transaction. | If unconfirmed, warn that capture may continue. The colonel checks Scribe before repeating the same close with the same IDs and Scribe authorization. Never reopen either group. |
 
 During transition Formation uses today's supported arguments, including the
 explicit provider, seat, author and role. This is the join contract agreed
@@ -133,7 +161,8 @@ interfaces. Remove the duplicate manual join only when Formation reports the
 outcome. A Formation-only user keeps the roster, authority and handoff but gets
 no Scribe message archive or search.
 
-**Cost.** Two local stores cannot commit together. Formation needs durable
-pending actions, explicit outcomes and idempotent retries. Test duplicate
-calls, a crash between writes, an absent binary, an unlinked group, an old
-client, a refused join and a close during an in-flight capture before rollout.
+**Cost.** Two local stores cannot commit together. The colonel must verify
+both outcomes by hand. Formation has no pending Scribe action queue. Test
+duplicate calls, a crash between writes, an absent binary, an unlinked group,
+an old client, a refused join and a close during an in-flight capture before
+rollout.
