@@ -734,8 +734,9 @@ marker.
 
 Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `store_corrupt`, `config_invalid`, `store_too_new`, `store_locked`,
-(phase 4) `store_database`,
-`store_symlink`, `store_foreign_owner`, `store_permissions`, `no_data_dir`,
+(phase 4) `store_database`, `store_read_only`, `store_rollback_journal`,
+`store_transaction_ended`, `store_symlink`, `store_foreign_owner`,
+`store_permissions`, `no_data_dir`,
 `output_error`, `usage_error`, `hook_payload_invalid`,
 `segment_not_found`, `sealed_segment_changed`, `summaries_changed` (a pass
 or profile answer that came back after a summary switch was set; nothing
