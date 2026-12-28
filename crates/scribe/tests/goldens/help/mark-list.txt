@@ -3,7 +3,7 @@ List #scribe markers with no entry from scribe, newest first
 Usage: scribe mark list [OPTIONS]
 
 Options:
-      --session <SESSION>  Only this session's markers: a provider session id or a unique prefix [default: every session]
+      --session <SESSION>  Only this session's markers (id or prefix) [default: every session]
   -h, --help               Print help
   -V, --version            Print version
 

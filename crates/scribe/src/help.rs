@@ -76,7 +76,8 @@ pub(crate) struct Group {
     pub(crate) commands: &'static [&'static str],
 }
 
-/// Install the grouped root template, and the grouped one of `entry`.
+/// Install the grouped root template, the grouped one of `entry`, and
+/// single-line option and argument layout on every subcommand (STD-01 R22).
 ///
 /// `width` is the sink width: `None` (or `0`) keeps every command on one
 /// line. Flag text and the examples footer stay clap's own rendering, read
@@ -87,6 +88,7 @@ pub(crate) fn install_root_help(cmd: Command, width: Option<usize>) -> Command {
     built.build();
     let entry = built.find_subcommand("entry").map(options_block);
     let options = options_block(&cmd);
+    let cmd = install_single_line(cmd, &built, true);
     let cmd = match entry {
         Some(options) => cmd.mut_subcommand("entry", |entry| {
             install_groups(entry, ENTRY_GROUPS, &options, width)
@@ -94,6 +96,51 @@ pub(crate) fn install_root_help(cmd: Command, width: Option<usize>) -> Command {
         None => cmd,
     };
     install_groups(cmd, ROOT_GROUPS, &options, width)
+}
+
+/// Give every non-grouped subcommand a help template whose `Commands:`,
+/// `Arguments:`, `Options:` and `Global options:` come from clap's own
+/// short-help renderer (`render_help`), so `--help` keeps each command's
+/// `long_about` without pushing option text onto the next line (STD-01 R22).
+fn install_single_line(cmd: Command, built: &Command, is_root: bool) -> Command {
+    cmd.mut_subcommands(|sub| {
+        let name = sub.get_name().to_owned();
+        let Some(built_sub) = built.find_subcommand(&name) else {
+            return sub;
+        };
+        let sub = install_single_line(sub, built_sub, false);
+        if is_root && name == "entry" {
+            return sub;
+        }
+        let Some(body) = short_body(built_sub) else {
+            return sub;
+        };
+        let mut template =
+            String::from("{before-help}{about-with-newline}\n{usage-heading} {usage}\n\n");
+        template.push_str(&template_literal(&body));
+        template.push_str("{after-help}");
+        sub.help_template(template)
+    })
+}
+
+/// The body between `Usage:` and `{after-help}` rendered with clap's short
+/// single-line layout. Built-in `-h, --help` drops the `(see more with
+/// '--help')` suffix because the same block serves both `-h` and `--help`.
+fn short_body(cmd: &Command) -> Option<String> {
+    let mut bare = cmd
+        .clone()
+        .before_help(None::<&str>)
+        .before_long_help(None::<&str>)
+        .about(None::<&str>)
+        .long_about(None::<&str>)
+        .after_help(None::<&str>)
+        .after_long_help(None::<&str>);
+    if bare.get_arguments().any(|arg| arg.get_id() == "help") {
+        bare = bare.mut_arg("help", |arg| arg.help("Print help").long_help(None::<&str>));
+    }
+    let rendered = bare.render_help().to_string();
+    let (_, body) = rendered.split_once("\n\n")?;
+    Some(body.trim_end_matches('\n').to_owned())
 }
 
 fn install_groups(cmd: Command, groups: &[Group], options: &str, width: Option<usize>) -> Command {
@@ -282,4 +329,13 @@ fn template_literal(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// `a, b or c`.
+pub(crate) fn one_of<S: AsRef<str>>(names: &[S]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
 }

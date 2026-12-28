@@ -7,30 +7,16 @@ Scribe verifies the signed release checksums before replacing the binary. For np
 Usage: scribe update [OPTIONS]
 
 Options:
-      --version <VERSION>
-          Install this exact release (for example 0.3.0) instead of the newest published one
-
-      --check
-          Report the available release and the projects found without downloading, installing or converging anything
-
-      --target <DIR>
-          Project directory whose recorded scribe init receipts are converged [default: the working directory]
-
-  -h, --help
-          Print help (see a summary with '-h')
+      --version <VERSION>  Install this exact release, e.g. 0.3.0 [default: newest]
+      --check              Report available release and projects without changing anything
+      --target <DIR>       Project directory to converge [default: working directory]
+  -h, --help               Print help
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe update --check

@@ -47,13 +47,11 @@ Examples:
 /// Arguments to `session deactivate`.
 #[derive(Debug, Args)]
 pub(crate) struct DeactivateArgs {
-    /// The session's id, as printed by `session list`, a unique prefix of it (at least four
-    /// characters), or its cite session:<id>
+    /// Session id, unique prefix (4+ chars), or session:<id> cite
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your
-    /// crew or model
+    /// Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
@@ -61,7 +59,7 @@ pub(crate) struct DeactivateArgs {
     #[arg(long, value_name = "TEXT")]
     pub(crate) reason: String,
 
-    /// The record that says so: session:<id>, session:<id>#<n> or an entry id [default: none]
+    /// Cite (session:<id>, session:<id>#<n> or entry id) [default: none]
     #[arg(long, value_name = "REF")]
     pub(crate) cite: Option<String>,
 }
@@ -69,13 +67,11 @@ pub(crate) struct DeactivateArgs {
 /// Arguments to `session activate`.
 #[derive(Debug, Args)]
 pub(crate) struct ActivateArgs {
-    /// The session's id, as printed by `session list --include-inactive`, a unique prefix of it (at
-    /// least four characters), or its cite session:<id>
+    /// Session id, unique prefix (4+ chars), or session:<id> cite
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your
-    /// crew or model
+    /// Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 

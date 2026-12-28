@@ -4,8 +4,8 @@ use cw_cli::Format;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
-use crate::cli::{Cli, one_of};
-use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS};
+use crate::cli::Cli;
+use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS, one_of};
 
 /// Every declared root command is in one group, and every grouped name is a
 /// command. Clap adds its `help` subcommand only while building. The shipped

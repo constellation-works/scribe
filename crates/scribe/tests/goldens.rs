@@ -43,6 +43,25 @@ fn help_matches_goldens() {
 }
 
 #[test]
+fn help_options_fit_one_line_of_100_columns() {
+    // STD-01 R22: each option and positional argument shares one line of at
+    // most 100 columns with its help text, with allowed values and default
+    // each stated once.
+    let fx = updating().then(Fixture::new);
+    let mut violations = Vec::new();
+    for (name, args) in HELP {
+        let page = match &fx {
+            Some(fx) => fx.check(args, Text),
+            None => read_golden(&format!("help/{name}.txt")),
+        };
+        for fault in cw_cli::help::option_faults(&page) {
+            violations.push(format!("help/{name}.txt: {fault}"));
+        }
+    }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
 fn no_help_page_names_a_person() {
     // Help speaks of "the user"; scribe ships to anyone (`[user] name`
     // names them in prompts, never in help).

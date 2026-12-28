@@ -7,23 +7,23 @@ Arguments:
 
 Options:
       --tag <TAG>                    Tag name or alias
-      --author <AUTHOR>              Agent name (always recorded as the agent channel; reserved names are refused)
+      --author <AUTHOR>              Agent name (recorded as agent; reserved names refused)
       --project <PROJECT>            Project slug [default: global]
       --topic <TOPIC>                Topic, repeatable (at most five)
-      --related <RELATED>            Related reference, repeatable (task:, pr:, repo:, doc:, session:, proposal:p-<n>); name the source session for checked quotes or the writing session for action tags
-      --quote <QUOTE>                The user's verbatim words from a related session; required for a user decision and by quote tags except a verified self-refresh handoff
+      --related <RELATED>            Related ref, repeatable (task/pr/repo/doc/session/proposal)
+      --quote <QUOTE>                The user's verbatim words from a related session
       --mode <MODE>                  Handoff refresh mode: continue or new
-      --evidence <POINTER>           Evidence pointer (a path, task, run, experiment or commit); required under a require_evidence tag, refused under any other tag
-      --as-of <DATE>                 The date a require_evidence entry's result was true, as YYYY-MM-DD [default: today]
-      --spoken                       Record an ordinary memory note on the user's spoken instruction; sets stated_by to --author and requires --quote and --related session:<id>
+      --evidence <POINTER>           Evidence pointer (required under require_evidence tags only)
+      --as-of <DATE>                 Date result held, YYYY-MM-DD [default: today]
+      --spoken                       Record a spoken note (requires --quote and --related session)
       --decided-by <DECIDED_BY>      For a decision, user or the deciding agent's session name
       --rationale <RATIONALE>        For an agent decision, why the agent chose it
-      --reason-quote <REASON_QUOTE>  For a user decision, their verbatim reason from a related session
+      --reason-quote <REASON_QUOTE>  User decision's verbatim reason from a related session
       --supersedes <SUPERSEDES>      The active decision this decision reverses
       --settles <SETTLES>            The open item this decision answers
       --asked-by <ASKED_BY>          For an open item, the asking agent's session name
       --blocked <BLOCKED>            For an open item, what waits meanwhile (or 'nothing')
-      --answer-in <ANSWER_IN>        Where to answer an open item: any (default), session:<id>, or hand
+      --answer-in <ANSWER_IN>        Where to answer: any, session:<id> or hand [default: any]
       --option <OPTIONS>             An option shown in full, repeatable; supply zero or two to six
       --recommended <RECOMMENDED>    The 1-based index of the recommended option
       --why <WHY>                    Why the recommended option is preferred for an open item

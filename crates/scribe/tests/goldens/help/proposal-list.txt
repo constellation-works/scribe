@@ -3,11 +3,11 @@ List proposals, newest first
 Usage: scribe proposal list [OPTIONS]
 
 Options:
-      --state <STATE>       Only proposals in this state [default: any] [possible values: open, approved, rejected]
-      --since <DATE>        Only records on or after this day, YYYY-MM-DD [default: no lower bound]
-      --until <DATE>        Only records on or before this day, YYYY-MM-DD [default: no upper bound]
-      --entry <ID>          Only proposals about this entry, as the older or the newer one: its id or a unique prefix (at least four characters) [default: any]
-      --author-kind <KIND>  Only proposals opened through this channel: user, agent (proposal add) or scribe (the session pass, or the consistency routine before 0.8.0) [default: any] [possible values: user, agent, scribe]
+      --state <STATE>       State [default: any] [possible values: open, approved, rejected]
+      --since <DATE>        Records on or after YYYY-MM-DD [default: no lower bound]
+      --until <DATE>        Records on or before YYYY-MM-DD [default: no upper bound]
+      --entry <ID>          Only proposals naming this entry id or prefix [default: any]
+      --author-kind <KIND>  Channel [default: any] [possible values: user, agent, scribe]
   -h, --help                Print help
   -V, --version             Print version
 

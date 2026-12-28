@@ -5,30 +5,16 @@ Requires --provider, preserves existing edits, and never trusts hooks. Records t
 Usage: scribe init [OPTIONS] --target <DIR>
 
 Options:
-      --target <DIR>
-          Existing project directory to initialize; unrelated configuration is preserved
-
-      --summaries
-          Turn summaries on without being asked: the user has read what is sent and agreed
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --target <DIR>  Existing project directory to initialize; unrelated configuration is preserved
+      --summaries     Turn summaries on without asking: the user has read what is sent and agreed
+  -h, --help          Print help
+  -V, --version       Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Summaries send the text of recorded chats to the provider and count toward
 your plan, so init says what is sent and asks once, at a terminal. With --json

@@ -67,12 +67,11 @@ pub(crate) struct CatalogArgs {
     #[arg(value_name = "ID")]
     pub(crate) id: SessionId,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters
+    /// Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
-    /// Record this project instead of the transcript's attribution [default: the attribution
-    /// transcript list would use]
+    /// Override project [default: transcript attribution]
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 }

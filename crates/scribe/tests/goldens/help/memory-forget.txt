@@ -5,34 +5,19 @@ Removes a now item or milestone file for good, with its history.
 Usage: scribe memory forget [OPTIONS] --author <NAME> <ID>
 
 Arguments:
-  <ID>
-          The now item's or milestone's file stem
+  <ID>  The now item's or milestone's file stem
 
 Options:
-      --author <NAME>
-          Your crew or model name
-
-      --confirm
-          Confirm removing it for good; it cannot be undone
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <NAME>  Your crew or model name
+      --confirm        Confirm removing it for good; it cannot be undone
+  -h, --help           Print help
+  -V, --version        Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Removes a now item or milestone for good, with its history; it cannot be
 undone, so it needs --confirm. The profile is corrected by editing

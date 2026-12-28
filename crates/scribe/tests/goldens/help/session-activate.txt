@@ -5,40 +5,21 @@ Shows an inactive session again, or sets or clears keep_active, which marks a se
 Usage: scribe session activate [OPTIONS] --author <NAME> <ID>
 
 Arguments:
-  <ID>
-          The session's id, as printed by `session list --include-inactive`, a unique prefix of it (at least four characters), or its cite session:<id>
+  <ID>  Session id, unique prefix (4+ chars), or session:<id> cite
 
 Options:
-      --author <NAME>
-          Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your crew or model
-
-      --reason <TEXT>
-          Why, at most 300 characters [default: scribe says what changed]
-
-      --pin
-          Mark the session as one to keep (keep_active)
-
-      --unpin
-          Clear keep_active
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <NAME>  Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
+      --reason <TEXT>  Why, at most 300 characters [default: scribe says what changed]
+      --pin            Mark the session as one to keep (keep_active)
+      --unpin          Clear keep_active
+  -h, --help           Print help
+  -V, --version        Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Shows an inactive session again. --pin marks it as one to keep (keep_active);
 --unpin clears that. Nothing deactivates a session automatically, so a pin

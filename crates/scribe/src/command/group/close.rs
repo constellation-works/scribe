@@ -18,8 +18,7 @@ Examples:
 pub(crate) struct CloseArgs {
     /// Group id, unique prefix, or project group slug
     id: String,
-    /// Words the user typed in this session that contain the whole group id (g-1
-    /// does not match g-12); closes the group for a session that holds no seat in it
+    /// User words naming the whole group id (for non-member close)
     #[arg(long)]
     quote: Option<String>,
     /// Summary text, or - to read stdin

@@ -21,8 +21,7 @@ pub(crate) struct JoinArgs {
     /// Your agent author name
     #[arg(long)]
     author: AuthorName,
-    /// Role; defaults to member for a new project-group seat, otherwise the seat name.
-    /// Omission on an existing seat keeps its current role. One line, up to 128 characters.
+    /// Seat role, up to 128 chars [default: member or seat name]
     #[arg(long, value_parser = role_name)]
     role: Option<Role>,
     /// Explicitly replace the newest holder of an occupied seat

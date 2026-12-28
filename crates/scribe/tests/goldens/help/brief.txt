@@ -5,32 +5,16 @@ Shows the session-start page the hook injects: the memory page, the open items a
 Usage: scribe brief [OPTIONS]
 
 Options:
-      --sessions <N>
-          How many of the last sessions to show, 0 to 20
-          
-          [default: 5]
-
-      --project <PROJECT>
-          List this project's sessions first [default: the current directory's project]
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --sessions <N>       How many of the last sessions to show, 0 to 20 [default: 5]
+      --project <PROJECT>  List this project's sessions first [default: current project]
+  -h, --help               Print help
+  -V, --version            Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe brief

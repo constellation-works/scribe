@@ -172,7 +172,7 @@ pub(crate) struct ProfileArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct OffArgs {
-    /// Also delete Scribe's copy of the provider sign-in; the token itself is not cancelled
+    /// Also delete Scribe's sign-in copy (does not cancel the token)
     #[arg(long)]
     pub(super) forget_sign_in: bool,
 }

@@ -5,56 +5,24 @@ Lists session records, newest first by when each was last updated, with whether 
 Usage: scribe session list [OPTIONS]
 
 Options:
-      --project <PROJECT>
-          Only sessions that ran in this project (a repository slug) [default: any]
-
-      --group <ID>
-          Only session records of this group's members (id, unique prefix, or project group slug)
-
-      --topic <TOPIC>
-          Only sessions carrying this topic; repeat it to require every one [default: any]
-
-      --related <REF>
-          Only sessions mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or session:<id>, whose id may be a unique prefix); repeat it to accept any of them [default: any]
-
-      --status <STATUS>
-          Only sessions with this status: open (more passes may update it) or final [default: any]
-          
-          [possible values: open, final]
-
-      --since <DATE>
-          Only records on or after this day, YYYY-MM-DD [default: no lower bound]
-
-      --until <DATE>
-          Only records on or before this day, YYYY-MM-DD [default: no upper bound]
-
-      --limit <N>
-          Show at most this many of the matching sessions, the most recently updated, 1 or more; --json reports the total and whether the list was cut [default: all]
-
-      --tree
-          Order the sessions as a tree: each one under the session it was spawned from (else the one it continues), with a PARENT column; --json keeps the envelope, in tree order
-
-      --include-inactive
-          Include inactive sessions (hidden by default), with an ACTIVE column
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --project <PROJECT>  Only sessions that ran in this project (a repository slug) [default: any]
+      --group <ID>         Only member sessions of this group (id, prefix or slug)
+      --topic <TOPIC>      Require topic; repeatable (all must match) [default: any]
+      --related <REF>      Match related ref; repeatable (any matches) [default: any]
+      --status <STATUS>    Session status [default: any] [possible values: open, final]
+      --since <DATE>       Records on or after YYYY-MM-DD [default: no lower bound]
+      --until <DATE>       Records on or before YYYY-MM-DD [default: no upper bound]
+      --limit <N>          Max matching sessions, 1 or more [default: all]
+      --tree               Order sessions as a spawn/continues tree, with PARENT column
+      --include-inactive   Include inactive sessions (hidden by default), with an ACTIVE column
+  -h, --help               Print help
+  -V, --version            Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe session list

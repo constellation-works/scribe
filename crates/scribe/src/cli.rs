@@ -12,6 +12,7 @@ use scribe_core::Provider;
 use std::path::PathBuf;
 
 use crate::command::Command;
+use crate::help::one_of;
 
 /// Help heading for the flags every command accepts.
 const GLOBAL: &str = "Global options";
@@ -185,14 +186,5 @@ impl GlobalArgs {
         } else {
             self.format
         }
-    }
-}
-
-/// `a, b or c`.
-pub(crate) fn one_of<S: AsRef<str>>(names: &[S]) -> String {
-    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => names.concat(),
     }
 }
