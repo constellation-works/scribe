@@ -2,7 +2,7 @@
 type: guide
 summary: List the environment variables scribe reads, and how output format, color, exit status and activity instructions behave.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-27
 reader: someone who configures how scribe runs and prints
 question: what can I set, and what does each setting do?
 ---
