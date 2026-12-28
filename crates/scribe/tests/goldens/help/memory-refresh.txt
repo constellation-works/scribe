@@ -1,6 +1,6 @@
-Run deterministic refresh checks or point to the Orbit refresh job
+Run deterministic refresh checks and name how to rebuild
 
-Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
+Replays any open memory journal and succeeds when nothing is new. Otherwise it names the scribe-memory-refresh Orbit job while no provider's summaries were turned on or off, and `memory prepare` with `memory apply` after that.
 
 Usage: scribe memory refresh [OPTIONS]
 
@@ -17,9 +17,10 @@ Global options:
 Runs the deterministic part of memory refresh: replays any open memory
 journal, archives legacy format-24 items, and succeeds with nothing_new when
 there are no new sessions, profile edits or passed now items. When a model
-rebuild is needed, points you to 'orbit run job scribe-memory-refresh' (or
-'scribe memory prepare --json' and 'scribe memory apply' for an interactive
-agent).
+rebuild is needed while no provider's summaries were turned on or off, it
+points you to 'orbit run job scribe-memory-refresh' (or 'scribe memory
+prepare --json' and 'scribe memory apply' for an interactive agent). After
+that it names only 'memory prepare' and 'memory apply'.
 
 Examples:
   scribe memory refresh

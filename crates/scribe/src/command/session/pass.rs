@@ -22,10 +22,12 @@ pub(super) use scribe_core::app::session::short_reason;
 const MAX_STEP_INPUT: u64 = 1024 * 1024;
 
 pub(super) const PASS_EXAMPLES: &str =
-    "The scribe-session-pass Orbit routine ships disabled. Once enabled on a
-configured host it runs every five minutes. Run the job by hand to distill
-new windows. It takes up to five due sessions per run and checkpoints each
-window before reading the next. Named sessions bypass retry backoff.
+    "While a provider's summaries were never turned on or off, Orbit's plugin
+writes its windows. The scribe-session-pass Orbit routine ships disabled; once
+enabled on a configured host it runs every five minutes, and the job can be
+run by hand. It takes up to five due sessions per run and checkpoints each
+window before reading the next. Once summaries are on, `scribe summary run`
+writes them instead. Named sessions bypass retry backoff.
 
 Examples:
   scribe session pass

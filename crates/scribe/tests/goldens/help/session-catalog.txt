@@ -1,6 +1,6 @@
 Switch a past session on for cataloging
 
-Switches a past session on by name and prints the Orbit job command that catalogs every window of its transcript.
+Switches a past session on by name and names who catalogs every window of its transcript: the Orbit job while the provider's summaries were never turned on or off, `scribe summary run` once they are on, and nobody while they are off.
 
 Usage: scribe session catalog [OPTIONS] --author <NAME> <ID>
 
@@ -19,8 +19,10 @@ Global options:
       --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
       --json             Same as --format json
 
-Switches one past session on with cataloged_by and prints the Orbit job
-command that runs every window, with no deadline. Refuses a session that
+Switches one past session on with cataloged_by and names who runs every
+window: while the provider's summaries were never turned on or off, the
+Orbit job below, with no deadline; once they are on, `scribe summary run`,
+within its limits; while they are off, nobody. Refuses a session that
 already has a record or a /scribe on switch, unless its catalog switch is
 still on and due; that run resumes even with a partial record. A transcript
 whose last message is at least a day old is marked final and switched off;

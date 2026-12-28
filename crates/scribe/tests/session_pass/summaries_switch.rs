@@ -154,6 +154,15 @@ fn the_plugin_is_given_no_work_once_the_switch_is_set() {
             control,
             "{steps:?}: the chat's switch changed"
         );
+
+        // Orbit's catalog job, still installed, gets no window either.
+        let job = setup.run_catalog(&["session", "catalog", NEVER, "--author", "opus"]);
+        assert!(job.status.success(), "{steps:?}: {}", text(&job.stderr));
+        assert_eq!(setup.prompts().len(), 0, "{steps:?}: a request was made");
+        assert!(
+            setup.record(NEVER).is_none(),
+            "{steps:?}: a summary was stored"
+        );
     }
 
     let setup = Setup::new();
@@ -761,13 +770,14 @@ fn memory_apply_conflicts_name_prepare_and_apply_once_a_switch_is_set() {
         check(steps, &failed_said(&setup, forgotten), "forgotten session");
 
         // A concurrent write: the first apply commits, the stale retry
-        // meets the changed basis.
+        // meets the changed basis. `prepare` and `apply` by hand go on
+        // working once a switch is set.
         let setup = memory_setup();
         setup.scribe("/scribe on");
         pass_on(&setup);
+        set_summaries(&setup, steps);
         let prepared = memory_json(&setup, &["prepare"]);
         assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
-        set_summaries(&setup, steps);
         let body = apply_req(&prepared, &|_| {});
         setup.run(&["memory", "apply", "--json"], &body);
         check(steps, &failed_said(&setup, body), "basis mismatch");

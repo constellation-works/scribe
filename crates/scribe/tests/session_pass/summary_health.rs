@@ -39,8 +39,21 @@ fn typed(from: i64, minutes: i64) -> Vec<Value> {
         .collect()
 }
 
-/// Add an audited command every 20 minutes for `minutes`, starting at `from`.
+/// Add an audited command every 20 minutes for `minutes`, starting at `from`,
+/// whose target is the chat of [`stopped`].
 fn audited(setup: &Setup, command: &str, status: &str, from: i64, minutes: i64) {
+    audited_on(
+        setup,
+        command,
+        status,
+        &format!("session:{ON}"),
+        from,
+        minutes,
+    );
+}
+
+/// [`audited`] with `target` as each line's target.
+fn audited_on(setup: &Setup, command: &str, status: &str, target: &str, from: i64, minutes: i64) {
     let path = setup.fx.root().join("audit.jsonl");
     let mut log = std::fs::read_to_string(&path).unwrap();
     for count in 0..=minutes / 20 {
@@ -50,7 +63,7 @@ fn audited(setup: &Setup, command: &str, status: &str, from: i64, minutes: i64) 
                 "format": 6, "phase": phase, "id": format!("{:032x}", at + 10_000),
                 "at": stamp(at), "surface": "cli", "self_reported_actor": null,
                 "euid": 501, "command": command, "status": status,
-                "target": format!("session:{ON}"), "instruction_session": null,
+                "target": target, "instruction_session": null,
                 "instruction_message": null, "error_code": null,
                 "duration_ms": if phase == "outcome" { json!(1) } else { Value::Null },
             });
@@ -136,6 +149,14 @@ fn closing_a_waiting_chat_does_not_restart_its_wait() {
     marked.append(ON, &typed(61, 180));
     audited(&marked, "hook session-end", "success", 242, 0);
     assert_eq!(status(&marked)["problem"], "no_pass_ran");
+
+    // A hook's save of typed messages is logged against `messages:<id>` and
+    // does not mark the chat due: the wait does not restart at it.
+    let saved = stopped();
+    saved.append(ON, &typed(1, 180));
+    let messages = format!("messages:{ON}");
+    audited_on(&saved, "hook stop", "success", &messages, 182, 0);
+    assert_eq!(status(&saved)["problem"], "no_pass_ran");
 }
 
 /// A long chat shows little typing at its transcript's end, so hook times
@@ -284,6 +305,14 @@ fn the_summary_switch_decides_who_is_named_and_whether_anything_warns() {
             (&on["problem"], &on["waiting"]),
             (&json!(problem), &json!(1))
         );
+        // The run comes first: what it reports says what to check.
+        let first = on["next"][0].as_str().unwrap();
+        let step = if failing {
+            ": scribe status --check"
+        } else {
+            ": scribe summary run"
+        };
+        assert!(first.ends_with(step), "{on}");
         let next = on["next"].to_string();
         assert!(!next.contains("orbit"), "{next}");
         assert!(next.contains("scribe status --check"), "{next}");

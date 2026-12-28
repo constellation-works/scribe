@@ -26,19 +26,28 @@ profile run; section 7; and section 9's switch. Of
 section 4's setup steps: the hidden prompt for the token at `scribe
 summary on`, `--forget-sign-in`, the refusal of an API key, and what
 whoever sets up or removes the sign-in is told about cancelling the token.
-Not built: a run of Scribe's own for Codex and Antigravity, and of section 4
-the notice before a token ends.
+Not built: a run of Scribe's own for Codex and Antigravity; of section 1, the
+profile's reading of typed messages from a chat that has no summary; of section
+4, the notice before a token ends; and of section 7, the fixing command in every
+line of the brief.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
-quote, bound and basis before one transaction writes it. Only what happens
-between them changes.
+quote, bound and basis before one transaction writes it. What changes is mostly
+what happens between them. The two also learned the summary switch and to refuse
+with `summaries_changed` once it has moved (§9), and, for the worker, to take
+into a request only what chats of the chat's own provider wrote, a linked chat
+included (§6).
 
 ## 1. Typed messages are saved by the hooks
 
 When the user sends a message in a recorded chat, the hook saves it, with
-today's exclusions (pasted blocks, code). If the transcript is not written yet,
-the next hook saves it. They are ordinary recorded messages, so the profile and
-`scribe message` see them. Group-only messages stay as they are.
+today's exclusions: pasted blocks and code are left out of it, and a message
+that holds a finance word or a sensitive word is not saved at all. If the
+transcript is not written yet, the next hook saves it. They are ordinary
+recorded messages, so the profile and `scribe message` see them. Built so far:
+`scribe message` sees each at once, and the profile reads a chat's messages only
+once the chat has a summary, so without summaries typed messages do not reach
+it. Group-only messages stay as they are.
 
 The hooks that save are those of a prompt, of a turn's end and of a chat's end,
 so a chat closed before its turn ended keeps its last message. The hook at a
@@ -76,8 +85,10 @@ at the prompt.
 A chat still in use therefore finishes even when summaries are off. A chat that
 has ended gets no more hooks: `scribe status` counts the unfinished ones, those
 not written to for an hour that were never read or hold an unsaved typed message
-after their saved place, and names the command. With summaries on, the worker
-finishes them within the hour (§2).
+after their saved place, and names the command. It counts Claude Code chats that
+are still switched on and have a transcript listed. One whose transcript cannot
+be read counts as finished; `scribe session catch-up` says why it was not read.
+With summaries on, the worker finishes them within the hour (§2).
 
 `status` checks a saved place by the file's device and inode, its size and
 samples of its start and of the text before the place. When one does not fit, as
@@ -283,12 +294,16 @@ above.
 what a stand-in is asked. One run on hosted CI (`timer real load`), on each
 platform, loads the job with the real launchd and systemd, from an installed
 release build with the account's own home folder, a store made for the run
-and a stand-in for the provider. It shows, and fails when it does not:
+and a stand-in for the provider. It shows what follows. It fails when one of
+the first three points does not hold, apart from what a point says is only
+printed. The fourth, what systemd keeps, is printed as it is seen, and the run
+does not fail on it.
 
 - The files are accepted and the job is loaded. No worker runs before the
   next fifth minute; then the service manager starts one, with the home
   folder and the paths of the record, `PATH=/usr/bin:/bin`, and the stop
-  signal at its default.
+  signal at its default. What `plutil -lint` and `systemd-analyze verify`
+  say of the files is only printed.
 - **A load right after an unloading.** launchd answers an unloading before
   the old job is gone, and until then refuses a job of the same name: with
   `5: Input/output error`, as one real load on hosted macOS saw when
@@ -304,19 +319,20 @@ and a stand-in for the provider. It shows, and fails when it does not:
   launchd's last answer and that it was asked for that long. A `launchctl`
   that cannot run or does not answer is not asked again. systemd takes a
   changed unit in one request and needs no wait.
-- **A load during a call.** On macOS launchd ends the worker within a second
-  and no process of its provider is left. The call stays counted, no end is
-  kept, and the working folder stays on record until a later worker or
-  `scribe summary off` removes it. On Linux the worker and its provider go
-  on through the load, with the same call and the same working folder. On
-  both the load succeeds and the job is loaded afterwards, for `summaries
-  on` and for an init that finds another version's job. That is what one run
-  saw, four loads on each platform. A later run on macOS lost the timer at
-  such a load, before the wait above was built. The real load now repeats
-  the load during a call ten times on macOS and three times on Linux, and
-  then turns summaries off and at once on again during a call. It does not
-  show that such a load cannot fail, and a load that fails is reported as
-  above.
+- **A load during a call.** On macOS launchd ends the worker, within a second in
+  what was seen (the script allows 15), and no process of its provider is left.
+  The call stays counted, no end is kept, and the working folder stays on record
+  until a later worker or `scribe summary off` removes it. On Linux the worker
+  and its provider go on through the load, with the same call and the same
+  working folder. That no end is kept, and that the folder on Linux is the same
+  one, is only printed. On both the load succeeds and the job is loaded
+  afterwards, for `summaries on` and for an init that finds another version's
+  job. That is what one run saw, four loads on each platform. A later run on
+  macOS lost the timer at such a load, before the wait above was built. The real
+  load now repeats the load during a call ten times on macOS and three times on
+  Linux, and then turns summaries off and at once on again during a call. It
+  does not show that such a load cannot fail, and a load that fails is reported
+  as above.
 - **Off during a call.** The worker and its provider end at once, the job is
   unloaded, its files and the working folder's record are gone, and the exit
   is 0.
@@ -351,7 +367,7 @@ read-only mode with an output schema.
 | Claude Code model | `claude-haiku-5-5` at `xhigh` effort, as today |
 | Codex model | `gpt-6-luna` at `xhigh` effort, as today |
 | One call | 5 minutes |
-| One worker | 10 windows, starting none after 12 minutes; a window takes at most 15; stopped at 30 |
+| One worker | 10 windows, starting none after 12 minutes; a window makes at most two calls; stopped at 30 |
 
 The one setting is the **daily limit: 200 calls** by default, `[summaries]
 daily_limit` in `config.toml`. A value that is not a whole number of at least 1
@@ -372,10 +388,12 @@ or two calls: the summary, then a correction or a shorter header when `apply`
 asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
 one. At the limit
-the worker waits until midnight UTC, and `scribe status` says so.
+a worker ends with `daily_limit`, `scribe status` says so, and a later worker
+goes on after midnight UTC.
 
 Supervision is `cw-supervise`: its own process group, a time limit, a stop
-signal then a kill, and a sweep. Scribe adds no process code of its own.
+signal then a kill, and a sweep. Scribe supervises no process itself: the one
+signal it sends is its watchdog's, to its own process (§2).
 
 **`scribe summary run`** is one worker. It prints what it did: the windows it wrote
 and those that failed, the calls it counted and the day's count, the chats
@@ -385,28 +403,31 @@ the check does, so a timer does not report a worker that stopped for a reason
 it names. One end is not such an exit: a worker that its own stop signal ends
 (§2), because the switch changed or the 30 minutes passed while a call was
 waiting, says why in one line on stderr, prints no report and ends by the
-signal, which a shell shows as status 143. No code means that no chat it could
-summarise now is left. A due chat with no transcript, or none with a message yet, is not
-one of those: the pass makes it wait
-([pass](../0-scribe/2_design.md#53-a-pass)), the worker goes on to
-the chats behind it, and it is counted among the chats still waiting. That
-holds for a chat that has ended as well: it stays due and waits, and is final
-only once its transcript was read. An ended chat that a pass still finds unread
-seven days or more after the first pass that did stops waiting: its switch is
-settled with nothing written, no record is changed or marked complete, and
-`scribe status` says for seven days how many chats ended this way, on a line
-that is no problem and no step. That time does not run while the provider's
-transcripts as a whole cannot be found. A later hook in the chat makes it due
-as any other.
+signal, which a shell shows as status 143. No code means that a selection found
+nothing more to take. Selections repeat while one moves a chat, and take every
+due chat that is not backing off. Of the chats that are on and not marked due,
+one selection reads the end of only 64, in turn: where none of those has new
+text the worker ends, and new text in another is found by a later run. A due
+chat with no transcript, or none with a message yet, is not one that can be
+summarised: the pass makes it wait ([pass](../0-scribe/2_design.md#53-a-pass)),
+the worker goes on to the chats behind it, and it is counted among the chats
+still waiting. That holds for a chat that has ended as well: it stays due and
+waits, and is final only once its transcript was read. An ended chat that a pass
+still finds unread seven days or more after the first pass that did stops
+waiting: its switch is settled with nothing written, no record is changed or
+marked complete, and `scribe status` says for seven days how many chats ended
+this way, on a line that is no problem and no step. That time does not run while
+the provider's transcripts as a whole cannot be found. A later hook in the chat
+makes it due as any other.
 
 | Code | The worker ended because |
 |---|---|
 | `window_limit` | it had started 10 windows |
 | `start_limit` | 12 minutes had passed, and work was left |
 | `step_limit` | it had taken 64 steps, each a chat settled, made to wait, given a window, or the end of a five-chat selection before a new one was made, and had not seen the end of its work |
-| `worker_deadline` | 30 minutes had passed; nothing more is called or stored |
+| `worker_deadline` | 30 minutes had passed; no further call is made and no summary or failure is stored; the worker still keeps its end, and a refused sign-in that a call in flight returns |
 | `daily_limit` | the day's calls are used up |
-| `summaries_changed` | the switch changed since it began |
+| `summaries_changed` | the switch changed since it began; turned off before the first `prepare`, or between an `apply` and the next `prepare`, the worker ends as done with no code |
 | `signin_expired` | the provider refused the sign-in, or is paused because it refused it before (§4) |
 | `provider_failing` | the provider ended two calls in a row without an answer; the first chat backed off, the second did not |
 | a code of the check (§7) | the sign-in, the sandbox or the provider's program is not in order |
@@ -438,11 +459,13 @@ provider starts uses up none of the day's count: a missing sign-in, and also
 a working folder that cannot be made or that the confinement refuses (§4),
 such as a `TMPDIR` inside the home folder. The worker sets a run up once
 without starting it before it counts the call. `windows` counts the windows a
-call was made for. With summaries not
-on, or another worker running, it says so and does nothing. It tells never
-set from off, as `scribe summary on` does when the answer is no: where the
-switch was never set, Orbit's plugin may still be summarising, and saying
-"off" there would tell the user that nobody is.
+call was made for. With summaries not on it says so, and makes no call and no
+summary. It takes the lock first, which creates the root and the lock file where
+there are none, and removes the folder a stopped worker left (§4). With another
+worker running it says so and does nothing. It tells never set from off, as
+`scribe summary on` does when the answer is no: where the switch was never set,
+Orbit's plugin may still be summarising, and saying "off" there would tell the
+user that nobody is.
 
 ## 4. Confinement and sign-in
 
@@ -482,13 +505,14 @@ the next name on the way and nothing else.
 macOS: `/usr`, `/bin`, `/sbin`, `/System`, `/Library/Apple`, `/private/etc`,
 `/private/var/db/dyld` and `/private/var/db/timezone`; the devices
 `/dev/null`, `/dev/urandom` and `/dev/random`; and the provider's program,
-with its application bundle where it is inside one. On Linux: `/usr`, `/bin`,
-`/sbin`, `/lib`, `/lib32` and `/lib64`; the files `/etc/resolv.conf`,
+with its application bundle where it is inside one. `/dev/null` it can also
+write to, the one thing outside its folder that it can. On Linux: `/usr`,
+`/bin`, `/sbin`, `/lib`, `/lib32` and `/lib64`; the files `/etc/resolv.conf`,
 `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/passwd`, `/etc/group`,
 `/etc/localtime` and `/etc/ld.so.cache`; the certificate stores `/etc/ssl`,
 `/etc/ca-certificates` and `/etc/pki` where they exist; `/proc` and `/dev` as
-Bubblewrap makes them for the run; and the provider's program. So a run can
-read the machine's account names and its hosts file on both systems.
+Bubblewrap makes them for the run; and the provider's program. So a run can read
+the machine's account names and its hosts file on both systems.
 
 The confinement starts from nothing and adds an allow-list. On Linux that is
 an empty Bubblewrap root, with no deny rule to get wrong. On macOS it is a
@@ -844,15 +868,15 @@ worker wrote them; the reason for it is below.
 A chat goes only to the provider that wrote it. Beside the chat's own window, a
 request reuses what other chats left in the store, and the worker takes each of
 these only from chats of its own provider: the topics and terms offered for
-reuse, the entries and waiting candidates listed to be left out, the open `now`
-items, and the title and summary of a linked chat. A `now` item that a chat of
-another provider also stated is left out whole. This goes by the chat a text is
-recorded under. A record that Orbit's plugin wrote earlier may hold words of
-another provider's chat, taken from a linked chat or a reused topic. As the
-plugin is shipped, that sends nothing new: in every release it has summarised a
-Claude Code chat with a Claude crew, so Anthropic had those words then. It is
-different where the plugin was set to another provider's crew for Claude Code
-chats: `session_distill_crew`, `session_distill_crews` or
+reuse, the entries and candidates listed to be left out (settled candidates
+among them), the open `now` items, and the title and summary of a linked chat. A
+`now` item that a chat of another provider also stated is left out whole. This
+goes by the chat a text is recorded under. A record that Orbit's plugin wrote
+earlier may hold words of another provider's chat, taken from a linked chat or a
+reused topic. As the plugin is shipped, that sends nothing new: in every release
+it has summarised a Claude Code chat with a Claude crew, so Anthropic had those
+words then. It is different where the plugin was set to another provider's crew
+for Claude Code chats: `session_distill_crew`, `session_distill_crews` or
 `session_header_crew`, which count while `session_provider_only` is off, and
 always counted before 0.7.0. A record written so can hold words Anthropic has
 not had, and the worker sends it on. The store does not say which crew wrote a
@@ -959,8 +983,11 @@ fail, is a worker stuck, and is the timer installed and pointing at this
 program? It does not depend on the worker, so it notices one that never starts.
 
 - **The brief** shows one line when a chat has waited more than two hours of the
-  user's activity, or three runs in a row failed. It names the cause and the
-  command that fixes it.
+  user's activity, or one waiting chat's passes failed three times in a row. It
+  names the cause and the command that fixes it. Built so far: the two pauses,
+  of the sign-in and of the profile, name their fix. Another line gives the
+  cause's code, or for `no_pass_ran` says that chats wait, and ends by naming
+  `scribe status`, which gives the cause and the fix.
 - **`scribe status`** shows hooks, sign-in, sandbox, timer, last success,
   waiting chats, calls used today and the next step. It starts nothing. For
   the worker it shows where the switch stands and since when, the timer's
@@ -984,8 +1011,9 @@ program? It does not depend on the worker, so it notices one that never starts.
   it was. It succeeds whatever it finds: what it found is in the parts.
 
 It warns only where summaries should work: when they are on, or when a pass
-succeeded before. A user who never turned them on, and chats from Antigravity
-or a provider that is not set up, never cause a warning.
+succeeded before. So a user who never turned them on is warned only where a pass
+succeeded before, as under Orbit's plugin, and chats from Antigravity or a
+provider that is not set up never cause a warning.
 
 Causes have stable codes, such as `signin_expired`, `sandbox_unavailable`,
 `timer_missing`, `worker_stuck`, `config_invalid`, `daily_limit`, `provider_failing`,
@@ -1050,26 +1078,31 @@ is found by reading:
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
 
 A part has a step where the step is the user's and Scribe knows it: every
-sign-in code but `signin_unreadable`; `provider_missing`; `sandbox_unavailable`
-where `HOME` is unset, empty or relative, or where the folder for temporary
-files lies inside what a run must not see; and `signin_expired`, whose step is
-the one a pause names (§4). The others have none, and what was found is all
-there is: `signin_unreadable` and a sandbox the system refuses carry the
-system's own error, a hidden folder under a tree every run reads has no
-setting that moves it, `not_run` points at the part above it, and
-`call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
-`call_failed` are the provider's or the machine's at that moment.
+sign-in code, `signin_unreadable` only for a file over the 16 KiB that are read;
+`provider_missing`; `sandbox_unavailable` where `HOME` is unset, empty or
+relative, or where the folder for temporary files lies inside what a run must
+not see; and `signin_expired`, whose step is the one a pause names (§4). The
+others have none, and what was found is all there is: any other
+`signin_unreadable` and a sandbox the system refuses carry the system's own
+error, a hidden folder under a tree every run reads has no setting that moves
+it, `not_run` points at the part above it, and `call_not_started`,
+`call_timed_out`, `answer_too_large`, `call_stopped` and `call_failed` are the
+provider's or the machine's at that moment.
 
-`signin_malformed` is a file that is not one line of printable text, and also a
-line that Scribe could not mask everywhere: shorter than 8 characters, or with a
-quote or a backslash, which a JSON text writes differently. What a provider
-writes is masked whole, and only then cut to the part a failure quotes; the user
-and password in a proxy's address are masked with the sign-in. The fix printed
-for `signin_permissions` depends on the path. For a path that is valid UTF-8 and
-holds no character printed as an escape, it is `chmod --` with the mode and the
-path as one quoted word, safe to paste. Any other path gets no command: the step
-says which mode to set by hand, and why no command is printed: the name is not
-valid UTF-8, or it holds a character printed as an escape.
+Where the sign-in folder itself is a link, another owner's or no folder, the
+step names the folder: replacing the file would leave it so.
+
+`signin_malformed` is a file that is not one line of printable ASCII without
+spaces, and also a line that Scribe could not mask everywhere: shorter than 8
+characters, or with a quote or a backslash, which a JSON text writes
+differently. What a provider writes is masked whole, and only then cut to the
+part a failure quotes; the user and password in a proxy's address are masked
+with the sign-in. The fix printed for `signin_permissions` depends on the path.
+For a path that is valid UTF-8 and holds no character printed as an escape, it
+is `chmod --` with the mode and the path as one quoted word, safe to paste. Any
+other path gets no command: the step says which mode to set by hand, and why no
+command is printed: the name is not valid UTF-8, or it holds a character printed
+as an escape.
 
 `signin_expired` is read from the provider's own record, in two exact forms and
 no other. An error whose `api_error` is `no_credential` is what Claude Code
@@ -1082,24 +1115,25 @@ it is met: in the check it is `call_failed`, with the provider's words; in a
 worker it fails the chat's window under the pass's stored code `model_failed`,
 without them, and the second in a row ends the worker with `provider_failing`
 (§3). `call_stopped` is a call that was stopped with its
-worker. A refused sign-in pauses the provider (§4): the worker that met it
-ends at once, and every later one ends with `signin_expired` before it counts
-a call, whether a timer or a hand started it. `scribe status` then shows
-`signin_expired` as its problem, ahead of any other, with two steps: replace
-the sign-in, or, if `scribe status --check` finds every part in order, run
-`scribe summary on`. The brief names the first in one line. Where the
-sign-in folder is unusable, the identity check (§4) gives no file, so
-neither status nor a later worker finds this pause: that worker removes
-the stale row when it comes to start a window and ends under the
-sign-in's own code for the folder instead, with no call counted.
+worker. A refused sign-in pauses the provider (§4): the worker that met it ends
+at once, and every later one that has a window to start ends with
+`signin_expired` before it counts a call, whether a timer or a hand started it.
+`scribe status` then shows `signin_expired` as its problem, ahead of any other,
+with two steps: replace the sign-in, or, if `scribe status --check` finds every
+part in order, run `scribe summary on`. The brief names the first in one line.
+Where the sign-in folder is unusable, the identity check (§4) gives no file, so
+neither status nor a later worker finds this pause: that worker removes the
+stale row when it comes to start a window and ends under the sign-in's own code
+for the folder instead, with no call counted.
 
 The next step follows the provider's switch (§9). With summaries on, a
 provider whose chats wait and are not summarised gets two steps, run `scribe
 work` and read what it reports, then `scribe status --check`; a provider
-whose passes fail gets `scribe status --check` first. Neither names Orbit,
-whose plugin has no work for that provider. With the switch never set the
-steps name Orbit's routine and its runs, as before. With summaries off the
-provider's chats do not count as waiting, so they cause no problem in
+whose passes fail gets `scribe status --check` first. Where chats of more than
+one provider fail, the steps are those of the one chat that failed most. Neither
+names Orbit, whose plugin has no work for that provider. With the switch never
+set the steps name Orbit's routine and its runs, as before. With summaries off
+the provider's chats do not count as waiting, so they cause no problem in
 `scribe status` and no line in the brief, however long the user is active.
 
 ## 8. Why the first attempt left, and what differs
@@ -1164,22 +1198,22 @@ When the switch changes:
 - **Warnings** stop for a provider that is off.
 - **Hand-offs** name whoever writes the windows of each chat, following the chat's provider even when the command names another provider. With the switch never set,
   `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
-  and `scribe memory refresh` name Orbit's job, as before. With summaries on
-  they name `scribe summary run`; with summaries off they say that nothing writes
-  them and name `scribe summary on`. For a provider that has no run of
-  Scribe's own yet, which is every provider but Claude Code, the off texts
-  name no command: `scribe summary on` is refused for it, and without
-  `--provider` it would turn on Claude Code's summaries, which the user did
-  not ask for. They say that Scribe cannot summarise that provider's chats
-  yet. Once any provider's switch is set,
-  `scribe memory refresh` names `scribe memory prepare` and `memory apply`
-  only. None of them names an Orbit job that would answer that there is
-  nothing to do.
+  and `scribe memory refresh` name Orbit's job, as before. With summaries on the
+  first three name `scribe summary run`; with summaries off they say that
+  nothing writes them and name `scribe summary on`. For a provider that has no
+  run of Scribe's own yet, which is every provider but Claude Code, the off
+  texts name no command: `scribe summary on` is refused for it, and without
+  `--provider` it would turn on Claude Code's summaries, which the user did not
+  ask for. They say that Scribe cannot summarise that provider's chats yet. Once
+  any provider's switch is set, `scribe memory refresh` names
+  `scribe memory prepare` and `memory apply` only. None of them names an Orbit
+  job that would answer that there is nothing to do.
 
 A late answer is refused with the code `summaries_changed`. Nothing is stored
 for it, not even a failure, so a chat does not back off because its provider
-was switched. The check is made twice: when `apply` starts, and again inside
-its write, under the store lock.
+was switched. For a chat's window the check is made twice: when `apply` starts,
+and again inside its write, under the store lock. The profile's `apply` makes it
+once, inside its write.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
 Enter there must not change what works. It names `scribe summary on` instead.
@@ -1192,10 +1226,11 @@ and check that nothing is prepared, sent or stored for it afterwards.
 Two workers cannot store one window twice, because `apply` refuses when the
 record has changed. During the switch one window may be paid for twice.
 
-**When nobody does the work** and the switch was never set, the brief says so
-once: chats are waiting and no pass has succeeded lately. That covers a disabled
-routine, a removed plugin and an old plugin with a new Scribe, which is what
-failed in December. ORB-40380 is settled in the same release or before.
+**When nobody does the work** and the switch was never set, the brief says so,
+in one line of every brief until it is fixed: chats are waiting and no pass has
+succeeded lately. That covers a disabled routine, a removed plugin and an old
+plugin with a new Scribe, which is what failed in December. ORB-40380 is settled
+in the same release or before.
 
 The plugin leaves in a breaking release, with its jobs, routines, schemas and the
 generated Codex package, once step 6 of the

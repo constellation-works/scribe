@@ -1,3 +1,40 @@
+/// Only Scribe's own worker leaves out a linked chat of another provider
+/// (docs/design/worker/2_design.md §6): a window the plugin binds to the
+/// chat's provider still reads it.
+#[test]
+fn a_window_the_plugin_binds_reads_a_linked_chat_of_another_provider() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    assert_eq!(setup.pass()["passes"][0]["result"], "written");
+    setup.write(CHILD, &[line("user", "c-1", "Fix the flaky test.")]);
+    setup.scribe_in(CHILD, &format!("/scribe on --from {ON}"));
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "UPDATE sessions SET provider = 'codex', sw_provider = 'codex'
+             WHERE provider_session = '{ON}'"
+        ),
+    );
+    let mut config = pass::claude_config(&setup.fx);
+    config["session_provider_only"] = json!(true);
+    config["session_claude_code_crew"] = json!("haiku");
+
+    let prepared = pass::plugin_step(
+        &setup.fx,
+        &[],
+        "prepare",
+        json!({"sessions": [CHILD]}),
+        &config,
+    )
+    .unwrap();
+
+    assert_eq!(prepared["needs_model"], true, "{prepared}");
+    assert_eq!(
+        prepared["window_request"]["linked"][0]["session"], ON,
+        "{prepared}"
+    );
+}
+
 #[test]
 fn a_session_links_to_its_parent_and_its_pass_reads_the_parent_as_context() {
     let setup = Setup::new();

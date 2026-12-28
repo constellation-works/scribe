@@ -8,6 +8,7 @@
 //! second worker, a kill, a stop signal and a refused sign-in do is tested
 //! through the binary (`crates/scribe/tests/session_pass/work.rs`).
 
+use scribe_core::app::session;
 use scribe_core::app::work::{self, Ask, Failed, Host, Report, run_with};
 use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
@@ -402,6 +403,45 @@ impl Host for Taking<'_> {
     }
 }
 
+/// A provider whose first summary is too long, and who then answers the
+/// request for a shorter one.
+struct Shortening<'a> {
+    inner: Fake<'a>,
+    headers: Cell<u32>,
+}
+
+impl Host for Shortening<'_> {
+    fn now(&self) -> OffsetDateTime {
+        self.inner.now()
+    }
+
+    fn daily_limit(&self, ctx: &Context) -> Result<u32, CommandError> {
+        self.inner.daily_limit(ctx)
+    }
+
+    fn ready(&self, ctx: &Context) -> Result<(), Failed> {
+        self.inner.ready(ctx)
+    }
+
+    fn mask_sign_in(&self, ctx: &Context) {
+        self.inner.mask_sign_in(ctx);
+    }
+
+    fn call(&self, ctx: &Context, ask: &Ask<'_>) -> Result<Value, Failed> {
+        // Only the request for a whole window asks for new entries.
+        if !ask.schema.contains("\"new\"") {
+            self.headers.set(self.headers.get() + 1);
+            return Ok(json!({
+                "title": "An invented chat", "summary": "Shortened.",
+                "goals": "None.", "next": [],
+            }));
+        }
+        let mut answer = self.inner.call(ctx, ask)?;
+        answer["summary"] = json!("s".repeat(1201));
+        Ok(answer)
+    }
+}
+
 #[test]
 fn a_worker_starts_at_most_ten_windows() {
     let setup = Setup::new(12);
@@ -460,19 +500,48 @@ fn a_worker_that_uses_up_its_steps_says_so() {
 
 #[test]
 fn a_worker_starts_no_window_after_twelve_minutes() {
-    let setup = Setup::new(4);
-    let fake = Fake::new();
-    fake.takes.set(Duration::minutes(5));
+    let edge = Duration::minutes(12);
+    for (takes, started) in [
+        // Windows start at 0, 5 and 10 minutes; at 15 none does.
+        (Duration::minutes(5), 3),
+        (edge - Duration::SECOND, 2),
+        (edge, 1),
+    ] {
+        let setup = Setup::new(4);
+        let fake = Fake::new();
+        fake.takes.set(takes);
 
-    let report = fake.run(&setup);
+        let report = fake.run(&setup);
 
-    // Windows start at 0, 5 and 10 minutes; at 15 none does.
+        assert_eq!(
+            (report.windows, report.written, report.code),
+            (started, started, Some("start_limit")),
+            "calls of {takes}: {report:?}"
+        );
+        assert_eq!(setup.summarised(4), started);
+    }
+}
+
+/// The second call of a window can be the request for a shorter summary,
+/// which is not the window again.
+#[test]
+fn a_summary_too_long_is_shortened_by_a_second_call() {
+    let setup = Setup::new(1);
+    let host = Shortening {
+        inner: Fake::new(),
+        headers: Cell::new(0),
+    };
+
+    let report = run_with(&setup.ctx, &host).unwrap();
+
     assert_eq!(
-        (report.windows, report.written, report.code),
-        (3, 3, Some("start_limit")),
+        (report.windows, report.written, report.failed, report.calls),
+        (1, 1, 0, 2),
         "{report:?}"
     );
-    assert_eq!(setup.summarised(4), 3);
+    assert_eq!(host.headers.get(), 1);
+    let stored = setup.ctx.store().session(&Setup::id(0)).unwrap();
+    assert_eq!(stored.record.summary.trim(), "Shortened.");
 }
 
 /// A worker that wakes past its deadline, as on a laptop that slept during
@@ -939,6 +1008,21 @@ fn a_call_that_timed_out_is_its_chats_own_and_the_worker_goes_on() {
         ]
     );
     assert_eq!(setup.backing_off(), 2);
+
+    // A call stopped with its worker is nobody's failure: the worker ends
+    // under that code, and no chat backs off.
+    let setup = Setup::new(2);
+    let fake = Fake::new();
+    fake.ends.borrow_mut().push_back(Some(Failed::Stopped));
+
+    let report = fake.run(&setup);
+
+    assert_eq!(
+        (report.calls, report.failed, report.written, report.code),
+        (1, 0, 0, Some("call_stopped")),
+        "{report:?}"
+    );
+    assert_eq!((kept(&setup), setup.backing_off()), (Vec::new(), 0));
 }
 
 /// A refusal pauses the sign-in file the call was made with. A file that
@@ -990,6 +1074,64 @@ fn a_sign_in_replaced_during_a_call_is_not_the_one_paused() {
         (0, Some("signin_expired")),
         "{paused:?}"
     );
+}
+
+/// Write `token` as Scribe's sign-in, and give the path.
+fn save_sign_in(setup: &Setup, token: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = setup.ctx.store().claude_sign_in_path();
+    private_dir_all(path.parent().unwrap());
+    std::fs::write(&path, format!("{token}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    path
+}
+
+/// A pause stops calls, not the work that needs none: a chat ahead of the
+/// next call is still dealt with. `scribe status` tells the pause ahead of
+/// any other problem.
+#[test]
+fn a_paused_worker_still_does_the_steps_that_need_no_call() {
+    use std::os::unix::fs::PermissionsExt;
+    let setup = Setup::new(1);
+    save_sign_in(&setup, "sk-ant-oat01-invented-for-tests-0123456789");
+    let refusing = Fake {
+        refuses: true,
+        ..Fake::new()
+    };
+    assert_eq!(refusing.run(&setup).code, Some("signin_expired"));
+    assert_eq!(setup.backing_off(), 0);
+    // Selected before the chat that is due: nothing of it can be read, so
+    // it is made to wait, which takes no call.
+    setup.unread(1);
+    setup.sql(&format!(
+        "UPDATE sessions SET sw_since = '2026-01-01T00:00:00Z' WHERE provider_session = '{}'",
+        Setup::id(1)
+    ));
+
+    let paused = Fake::new().run(&setup);
+
+    assert_eq!(
+        (paused.calls, paused.code),
+        (0, Some("signin_expired")),
+        "{paused:?}"
+    );
+    assert_eq!(setup.backing_off(), 1);
+
+    // A config that no worker can read is a problem of its own, and is
+    // told only once the sign-in is another one.
+    let config = setup.ctx.store().root().join("config.toml");
+    std::fs::write(&config, "[summaries\n").unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let problem = || {
+        let read = session::exec(&setup.ctx, session::Command::Health).unwrap();
+        let session::Outcome::Health(health) = read else {
+            panic!("no health");
+        };
+        format!("{:?}", health.cause())
+    };
+    assert_eq!(problem(), "Some(SignIn)");
+    save_sign_in(&setup, "sk-ant-oat01-a-second-invented-one-zyxwvuts");
+    assert!(problem().starts_with("Some(Config("), "{}", problem());
 }
 
 /// A worker takes its sign-in once, before anything it reads: its hourly
