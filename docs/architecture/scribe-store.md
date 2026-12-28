@@ -4,8 +4,8 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-25
-last_validated: 2026-12-25
+updated_date: 2026-12-28
+last_validated: 2026-12-28
 ---
 
 # `scribe-store`
@@ -57,7 +57,7 @@ testing.rs           test support
 
 Apps compose repositories through a `Snapshot` (`ReadOnly` handles with a `NoDatabase` callback when `scribe.db` is absent) or a `Tx` (`ReadWrite` handles carrying the active connection and database path).
 
-Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. An `AfterCommit` callback queues memory journal updates, format stamps, and archive file removals until commit succeeds, and `Store::transaction` admits kit audit starts before commit.
+Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. An `after_commit` step queues memory journal updates, format stamps, and archive file removals until commit succeeds, and `Store::transaction` admits kit audit starts before commit.
 
 ### Layer and module orders
 
