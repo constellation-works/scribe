@@ -64,6 +64,7 @@ pub fn run<E: PortError>(
     let mut notices = Vec::new();
     let group = store.read().groups().get(&id)?;
     let automatic = seat.is_none();
+    let legacy_flags = !automatic || role.is_some();
     if automatic && replace {
         return Err(GroupError::Usage("pass --as with --replace".into()));
     }
@@ -153,7 +154,7 @@ pub fn run<E: PortError>(
          Ongoing capture follows the current seat holder while the group is open."
             .into(),
     );
-    if !automatic {
+    if legacy_flags {
         notices.push(
             "Named seats are being retired. Use the full group id without --as or --role \
              for new joins."

@@ -1024,6 +1024,7 @@ fn full_group_id_allows_one_caller_bound_join_without_a_seat() {
     assert_eq!(shown["seats"], json!([]));
     assert_eq!(support::audit_lines(&fixture.root()), before);
 
+    write_codex_transcript(&fixture, SESSION_B, "Keep the earlier orchid note.");
     let args = [
         "--provider",
         "codex",
@@ -1041,12 +1042,104 @@ fn full_group_id_allows_one_caller_bound_join_without_a_seat() {
     assert_eq!(joined["seats"][0]["name"], "22222222");
     assert_eq!(joined["seats"][0]["role"], "member");
     assert_eq!(joined["seats"][0]["transcripts"], json!([SESSION_B]));
+    assert!(!text(&first.stderr).contains("Named seats are being retired"));
+    let db = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let capture = || {
+        db.query_row(
+            "SELECT joined, turn_cursor, json_group_array(json_array(id, message, text)) \
+             FROM group_members JOIN messages USING (session) WHERE session = ?1",
+            [SESSION_B],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    let saved = capture();
+    assert!(!saved.0.is_empty() && !saved.1.is_empty());
+    assert!(saved.2.contains("Keep the earlier orchid note."));
     let retry = fixture.check(&mut joining, Success);
+    assert_eq!(capture(), saved);
     assert_eq!(retry.stdout, first.stdout);
     assert!(text(&retry.stderr).contains("session already holds this seat"));
 
     let list = invoke(&fixture, SESSION_A, &["group", "list"], 0);
     assert_eq!(list["items"][0], joined);
+}
+
+#[test]
+fn seatless_join_refuses_prefixes_and_missing_or_mismatched_callers_before_capture() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    write_codex_transcript(&fixture, SESSION_B, "Do not capture this note.");
+    // A four-character prefix must not itself name a group.
+    support::sql(&fixture.root(), "UPDATE groups SET id = 123 WHERE id = 1");
+    let refuse = |id: &str, env: &[(&str, &str)]| {
+        invoke_with_session_env(
+            &fixture,
+            &[
+                "--provider",
+                "codex",
+                "group",
+                "join",
+                id,
+                "--author",
+                "aide",
+            ],
+            env,
+            2,
+        )
+    };
+    let caller = [("CODEX_THREAD_ID", SESSION_B)];
+    let unique = refuse("g-12", &caller);
+    assert_eq!(unique["code"], "usage_error");
+    assert!(unique["error"].as_str().unwrap().contains("full group id"));
+    open(&fixture);
+    support::sql(&fixture.root(), "UPDATE groups SET id = 124 WHERE id = 2");
+    assert_eq!(refuse("g-12", &caller)["code"], "id_ambiguous");
+    assert_eq!(refuse("g-123", &[])["code"], "usage_error");
+    let wrong_provider = [("CLAUDE_CODE_SESSION_ID", SESSION_B)];
+    assert_eq!(refuse("g-123", &wrong_provider)["code"], "usage_error");
+    let db = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let writes: i64 = db
+        .query_row(
+            "SELECT (SELECT count(*) FROM group_members) + (SELECT count(*) FROM group_seats) \
+         + (SELECT count(*) FROM messages WHERE session = ?1)",
+            [SESSION_B],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(writes, 0);
+}
+
+#[test]
+fn either_legacy_join_flag_warns_and_still_takes_effect() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    for (caller, flag, field) in [(SESSION_B, "--as", "name"), (SESSION_C, "--role", "role")] {
+        let mut command = fixture.cmd(&[
+            "group", "join", "g-1", "--author", "aide", flag, "reviewer", "--json",
+        ]);
+        command.env("CLAUDE_CODE_SESSION_ID", caller);
+        let result = fixture.check(&mut command, Success);
+        let group: Value = serde_json::from_slice(&result.stdout).unwrap();
+        let seats = group["seats"].as_array().unwrap();
+        assert!(
+            seats
+                .iter()
+                .any(|seat| seat[field] == "reviewer" && seat["transcripts"] == json!([caller]))
+        );
+        assert!(
+            text(&result.stderr).contains("Named seats are being retired"),
+            "{flag}"
+        );
+    }
 }
 
 #[test]
