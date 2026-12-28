@@ -317,6 +317,61 @@ arch_scribe_case docs/architecture/scribe-core.md '2 subject apps' '3 subject ap
 arch_scribe_case docs/architecture/scribe-core.md 'methods (`beta`)' 'methods (`alpha`)' \
   'a misclassified audit list'
 
+# Verify the message command-row check and malformed-row diagnostic on a message fixture.
+arch_scribe_tree arch-scribe-message
+arch_scribe_message="$work/arch-scribe-message"
+mkdir -p "$arch_scribe_message/crates/scribe-core/src/app/message"
+printf 'pub fn run() {}\n' >"$arch_scribe_message/crates/scribe-core/src/app/message/mod.rs"
+python3 - "$arch_scribe_message" <<'PYMSG'
+import pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+scribe = root / "docs/architecture/scribe.md"
+scribe.write_text(scribe.read_text() + "| `message` | `message` |\n")
+core = root / "docs/architecture/scribe-core.md"
+text = core.read_text()
+text = text.replace("2 subject apps", "3 subject apps", 1)
+text = text.replace("methods (`beta`)", "methods (`beta`, `message`)", 1)
+text = text.replace("| `alpha`, `beta` | None |", "| `alpha`, `beta`, `message` | None |", 1)
+core.write_text(text)
+PYMSG
+architecture_map_expect pass bash "$arch_scribe_message" "a clean message command mapping"
+
+arch_scribe_message_case() { # arch_scribe_message_case <old> <new> <description> <diagnostic>
+  local file="$arch_scribe_message/docs/architecture/scribe.md"
+  cp "$file" "$work/arch-scribe-message-original"
+  python3 - "$file" "$1" "$2" <<'PYMSGCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYMSGCASE
+  architecture_map_expect fail bash "$arch_scribe_message" "$3"
+  if ! grep -Fq -- "$4" "$work/out" || grep -Eq 'IndexError|Traceback' "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $3: bad diagnostic (expected: $4)" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-message-original" "$file"
+}
+arch_scribe_message_lineno="$(grep -nF -m1 -- '| `message` | `message` |' \
+  "$arch_scribe_message/docs/architecture/scribe.md" | cut -d: -f1)"
+arch_scribe_message_case '| `message` | `message` |' '| `messages` | `message` |' \
+  'a stale message command spelling with the same app' \
+  'docs/architecture/scribe.md: missing catalog app `message` command mapping'
+arch_scribe_message_case '| `message` | `message` |' \
+  '| `message` | `alpha` |'$'\n''| `other` | `message` |' \
+  'a missing message command mapping while another row names message' \
+  'docs/architecture/scribe.md: missing catalog app `message` command mapping'
+arch_scribe_message_case '| `message` | `message` |' '| `message`' \
+  'a compact incomplete mapping row missing its app cell' \
+  "docs/architecture/scribe.md:$arch_scribe_message_lineno: malformed row in Command-to-app mapping table: | \`message\`"
+arch_scribe_message_case '| `message` | `message` |' '| `message` |' \
+  'a trailing-pipe mapping row with an empty app cell' \
+  "docs/architecture/scribe.md:$arch_scribe_message_lineno: malformed row in Command-to-app mapping table: | \`message\` |"
+
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
 mkdir -p "$style_one_level/crates/scribe-core/src/app/session"

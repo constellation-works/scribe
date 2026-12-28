@@ -287,8 +287,12 @@ if split_mode and "scribe-core" in by_name and "scribe" in by_name:
         match = re.search(r"(?ms)^### " + re.escape(heading) + r"\s*\n(.*?)(?=^#{1,3} |\Z)", text)
         if not match:
             return None
-        return [line.split("|") for line in match.group(1).splitlines()
-                if line.startswith("| `")]
+        start_line = text.count("\n", 0, match.start(1)) + 1
+        return [
+            (start_line + offset, line)
+            for offset, line in enumerate(match.group(1).splitlines())
+            if line.startswith("| `")
+        ]
 
     for component, heading, column in (("scribe", "Command-to-app mapping", 2),
                                        ("scribe-core", "App import order", 1)):
@@ -301,15 +305,26 @@ if split_mode and "scribe-core" in by_name and "scribe" in by_name:
             fail(f"{page}: missing {heading} table")
             continue
         listed = set()
-        for row in rows:
+        has_message_command = False
+        for lineno, line in rows:
+            row = line.split("|")
+            if len(row) <= column or not row[column].strip():
+                fail(f"{page}:{lineno}: malformed row in {heading} table: {line}")
+                continue
             # Binary mappings may describe additional calls in parentheses; the
             # first code span is the owning app. Core rows group several apps.
             cell = row[column].split("(")[0]
-            listed.update(SPAN.findall(cell))
+            row_apps = SPAN.findall(cell)
+            listed.update(row_apps)
+            if (component == "scribe" and row[1].strip() == "`message`"
+                    and row_apps == ["message"]):
+                has_message_command = True
         for app in sorted(apps - listed):
             fail(f"{page}: missing app `{app}` in {heading} table")
         for app in sorted(listed - apps):
             fail(f"{page}: unknown app `{app}` in {heading} table")
+        if component == "scribe" and "message" in apps and not has_message_command:
+            fail(f"{page}: missing catalog app `message` command mapping in {heading} table")
 
     core_page = os.path.join(ARCH_DIR, "scribe-core.md")
     if os.path.isfile(core_page):
