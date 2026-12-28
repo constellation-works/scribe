@@ -23,12 +23,22 @@
 //! runs no line of it; the hook that passes the last such text of a step
 //! tells the agent, once. A `Stop` that may not ask (`continuationActive`)
 //! stops before that text, so the next hook tells it.
+//!
+//! A transcript that cannot be read is passed over in silence, with no
+//! audit failure, when the chat is not recorded and the prompt asks
+//! nothing of scribe: `PreInvocation` runs at every model step, so telling
+//! such a chat at every step would bury a real failure. A prompt with a
+//! scribe line, and any recorded chat, still hears the reason. When the
+//! named `transcript_full.jsonl` is past the 64 MiB bound and the
+//! `transcript.jsonl` in the same folder passes the same checks within
+//! the bound, that log is read instead; a plain log that fails a check is
+//! refused and never read.
 
 use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::ReadPast;
 use super::codex::{applies, needs_scribe};
@@ -114,6 +124,29 @@ pub fn refused(event: &'static str, reason: &str) -> HookReply {
             error_code: Some(PROVENANCE_FAILED),
         }],
     }
+}
+
+/// Whether the chat is recorded: switched on as this provider's chat,
+/// as [`typed::whole`] saves it only then.
+fn recorded<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+) -> Result<bool, HookError<E>> {
+    Ok(ctx
+        .store
+        .read()
+        .sessions()
+        .control()?
+        .get(session)
+        .is_some_and(|control| control.on && control.provider == provider))
+}
+
+/// The `transcript.jsonl` beside a named `transcript_full.jsonl`, in the
+/// same folder the payload named.
+fn plain_sibling(path: &Path) -> Option<PathBuf> {
+    (path.file_name().and_then(|name| name.to_str()) == Some("transcript_full.jsonl"))
+        .then(|| path.with_file_name("transcript.jsonl"))
 }
 
 fn silent(event: &'static str, outcomes: Vec<HookOutcome>) -> HookReply {
@@ -211,19 +244,55 @@ pub fn run<E: HookPortError>(
             "Antigravity supplied no transcriptPath; recording is unavailable",
         ));
     };
+    // A chat that asks nothing of scribe and is not recorded is passed
+    // over in silence when its transcript cannot be read, as a missing
+    // transcript already is at `PreInvocation`: no reply, no audit
+    // failure. A scribe line, or a recorded chat, still hears the reason.
+    let passed_over = |ctx: &Ctx<'_, E>| -> Result<bool, HookError<E>> {
+        Ok(!needs_scribe(claimed) && !recorded(ctx, provider, &id)?)
+    };
+    let mut fallback: Option<PathBuf> = None;
     match ctx.transcripts.check(provider, path, &id) {
         Ok(TranscriptState::Present) => {}
-        Ok(TranscriptState::Missing) if !stop && !needs_scribe(claimed) => {
-            return Ok(silent(name, Vec::new()));
-        }
         Ok(TranscriptState::Missing) => {
+            if !needs_scribe(claimed) && (!stop || !recorded(ctx, provider, &id)?) {
+                return Ok(silent(name, Vec::new()));
+            }
             return Ok(refused(
                 name,
                 "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
             ));
         }
-        Err(reason) => return Ok(refused(name, &reason)),
+        Err(reason) => {
+            // Past the bound, the plain log in the same folder is read
+            // instead when it passes the same checks within the bound.
+            if reason == transcript::ANTIGRAVITY_TOO_LARGE
+                && let Some(sibling) = plain_sibling(path)
+            {
+                match ctx.transcripts.check(provider, &sibling, &id) {
+                    Ok(TranscriptState::Present) => fallback = Some(sibling),
+                    Ok(TranscriptState::Missing) => {
+                        if passed_over(ctx)? {
+                            return Ok(silent(name, Vec::new()));
+                        }
+                        return Ok(refused(name, &reason));
+                    }
+                    Err(sibling_reason) => {
+                        if passed_over(ctx)? {
+                            return Ok(silent(name, Vec::new()));
+                        }
+                        return Ok(refused(name, &sibling_reason));
+                    }
+                }
+            } else {
+                if passed_over(ctx)? {
+                    return Ok(silent(name, Vec::new()));
+                }
+                return Ok(refused(name, &reason));
+            }
+        }
     }
+    let path: &Path = fallback.as_deref().unwrap_or(path);
     let bytes = ctx
         .transcripts
         .read(provider, path)

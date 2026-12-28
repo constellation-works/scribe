@@ -625,6 +625,133 @@ fn refused_stops_print_nothing_and_never_ask_to_continue() {
     );
 }
 
+/// How many audit lines refuse a transcript's provenance.
+fn provenance_failures(fixture: &support::Fixture) -> usize {
+    support::audit_lines(&fixture.root())
+        .iter()
+        .filter(|line| line["status"] == "failure" && line["error_code"] == "provenance_failed")
+        .count()
+}
+
+#[test]
+fn refused_transcript_is_silent_for_an_unrecorded_chat_without_a_scribe_line() {
+    for stop in [false, true] {
+        let fixture = support::Fixture::new();
+        let agy = Agy::new(&fixture);
+        agy.write_oversize_full();
+        let reply = if stop {
+            Agy::hook(&fixture, "stop", &agy.stop("hello", false))
+        } else {
+            Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1))
+        };
+        assert_eq!(reply, json!({}), "stop={stop}: {reply}");
+        assert_eq!(provenance_failures(&fixture), 0, "stop={stop}");
+        assert!(!support::has_control(&fixture.root()), "stop={stop}");
+    }
+}
+
+#[test]
+fn refused_transcript_is_told_with_a_scribe_line_or_in_a_recorded_chat() {
+    // A scribe line in an unrecorded chat.
+    for prompt in ["/scribe on", MARKED] {
+        let fixture = support::Fixture::new();
+        let agy = Agy::new(&fixture);
+        agy.write_oversize_full();
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(prompt, 1));
+        assert!(
+            injected_system(&reply).contains("not recorded"),
+            "{prompt}: {reply}"
+        );
+        assert_eq!(provenance_failures(&fixture), 1, "{prompt}");
+    }
+    let fixture = support::Fixture::new();
+    let agy = Agy::new(&fixture);
+    agy.write_oversize_full();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert!(injected_system(&reply).contains("not recorded"), "{reply}");
+    assert!(
+        injected_system(&reply).contains("exceeds 64 MiB"),
+        "{reply}"
+    );
+    assert_eq!(provenance_failures(&fixture), 1);
+    let before = provenance_failures(&fixture);
+    let stop = Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
+    assert_eq!(stop, json!({}));
+    assert_eq!(provenance_failures(&fixture), before + 1);
+
+    // A recorded chat with an ordinary prompt.
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("/scribe on");
+    agy.write();
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert_eq!(
+        support::control(&fixture.root())["sessions"][ID]["on"],
+        true
+    );
+    agy.write_oversize_full();
+    let before = provenance_failures(&fixture);
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
+    assert!(injected_system(&reply).contains("not recorded"), "{reply}");
+    assert_eq!(provenance_failures(&fixture), before + 1);
+    let stop = Agy::hook(&fixture, "stop", &agy.stop("hello", false));
+    assert_eq!(stop, json!({}));
+    assert_eq!(provenance_failures(&fixture), before + 2);
+}
+
+#[test]
+fn oversize_full_log_is_read_from_the_plain_log_beside_it() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("/scribe on");
+    agy.write_plain();
+    agy.write_oversize_full();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert_eq!(reply["terminationBehavior"], "terminate", "{reply}");
+    assert!(user_message(&reply).contains("scribe: on"), "{reply}");
+    assert_eq!(
+        support::control(&fixture.root())["sessions"][ID]["on"],
+        true
+    );
+    assert_eq!(provenance_failures(&fixture), 0);
+}
+
+#[test]
+fn plain_log_that_fails_a_check_is_refused_and_never_read_instead() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("/scribe on");
+    agy.write_plain();
+    // Group-writable: the plain log fails the ownership/mode check.
+    std::fs::set_permissions(agy.plain_path(), std::fs::Permissions::from_mode(0o660)).unwrap();
+    agy.write_oversize_full();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert!(injected_system(&reply).contains("not recorded"), "{reply}");
+    assert!(
+        !support::has_control(&fixture.root())
+            || support::control(&fixture.root())["sessions"][ID]["on"] != true,
+        "a refused plain log was read"
+    );
+    assert_eq!(provenance_failures(&fixture), 1);
+}
+
 #[test]
 fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
     let fixture = support::Fixture::new();

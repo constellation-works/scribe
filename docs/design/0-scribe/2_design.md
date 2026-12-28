@@ -8531,7 +8531,15 @@ cursor stays where it was. A final record with no newline that is not yet JSON
 is one the host is still writing: the read stops before it, and a later hook
 records it. For a rollout read this way, `transcript list` and
 `transcript show` count `bytes` and `project_mentions` over the kept records,
-not the tool output left out. Antigravity logs keep their 64 MiB bound.
+not the tool output left out. Antigravity logs keep their 64 MiB bound:
+a log past it is refused as `Antigravity transcript exceeds 64 MiB`.
+One exception serves the Antigravity lifecycle hooks alone: when the
+`transcript_full.jsonl` a hook names is past the bound and the
+`transcript.jsonl` in the same checked folder is not, the hook reads
+that plain log instead, after the same path, owner and link checks on
+it, and the bound itself does not move. A plain log that fails a check
+is refused and is never read instead, and every other checked read of
+an Antigravity log past the bound stays refused.
 `archived_sessions` remains discoverable for post-archive final passes.
 
 Provider-tagged controls route transcript reads for passes and catalogs.
@@ -8624,7 +8632,13 @@ them. `PreInvocation`
 never trusts `lastUserInput`: the checked log's last typed turn (a
 top-level `<USER_REQUEST>`) must have the same text, and the log's words
 are what runs. A prompt with a scribe line that the log does not show yet
-is refused and left to `Stop`; one without prints `{}`. The session's
+is refused and left to `Stop`; one without prints `{}`. A transcript
+that cannot be read is passed over in silence by `PreInvocation` and
+`Stop` alike, with no failure in the audit log, when the chat is not
+recorded and the prompt asks nothing of scribe (no `/scribe` or
+`#scribe` line): `PreInvocation` runs at every model step, so a refusal
+at every step would bury a real failure. A prompt with such a line, and
+any recorded chat, still hears the refusal and is audited for it. The session's
 ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
 invocations it has. On a checked Antigravity `SessionStart`, an absent cursor

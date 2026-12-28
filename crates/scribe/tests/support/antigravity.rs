@@ -72,6 +72,27 @@ impl Agy {
         support::make_private(&self.path);
     }
 
+    /// The `transcript.jsonl` beside this conversation's full log.
+    pub(super) fn plain_path(&self) -> PathBuf {
+        self.path.with_file_name("transcript.jsonl")
+    }
+
+    /// Write the same rows as the plain log beside the full log.
+    pub(super) fn write_plain(&self) {
+        let body: String = self.rows.iter().map(|row| format!("{row}\n")).collect();
+        let plain = self.plain_path();
+        std::fs::write(&plain, body).unwrap();
+        support::make_private(&plain);
+    }
+
+    /// Make the full log a sparse file past the 64 MiB bound.
+    pub(super) fn write_oversize_full(&self) {
+        let file = std::fs::File::create(&self.path).unwrap();
+        file.set_len(64 * 1024 * 1024 + 1).unwrap();
+        drop(file);
+        support::make_private(&self.path);
+    }
+
     /// The payload every Antigravity hook receives, for `event`.
     pub(super) fn payload(&self, event: &str, last: &str) -> Value {
         json!({

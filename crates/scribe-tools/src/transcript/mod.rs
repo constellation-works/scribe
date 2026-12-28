@@ -42,7 +42,8 @@ const CODEX_HEADER_BYTES: u64 = 64 * 1024;
 
 const MAX_CHECKED_BYTES: u64 = 64 * 1024 * 1024;
 
-const ANTIGRAVITY_TOO_LARGE: &str = "Antigravity transcript exceeds 64 MiB";
+/// Why an Antigravity log past the 64 MiB bound is refused.
+pub const ANTIGRAVITY_TOO_LARGE: &str = "Antigravity transcript exceeds 64 MiB";
 
 /// A Codex rollout longer than [`MAX_CHECKED_BYTES`] is streamed: one record,
 /// and the conversation records kept, are each bounded by the same 64 MiB a
