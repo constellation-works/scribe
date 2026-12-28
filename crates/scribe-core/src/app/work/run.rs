@@ -342,11 +342,13 @@ impl Worker<'_> {
             return Ok(Asked::Stop("summaries_changed", None));
         };
         let Some(today) = counted else {
-            self.report.calls_today = limit;
+            // More than the limit, when it was lowered after those calls.
+            let made = self.ctx.store().read().sessions().summary_calls(day)?;
+            self.report.calls_today = made;
             return Ok(Asked::Stop(
                 "daily_limit",
                 Some(format!(
-                    "{limit} calls were made today; work goes on after midnight UTC"
+                    "{made} calls were made today; work goes on after midnight UTC"
                 )),
             ));
         };

@@ -62,9 +62,8 @@ hold words of other providers' chats.";
 const QUESTION: &str = "Summarise recorded chats? [y/N] ";
 
 /// What `summaries off` says about a request already on its way.
-const OFF_NOTICE: &str = "\
-summaries are off: nothing more is prepared or sent. A request that Orbit already holds \
-may still go out, and text already sent cannot be recalled";
+const OFF_NOTICE: &str =
+    "A request that Orbit already holds may still go out, and text already sent cannot be recalled";
 
 const ON_NOTICE: &str = "summaries are on: a timer starts `scribe work` every five minutes";
 
@@ -117,7 +116,7 @@ pub(crate) enum SummariesCommand {
     /// to ask on it changes nothing unless --yes is passed.
     #[command(after_help = EXAMPLES)]
     On(OnArgs),
-    /// Stop summaries: nothing more is prepared or sent
+    /// Stop summarising a provider's chats
     ///
     /// Also stops Orbit's plugin from summarising this provider's chats. A request Orbit already
     /// holds may still go out.
@@ -226,6 +225,11 @@ pub(super) fn run_asking(
     // After the switch's own write has returned: a worker in a call sees
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
+    let reader = if on {
+        None
+    } else {
+        work::profile_reader(ctx, provider)?
+    };
     Ok(Output::Written {
         // A sign-in that was saved or removed is a change, also where the
         // switch stood as it stands: it is audited with the switch.
@@ -235,7 +239,7 @@ pub(super) fn run_asking(
                 .sign_in
                 .as_ref()
                 .is_some_and(|sign_in| matches!(sign_in.state, "removed" | "saved")),
-        notices: notices(on, earlier, folder_left, &switched),
+        notices: notices(on, earlier, folder_left, reader, &switched),
         record: Record::Summaries(Box::new(switched)),
     })
 }
@@ -303,18 +307,39 @@ fn answered(
     })
 }
 
+/// What an off says: what stops for `provider`'s chats, and what goes on.
+/// The profile is written from all recorded chats, so where another
+/// provider, `reader`, writes it, it still reads these.
+fn off_notice(provider: &str, reader: Option<Provider>) -> String {
+    let stops = match reader {
+        None => String::from("nothing more is prepared or sent for its chats"),
+        Some(reader) => format!(
+            "its chats are no longer summarised, but {reader} still reads some of their text: it \
+             writes your weekly profile from all recorded chats. `scribe summaries profile \
+             --writer none` stops that"
+        ),
+    };
+    format!(
+        "summaries are off for {provider}: {stops}. Other providers go on as their own switches \
+         say. {OFF_NOTICE}"
+    )
+}
+
 /// What a switch says after it was set: where it stands, what became of
 /// the timer's job, and what the command found on the way. `folder_left`
-/// is whether an off could not remove the working folder of a run.
+/// is whether an off could not remove the working folder of a run, and
+/// `reader` the provider that writes the profile from these chats too,
+/// after an off.
 pub(super) fn notices(
     on: bool,
     earlier: bool,
     folder_left: bool,
+    reader: Option<Provider>,
     switched: &work::Switched,
 ) -> Vec<String> {
     let timer = &switched.timer;
     let mut notices = vec![match (on, timer.state) {
-        (false, _) => String::from(OFF_NOTICE),
+        (false, _) => off_notice(switched.provider, reader),
         (true, "loaded") => String::from(ON_NOTICE),
         // A load that failed is the error this command ends with, so the
         // notice says only where the switch stands.
@@ -366,12 +391,19 @@ fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
             );
         }
         "unusable" => {
-            return format!(
-                "Scribe has no usable sign-in, so no worker summarises ({}): {}; {}",
+            let base = format!(
+                "Scribe has no usable sign-in, so no worker summarises ({}): {}",
                 sign_in.code.unwrap_or_default(),
-                said(&sign_in.detail),
-                said(&sign_in.fix)
+                said(&sign_in.detail)
             );
+            match sign_in.fix.as_deref() {
+                Some(fix) if !fix.is_empty() => {
+                    return format!("{base}; {fix}");
+                }
+                _ => {
+                    return base;
+                }
+            }
         }
         "removed" => "Scribe's copy of the sign-in is deleted",
         // The failure this command ends with says why and what to do.

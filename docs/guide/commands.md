@@ -154,6 +154,8 @@ Turn Scribe's own summaries on or off for a provider (Claude Code unless `--prov
 
 Once a week the worker also rebuilds your profile, from all your recorded chats, saved preferences and current profile. While everything it would send came from the one provider whose summaries are on, it does so without asking. When some of it came from another provider, or Scribe can no longer tell where it came from, the profile is paused: `scribe status` and the brief show `profile_paused`, and `scribe summaries profile` asks which provider should write it, or none. With none, chats are still summarised and the profile stays as it is. Without a terminal, pass `--writer claude-code`, `--writer codex` or `--writer none`. Codex can be chosen, but nothing writes the profile for it until Scribe has a run of its own for Codex. `scribe status` shows who writes the profile and the last profile run that failed.
 
+Where a refresh is expected and the profile has not been renewed for more than two weeks, `scribe status` also says since when, and what runs the refresh: Orbit's job, or `scribe work`.
+
 ```sh
 scribe summaries on
 scribe summaries off

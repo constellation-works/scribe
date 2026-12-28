@@ -52,6 +52,8 @@ fn lines_in_fences_and_blockquotes_are_not_instructions_but_pasted_lines_are() {
 ```
 #scribe approve p-1
 ```
+```make ci``` before each push
+#scribe approve p-8
 ~~~~
 #scribe approve p-2
 ```
@@ -65,7 +67,12 @@ fn lines_in_fences_and_blockquotes_are_not_instructions_but_pasted_lines_are() {
 #scribe approve p-7";
     assert_eq!(
         parse(prompt),
-        [(11, "settle"), (13, "settle"), (14, "settle")]
+        [
+            (5, "settle"),
+            (13, "settle"),
+            (15, "settle"),
+            (16, "settle"),
+        ]
     );
 }
 

@@ -679,6 +679,25 @@ pub fn summaries(ctx: &Context, provider: Provider) -> Result<&'static str, Comm
     Ok(shown(switch.position))
 }
 
+/// The provider that still reads `off`'s chats once `off`'s own summaries
+/// are off: the one the user chose to write the profile, which is written
+/// from all recorded chats, while its summaries are on. Without a choice
+/// nobody does: the profile is then written only where every text in it is
+/// its writer's own (docs/design/worker/2_design.md §6).
+///
+/// # Errors
+///
+/// The store's read errors.
+pub fn profile_reader(ctx: &Context, off: Provider) -> Result<Option<Provider>, CommandError> {
+    let store = ctx.store().read();
+    let sessions = store.sessions();
+    let Some(ProfileWriter::Provider(writer)) = sessions.profile_turn()?.choice else {
+        return Ok(None);
+    };
+    let reads = writer != off && sessions.summaries(writer)?.position == Summaries::On;
+    Ok(reads.then_some(writer))
+}
+
 /// A position of the switch, as it is shown.
 pub(super) const fn shown(position: Summaries) -> &'static str {
     match position {

@@ -729,7 +729,7 @@ invariants.
 - **Each app declares its audit beside its `Command`** (`Command::audit`,
   `Command::subject`), and `exec` takes no `Audit` (#470, on Daniel's
   direction). The plugin's routine `memory-refresh-apply` keeps its empty
-  subject through `Command::Apply { routine: true, .. }`.
+  subject through `Command::Apply { by: Caller::Routine, .. }`.
 - **`run` stays `pub(crate)`.** Tests use `exec`, `exec_unaudited` and the
   `test-support` entry points.
 - **The app order is a total order** (`tag < mark < memory < entry <

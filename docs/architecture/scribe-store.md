@@ -159,7 +159,7 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 | `crates/scribe-store/src/store/snapshot.rs` | `Store::read`, `Store::read_snapshot` |
 | `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::write_with_cleanup`, `Store::transaction`, `Store::transaction_and_cleanup`, `Store::migration_pending`, `Store::import_file_store` |
 | `crates/scribe-store/src/store/export.rs` | `Store::export`, `Store::hook_runs` |
-| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in` |
+| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in`, `Store::save_claude_sign_in`, `Store::forget_claude_sign_in` |
 | `crates/scribe-store/src/store/worker.rs` | `Store::with_recorded_workdir`, `Store::lock_worker`, `Store::lock_worker_within`, `Store::workdirs_recorded`, `Store::worker_running` |
 | `crates/scribe-store/src/store/seed.rs` | `Store::seed_records` (`test-support` only) |
 

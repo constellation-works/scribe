@@ -99,7 +99,7 @@ impl<'s, A: Access> Memory<'s, A> {
         // Before an interrupted session forget's files are laid, read them
         // as it leaves them: an item with a forgotten source is gone whole
         // (its words may be that session's), and a forgotten raise cleared.
-        if let Some(forgotten) = tombstone::read_forgotten(read.root)? {
+        if let Some(forgotten) = tombstone::read_forgotten_with(read)? {
             let live = |id: &SessionId| !forgotten.contains_key(id);
             now.retain_mut(|item| {
                 if item
@@ -113,7 +113,7 @@ impl<'s, A: Access> Memory<'s, A> {
             });
             milestones.retain(|item| item.sources.iter().all(live));
         }
-        let dbv = row::memory_view(read.root)?;
+        let dbv = row::memory_view_with(read)?;
         let file = files.profile_text()?;
         let profile = if dbv.open_journal {
             dbv.latest.as_ref().map(|revision| ProfileView {
@@ -205,7 +205,7 @@ impl<'s, A: Access> Memory<'s, A> {
                 content: revision.content,
             });
         }
-        let latest = row::memory_view(self.read_context().root)?.latest;
+        let latest = row::memory_view_with(self.read_context())?.latest;
         let message = match latest.map(|latest| latest.number) {
             Some(number) => format!("no profile revision {count}; the latest is {number}"),
             None => format!("no profile revision {count}; no profile revision has been stored yet"),
@@ -299,7 +299,7 @@ impl<'s, A: Access> Memory<'s, A> {
         }
         let items = self.files().now_for_write()?;
         Ok(items.iter().any(|item| item.said.is_none())
-            || row::memory_view(read.root)?.open_journal)
+            || row::memory_view_with(read)?.open_journal)
     }
 
     fn read_context(&self) -> ReadContext<'s> {

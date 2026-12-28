@@ -9,7 +9,7 @@
 use scribe_store::Redactor;
 use scribe_store::entry::Speaker;
 
-use crate::transcript::{Message, user_turn};
+use crate::transcript::{Message, messages_through_record, user_turn};
 
 /// The most characters of one message a prompt carries. A longer message is
 /// cut and the cut is marked (STD-03 R15); the span the model returns is
@@ -79,6 +79,15 @@ pub struct Window {
     pub dropped: usize,
 }
 
+/// Why a transcript no longer says where the messages after a mark start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LostMark {
+    /// No record carries the mark.
+    Missing,
+    /// Copies of it stand on both sides of a message.
+    Ambiguous,
+}
+
 /// The session's messages as a pass reads them, in transcript order.
 /// Daniel's turns are [`user_turn`].
 #[must_use]
@@ -127,6 +136,44 @@ pub fn start_after(conversation: &[PassMessage], through: Option<&str>) -> usize
     through
         .and_then(|uuid| conversation.iter().position(|message| message.uuid == uuid))
         .map_or(0, |index| index + 1)
+}
+
+/// [`start_after`] for the mark `through` of an earlier pass over `bytes`,
+/// whose parse is `messages` and whose conversation is `conversation`. A mark
+/// the conversation no longer holds resumes after the transcript record that
+/// carries it, so a parser change never reads finished windows again.
+///
+/// # Errors
+///
+/// [`LostMark`]: where the finished windows end is unknown.
+pub fn resume_after(
+    bytes: &[u8],
+    messages: &[Message],
+    conversation: &[PassMessage],
+    through: &str,
+) -> Result<usize, LostMark> {
+    if conversation.iter().any(|message| message.uuid == through) {
+        return Ok(start_after(conversation, Some(through)));
+    }
+    // A message without words is still parsed, and places the mark exactly.
+    let parsed = messages
+        .iter()
+        .position(|message| message.uuid == through)
+        .map(|index| (index + 1, index + 1));
+    let (first, last) = parsed
+        .or_else(|| messages_through_record(bytes, through))
+        .ok_or(LostMark::Missing)?;
+    if first != last {
+        return Err(LostMark::Ambiguous);
+    }
+    let read: std::collections::HashSet<&str> = messages[..first]
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
+    Ok(conversation
+        .iter()
+        .take_while(|message| read.contains(message.uuid.as_str()))
+        .count())
 }
 
 /// The next oldest window. No message is skipped. Each message's text and

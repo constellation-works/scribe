@@ -1145,9 +1145,14 @@ pub(crate) fn settle_only<E: PortError>(
     // Read before anything is settled: it only words the notices, and a
     // read error after the loop would hide what the loop wrote.
     let writer = Writer::of(ctx, provider)?;
+    let writers = [Provider::ClaudeCode, Provider::Codex, Provider::Antigravity]
+        .map(|provider| Ok((provider, Writer::of(ctx, provider)?)))
+        .into_iter()
+        .collect::<crate::Result<Vec<_>>>()?;
     let mut cursor = select(ctx, &selection, ProbeMode::Preview)?;
     let mut passes = Vec::new();
-    let mut forced = Vec::new();
+    let loaded = ctx.store.read().sessions().loaded()?;
+    let mut ready: Vec<(Provider, Vec<SessionId>)> = Vec::new();
     let mut pending = 0;
     loop {
         let prepared = prepare_one(ctx, host, &selection, cursor, Some(provider))?;
@@ -1158,10 +1163,23 @@ pub(crate) fn settle_only<E: PortError>(
         }
         if prepared.needs_model {
             pending += 1;
-            if !selection.sessions.is_empty()
-                && let Some(id) = cursor.sessions.get(cursor.next)
-            {
-                forced.push(id.clone());
+            if let Some(id) = cursor.sessions.get(cursor.next) {
+                let provider = loaded
+                    .control
+                    .get(id)
+                    .map_or(provider, |control| control.provider);
+                if let Some((_, ids)) = ready.iter_mut().find(|(item, _)| *item == provider) {
+                    if !selection.sessions.is_empty() {
+                        ids.push(id.clone());
+                    }
+                } else {
+                    let ids = if selection.sessions.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![id.clone()]
+                    };
+                    ready.push((provider, ids));
+                }
             }
             cursor.advance();
         }
@@ -1180,8 +1198,33 @@ pub(crate) fn settle_only<E: PortError>(
     } else {
         (String::new(), 0)
     };
+    let all_unset = writers.iter().all(|(_, writer)| *writer == Writer::Orbit);
     let mut notices = if pending > 0 {
-        vec![writer.pass_ready(provider, &forced)]
+        let writers = ready
+            .iter()
+            .map(|(item, ids)| {
+                (
+                    *item,
+                    writers
+                        .iter()
+                        .find(|(provider, _)| provider == item)
+                        .map_or(Writer::Orbit, |(_, writer)| *writer),
+                    ids,
+                )
+            })
+            .collect::<Vec<_>>();
+        if all_unset {
+            let forced = ready
+                .iter()
+                .flat_map(|(_, ids)| ids.iter().cloned())
+                .collect::<Vec<_>>();
+            vec![writer.pass_ready(provider, &forced)]
+        } else {
+            writers
+                .into_iter()
+                .map(|(item, writer, ids)| format!("{item}: {}", writer.pass_ready(item, ids)))
+                .collect()
+        }
     } else if passes.is_empty() {
         vec![if remaining == 0 {
             writer.none_due(provider)
@@ -1317,7 +1360,8 @@ fn prepare_one<E: PortError>(
     let config = ctx.store.read().tags().config()?;
     // A transcript-only CLI pass can determine whether it needs model work
     // before resolving any credential variables for settlement or preparation.
-    let transcript_only = cli_provider == Some(Provider::Antigravity);
+    let transcript_only = cli_provider == Some(Provider::Antigravity)
+        && Writer::of(ctx, Provider::Antigravity)? == Writer::Orbit;
     let redactor = if transcript_only {
         Redactor::default()
     } else {

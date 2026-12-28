@@ -1,4 +1,4 @@
-Stop summaries: nothing more is prepared or sent
+Stop summarising a provider's chats
 
 Also stops Orbit's plugin from summarising this provider's chats. A request Orbit already holds may still go out.
 

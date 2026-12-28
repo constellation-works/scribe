@@ -236,56 +236,31 @@ struct Conversation {
 }
 
 impl Conversation {
-    /// Index of the first message after the record's mark. A mark the parser
-    /// no longer returns resumes after the transcript record that carries it,
-    /// so a parser change never reads finished windows again.
+    /// Index of the first message after the record's mark
+    /// ([`window::resume_after`]).
     ///
     /// # Errors
     ///
-    /// `mark_missing` when the transcript does not hold the mark at all, and
-    /// `mark_ambiguous` when copies of it stand on both sides of a message:
-    /// where the finished windows end is then unknown.
+    /// `mark_missing` or `mark_ambiguous`, one per [`window::LostMark`].
     fn start_after(&self, through: Option<&str>) -> Result<usize, PassError> {
         let Some(through) = through else {
             return Ok(0);
         };
-        let kept = |message: &PassMessage| message.uuid == through;
-        if self.conversation.iter().any(kept) {
-            return Ok(window::start_after(&self.conversation, Some(through)));
-        }
-        // A message without words is still parsed, and places the mark exactly.
-        let parsed = self
-            .messages
-            .iter()
-            .position(|message| message.uuid == through)
-            .map(|index| (index + 1, index + 1));
-        let found = parsed.or_else(|| transcript::messages_through_record(&self.bytes, through));
-        let read = match found {
-            Some((first, last)) if first == last => first,
-            _ => {
-                let (code, why) = if found.is_some() {
-                    ("mark_ambiguous", "holds several copies of")
-                } else {
-                    ("mark_missing", "no longer holds")
+        window::resume_after(&self.bytes, &self.messages, &self.conversation, through).map_err(
+            |lost| {
+                let (code, why) = match lost {
+                    window::LostMark::Ambiguous => ("mark_ambiguous", "holds several copies of"),
+                    window::LostMark::Missing => ("mark_missing", "no longer holds"),
                 };
-                return Err(PassError::new(
+                PassError::new(
                     code,
                     format!(
                         "the transcript {why} the last message already summarised, \
                          so the next window has no known start"
                     ),
-                ));
-            }
-        };
-        let read: std::collections::HashSet<&str> = self.messages[..read]
-            .iter()
-            .map(|message| message.uuid.as_str())
-            .collect();
-        Ok(self
-            .conversation
-            .iter()
-            .take_while(|message| read.contains(message.uuid.as_str()))
-            .count())
+                )
+            },
+        )
     }
 
     /// Every message's place and identity in this reading of the transcript.
