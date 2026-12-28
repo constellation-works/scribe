@@ -391,12 +391,19 @@ fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
             );
         }
         "unusable" => {
-            return format!(
-                "Scribe has no usable sign-in, so no worker summarises ({}): {}; {}",
+            let base = format!(
+                "Scribe has no usable sign-in, so no worker summarises ({}): {}",
                 sign_in.code.unwrap_or_default(),
-                said(&sign_in.detail),
-                said(&sign_in.fix)
+                said(&sign_in.detail)
             );
+            match sign_in.fix.as_deref() {
+                Some(fix) if !fix.is_empty() => {
+                    return format!("{base}; {fix}");
+                }
+                _ => {
+                    return base;
+                }
+            }
         }
         "removed" => "Scribe's copy of the sign-in is deleted",
         // The failure this command ends with says why and what to do.
