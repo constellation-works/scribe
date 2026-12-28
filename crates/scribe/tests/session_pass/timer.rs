@@ -8,19 +8,6 @@ fn timer_label() -> &'static str {
     "works.constellation.scribe.work"
 }
 
-/// The job's files under `home`, first the one that names the store.
-fn job_files(home: &std::path::Path) -> Vec<PathBuf> {
-    if cfg!(target_os = "macos") {
-        vec![home.join(format!("Library/LaunchAgents/{}.plist", timer_label()))]
-    } else {
-        let units = home.join(".config/systemd/user");
-        vec![
-            units.join("scribe-work.service"),
-            units.join("scribe-work.timer"),
-        ]
-    }
-}
-
 /// What the service manager is asked to load a job. `loaded` is whether a
 /// job of this name ran before, which launchd is asked and systemd is not.
 fn load_requests(home: &std::path::Path, loaded: bool) -> Vec<String> {

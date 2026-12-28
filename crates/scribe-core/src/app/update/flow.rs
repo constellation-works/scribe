@@ -3,7 +3,7 @@
 //! directory that `init` recorded in the scribe root, through the new binary.
 //! A receipt the root has no record of is reported and never converged.
 //!
-//! The flow owns the [`Children`] port: the three child processes it needs,
+//! The flow owns the [`Children`] port: the four child processes it needs,
 //! in its own values. `child.rs` implements it under supervision; tests pass
 //! a substitute (STD-02 R42, STD-03 R19).
 
@@ -44,13 +44,6 @@ const ROOT_BY_REFERENCE: &str = concat!(
     "with --root naming the data directory this update read ",
     "(the --root or SCRIBE_ROOT you gave it, or ~/.scribe if you gave neither)"
 );
-
-/// What `update` says after it replaced the binary and ran no `init` of
-/// the new one, while a timer's job of this store is installed: only the
-/// new binary can tell whether its job is still the same.
-const TIMER_STEP: &str = "No project was converged. Check the installed timer. \
-    If `scribe status` reports timer_missing, run \
-    `scribe summary on` to write and load it again.";
 
 /// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
@@ -102,6 +95,9 @@ pub(super) trait Children {
         provider: Provider,
         target: &Path,
     ) -> Result<Vec<u8>, ChildError>;
+
+    /// Run `executable`'s `summary refresh`, returning its JSON report.
+    fn refresh_timer(&self, executable: &Path) -> Result<Vec<u8>, ChildError>;
 }
 
 /// What the user asked `update` for.
@@ -184,9 +180,10 @@ pub(super) struct Place<'p> {
     pub(super) root: &'p Path,
 }
 
-/// What the new binary's `init` did in one project.
+/// What the new binary's `init` did in one project, or its `summary refresh`
+/// for the job.
 struct Converged {
-    /// Whether `init` changed a file of the project.
+    /// Whether it changed a file.
     changed: bool,
     /// The step left about the timer, when its job could not be loaded.
     timer: Option<String>,
@@ -348,21 +345,34 @@ pub(super) fn update(
         report.next.push(String::from(PLUGIN_STEP));
     }
     // The first `init` of the new binary brings the timer's job up to it
-    // (worker design §2). With no project no child of it runs.
+    // (worker design §2). With no project no `init` runs.
     let replaced = matches!(
         report.binary,
         BinaryStatus::Replaced | BinaryStatus::Upgraded
     );
     if projects.is_empty() {
-        // Even without a project to initialize, migrate the old worker
-        // invocation. Refresh only touches an existing job for this store.
-        if let Some(timer) = crate::app::session::refresh_timer(ctx) {
+        // Once the executable has been replaced, this process is the old
+        // binary: its own path may name a deleted file and its job may be
+        // the old one, so only the new binary writes the job (STD-03 R26).
+        if replaced {
+            match refresh_by_new_binary(children, &executable.invoked, &root) {
+                Ok(refreshed) => {
+                    report.changed |= refreshed.changed;
+                    report.next.extend(refreshed.timer);
+                }
+                Err(step) => {
+                    if crate::app::session::TimerState::read(ctx).state == "installed" {
+                        report.next.push(step);
+                    }
+                }
+            }
+        } else if let Some(timer) = crate::app::session::refresh_timer(ctx) {
+            // Migrate the old worker invocation. Refresh only touches an
+            // existing job for this store.
             report.changed = true;
             report
                 .next
                 .extend(timer_step(&serde_json::json!({"timer": timer})));
-        } else if replaced && crate::app::session::TimerState::read(ctx).state == "installed" {
-            report.next.push(String::from(TIMER_STEP));
         }
     }
     for project in &mut projects {
@@ -1012,9 +1022,46 @@ fn converge(
     })
 }
 
-/// The step an `init` report leaves about the timer: none unless the new
-/// binary tried to load its job again and could not, which its report
-/// says with a code. The words are the new binary's own, on one line.
+/// Have the new binary at `executable` write its own job where the one
+/// installed for this store differs, and say what became of it. An error is
+/// the step left to the user when it did not say: an older release has no
+/// `summary refresh`. Its `status` names the commands it does have.
+fn refresh_by_new_binary(
+    children: &dyn Children,
+    executable: &Path,
+    root: &Path,
+) -> Result<Converged, String> {
+    let status = match (shell_word(executable), shell_word(root)) {
+        (Some(exe_word), Some(root_word)) => {
+            code_span(&format!("{exe_word} --root {root_word} status"))
+        }
+        _ => format!("`scribe status` {ROOT_BY_REFERENCE}"),
+    };
+    let step = |said: String| {
+        format!(
+            "No project was converged, and the installed scribe did not refresh the timer's \
+             job: it {said}. Run {status}. Where it reports timer_missing, run the step it names."
+        )
+    };
+    let stdout = children
+        .refresh_timer(executable)
+        .map_err(|error| step(error.said()))?;
+    let report: serde_json::Value = serde_json::from_slice(&stdout)
+        .map_err(|_| step(String::from("did not print its JSON report")))?;
+    let changed = report
+        .get("changed")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| step(String::from("printed no `changed` in its report")))?;
+    Ok(Converged {
+        changed,
+        timer: timer_step(&report),
+    })
+}
+
+/// The step an `init` or `summary refresh` report leaves about the timer:
+/// none unless the new binary tried to load its job again and could not,
+/// which its report says with a code. The words are the new binary's own,
+/// on one line.
 fn timer_step(report: &serde_json::Value) -> Option<String> {
     let timer = report.get("timer")?;
     timer.get("code")?.as_str()?;

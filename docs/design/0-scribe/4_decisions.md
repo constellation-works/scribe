@@ -6777,17 +6777,19 @@ exception; the socket ban and the `std::net` lints stay as they are.
 
 `scribe update` is the one command that runs children.
 
-- **One boundary.** The update app owns a port, `flow::Children`, with three
+- **One boundary.** The update app owns a port, `flow::Children`, with four
   operations. Its one production adapter, `apps/update/child.rs` in
-  scribe-core, runs exactly three fixed argument shapes and never a shell:
+  scribe-core, runs exactly four fixed argument shapes and never a shell:
   `curl <fixed flags> <url>`, `npm install -g --offline --no-audit <verified-archive.tgz>`,
-  and `<new binary> --root <root> --provider <p> --json init --target <dir>`.
+  `<new binary> --root <root> --provider <p> --json init --target <dir>`, and,
+  where the binary was replaced and there is no project,
+  `<new binary> --root <root> --json summary refresh` (ORB-43138).
   The CLI crate runs nothing (STD-02@11 §§R7, R42). `clippy.toml` bans
   `cw_supervise`'s `Run::run`, and one statement-scoped `#[expect]` in
   `child.rs` allows it, as in the ORB-28889 precedent.
 - **Supervision.** Every child runs under the kit's `cw-supervise`: its own
   process group, a wall-clock deadline (30 minutes a download, 15 for npm, 180
-  seconds an `init`), `SIGTERM` then `SIGKILL`, a reap and sweep on every exit
+  seconds an `init` or a refresh), `SIGTERM` then `SIGKILL`, a reap and sweep on every exit
   path, and drained, byte-capped stdout and stderr (STD-03@2 §§R11–R15).
   `curl` also gets a connect timeout and an idle deadline (`--speed-limit 1
   --speed-time 60`), so a stalled transfer ends while a slow live one
@@ -6796,10 +6798,21 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **Environment.** Every child starts from a cleared environment plus an
   allowlist (STD-05@1 §§R10–R12): `PATH`, `HOME`, `USER`, `LOGNAME`, the
   locale and `TMPDIR`; `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for
-  `init` (so Linux `init` can reach systemd's user manager when refreshing an
+  the new binary (so Linux can reach systemd's user manager when refreshing an
   installed timer, ORB-41506); the proxy and trust-store variables for `curl`
   and `npm`; the npm prefix, registry and user-config variables for `npm`. No
-  credential and no `SCRIBE_` variable reaches a child.
+  credential reaches a child. The one `SCRIBE_` variable is
+  `SCRIBE_SERVICE_MANAGER`, for the new binary only: it stops an installed
+  scribe from managing any job, so a child without it would change a job its
+  parent may not (ORB-43138).
+- **The new binary writes its own job** (ORB-43138). After a replacement this
+  process is the old version: its path may name a deleted file and its job may
+  use an invocation the new version does not have. `summary refresh` is hidden
+  because only `update` needs it. It writes no store, and its audit line is
+  admitted only where it writes the job. A release without it (an older one
+  named with `--version`) leaves the job, and `update` names that release's
+  `status` as the next step. Running the new binary's `init` in a scratch
+  directory instead would record a project the user never set up.
 - **One release.** Without `--version`, the newest release is resolved once
   to an exact tag, and every download, npm spec and reported command uses
   that tag (STD-03@2 §R27).

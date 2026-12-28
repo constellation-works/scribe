@@ -59,7 +59,7 @@ pub(crate) use search::HitPayload;
 pub(crate) use session::PassPayload;
 pub(crate) use session::pass_failure;
 pub(crate) use session::{Kin, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow};
-pub(crate) use status::StatusPayload;
+pub(crate) use status::{StatusPayload, TimerRefresh};
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
 pub(crate) use transcript::TranscriptPayload;
@@ -180,6 +180,8 @@ pub(crate) enum Output {
     InitSummaries(Box<InitSummaries>),
     /// What `update` found and did.
     Update(scribe_core::app::update::UpdateReport),
+    /// What `summary refresh` did about the timer's job.
+    TimerRefresh(Box<TimerRefresh>),
     /// A list result.
     List {
         /// The records returned, in order.
@@ -259,6 +261,7 @@ impl RenderOutput for Output {
             | Self::Init { .. }
             | Self::InitSummaries(_)
             | Self::Update(_)
+            | Self::TimerRefresh(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
@@ -294,6 +297,7 @@ impl RenderOutput for Output {
                 }
             }
             Self::Update(report) => update::emit(sink, report),
+            Self::TimerRefresh(refresh) => status::emit_timer_refresh(sink, refresh),
             Self::List {
                 records,
                 total,
@@ -357,6 +361,7 @@ impl RenderOutput for Output {
                 summaries: None, ..
             }
             | Self::Update(_)
+            | Self::TimerRefresh(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }

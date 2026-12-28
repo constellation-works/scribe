@@ -295,6 +295,24 @@ impl StatusPayload {
     }
 }
 
+/// What `summary refresh` did: `changed` as in `init`'s report, and the
+/// job as that report's `timer` has it, absent where it was left as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct TimerRefresh {
+    changed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timer: Option<TimerState>,
+}
+
+impl TimerRefresh {
+    pub(crate) fn new(timer: Option<TimerState>) -> Self {
+        Self {
+            changed: timer.is_some(),
+            timer,
+        }
+    }
+}
+
 /// What the summaries line says. Summaries work only where a pass
 /// succeeded for a provider whose summaries are not off.
 fn stands(health: &Health, problem: Option<Cause>) -> &'static str {
@@ -455,6 +473,25 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
         }
         Some(Cause::Profile) | None => Vec::new(),
     }
+}
+
+/// Render `summary refresh`: the timer's line, or that nothing changed.
+pub(crate) fn emit_timer_refresh<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    refresh: &TimerRefresh,
+) -> Result {
+    sink.emit_text(refresh, |refresh| {
+        let Some(timer) = &refresh.timer else {
+            return String::from("nothing changed\n");
+        };
+        let state = timer.state.replace('_', " ");
+        match (&timer.code, &timer.detail) {
+            (Some(code), Some(detail)) => {
+                format!("timer:        {state} ({code}) · {}\n", one_line(detail))
+            }
+            _ => format!("timer:        {state}\n"),
+        }
+    })
 }
 
 /// `at` in UTC, to the minute.

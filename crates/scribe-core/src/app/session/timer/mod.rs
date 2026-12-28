@@ -30,7 +30,7 @@ use crate::runtime::error::CommandError;
 
 pub use install::Plan as TimerPlan;
 pub(in crate::app::session) use install::{Stands, stands};
-pub(crate) use install::{plan, refresh, remove};
+pub(crate) use install::{plan, refresh_plan, remove};
 
 /// Where the platform keeps the program that manages a user's jobs.
 #[cfg(target_os = "macos")]

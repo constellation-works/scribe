@@ -1,0 +1,19 @@
+Write the timer's job again if it is not this scribe's
+
+scribe update runs this with the binary it has just installed. It loads the job again only where the one installed for this store differs while summaries are on. It never installs a job where there is none, or takes over another store's.
+
+Usage: scribe summary refresh [OPTIONS]
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
+
+Examples:
+  scribe summary refresh
+  scribe summary refresh --json | jq '.timer'

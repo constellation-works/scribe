@@ -472,6 +472,12 @@ pub(crate) fn run<E: PortError>(
 /// done its own work already.
 #[must_use]
 pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
+    Some(refresh_timer_plan(ctx)?.carry_out(ctx))
+}
+
+/// What [`refresh_timer`] will do, found by reading alone, for a command
+/// that admits its audit line before anything is written.
+pub(crate) fn refresh_timer_plan(ctx: &Context) -> Option<TimerPlan> {
     let store = ctx.store();
     let sessions = store.read();
     let sessions = sessions.sessions();
@@ -483,7 +489,7 @@ pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
     if !on {
         return None;
     }
-    timer::refresh(ctx, &sessions.worker_paths().ok()?)
+    timer::refresh_plan(ctx, &sessions.worker_paths().ok()?)
 }
 
 /// The session `id` (an id or unique prefix) resolves to, or `None` when it

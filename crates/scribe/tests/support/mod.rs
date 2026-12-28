@@ -291,6 +291,20 @@ impl Drop for ChildGuard {
     }
 }
 
+/// The files of the timer's job under `home`, first the one that names the
+/// store.
+pub fn job_files(home: &Path) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        vec![home.join("Library/LaunchAgents/works.constellation.scribe.work.plist")]
+    } else {
+        let units = home.join(".config/systemd/user");
+        vec![
+            units.join("scribe-work.service"),
+            units.join("scribe-work.timer"),
+        ]
+    }
+}
+
 /// The timer's job in a command's JSON once the service manager loaded it.
 pub fn timer_loaded() -> serde_json::Value {
     serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})

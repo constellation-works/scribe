@@ -8,6 +8,10 @@
 //! provider work together on this machine. It writes nothing to the store
 //! and calls no other app.
 //!
+//! `summary refresh` writes and loads the timer's job again where the one
+//! installed is not this scribe's own: `scribe update` runs it with the new
+//! binary (§2).
+//!
 //! `summary on` and `summary off` set a provider's summary switch
 //! (§9): whether Scribe's own runs summarise that provider's chats, or
 //! nobody does.
@@ -187,6 +191,9 @@ impl Host for Machine<'_> {
 pub enum Command {
     /// `status --check`: make one small confined run and report each part.
     Check,
+    /// `summary refresh`: write and load the timer's job again where the
+    /// one installed for this store differs from this scribe's own.
+    Refresh,
     /// `summary on` or `summary off`: set `provider`'s summary switch.
     Summaries {
         /// The provider whose chats the switch is for.
@@ -224,6 +231,11 @@ impl Command {
     pub fn audit(&self) -> Option<AuditMeta> {
         match self {
             Self::Check => None,
+            // Admits its line itself, and only where it will write.
+            Self::Refresh => Some(AuditMeta {
+                command: "summary refresh",
+                mode: Mode::Stepwise,
+            }),
             Self::Summaries { on: true, .. } => Some(AuditMeta {
                 command: "summaries on",
                 mode: Mode::Items,
@@ -248,7 +260,7 @@ impl Command {
     #[must_use]
     pub fn subject(&self, _ctx: &Context) -> AuditSubject {
         match self {
-            Self::Check => AuditSubject::default(),
+            Self::Check | Self::Refresh => AuditSubject::default(),
             Self::Summaries { provider, .. } | Self::AskedAtInit { provider } => AuditSubject {
                 target: Some(provider.as_str().to_owned()),
                 author: None,
@@ -408,6 +420,9 @@ pub enum Outcome {
     Chosen(Chosen),
     /// The store keeps that init asked.
     Asked,
+    /// What became of the timer's job, or `None` where it was left as it
+    /// is.
+    Refreshed(Option<TimerState>),
 }
 
 /// What a switch does about the timer's job once its own write is
@@ -443,17 +458,21 @@ enum Done {
     /// That init asked about a provider's summaries, and whether this
     /// command wrote it.
     Asked(Provider, bool),
+    /// What will write the timer's job again, or `None` to leave it.
+    Refresh(Option<crate::app::session::TimerPlan>),
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
 /// when it changed, ended a pause, or saved or removed the sign-in, and
 /// writes no line when it did none of these. A choice of the profile's
 /// writer names the writer when it changed, and writes no line when it did
-/// not. That init asked names the provider, once.
+/// not. That init asked names the provider, once. A refresh admits its own
+/// line before it writes.
 impl Audited for Done {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Checked(_) => vec![Line::success(None)],
+            Self::Refresh(_) => Vec::new(),
             Self::Set(switched, _) => Line::written(
                 Some(switched.provider.to_owned()),
                 switched.changed
@@ -479,15 +498,25 @@ impl Audited for Done {
 /// whatever it does. Off is therefore set before the job is touched, and a
 /// worker sees it from then on.
 ///
+/// A refresh writes no store. It finds by reading what it would write,
+/// admits its line where there is something, and only then writes the job.
+///
 /// # Errors
 ///
 /// The store's errors when its root cannot be read. What the check finds
 /// wrong is in the [`Check`], not an error.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
-    let done = execute(ctx, audit, |_handle| {
+    let done = execute(ctx, audit, |handle| {
         Ok(match command {
             Command::Check => Done::Checked(Box::new(check(ctx))),
+            Command::Refresh => {
+                let plan = crate::app::session::refresh_timer_plan(ctx);
+                if plan.is_some() {
+                    handle.admit([cw_app::Item::wrote(None)])?;
+                }
+                Done::Refresh(plan)
+            }
             Command::Summaries {
                 provider,
                 on,
@@ -544,6 +573,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
         }
         Done::Chosen(chosen) => Outcome::Chosen(chosen),
         Done::Asked(..) => Outcome::Asked,
+        Done::Refresh(plan) => Outcome::Refreshed(plan.map(|plan| plan.carry_out(ctx))),
     })
 }
 
