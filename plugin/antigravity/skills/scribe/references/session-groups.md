@@ -32,7 +32,9 @@ and read its transcript for quote checks.
   `scribe group show --json -- <full-id>` first for the exact open group
   and `seatless_join: true`. On older versions use the assigned seat.
   Never probe with a write or repeat an uncertain join. A generated name
-  gives no Formation authority. With a full ID or project slug, take
+  gives no Formation authority.
+
+  With a full ID or project slug, take
   the automatic seat: the 8-character short session id, then the full session
   id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
   longer than 116 characters contributes only its first 116). It never
