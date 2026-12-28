@@ -1366,10 +1366,19 @@ and the brief does not show it. `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in
-place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
+place as the store names it — the identity check on the sign-in folder and
+file (`Store::claude_sign_in_file`) gives that file
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
 `next` is then two steps, replace the sign-in, or run `scribe summaries on`
 if `scribe status --check` finds every part in order, and the text shows
-`paused (signin_expired)`. `summaries` is one word for the whole: `working`,
+`paused (signin_expired)`. Where the `sign-in` folder is unusable — open to
+others, or a link in its place — that check gives no identity even though
+the file itself is unchanged, so the pause is not shown (the brief either):
+the problem is not `signin_expired`, and `sign_in` below carries the
+folder's own code instead. Status removes no refusal row; it stays until
+the next worker that comes to start a window, or `scribe summaries on`,
+removes it, so restoring a usable folder with the same file shows the
+pause again until then. `summaries` is one word for the whole: `working`,
 `off`, `on` (on, and nothing summarised yet), `never_ran`, `paused`, `stuck`,
 `no_timer`, `failing` or `stopped`; with summaries off it is `off` whatever
 worked before. `worker` is `null` while nobody has set the worker's switch,
@@ -1528,9 +1537,12 @@ so. The text shows `never set`. `pause_ended` is true when `summaries on`
 ended the pause after a refused sign-in
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
 is a change even where the switch was on already, so it is audited and a
-notice says it. A refused sign-in whose file was replaced or removed since
-ended no pause: `pause_ended` is false, no notice says it, and nothing is
-audited for it, though the stale record is removed. A store that cannot be read
+notice says it. A refused sign-in whose file was replaced or removed since,
+or whose path gives no identity because the `sign-in` folder is unusable
+(open to others, or a link in its place) even though the file itself is
+unchanged, ended no pause: `pause_ended` is false, no notice says it, and
+nothing is audited for it, though this command removes the stale record.
+A store that cannot be read
 gives its error. Where the store holds a summary of one of the provider's
 chats, `summaries on` says, in what it prints before the question and as a
 notice after the switch, so also with `--yes`: `Summaries that Orbit's plugin
@@ -1596,8 +1608,14 @@ worker holds the lock; `detail` names it). `code` is null when it ran out of wor
 backed off, the second did not), or a code of
 `status --check`. `signin_expired` is also how a worker ends, with no window
 and no call, while the provider is paused for a sign-in it refused before;
-`detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
-`failed` how they ended, `calls` this worker's calls and `calls_today` every
+`detail` then names what ends the pause. Where the `sign-in` folder is
+unusable, the identity check gives no file, so the provider is not paused
+for this worker: when it comes to start a window it removes the stale
+refusal row and ends under the sign-in's own code instead
+(`signin_permissions` for a folder open to others, `signin_link` for a
+link in its place), likewise with no call counted. `windows` counts those a
+call was made for, `written` and `failed` how they ended, `calls` this
+worker's calls and `calls_today` every
 worker's in the UTC day, `waiting` the chats left: those it did not reach,
 those that back off, and those with no transcript or message to read. A
 problem found before the provider starts counts no call. `detail` is Scribe's own

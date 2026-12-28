@@ -678,9 +678,25 @@ worker records the provider, the time, and which file it was: its device and
 inode numbers and its change and modification times, as they were when the
 worker began, before anything read the token. The provider is paused while
 that row exists, its summaries are on, and the file at the path is still that
-file. No later worker starts a window for it, and none counts a call.
+file. Finding that it is still that file is the store's identity check
+(`Store::claude_sign_in_file`): it checks the sign-in folder and the file
+without opening the file, and gives no identity when either fails those
+checks or is missing. No later worker starts a window for it, and none
+counts a call.
 
 Two things end the pause, and nothing else does: no clock and no retry.
+Making the path unusable is not a third way to end it. While the sign-in
+folder gives no identity — open to a group or others, or a link in its
+place — the pause is not found, even though the file underneath is
+unchanged: the brief and `scribe status` do not show it, and a worker does
+not stop for it. The row is still there, because reads remove nothing: it
+is removed by the next worker that comes to start a window for the
+provider, or by `scribe summaries on` (below). Until one of those,
+putting the folder right again with the same file shows the pause again.
+That worker instead ends under the sign-in's own code (§7) —
+`signin_permissions` for a folder open to others, `signin_link` for a
+link in the folder's place — and counts no call, as it does for any
+sign-in that gives none.
 
 1. **Replacing or rewriting the file.** That is the step the refused sign-in
    already names: run `scribe summaries off --forget-sign-in`, then
@@ -688,9 +704,9 @@ Two things end the pause, and nothing else does: no clock and no retry.
    `claude setup-token`; or replace the file by hand. A file that is missing,
    empty, malformed or holds an API key needs only `scribe summaries on`, which
    asks for the token and saves it. The brief and `scribe status` find a
-   pause by comparing the row with the file's metadata, so they still only
-   read, and they stop showing it as soon as the file is another one. The next
-   worker removes the row and calls.
+   pause by comparing the row with the identity check above, so they still
+   only read, and they stop showing it as soon as the file is another one.
+   The next worker removes the row and calls.
 2. **`scribe summaries on`,** run while summaries are on or after an off. A
    refusal can be the provider's mistake: `scribe status --check` then finds
    every part in order while the worker stays paused, and without this the
@@ -712,8 +728,9 @@ back.
   it while a call was out is therefore never the one paused: the row names the
   old file, and the next worker calls with the new one.
 - With summaries off or never set there is no warning and no call.
-- A file that is missing or unusable is not a pause. It has its own code
-  (§7), and no call is made with it either.
+- A file that is missing or unusable, and a sign-in folder that is
+  unusable, are not a pause while the path gives no identity (above). Each
+  has its own code (§7), and no call is made with it either.
 - `scribe status --check` opens no database, so it neither sees a pause nor
   ends one. It stays the one call the user asks for.
 - The pause is checked when a window is about to start, so a worker's steps
@@ -1042,7 +1059,11 @@ ends at once, and every later one ends with `signin_expired` before it counts
 a call, whether a timer or a hand started it. `scribe status` then shows
 `signin_expired` as its problem, ahead of any other, with two steps: replace
 the sign-in, or, if `scribe status --check` finds every part in order, run
-`scribe summaries on`. The brief names the first in one line.
+`scribe summaries on`. The brief names the first in one line. Where the
+sign-in folder is unusable, the identity check (§4) gives no file, so
+neither status nor a later worker finds this pause: that worker removes
+the stale row when it comes to start a window and ends under the
+sign-in's own code for the folder instead, with no call counted.
 
 The next step follows the provider's switch (§9). With summaries on, a
 provider whose chats wait and are not summarised gets two steps, run `scribe

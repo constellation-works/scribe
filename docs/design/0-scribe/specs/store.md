@@ -330,9 +330,15 @@ sign-in, when, and which sign-in file that was
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)). The
 file is named by its device and inode numbers and its change and modification
 times, never by anything it holds. The provider is paused while that file is
-still in place; a row for another file is removed by the next worker, and
-`scribe summaries on` removes the provider's row. It is omitted from exports,
-and reads of an older database find no refusal.
+still in place as the store names it (`Store::claude_sign_in_file`, which
+checks the sign-in folder and the file without opening it). A row for
+another file, or for a file that check gives no identity for — as under a
+sign-in folder open to others or a link in its place, though the file
+itself is unchanged — is removed by the next worker that comes to start a
+window, and by `scribe summaries on`, which removes the provider's row
+either way. Reads remove nothing, so until that worker or command,
+restoring a usable folder with the same file shows the pause again. It is
+omitted from exports, and reads of an older database find no refusal.
 
 Version 36 adds what the timer's worker needs
 ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
@@ -386,7 +392,7 @@ session.
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
 | `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
 | `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
-| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker once the file is another one, and by `scribe summaries on` |
+| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker that comes to start a window once the file is another one or the sign-in path gives no identity for it (an unusable `sign-in` folder among them), and by `scribe summaries on` |
 | `summary_setups` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `launcher TEXT`, nonempty or null where none was on `PATH`; `recorded TEXT NOT NULL`, when (version 36) | `scribe summaries on` |
 | `summary_setup_paths` | `name TEXT PRIMARY KEY`, nonempty, a variable's name; `path TEXT NOT NULL`, nonempty (version 36) | `scribe summaries on`, which replaces all rows |
 | `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
