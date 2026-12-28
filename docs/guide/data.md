@@ -2,7 +2,7 @@
 type: guide
 summary: Find where scribe keeps its data, export it, and read its audit log.
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-28
 reader: someone who wants to know where scribe keeps its files and how to take them out
 question: where does scribe keep my data, and how do I export it or read its audit log?
 ---
