@@ -1001,3 +1001,77 @@ fn claude_session_precedes_codex_and_antigravity_when_all_are_set() {
     );
     assert_eq!(opened["id"], "g-1", "{opened}");
 }
+
+#[test]
+fn full_group_id_allows_one_caller_bound_join_without_a_seat() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    let mut opening = fixture.cmd(&[OPEN, &["--quote", QUOTE, "--json"]].concat());
+    opening.env("CLAUDE_CODE_SESSION_ID", SESSION_A);
+    let opened = fixture.check(&mut opening, Success);
+    assert!(text(&opened.stderr).contains("eligible typed messages"));
+
+    let before = support::audit_lines(&fixture.root());
+    let shown: Value = serde_json::from_slice(
+        &fixture
+            .check(Cli(&["group", "show", "--json", "--", "g-1"]), Success)
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(shown["seatless_join"], true);
+    assert_eq!(shown["id"], "g-1");
+    assert!(shown["closed"].is_null());
+    assert_eq!(shown["seats"], json!([]));
+    assert_eq!(support::audit_lines(&fixture.root()), before);
+
+    let args = [
+        "--provider",
+        "codex",
+        "group",
+        "join",
+        "g-1",
+        "--author",
+        "aide",
+    ];
+    let mut joining = fixture.cmd(&args);
+    joining.arg("--json").env("CODEX_THREAD_ID", SESSION_B);
+    let first = fixture.check(&mut joining, Success);
+    assert!(text(&first.stderr).contains("eligible typed messages"));
+    let joined: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(joined["seats"][0]["name"], "22222222");
+    assert_eq!(joined["seats"][0]["role"], "member");
+    assert_eq!(joined["seats"][0]["transcripts"], json!([SESSION_B]));
+    let retry = fixture.check(&mut joining, Success);
+    assert_eq!(retry.stdout, first.stdout);
+    assert!(text(&retry.stderr).contains("session already holds this seat"));
+
+    let list = invoke(&fixture, SESSION_A, &["group", "list"], 0);
+    assert_eq!(list["items"][0], joined);
+}
+
+#[test]
+fn automatic_join_never_replaces_a_holder_and_reuses_a_named_membership() {
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    let named = join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
+    let args = ["group", "join", "g-1", "--author", "aide"];
+    assert_eq!(invoke(&fixture, SESSION_A, &args, 0), named);
+    let refused = invoke(
+        &fixture,
+        SESSION_B,
+        &[&args[..], &["--replace"]].concat(),
+        2,
+    );
+    assert_eq!(refused["code"], "usage_error");
+    assert_eq!(show_group(&fixture, SESSION_A, "g-1"), named);
+    invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "close", "g-1", "--no-summary"],
+        0,
+    );
+    let closed = show_group(&fixture, SESSION_A, "g-1");
+    invoke(&fixture, SESSION_B, &args, 1);
+    assert_eq!(show_group(&fixture, SESSION_A, "g-1"), closed);
+}

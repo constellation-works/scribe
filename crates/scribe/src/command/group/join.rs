@@ -7,15 +7,16 @@ use super::outcome::output;
 use crate::error::CliError;
 use crate::output::Output;
 
-pub(super) const JOIN_EXAMPLES: &str =
-    "Example: scribe group join <id> --as editor --author aide --role reviewer";
+pub(super) const JOIN_EXAMPLES: &str = "Examples:
+  scribe --provider codex group join g-12 --author aide
+  scribe group join <id> --as editor --author aide --role reviewer";
 
 /// Arguments to `group join`.
 #[derive(Debug, Args)]
 pub(crate) struct JoinArgs {
     /// Group id, unique prefix, or project group slug
     id: String,
-    /// Seat name (defaults to the short session id for a project group)
+    /// Seat name [default: automatic with a full group id or project slug]
     #[arg(long = "as", value_name = "SEAT", value_parser = seat_name)]
     seat: Option<Label>,
     /// Your agent author name

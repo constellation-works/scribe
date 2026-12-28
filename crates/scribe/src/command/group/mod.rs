@@ -35,7 +35,7 @@ pub(crate) enum GroupCommand {
     /// Open a group on a verbatim quote from the calling session
     #[command(display_order = 4, after_help = open::OPEN_EXAMPLES)]
     Open(OpenArgs),
-    /// Join a named seat under your own author name
+    /// Join this session to a group under your own author name
     #[command(display_order = 5, after_help = join::JOIN_EXAMPLES)]
     Join(JoinArgs),
     /// Remove the calling session from its seat

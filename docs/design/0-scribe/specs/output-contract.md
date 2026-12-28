@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-11-29
 ---
 
@@ -2040,7 +2040,12 @@ their CLI commands do, in the store `root` names.
 Its JSON fields are `id`, optional `slug` (present on project groups, omitted when
 absent), `title`, `kind`, `project`, `opened`, `closed` (null while open),
 `opener`, `related`, `seats` and optional `summary` (closing summary, omitted
-when absent). Each seat has a `name`, a `role`, its `transcripts` in join order
+when absent). The additional boolean `seatless_join` reports CLI support for
+joining with a full group ID and author without a seat name. It confers no
+permission to join. A client reads `group show --json -- <id>` and checks the
+exact ID and open state. Only literal true selects the shorter call. An absent
+or false flag keeps the existing named form. Refuse malformed responses.
+Never probe with a write or retry an uncertain result. Each seat has a `name`, a `role`, its `transcripts` in join order
 and `newest_handoff` (an active entry id or null). Seats sort by name.
 `group list --json` returns the same objects newest first in `items`, alongside
 `total`, `truncated` and `warnings`.

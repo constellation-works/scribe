@@ -84,7 +84,10 @@ fn opening_flags_only_other_open_groups_in_the_same_project() {
         Capture,
     );
     assert!(out.status.success(), "{}", text(&out.stderr));
-    assert!(out.stderr.is_empty(), "{}", text(&out.stderr));
+    let notice = text(&out.stderr);
+    assert!(notice.contains("eligible typed messages"), "{notice}");
+    assert_eq!(notice.lines().count(), 1, "{notice}");
+    assert!(!notice.contains("still open"), "{notice}");
     assert_eq!(
         invoke(&fixture, SESSION_A, &["brief", "--project", "scribe"], 0)["last_group"]["id"],
         "g-2"

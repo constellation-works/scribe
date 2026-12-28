@@ -98,6 +98,11 @@ pub fn run<E: PortError>(
         ctx.clock.now(),
         &config_and_redactor(ctx, GroupError::Port)?.1,
     )?;
+    notices.push(
+        "Opening permits Scribe to save eligible typed messages, including the opener's earlier \
+         turns. Join separately for ongoing capture."
+            .into(),
+    );
     for id in opened.still_open {
         notices.push(format!("warning: group {id} is still open in this project"));
     }

@@ -17,7 +17,7 @@ pub struct GroupJoinInput {
     pub session: Option<SessionId>,
     /// Group id, unique prefix, or project group slug.
     pub id: String,
-    /// Seat name; `None` takes the automatic seat of a project group.
+    /// An omitted seat reuses the caller's membership or allocates a free name.
     pub seat: Option<Label>,
     /// The caller's agent author name.
     pub author: AuthorName,
@@ -63,9 +63,13 @@ pub fn run<E: PortError>(
     let store = ctx.store;
     let mut notices = Vec::new();
     let group = store.read().groups().get(&id)?;
+    let automatic = seat.is_none();
+    if automatic && replace {
+        return Err(GroupError::Usage("pass --as with --replace".into()));
+    }
     let seat = match seat {
         Some(seat) => seat,
-        None if group.slug.is_some() => {
+        None if group.slug.is_some() || group.id == id => {
             // A retry keeps the seat this session already holds, even
             // when the short name it first missed has since been freed.
             match group
@@ -82,14 +86,18 @@ pub fn run<E: PortError>(
                 .unwrap_or_else(|infallible| match infallible {}),
             }
         }
-        None => return Err(GroupError::Usage("pass --as for a named seat".into())),
+        None => {
+            return Err(GroupError::Usage(
+                "use the full group id to join without --as".into(),
+            ));
+        }
     };
     let seat_exists = group
         .seats
         .iter()
         .any(|other_seat| other_seat.name == seat.as_str());
     let role = role.or_else(|| {
-        (group.slug.is_some() && !seat_exists)
+        ((automatic || group.slug.is_some()) && !seat_exists)
             .then(|| "member".parse::<Role>().ok())
             .flatten()
     });
@@ -140,6 +148,14 @@ pub fn run<E: PortError>(
         snapshot_at,
     };
     let changed = store.join_group(join, &config_and_redactor(ctx, GroupError::Port)?.1)?;
+    notices.push(
+        "Scribe saves eligible typed messages from this session, including earlier turns. \
+         Ongoing capture follows the current seat holder while the group is open."
+            .into(),
+    );
+    if !automatic {
+        notices.push("Named seats are being retired. Use the full group id without --as or --role for new joins.".into());
+    }
     if !changed {
         notices.push("session already holds this seat".into());
     }

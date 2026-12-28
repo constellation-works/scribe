@@ -19,6 +19,21 @@ const GROUP_COLUMNS: [&str; 10] = [
     "ID", "TITLE", "KIND", "PROJECT", "OPENED", "CLOSED", "OPENER", "RELATED", "SEATS", "SUMMARY",
 ];
 
+/// The capability belongs to this CLI. Keep it out of the stored group and exports.
+#[derive(serde::Serialize)]
+struct GroupPayload<'a> {
+    #[serde(flatten)]
+    group: &'a scribe_core::group::Group,
+    seatless_join: bool,
+}
+
+fn payload(group: &scribe_core::group::Group) -> GroupPayload<'_> {
+    GroupPayload {
+        group,
+        seatless_join: true,
+    }
+}
+
 /// Render a `group list` result.
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
@@ -28,7 +43,8 @@ pub(crate) fn list<O: Write, E: Write>(
     total: usize,
     warnings: &[WarningPayload],
 ) -> Result {
-    let json = envelope("items", items, total, warnings);
+    let records: Vec<_> = items.iter().map(payload).collect();
+    let json = envelope("items", &records, total, warnings);
     let mode = sink.terminal().mode();
     sink.emit(&json, |_| {
         // The table holds short values only; the tab-separated form keeps
@@ -61,7 +77,7 @@ pub(crate) fn show<O: Write, E: Write>(
     now: OffsetDateTime,
     group: &scribe_core::group::Group,
 ) -> Result {
-    emit_wrapped_detail(sink, now, group, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, &payload(group), |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(out, "{}", plain_line(&group_row(group, Some(shorts)))),
         Mode::Table => {

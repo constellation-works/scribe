@@ -27,12 +27,18 @@ and read its transcript for quote checks.
   new seat takes `--role`, which defaults to the seat name and then stays fixed.
   A role is one line of at most 128 characters, such as `captain` or
   `copy editor`; tabs and line breaks are refused.
-- **Project group seat.** For a project group, omit `--as` and `--role` to take
+- **Automatic seat.** When authorized to join without a seat name, run
+  `scribe group join <full-id> --author <name>` with your provider. Check
+  `scribe group show --json -- <full-id>` first for the exact open group
+  and `seatless_join: true`. On older versions use the assigned seat.
+  Never probe with a write or repeat an uncertain join. A generated name
+  gives no Formation authority. With a full ID or project slug, take
   the automatic seat: the 8-character short session id, then the full session
   id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
   longer than 116 characters contributes only its first 116). It never
   displaces a seat already held. If this session already holds a seat,
-  `group join` without `--as` keeps that seat. The role is `member`.
+  `group join` without `--as` keeps that seat and role. A new automatic
+  seat defaults to `member`. Only use `--replace` with an explicit seat.
 - **Seat changes.** A session holds one seat at a time; joining the seat it already holds changes
   nothing. A seat held by another session is refused (`seat_occupied`) unless
   its holder has been idle for a day or, in Claude Code, this session was cleared
