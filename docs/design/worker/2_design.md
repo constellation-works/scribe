@@ -363,7 +363,9 @@ whose summaries are off to say so. `scribe status` and the brief read the limit
 once the worker's switch was set, and a refused config stops neither: no limit
 is in force then, so none is shown, and with summaries on the config is the
 problem they name (`config_invalid`), with its line and the step. `scribe
-summaries off` reads no config. A window takes one
+summaries off` reads no config. Once the config is readable again, a recorded
+`config_invalid` worker end stops being a problem immediately; status does not
+wait for another worker run. A window takes one
 or two calls: the summary, then a correction or a shorter header when `apply`
 asks for one. The owner's store averages
 roughly 36 windows a day; a large catch-up continues the next day. A call is counted before it is sent, so a crash cannot hide
@@ -681,9 +683,12 @@ file. No later worker starts a window for it, and none counts a call.
 
 Two things end the pause, and nothing else does: no clock and no retry.
 
-1. **Replacing or rewriting the file.** That is the step every unusable
-   sign-in already names, remove the file and save the token of
-   `claude setup-token` there again. The brief and `scribe status` find a
+1. **Replacing or rewriting the file.** That is the step the refused sign-in
+   already names: run `scribe summaries off --forget-sign-in`, then
+   `scribe summaries on` at a terminal, which asks for a new token of
+   `claude setup-token`; or replace the file by hand. A file that is missing,
+   empty, malformed or holds an API key needs only `scribe summaries on`, which
+   asks for the token and saves it. The brief and `scribe status` find a
    pause by comparing the row with the file's metadata, so they still only
    read, and they stop showing it as soon as the file is another one. The next
    worker removes the row and calls.
@@ -994,12 +999,13 @@ is found by reading:
   `provider_missing`, `call_not_started`, `provider_failing` and
   `redact_env_unset`. A code
   Scribe does not know is `worker_failed`. An end by a limit of the worker's
-  own, by a changed switch or with no code is none. The step leads to what
-  shows or mends the cause. For a sign-in code and `sandbox_unavailable` it
-  is `scribe status --check`, which reads the same file and tries the same
-  confinement. For `provider_failing` it is the check as well, and the step
-  says that it makes one call: the check shows what the provider says, which
-  no worker prints or stores.
+  own, by a changed switch or with no code is none. A recorded
+  `config_invalid` end stops being a problem once status can read the config
+  again. The step leads to what shows or mends the cause. For a sign-in code
+  and `sandbox_unavailable` it is `scribe status --check`, which reads the
+  same file and tries the same confinement. For `provider_failing` it is the
+  check as well, and the step says that it makes one call: the check shows
+  what the provider says, which no worker prints or stores.
   For `provider_missing` it is `scribe summaries on` from a
   shell that finds `claude`: a worker runs the recorded launcher, and the
   check, which looks on the shell's `PATH`, would find every part in order.

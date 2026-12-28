@@ -58,6 +58,7 @@ const ORDINARY_ENDS: &[&str] = &[
 /// is `worker_failed`.
 const BLOCKING_ENDS: &[&str] = &[
     "daily_limit",
+    "config_invalid",
     "signin_missing",
     "signin_empty",
     "signin_malformed",
@@ -777,11 +778,16 @@ fn with_sources(error: &dyn std::error::Error) -> String {
 
 /// The code an end with `code` is a problem under, or `None` for an end
 /// that says nothing is wrong. A day's limit that the worker met is over
-/// once the day's count is below it again.
+/// once the day's count is below it again; a refused config is over once
+/// the current config can be read again.
 fn blocks(code: Option<&str>, calls_today: u32, daily_limit: Option<u32>) -> Option<&'static str> {
     let code = code?;
     let below = daily_limit.is_some_and(|limit| calls_today < limit);
-    if ORDINARY_ENDS.contains(&code) || (code == "daily_limit" && below) {
+    let config_readable = daily_limit.is_some();
+    if ORDINARY_ENDS.contains(&code)
+        || (code == "daily_limit" && below)
+        || (code == "config_invalid" && config_readable)
+    {
         return None;
     }
     Some(
