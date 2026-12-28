@@ -43,7 +43,7 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-`scripts/check-architecture-map.sh` checks the app column against the core app directories.
+`scripts/check-architecture-map.sh` checks the app column against the core app directories and requires the `message` command row to map to `message`.
 
 Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summary` to `work`). `init` is the one command that calls two: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
 
