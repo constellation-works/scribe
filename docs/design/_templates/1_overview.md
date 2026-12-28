@@ -1,5 +1,6 @@
 ---
 title: <Feature> — Overview
+id: <DS-nn: the next free design number, DS-01 onward>
 owner: <agent family: codex | claude | grok | gemini>
 created_date: YYYY-MM-DD
 updated_date: YYYY-MM-DD

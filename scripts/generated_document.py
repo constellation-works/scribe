@@ -40,3 +40,13 @@ def render(body, current, doc_type, summary):
             body,
         ]
     )
+
+
+def is_current(path, body, current, doc_type, summary):
+    """True when the file is exactly the document a run would render, frontmatter included.
+
+    Comparing only the body let a stale summary or type pass the check; the whole file must match.
+    """
+    if current is None:
+        return False
+    return path.read_text(encoding="utf-8") == render(body, current, doc_type, summary)

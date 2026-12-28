@@ -2,17 +2,17 @@
 title: scribe — Vision
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-28
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
 doc_role: vision
 type: design
-summary: Where scribe is heading — a person names the outcomes they want from their records and scribe shapes itself to deliver them — with the open questions and what scribe deliberately leaves out.
+summary: Where scribe is heading — a person names the outcomes they want from their records and scribe shapes itself to deliver them — with the open questions.
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-23892, ORB-26219, ORB-26240, ORB-26256, ORB-27911, ORB-33403]
+related_artifacts: [ORB-21747, ORB-21744, ORB-23892, ORB-27911, ORB-33403]
 ---
 
 # scribe — Vision
@@ -107,42 +107,7 @@ Formation's.
 10. **Outcomes and controls.** Which outcome does scribe shape itself for
     first, and which controls does that one need?
 
-## 3. Deliberately Out of Scope
-
-- Binding anything Daniel did not mark: no inference of **preferences**
-  from behaviour, and no tag entries from session passes; a preference
-  binds agents only once he approves it.
-
-  Amended 2026-11-21 ([ORB-26219]) for **descriptive memory only**: the
-  session pass writes memory items (`profile`, `projects`, `working`, `now`,
-  `milestones`) from his typed turns in sessions he switched on, with his
-  verbatim quotes and no approval step
-  ([2_design.md §13](./2_design.md#13-memory-profile-projects-working-now-and-milestones-proposed)).
-  Daniel, chief's chat, 2026-11-21: "I think we should expand scribe's role
-  to manage memory system … What we are lacking is a holistic memory, e.g.
-  user profile, interests, projects, working preferences, etc." A memory
-  item describes; it never binds an agent. A recurring `working` item
-  reaches `preferences` only as a candidate he approves
-  ([4_decisions.md](./4_decisions.md#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval)).
-- A desktop or web UI. The CLI and the SessionStart line are the views
-  (the tmux popup was one until [ORB-27911] removed it; see the [removal decision](./4_decisions.md#ask-the-orbit-task-search-and-the-tmux-popup-are-removed)).
-- Scanning or cataloging sessions on scribe's own initiative. Backfill
-  catalogs only sessions Daniel names.
-
-  Amended 2026-11-21 ([ORB-26240]) for **interactive sessions only**, then
-  parked by [ORB-26256]: the proposal would have fed the personal memory
-  base from every session a human types in and, when it was not switched on,
-  left a light catalog entry (title, date, short summary), unless he typed
-  `/scribe private`
-  ([2_design.md §13.12](./2_design.md#1312-a-personal-base-and-a-work-layer-per-session),
-  [§13.15](./2_design.md#1315-what-a-session-that-is-not-switched-on-leaves)).
-  Daniel, chief's chat, 2026-11-21: "I am fine with using personal as the
-  base", and to a light entry for sessions not switched on: "Yes, light
-  entry". Work sessions stay chosen one by one with `/scribe on`; backfill
-  still catalogs only sessions he names; headless runs are never read.
-- Tasks, calendars and the Library: orbit-office keeps those.
-
-## 4. References
+## 3. References
 
 **Project-internal**
 
@@ -162,9 +127,6 @@ Formation's.
 
 - [ORB-21747] — designed the standalone scribe plugin.
 - [ORB-21744] — the orbit-office scribe redesign this plugin supersedes (archived).
-- [ORB-26219] — designed the descriptive memory and amended the out-of-scope section (now §3) for it.
-- [ORB-26240] — amended the out-of-scope section (now §3) and question 9 for the personal base and light
-  catalog entries.
 - [ORB-27911] — removed `ask`, the tmux popup and in-process model calls.
 - [ORB-33403] — added the outcome in §1 and removed the Prior Work and What May Be Distinctive sections.
 

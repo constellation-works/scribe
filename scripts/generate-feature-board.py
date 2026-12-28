@@ -12,6 +12,11 @@ STAGES = ("idea", "designing", "building", "shipped", "parked")
 ENTRY = "1_overview.md"
 # STD-06 R2: the only numbered files a feature folder may hold at its top level.
 PERMITTED = ("1_overview.md", "2_design.md", "3_vision.md", "4_decisions.md")
+# STD-06 R18: a permanent design number. DS-00 is the project design; features count from DS-01.
+# Only the canonical form passes: at least two digits, with no zero padding beyond them, so
+# DS-001 cannot stand for DS-01 and slip past the duplicate check, and DS-000 is not an id.
+PROJECT_ID = "DS-00"
+ID_PATTERN = re.compile(r"DS-(0[0-9]|[1-9][0-9]+)")
 
 
 def entry_fields(path):
@@ -20,16 +25,21 @@ def entry_fields(path):
         raise ValueError(f"{path.name}: missing frontmatter")
     fields = {}
     for line in lines[1 : lines.index("---", 1)]:
-        match = re.fullmatch(r"(owner|next|stage|title):\s*(\S.*)", line)
+        match = re.fullmatch(r"(id|owner|next|stage|title):\s*(\S.*)", line)
         if match:
             key, value = match.groups()
             value = value.strip()
             if value[0] in {"'", '"'} and value[0] == value[-1]:
                 value = value[1:-1]
             fields[key] = value
-    for key in ("owner", "next", "stage", "title"):
+    for key in ("id", "owner", "next", "stage", "title"):
         if not fields.get(key):
             raise ValueError(f"{path.parent.name}/{path.name}: missing {key}")
+    if not ID_PATTERN.fullmatch(fields["id"]):
+        raise ValueError(
+            f"{path.parent.name}/{path.name}: malformed id {fields['id']!r}; "
+            "expected DS-nn (STD-06 R18)"
+        )
     if fields["stage"] not in STAGES:
         raise ValueError(f"{path.parent.name}/{path.name}: unknown stage {fields['stage']!r}")
     return fields
@@ -50,14 +60,59 @@ def entry_doc(directory):
     return path
 
 
+def codebase_name():
+    """The repository's name, the codebase field of about.md at the repository root."""
+    card = DESIGN.parent.parent / "about.md"
+    match = None
+    if card.is_file():
+        match = re.search(r"^codebase:\s*(\S+)\s*$", card.read_text(encoding="utf-8"), re.M)
+    if not match:
+        raise ValueError(
+            "about.md has no codebase field, which names the project folder (STD-06 R18)"
+        )
+    return match.group(1)
+
+
+def check_design(directory, design_id):
+    """STD-06 R18: the project folder is 0-<repository>, is DS-00 and holds 3_vision.md."""
+    project = directory.name.startswith("0-")
+    if project and design_id != PROJECT_ID:
+        raise ValueError(
+            f"{directory.name}/{ENTRY}: the project folder must carry {PROJECT_ID}, not {design_id} (STD-06 R18)"
+        )
+    if design_id == PROJECT_ID and not project:
+        raise ValueError(
+            f"{directory.name}/{ENTRY}: {PROJECT_ID} belongs to the project folder 0-<repository> (STD-06 R18)"
+        )
+    if not project:
+        return
+    expected = f"0-{codebase_name()}"
+    if directory.name != expected:
+        raise ValueError(
+            f"{directory.name}: misnamed project folder, expected {expected} (STD-06 R18)"
+        )
+    if not (directory / "3_vision.md").is_file():
+        raise ValueError(f"{directory.name}: missing 3_vision.md, the project vision (STD-06 R2)")
+
+
 def render():
     features = {stage: [] for stage in STAGES}
+    designs = []
+    owners = {}
     for directory in sorted(DESIGN.iterdir()):
         if not directory.is_dir() or directory.name.startswith(("_", ".")):
             continue
         path = entry_doc(directory)
         fields = entry_fields(path)
+        check_design(directory, fields["id"])
+        if fields["id"] in owners:
+            raise ValueError(
+                f"{directory.name}/{ENTRY}: duplicate id {fields['id']}, also on "
+                f"{owners[fields['id']]} (STD-06 R18)"
+            )
+        owners[fields["id"]] = directory.name
         features[fields["stage"]].append((path.relative_to(DESIGN), fields))
+        designs.append((path.relative_to(DESIGN), fields))
 
     lines = [
         "# Feature board",
@@ -80,10 +135,24 @@ def render():
             )
             lines.append(f"| [{title}]({path.as_posix()}) | {owner} | {step} |")
         lines.append("")
+    # STD-06 R18: the same designs, in id order.
+    lines += [
+        "## By id",
+        "",
+        "| ID | Feature | Stage | Owner | Next |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for path, fields in sorted(designs, key=lambda design: int(design[1]["id"][3:])):
+        title, owner, step = (fields[key].replace("|", r"\|") for key in ("title", "owner", "next"))
+        link = f"[{title}]({path.as_posix()})"
+        lines.append(f"| {fields['id']} | {link} | {fields['stage']} | {owner} | {step} |")
+    lines.append("")
     return "\n".join(lines)
 
 
-SUMMARY = "Every feature under docs/design/ by delivery stage, with its owner and next step."
+SUMMARY = (
+    "Every feature under docs/design/ by delivery stage and by id, with its owner and next step."
+)
 
 
 def main():
@@ -99,7 +168,7 @@ def main():
     board = DESIGN / "FEATURES.md"
     current = generated_document.existing(board, r"\S+")
     if args.check:
-        if current is None or current[0] != expected:
+        if not generated_document.is_current(board, expected, current, "design", SUMMARY):
             raise SystemExit("docs/design/FEATURES.md is stale: run make feature-board")
     else:
         board.write_text(
