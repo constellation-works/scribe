@@ -19,7 +19,9 @@
 #       code span that looks like a path (it has a `/` or a file extension), or
 #       an entry of a crate page's fenced file tree, resolved through its
 #       indentation against the crate's `src/`. Placeholders (`<..>`, `$`, `*`,
-#       `…`) are skipped;
+#       `…`) are skipped. The current crate sections of the scribe
+#       architecture spec are checked too: a span with a `/`, and each entry of
+#       an untagged (or `text`) fenced tree under a `## ` crate heading;
 #   (e) a crate root (each lib or bin target) or a top-level module file
 #       (`<name>.rs`, else `<name>/mod.rs`) does not begin with a `//!` line.
 #
@@ -131,9 +133,34 @@ def exists_span(text, crate):
         scope = repo_paths
     return any(known == path or known.endswith("/" + path) for known in scope)
 
+def check_tree_line(doc_label, lineno, line, crate, stack, documented):
+    """One line of a fenced file tree, resolved against the crate src/.
+    stack holds (indent, directory path relative to src)."""
+    if not line.strip() or line.lstrip().startswith("<!--"):
+        return
+    indent = len(line) - len(line.lstrip(" "))
+    field = re.split(r"\s{2,}", line.strip())[0]
+    while stack and stack[-1][0] >= indent:
+        stack.pop()
+    parent = stack[-1][1] if stack else ""
+    for token in field.split(" "):
+        token = token.rstrip(",")  # one row may list several entries
+        if not looks_like_path(token) and not PLACEHOLDER.search(token):
+            continue
+        full = parent + token
+        if not stack:
+            documented.add(re.split(r"[/.]", token)[0])
+        if token.endswith("/"):
+            stack.append((indent, full))
+        if PLACEHOLDER.search(full):
+            continue
+        if not os.path.exists(os.path.join(crate["src"], full)):
+            fail(f"{doc_label}:{lineno}: `{crate['"'"'name'"'"']}`: the tree names "
+                 f"`{full}`, which does not exist under {rel(crate['"'"'src'"'"'])}/")
+
 def scan_section(doc_label, lines, start, end, crate, documented):
     in_fence = False
-    stack = []  # (indent, directory path relative to src)
+    stack = []
     for index in range(start, end):
         line = lines[index]
         lineno = index + 1
@@ -142,26 +169,8 @@ def scan_section(doc_label, lines, start, end, crate, documented):
             stack = []
             continue
         if in_fence:
-            if crate is None or not line.strip() or line.lstrip().startswith("<!--"):
-                continue
-            indent = len(line) - len(line.lstrip(" "))
-            field = re.split(r"\s{2,}", line.strip())[0]
-            while stack and stack[-1][0] >= indent:
-                stack.pop()
-            parent = stack[-1][1] if stack else ""
-            for token in field.split(" "):
-                if not looks_like_path(token) and not PLACEHOLDER.search(token):
-                    continue
-                full = parent + token
-                if not stack:
-                    documented.add(re.split(r"[/.]", token)[0])
-                if token.endswith("/"):
-                    stack.append((indent, full))
-                if PLACEHOLDER.search(full):
-                    continue
-                if not os.path.exists(os.path.join(crate["src"], full)):
-                    fail(f"{doc_label}:{lineno}: `{crate['"'"'name'"'"']}`: the tree names "
-                         f"`{full}`, which does not exist under {rel(crate['"'"'src'"'"'])}/")
+            if crate is not None:
+                check_tree_line(doc_label, lineno, line, crate, stack, documented)
             continue
         for text in SPAN.findall(line):
             if crate is not None and (text.endswith(".rs") or text.endswith("/")) \
@@ -339,8 +348,20 @@ if split_mode and "scribe-core" in by_name and "scribe" in by_name:
         else:
             bases = [root, os.path.join(root, "crates")]
             bases.extend(crate["src"] for crate in crates)
+            component = None  # crate of the enclosing `## ` heading
+            fence = None  # info string of the open fence
+            stack = []
             for i in range(starts[0] + 1, ends[0]):
                 line = lines[i]
+                if line.lstrip().startswith("```"):
+                    fence = line.strip()[3:].strip() if fence is None else None
+                    stack = []
+                elif fence is None and line.startswith("## "):
+                    spans = SPAN.findall(line)
+                    component = by_name.get(spans[0]) if spans else None
+                elif fence in ("", "text") and component is not None:
+                    # A tagged fence is code, not a file tree.
+                    check_tree_line(spec, i + 1, line, component, stack, set())
                 for span in SPAN.findall(line):
                     path = span.split("::", 1)[0].rstrip("/")
                     if ("/" not in path or path.startswith("/") or

@@ -585,7 +585,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 
 ## Guards
 
-`scripts/check-architecture-map.sh` checks current crate-section paths, the component app inventories, and the core audit-method and subject-count claims against the source tree. Historical migration tables are outside that path check.
+`scripts/check-architecture-map.sh` checks current crate-section paths (inline and in their fenced file trees), the component app inventories, and the core audit-method and subject-count claims against the source tree. Historical migration tables are outside that path check.
 
 `clippy.toml` (`clippy::disallowed_types` and `clippy::disallowed_methods`,
 denied workspace-wide in `Cargo.toml`) and
