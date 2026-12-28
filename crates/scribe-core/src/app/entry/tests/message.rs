@@ -12,6 +12,15 @@ fn typed_text_drops_fenced_code_and_the_blank_lines_it_leaves() {
         message::typed_text("~~~~\ncode\n~~~\nstill code\n~~~~\nafter"),
         "after"
     );
+    assert_eq!(message::typed_text("~~~ a `b`\ncode\n~~~\nafter"), "after");
+    assert_eq!(
+        message::typed_text(concat!(
+            "before\n",
+            "```make ci``` before each push\n",
+            "keep this"
+        )),
+        concat!("before\n", "```make ci``` before each push\n", "keep this")
+    );
     assert_eq!(message::typed_text("before\n```\nnever closed"), "before");
     assert_eq!(message::typed_text("```\nonly code\n```"), "");
     assert_eq!(
