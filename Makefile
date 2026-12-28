@@ -130,6 +130,7 @@ structure:
 	python3 scripts/check-release-version.py
 	python3 -I scripts/tests/test_direction_lex.py
 	python3 -I scripts/tests/test_check_script_style.py
+	python3 -I scripts/tests/test_check_source_style.py
 	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
 	python3 scripts/tests/check-release-workflow.py
