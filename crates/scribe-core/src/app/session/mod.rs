@@ -49,7 +49,8 @@ pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_clear
 pub(crate) use health::read as health;
 pub use health::{
     Cause, ConfigFault, ENDED_SHOWN, Ended, FAILURE_LIMIT, FailingChat, Health, PROFILE_COMMAND,
-    Paused, ProfileState, Running, Stall, WAIT_LIMIT, WORKER_DEADLINE, Worker, sign_in_paused,
+    Paused, ProfileState, Renewer, Running, StaleProfile, Stall, WAIT_LIMIT, WORKER_DEADLINE,
+    Worker, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
 pub use own_sign_in::{

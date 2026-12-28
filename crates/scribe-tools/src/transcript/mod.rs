@@ -184,10 +184,15 @@ pub struct Discovered {
     pub ambiguous: Vec<SessionId>,
 }
 
-/// When `path` was last modified, when the file system says.
+/// When `path` was last modified, when it is a regular file and the file
+/// system says, without following a link in its last component.
 #[must_use]
 pub fn modified(path: &Path) -> Option<std::time::SystemTime> {
-    fs::metadata(path).and_then(|meta| meta.modified()).ok()
+    let meta = fs::symlink_metadata(path).ok()?;
+    meta.file_type()
+        .is_file()
+        .then(|| meta.modified().ok())
+        .flatten()
 }
 
 /// Open `path` checked, read its complete records after `prior`, at most about

@@ -212,6 +212,33 @@ fn add_pass(passes: &mut std::collections::BTreeMap<String, Value>, mut pass: Va
     passes.insert(session, pass);
 }
 
+/// Run one pass over `session`, which must write its record. Returns the
+/// message ids the window sent.
+pub fn summarise(fixture: &Fixture, session: &str) -> Vec<Value> {
+    let mut sent = Vec::new();
+    let written = run(
+        |step, input| cli_step(fixture, &[], step, input),
+        json!({"sessions": [session]}),
+        |request, _| {
+            let messages = request["messages"].as_array().unwrap();
+            sent.extend(messages.iter().map(|turn| turn["uuid"].clone()));
+            let mut answer = json!({
+                "title": "Widgets", "summary": "Chose widgets.", "goals": "Choose",
+                "open": null, "next": [], "topics": [], "related": [], "terms": [],
+                "new": [{
+                    "starts_at": "__window_first__", "heading": "Widgets",
+                    "text": "Chose widgets.", "topics": [], "related": [],
+                }],
+            });
+            fill_window(&mut answer, request, false);
+            Ok(answer)
+        },
+    )
+    .unwrap();
+    assert_eq!(written["passes"][0]["result"], "written", "{written}");
+    sent
+}
+
 /// The messages the second of two passes over `session` sends, where
 /// `change` rewrites the transcript between them.
 pub fn window_after_a_change(
@@ -219,34 +246,9 @@ pub fn window_after_a_change(
     session: &str,
     change: impl FnOnce(),
 ) -> Vec<Value> {
-    let mut windows = Vec::new();
-    let mut pass = || {
-        let written = run(
-            |step, input| cli_step(fixture, &[], step, input),
-            json!({"sessions": [session]}),
-            |request, _| {
-                let sent = request["messages"].as_array().unwrap();
-                windows.push(sent.iter().map(|turn| turn["uuid"].clone()).collect());
-                let mut answer = json!({
-                    "title": "Widgets", "summary": "Chose widgets.", "goals": "Choose",
-                    "open": null, "next": [], "topics": [], "related": [], "terms": [],
-                    "new": [{
-                        "starts_at": "__window_first__", "heading": "Widgets",
-                        "text": "Chose widgets.", "topics": [], "related": [],
-                    }],
-                });
-                fill_window(&mut answer, request, false);
-                Ok(answer)
-            },
-        )
-        .unwrap();
-        assert_eq!(written["passes"][0]["result"], "written", "{written}");
-    };
-    pass();
+    summarise(fixture, session);
     change();
-    pass();
-    assert_eq!(windows.len(), 2);
-    windows.remove(1)
+    summarise(fixture, session)
 }
 
 /// Summarise `session`, rewrite its last message's record from `kept` to

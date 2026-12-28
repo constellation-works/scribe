@@ -4,8 +4,8 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-26
-last_validated: 2026-12-25
+updated_date: 2026-12-27
+last_validated: 2026-12-27
 ---
 
 # `scribe-core`
@@ -81,7 +81,7 @@ Mutating operations declare their audit metadata up front so refusals and partia
 | Standard apps | `mod.rs` implements `Command::audit()` (command path and commit mode, or `None` for reads; STD-01 R31) and `Command::subject(&Context)` (resolves record and author before running). |
 | Apps without command audit methods (`brief`, `mark`, `search`, `message`) | Declare neither method and pass `None` to `composition::execute`. `mark::Command::List` is read-only; `mark::record_marks` is a write helper called by `hook`. |
 | `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |
-| `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { routine: true, .. }`. |
+| `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { by: Caller::Routine, .. }`. |
 
 Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch through `cw_app::exec` in `composition/execute.rs`. Single mutations start before dispatch, itemized commands admit ordered effects inside the store transaction before commit, and the binary settles pending outcomes after output.
 
@@ -103,9 +103,9 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `transcript` | `session`, `tag` |
 | `group`, `search` | `entry`, `session`, `tag` |
 | `message` | `session`, `tag` |
-| `brief` | `memory`, `session` |
+| `brief` | `entry`, `memory`, `session` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
-| `work` | `session` |
+| `work` | `memory`, `session` |
 
 Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` checks relative `super::` paths and grouped `use` imports against this order. It expands root facades and re-exports to catch imports of another app’s `rule` module or flow files.
 
@@ -115,7 +115,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 
 `composition.rs` is the sole environment reader. `Env::from_process()` first reads the selected configuration and log values individually — `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `SCRIBE_LOG`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE`, `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`, and `SCRIBE_SERVICE_MANAGER` — then captures one separate full `cw_app::Env` snapshot for the terminal decision (help width and `Console::detect`). The individual reads include the release-key override and its acknowledgement, which `Context::resolve` carries into the update context (the override is honored only when the acknowledgement is `1`); the later snapshot is for the binary's terminal decision, is not consulted by the core, and may include values already read individually.
 
-- **Redaction:** `Context::redactor` reads default and configured `[redact] env` names live and fails closed if a configured name is unset.
+- **Redaction:** `Context::redactor` reads default and configured `[redact] env` names live and fails closed if a configured name is unset. It also reads Scribe's own sign-in (`<root>/sign-in/claude-code`) once per context when that file gives a secret — an API-key-shaped line is refused as a sign-in but still masked — and continues with the existing masks if the file is absent or refused unread.
 - **Root resolution:** `Context::resolve` picks `--root` > `SCRIBE_ROOT` > `$HOME/.scribe` and opens `Store` with no config I/O; `Context::at` wraps a plugin-supplied root and optional transcripts. Config loads on demand through the store.
 
 ### Side-effect exceptions and Orbit activities

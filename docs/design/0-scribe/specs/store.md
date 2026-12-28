@@ -154,7 +154,7 @@ user's file could pass for one of Daniel's records.
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
 ├── audit.jsonl                          0600, kit audit starts and outcomes
 ├── sign-in/                             0700, Scribe's own provider sign-ins, made by the user ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); never exported
-├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read only for a run, refused unread when it is a link, another user's or open to others
+├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read by every writer's redactor (`Context::redactor`) and by `scribe status`, refused unread when it is a link, another user's, open to others, not a regular file or multi-hard-link
 ├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
@@ -493,11 +493,12 @@ repository document. It is stored and filtered as a reference string.
 ### Messages
 
 - **What is kept.** For each pass window, the user's turns with their own
-  typed words, less fenced code (a line
-  opening with three or more backticks or tildes, through its closing
-  line or the end); a turn left empty is not kept. Pasted blocks are kept
-  separately in transient pass input and omitted from persisted user message
-  text, though they count as his words for instructions, markers and quotes
+  typed words, less fenced code (a line opening with three or more
+  backticks and no further backtick on that line, or three or more tildes,
+  through its closing line or the end); a turn left empty is not kept.
+  Pasted blocks are kept separately in transient pass input and omitted
+  from persisted user message text, though they count as his words for
+  instructions, markers and quotes
   (2_design.md §4.1). The only assistant
   turns kept are those a claim or collected entry of the window cites,
   whole. Every text passes the `Redactor` before it is written.
@@ -1851,7 +1852,15 @@ exits 0.
   10 seconds with `store_locked`, naming the holder.
 - **Redaction** (S2). Before a write, `Redactor` replaces each live
   value of the default and configured `[redact] env` variables with
-  `[redacted:<NAME>]`, and each high-confidence credential shape
+  `[redacted:<NAME>]`, Scribe's own sign-in from
+  `<root>/sign-in/claude-code` with `[redacted:CLAUDE_CODE_OAUTH_TOKEN]`
+  (read once per context by `Context::redactor` in every writer when the
+  file gives a secret, and still masked when its line is in API-key form
+  and so is refused as a sign-in; a missing file or one refused unread —
+  a link, another user's, open to others, not a regular file or
+  multi-hard-link — leaves the writer to continue with the other masks;
+  `scribe status` reads the same file to report an unusable sign-in),
+  and each high-confidence credential shape
   (`Authorization: Bearer …`, `ghp_`/`github_pat_`, `sk-ant-`/`sk-`,
   `AKIA…`, `xox[bp]-`, PEM private-key blocks) with a labelled marker, in
   every field of `REDACTED_FIELDS`: `entry.said`,

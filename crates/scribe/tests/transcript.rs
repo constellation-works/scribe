@@ -599,3 +599,47 @@ fn typed_group_add_from_claude_reads_antigravity_members() {
     );
     assert_eq!(found["total"], 1);
 }
+
+#[test]
+fn antigravity_off_never_routes_commands_to_orbit_jobs() {
+    use subject::antigravity_input;
+    let fx = Fixture::new();
+    let root = fx.home().join(".gemini/antigravity-ide");
+    let id = "agy-off";
+    fx.antigravity_log(&root, id, &[antigravity_input(1, "An invented chat.")]);
+    let mut off = fx.cmd(&["--provider", "antigravity", "summaries", "off"]);
+    fx.check(&mut off, Success);
+    for args in [
+        vec![
+            "--provider",
+            "antigravity",
+            "session",
+            "catalog",
+            id,
+            "--author",
+            "aide",
+        ],
+        vec![
+            "--provider",
+            "antigravity",
+            "session",
+            "pass",
+            "--session",
+            id,
+        ],
+        vec!["--provider", "antigravity", "memory", "refresh"],
+    ] {
+        let out = fx.cmd(&args).output().unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            !said.contains("scribe-session-pass")
+                && !said.contains("scribe-session-catalog")
+                && !said.contains("scribe-memory-refresh"),
+            "{args:?}: {said}"
+        );
+    }
+}

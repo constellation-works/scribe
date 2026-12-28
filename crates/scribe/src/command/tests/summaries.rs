@@ -111,6 +111,7 @@ fn an_off_that_left_a_working_folder_says_so() {
             false,
             false,
             folder_left,
+            None,
             &work::Switched {
                 provider: "claude-code",
                 summaries: "off",
@@ -413,4 +414,63 @@ fn the_token_is_asked_for_after_the_yes_and_saved_before_the_switch() {
     // A usable sign-in is not asked for again.
     assert!(run("y\n", token).is_ok());
     assert_eq!(asked.get(), 2);
+}
+
+/// An unusable sign-in with no step says only the code and what was found:
+/// no dangling `; `. With a step, the notice keeps `; <fix>` as before.
+#[test]
+fn an_unusable_sign_in_without_a_fix_has_no_trailing_separator() {
+    let notices_with_fix = |fix: Option<String>| {
+        notices(
+            true,
+            false,
+            false,
+            None,
+            &work::Switched {
+                provider: "claude-code",
+                summaries: "on",
+                changed: true,
+                pause_ended: false,
+                timer: work::TimerState {
+                    state: "loaded",
+                    code: None,
+                    detail: None,
+                    fix: None,
+                    failed: false,
+                },
+                recorded: None,
+                timer_lacks: Vec::new(),
+                timer_stops_at_logout: false,
+                sign_in: Some(Box::new(work::OwnSignIn {
+                    state: "unusable",
+                    code: Some("signin_unreadable"),
+                    detail: Some(String::from("/data/sign-in/claude-code is unreadable")),
+                    fix,
+                })),
+            },
+        )
+    };
+
+    let said = notices_with_fix(None);
+    let notice = said.last().expect("an unusable sign-in is noticed");
+    assert_eq!(
+        notice,
+        "Scribe has no usable sign-in, so no worker summarises \
+         (signin_unreadable): /data/sign-in/claude-code is unreadable",
+        "{said:?}"
+    );
+    assert!(!notice.ends_with("; "), "{notice:?}");
+    assert!(!notice.ends_with(';'), "{notice:?}");
+
+    let said = notices_with_fix(Some(String::from(
+        "paste a token with `scribe summaries on`",
+    )));
+    let notice = said.last().expect("an unusable sign-in is noticed");
+    assert_eq!(
+        notice,
+        "Scribe has no usable sign-in, so no worker summarises \
+         (signin_unreadable): /data/sign-in/claude-code is unreadable; \
+         paste a token with `scribe summaries on`",
+        "{said:?}"
+    );
 }

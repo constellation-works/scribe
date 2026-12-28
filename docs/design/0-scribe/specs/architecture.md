@@ -251,8 +251,10 @@ sees it.
 
 - Composition's `Context` owns the store and host roots. It implements the
   redaction port by building a redactor from the supplied config and the live
-  values of configured `[redact] env` variables. An app's `exec` lends a flow
-  the `Ctx` built from it.
+  values of configured `[redact] env` variables. It also reads Scribe's own
+  sign-in (`<root>/sign-in/claude-code`) once per context when that file gives
+  a secret, and continues with the existing masks if it is absent or
+  unusable. An app's `exec` lends a flow the `Ctx` built from it.
 - `Ctx` is the borrowed view a flow receives: `store`, `clock`, `transcripts`,
   `redaction`, `locale`, `machine`. It has no `config` field. The port traits
   (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`) are
@@ -292,7 +294,9 @@ sees it.
   the core does not consult the terminal snapshot. Tests build an `Env` by
   hand. Redactor construction uses a separate source: `Context::redactor` reads
   default and configured `[redact] env` names live from the process environment when it
-  builds a redactor.
+  builds a redactor. It also reads Scribe's own sign-in file
+  (`<root>/sign-in/claude-code`) once per context when usable, and continues
+  with the existing masks if that file is absent or unusable.
 - `Context::resolve` selects the data directory (`--root` > `SCRIBE_ROOT` >
   `$HOME/.scribe`), opens a `Store` handle and resolves host paths and provider
   state. `Context::at` wraps the root and optional transcript path supplied by
@@ -302,7 +306,9 @@ sees it.
   config file and uses built-in defaults when the file is absent).
   `Context::redactor` builds a redactor
   on demand from the supplied config and live process values for the default and configured
-  `[redact] env` names.
+  `[redact] env` names. It also reads Scribe's own sign-in file
+  (`<root>/sign-in/claude-code`) once per context when usable, and continues
+  with the existing masks if that file is absent or unusable.
 - Outside `composition.rs`, nothing in the core reads an environment variable
   or discovers a path. Outside `composition.rs`, nothing in
   the core touches a file: it reaches the data root through the store and
@@ -723,7 +729,7 @@ invariants.
 - **Each app declares its audit beside its `Command`** (`Command::audit`,
   `Command::subject`), and `exec` takes no `Audit` (#470, on Daniel's
   direction). The plugin's routine `memory-refresh-apply` keeps its empty
-  subject through `Command::Apply { routine: true, .. }`.
+  subject through `Command::Apply { by: Caller::Routine, .. }`.
 - **`run` stays `pub(crate)`.** Tests use `exec`, `exec_unaudited` and the
   `test-support` entry points.
 - **The app order is a total order** (`tag < mark < memory < entry <

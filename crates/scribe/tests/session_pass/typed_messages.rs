@@ -702,3 +702,231 @@ fn the_worker_finishes_unsaved_typed_messages_once_an_hour() {
     assert_eq!(work(&setup)["caught_up"], Value::Null);
     assert_eq!(stored_ids(&setup).last().unwrap(), "u-late-2");
 }
+
+/// A hook save (`hook user-prompt-submit`, `hook stop`) and
+/// `scribe session catch-up` each mask a value named in `[redact] env` before
+/// storing it, and each saves nothing and records `redact_env_unset` when that
+/// name is unset.
+#[test]
+fn a_hook_save_and_catch_up_mask_configured_redact_env_and_stop_when_unset() {
+    const NAME: &str = "SCRIBE_TEST_REDACT_VALUE";
+    const SECRET: &str = "invented-configured-secret-42819";
+
+    // Hook saves: unset stops without storing or advancing the place; set
+    // masks the value before it is stored.
+    let hooks = Setup::new();
+    hooks.write(ON, &[]);
+    hooks.scribe("/scribe on");
+    hooks.config(&format!("[redact]\nenv = [\"{NAME}\"]\n"));
+    hooks.append(
+        ON,
+        &[line("user", "u-1", &format!("Keep token {SECRET} safe."))],
+    );
+    let before = audit_log(&hooks).len();
+    let mut prompt_payload = hooks.payload("UserPromptSubmit");
+    prompt_payload["prompt"] = json!("Keep going.");
+    let prompt_unset = hooks.hook("user-prompt-submit", &prompt_payload);
+    let stop_unset = hooks.hook("stop", &hooks.payload("Stop"));
+    assert!(stored(&hooks).is_empty(), "nothing stored while unset");
+    assert_eq!(place_rows(&hooks), (0, 0), "place not saved while unset");
+    let failures: Vec<_> = audit_log(&hooks)[before..]
+        .iter()
+        .filter(|entry| entry["target"] == format!("messages:{ON}"))
+        .map(|entry| {
+            (
+                entry["command"].clone(),
+                entry["status"].clone(),
+                entry["error_code"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        failures,
+        [
+            (
+                json!("hook user-prompt-submit"),
+                json!("failure"),
+                json!("redact_env_unset"),
+            ),
+            (
+                json!("hook stop"),
+                json!("failure"),
+                json!("redact_env_unset"),
+            ),
+        ]
+    );
+    let prompt_set = hooks.hook_with_env("user-prompt-submit", &prompt_payload, NAME, SECRET);
+    assert!(prompt_set.status.success(), "{}", text(&prompt_set.stderr));
+    hooks.append(
+        ON,
+        &[line("user", "u-2", &format!("Second copy {SECRET} here."))],
+    );
+    let stop_set = hooks.hook_with_env("stop", &hooks.payload("Stop"), NAME, SECRET);
+    assert!(stop_set.status.success(), "{}", text(&stop_set.stderr));
+    assert_eq!(
+        stored(&hooks),
+        [
+            (
+                String::from("u-1"),
+                format!("Keep token [redacted:{NAME}] safe."),
+            ),
+            (
+                String::from("u-2"),
+                format!("Second copy [redacted:{NAME}] here."),
+            ),
+        ]
+    );
+    for out in [&prompt_unset, &stop_unset, &prompt_set, &stop_set] {
+        assert!(!text(&out.stdout).contains(SECRET));
+        assert!(!text(&out.stderr).contains(SECRET));
+    }
+    assert!(!kept(&hooks).contains(SECRET));
+
+    // `scribe session catch-up`: unset exits 1 with `redact_env_unset` and
+    // saves nothing; set succeeds and stores the masked value.
+    let caught = Setup::new();
+    caught.write(ON, &[]);
+    caught.scribe("/scribe on");
+    caught.config(&format!("[redact]\nenv = [\"{NAME}\"]\n"));
+    caught.append(
+        ON,
+        &[line("user", "u-1", &format!("Catch-up token {SECRET}."))],
+    );
+    let before = audit_log(&caught).len();
+    let unset = caught.run_any(&["session", "catch-up", "--json"], b"");
+    assert_eq!(unset.status.code(), Some(1), "{}", text(&unset.stderr));
+    let unset_json: Value = serde_json::from_slice(&unset.stdout).unwrap();
+    assert_eq!(
+        unset_json,
+        json!({
+            "chats": 0,
+            "saved": [],
+            "no_transcript": 0,
+            "failed": [{"session": ON, "error_code": "redact_env_unset"}],
+        })
+    );
+    assert!(
+        text(&unset.stderr).contains("session_catch_up_failed"),
+        "{}",
+        text(&unset.stderr)
+    );
+    assert!(!text(&unset.stderr).contains(SECRET));
+    assert!(stored(&caught).is_empty(), "nothing stored while unset");
+    assert_eq!(place_rows(&caught), (0, 0), "place not saved while unset");
+    let lines: Vec<_> = audit_log(&caught)[before..]
+        .iter()
+        .filter(|entry| entry["command"] == "session catch-up")
+        .map(|entry| {
+            (
+                entry["target"].clone(),
+                entry["status"].clone(),
+                entry["error_code"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [(
+            json!(format!("messages:{ON}")),
+            json!("failure"),
+            json!("redact_env_unset"),
+        )]
+    );
+
+    let set = caught.fx.check(
+        caught
+            .fx
+            .cmd(&["session", "catch-up", "--json"])
+            .env("PATH", &caught.path)
+            .env(NAME, SECRET),
+        Capture,
+    );
+    assert_eq!(set.status.code(), Some(0), "{}", text(&set.stderr));
+    let set_json: Value = serde_json::from_slice(&set.stdout).unwrap();
+    assert_eq!(
+        set_json,
+        json!({
+            "chats": 1,
+            "saved": [{"session": ON, "messages": 1}],
+            "no_transcript": 0,
+            "failed": [],
+        })
+    );
+    assert_eq!(
+        stored(&caught),
+        [(
+            String::from("u-1"),
+            format!("Catch-up token [redacted:{NAME}]."),
+        )]
+    );
+    assert!(!text(&set.stdout).contains(SECRET));
+    assert!(!text(&set.stderr).contains(SECRET));
+    assert!(!kept(&caught).contains(SECRET));
+}
+
+/// A record written again after the saved place under an id that was refused
+/// earlier (`source: "agent"` or `entrypoint: "sdk-cli"`) must not count as
+/// unfinished in `scribe status`. Replacing the transcript still restarts from
+/// byte 0 without reusing the old file's seen ids.
+#[test]
+fn status_does_not_count_a_replayed_refused_id_as_unfinished() {
+    let mut agent = line("user", "agent", "an agent's turn");
+    agent["source"] = json!("agent");
+    let mut claim = line("user", "claim", "said by a script first");
+    claim["entrypoint"] = json!("sdk-cli");
+
+    let setup = Setup::new();
+    setup.write(
+        ON,
+        &[line("user", "u-1", "The first request."), agent, claim],
+    );
+    setup.scribe("/scribe on");
+    stop_hook(&setup);
+    assert_eq!(stored_ids(&setup), ["u-1"]);
+
+    // Written again after the saved place without the marker of who sent it.
+    setup.append(
+        ON,
+        &[
+            line("user", "agent", "an agent's turn"),
+            line("user", "claim", "said by a script first"),
+        ],
+    );
+    age(&setup, ON, 2);
+    let before = support::snapshot(&setup.fx.root());
+    let shown = status(&setup);
+    assert!(
+        support::snapshot(&setup.fx.root()) == before,
+        "status wrote"
+    );
+    assert_eq!(shown["unfinished"], 0, "{shown}");
+    assert_eq!(catch_up(&setup)["saved"], json!([]));
+    assert_eq!(stored_ids(&setup), ["u-1"]);
+
+    // A genuine new turn after the place still counts as unfinished.
+    setup.append(ON, &[line("user", "u-2", "A genuine later turn.")]);
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 1);
+    assert_eq!(
+        catch_up(&setup)["saved"],
+        json!([{"session": ON, "messages": 1}])
+    );
+    assert_eq!(status(&setup)["unfinished"], 0);
+
+    // Replacing the transcript with a new file (new inode) resets seen ids:
+    // a clean `agent` record there has never been refused in this file.
+    let path = setup.transcript(ON);
+    let replacement = path.with_extension("new");
+    let body = [
+        line("user", "u-1", "The first request."),
+        line("user", "agent", "now a genuine first copy."),
+    ]
+    .iter()
+    .map(|row| format!("{row}\n"))
+    .collect::<String>();
+    std::fs::write(&replacement, body).unwrap();
+    make_private(&replacement);
+    std::fs::rename(&replacement, &path).unwrap();
+    age(&setup, ON, 2);
+    assert_eq!(status(&setup)["unfinished"], 1);
+}

@@ -11,6 +11,58 @@ use crate::session::SessionId;
 use crate::{ClaudeCapturePosition, ClaudeSeen};
 
 impl<A: Access> Messages<'_, A> {
+    /// Run `resolve` with a lookup of what the read of `session` has seen of
+    /// a hashed message id.
+    ///
+    /// # Errors
+    ///
+    /// `resolve`'s error, and the store's read errors.
+    pub fn with_seen<T>(
+        &self,
+        session: &SessionId,
+        resolve: impl FnOnce(&mut dyn FnMut(&str) -> Result<ClaudeSeen>) -> Result<T>,
+    ) -> Result<T> {
+        let context = A::read_context(&self.context);
+        if !context.root_exists()? {
+            return resolve(&mut |_| Ok(ClaudeSeen::default()));
+        }
+        let mut resolve = Some(resolve);
+        let mut out = None;
+        context.read_with(|conn, version, path| {
+            if version < PLACES_VERSION {
+                return Ok(());
+            }
+            let fail = |error| db_error("read seen message ids from", path, error);
+            let mut find = conn
+                .prepare(
+                    "SELECT permitted, message FROM message_seen
+                     WHERE session = ?1 AND id_hash = ?2",
+                )
+                .map_err(fail)?;
+            if let Some(run) = resolve.take() {
+                out = Some(run(&mut |id| {
+                    find.query_row((session.as_str(), id), |row| {
+                        Ok(ClaudeSeen {
+                            permitted: row.get(0)?,
+                            message: row.get(1)?,
+                        })
+                    })
+                    .optional()
+                    .map(Option::unwrap_or_default)
+                    .map_err(fail)
+                })?);
+            }
+            Ok(())
+        })?;
+        if let Some(value) = out {
+            Ok(value)
+        } else if let Some(run) = resolve {
+            run(&mut |_| Ok(ClaudeSeen::default()))
+        } else {
+            unreachable!("read_with returned without populating out after consuming resolve")
+        }
+    }
+
     /// Where the hooks' read of `session` stands, when `reader` left it: a
     /// place another version of the reader left is none, so the read starts
     /// again.
@@ -77,39 +129,6 @@ impl<A: Access> Messages<'_, A> {
 }
 
 impl Messages<'_, ReadWrite> {
-    /// Run `resolve` with a lookup of what the read of `session` has seen of
-    /// a hashed message id.
-    ///
-    /// # Errors
-    ///
-    /// `resolve`'s error, and the store's read errors.
-    pub fn with_seen<T>(
-        &self,
-        session: &SessionId,
-        resolve: impl FnOnce(&mut dyn FnMut(&str) -> Result<ClaudeSeen>) -> Result<T>,
-    ) -> Result<T> {
-        self.context.step("write to", |conn, path| {
-            let fail = |error| db_error("read seen message ids from", path, error);
-            let mut find = conn
-                .prepare(
-                    "SELECT permitted, message FROM message_seen
-                     WHERE session = ?1 AND id_hash = ?2",
-                )
-                .map_err(fail)?;
-            resolve(&mut |id| {
-                find.query_row((session.as_str(), id), |row| {
-                    Ok(ClaudeSeen {
-                        permitted: row.get(0)?,
-                        message: row.get(1)?,
-                    })
-                })
-                .optional()
-                .map(Option::unwrap_or_default)
-                .map_err(fail)
-            })
-        })
-    }
-
     /// Save where `reader` stands in `session` and the ids it met, replacing
     /// what an earlier read left unless `resumed` continues it.
     ///

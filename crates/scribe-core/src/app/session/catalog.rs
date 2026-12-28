@@ -173,7 +173,7 @@ pub fn run<E: PortError>(
         project,
         provider,
     } = input;
-    if provider == Provider::Antigravity {
+    if provider == Provider::Antigravity && Writer::of(ctx, provider)? == Writer::Orbit {
         return Err(CatalogError::Usage(
             crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
         ));

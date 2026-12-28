@@ -306,3 +306,117 @@ fn the_summary_switch_decides_who_is_named_and_whether_anything_warns() {
         quiet(&setup, "summaries off");
     }
 }
+
+/// Renew the profile `days` days ago: its file, and the revision that
+/// wrote it then. A chat's `/scribe on` makes the store first and sets no
+/// provider's summaries.
+fn profile_renewed(setup: &Setup, days: u32) {
+    setup.scribe("/scribe on");
+    let memory = setup.fx.root().join("memory");
+    support::private_dir_all(&memory);
+    let file = memory.join("profile.md");
+    std::fs::write(&file, "## Projects\n\nScribe.\n").unwrap();
+    make_private(&file);
+    support::sql(
+        &setup.fx.root(),
+        &format!(
+            "INSERT INTO profile_revisions (created, content, file_sha256)
+             VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-{days} days'), 'Scribe.', '{}');",
+            "0".repeat(64)
+        ),
+    );
+}
+
+/// The UTC day `days` days ago, as `status` says a renewal was.
+fn day_ago(days: i64) -> String {
+    (time::OffsetDateTime::now_utc() - time::Duration::days(days))
+        .date()
+        .to_string()
+}
+
+fn status_text(setup: &Setup) -> String {
+    support::text(&setup.run(&["status"], b"").stdout)
+}
+
+/// Orbit's job writes the profile while no provider's summaries were ever
+/// set. A profile renewed three weeks ago says since when it was not
+/// renewed and names the job; `status` only reads.
+#[test]
+fn a_profile_renewed_three_weeks_ago_is_said_stale_with_the_job_that_renews_it() {
+    let setup = Setup::new();
+    profile_renewed(&setup, 21);
+    let before = support::snapshot(&setup.fx.root());
+
+    let shown = status(&setup);
+    let since = day_ago(21);
+    assert_eq!(shown["profile_not_renewed_since"], json!(since), "{shown}");
+    let next = shown["next"].to_string();
+    assert!(
+        next.contains("orbit run job scribe-memory-refresh"),
+        "{next}"
+    );
+    let text = status_text(&setup);
+    assert!(
+        text.contains(&format!("profile age:  not renewed since {since}")),
+        "{text}"
+    );
+    assert!(
+        support::snapshot(&setup.fx.root()) == before,
+        "status wrote"
+    );
+}
+
+/// Scribe's own worker writes the profile once a week while summaries are
+/// on. A profile it has not renewed for three weeks names its run instead.
+#[test]
+fn a_profile_the_worker_has_not_renewed_for_three_weeks_names_its_run() {
+    let setup = Setup::new();
+    profile_renewed(&setup, 21);
+    set_summaries(&setup, &["on"]);
+
+    let shown = status(&setup);
+    let since = day_ago(21);
+    assert_eq!(shown["profile_not_renewed_since"], json!(since), "{shown}");
+    let next = shown["next"].to_string();
+    assert!(next.contains("scribe work"), "{next}");
+    assert!(!next.contains("orbit run job"), "{next}");
+    let text = status_text(&setup);
+    assert!(
+        text.contains(&format!("profile age:  not renewed since {since}")),
+        "{text}"
+    );
+}
+
+/// A profile renewed within two weeks, no profile, and a profile that
+/// nobody writes (summaries turned off again) say nothing: no field, no
+/// step and no line.
+#[test]
+fn a_young_profile_or_none_that_nobody_is_expected_to_renew_is_not_said() {
+    let none = Setup::new();
+    none.scribe("/scribe on");
+    assert_quiet(&none, "no profile");
+
+    let young = Setup::new();
+    profile_renewed(&young, 13);
+    assert_quiet(&young, "renewed 13 days ago");
+
+    let off = Setup::new();
+    profile_renewed(&off, 21);
+    set_summaries(&off, &["on", "off"]);
+    assert_quiet(&off, "summaries off again");
+}
+
+fn assert_quiet(setup: &Setup, case: &str) {
+    let shown = status(setup);
+    assert!(
+        shown.get("profile_not_renewed_since").is_none(),
+        "{case}: {shown}"
+    );
+    let next = shown["next"].to_string();
+    assert!(!next.contains("scribe-memory-refresh"), "{case}: {next}");
+    assert!(
+        !next.contains("writes the profile weekly"),
+        "{case}: {next}"
+    );
+    assert!(!status_text(setup).contains("profile age:"), "{case}");
+}

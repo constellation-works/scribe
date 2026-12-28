@@ -115,9 +115,10 @@ impl fmt::Display for SensitiveKind {
 }
 
 /// The Markdown code fence a reader of a text is in, if any. Three or more
-/// backticks or tildes, after any leading whitespace, open one. A line of the
-/// same mark, at least as many of them and only whitespace after, closes it.
-/// An unclosed fence runs to the end of the text.
+/// backticks, with no further backtick on the line, or three or more tildes,
+/// after any leading whitespace, open one. A line of the same mark, at least
+/// as many of them and only whitespace after, closes it. An unclosed fence
+/// runs to the end of the text.
 #[derive(Debug, Default)]
 pub struct Fence {
     /// The open fence's mark and how many of it opened the fence.
@@ -147,7 +148,8 @@ impl Fence {
             return false;
         };
         let len = trimmed.chars().take_while(|&ch| ch == mark).count();
-        if len >= 3 {
+        let has_further_backtick = mark == '`' && trimmed.chars().skip(len).any(|ch| ch == '`');
+        if len >= 3 && !has_further_backtick {
             self.open = Some((mark, len));
         }
         self.is_open()

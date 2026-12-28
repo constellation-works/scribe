@@ -379,6 +379,45 @@ fn a_pass_resumes_after_a_last_summarised_message_that_lost_its_standing() {
 }
 
 #[test]
+fn stop_counts_only_fresh_turns_after_a_last_summarised_message_that_lost_its_standing() {
+    let fixture = support::Fixture::new();
+    fixture.config("[catalog]\nevery_turns = 2\nevery_minutes = 600\n");
+    let mut agy = Agy::new(&fixture);
+    set_agy_switch(&fixture, &mut agy, true);
+    agy.typed("We choose compact widgets.");
+    agy.reply("Noted.");
+    agy.typed("Make them round.");
+    agy.reply("Round.");
+    agy.typed("And keep them small.");
+    agy.write();
+    let stop = |agy: &Agy| Agy::hook(&fixture, "stop", &agy.stop("", false));
+    let due = || support::control(&fixture.root())["sessions"][ID]["due"].clone();
+    assert_eq!(stop(&agy), json!({}));
+    let sent = support::pass::summarise(&fixture, ID);
+    assert_eq!(sent.last(), Some(&json!("antigravity-6")));
+    assert_eq!(due(), false);
+
+    // The last summarised step comes again. The turns before it are read
+    // already, so none of them counts towards the next pass.
+    agy.blank_at(6);
+    agy.write();
+    assert_eq!(stop(&agy), json!({}));
+    assert_eq!(due(), false, "no fresh turn");
+
+    agy.typed("Fresh work after the change.");
+    agy.reply("Going.");
+    agy.write();
+    assert_eq!(stop(&agy), json!({}));
+    assert_eq!(due(), false, "one fresh turn of two");
+
+    agy.typed("And some more of it.");
+    agy.reply("More.");
+    agy.write();
+    assert_eq!(stop(&agy), json!({}));
+    assert_eq!(due(), true, "two fresh turns");
+}
+
+#[test]
 fn what_a_text_did_before_the_number_came_again_stays_done() {
     // A marked preference: echoed, handed over at Stop and recorded by the
     // agent, with its mark, entry and saved message.

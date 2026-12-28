@@ -24,6 +24,14 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
         ),
         said("m-4", Speaker::User, "From now on, use tabs."),
         said("m-5", Speaker::User, "What if we cache it?"),
+        said(
+            "m-6",
+            Speaker::User,
+            concat!(
+                "```make ci``` before each push From now on, use tabs.\n",
+                "What if we cache it?"
+            ),
+        ),
     ];
     let (turns, rules) = pass::capture_request(&tags, &messages);
     let named: Vec<(&str, &str, &str, &str)> = turns
@@ -42,6 +50,8 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
         [
             ("m-4", "preferences", "from now on", "From now on"),
             ("m-5", "idea", "what if we", "What if we"),
+            ("m-6", "idea", "what if we", "What if we"),
+            ("m-6", "preferences", "from now on", "From now on"),
         ]
     );
     assert_eq!(rules.len(), 2);

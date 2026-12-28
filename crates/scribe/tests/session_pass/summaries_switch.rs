@@ -137,6 +137,10 @@ fn the_plugin_is_given_no_work_once_the_switch_is_set() {
             assert_eq!(prepared["basis"], Value::Null, "{steps:?}");
             assert_eq!(prepared["window_request"], Value::Null, "{steps:?}");
             assert_eq!(prepared["cursor"]["remaining"], 0, "{steps:?}");
+            for package in ["", "orbit-codex"] {
+                let schema = schema::shipped(package, "schemas/session-pass-prepare.output.json");
+                assert_eq!(schema::violations(&schema, &prepared), Vec::<String>::new());
+            }
         }
         let run = setup.run_pass(&["session", "pass", "--json"], &[]);
         assert!(run.status.success(), "{steps:?}: {}", text(&run.stderr));
@@ -578,4 +582,208 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
     // Off says nothing of it.
     let off = switched(&setup, &["summaries", "off"]);
     assert!(!text(&off.stderr).contains("Orbit's plugin"));
+}
+
+/// A switch on one provider does not change the writer of another provider's chat.
+#[test]
+fn pass_names_the_writer_of_the_ready_codex_chat() {
+    for steps in [&["on"][..], &["off"][..]] {
+        let setup = Setup::new();
+        let chat = codex_chat(&setup);
+        set_summaries(&setup, steps);
+        for args in [
+            vec!["session", "pass"],
+            vec!["session", "pass", "--session", chat],
+        ] {
+            let out = setup.run_any(&args, b"");
+            let said = text(&out.stderr);
+            assert!(
+                said.contains("orbit run job scribe-session-pass"),
+                "{steps:?}: {said}"
+            );
+            assert!(!said.contains("scribe work"), "{steps:?}: {said}");
+        }
+    }
+}
+
+/// Every provider's switch disables the plugin's profile, and the off notice
+/// describes only that provider.
+#[test]
+fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
+    for provider in ["claude-code", "codex", "antigravity"] {
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let off = switched(&setup, &["--provider", provider, "summaries", "off"]);
+        assert!(off.status.success(), "{}", text(&off.stderr));
+        let said = text(&off.stderr);
+        assert!(
+            said.contains(&format!("summaries are off for {provider}")),
+            "{said}"
+        );
+        assert!(said.contains("nothing more is prepared or sent"), "{said}");
+        assert!(said.contains("Other providers go on"), "{said}");
+        let config = pass::claude_config(&setup.fx);
+        let prepared =
+            pass::plugin_tool(&setup.fx, &[], "memory-refresh-prepare", json!({}), &config)
+                .unwrap();
+        assert_eq!(prepared["nothing_new"], true, "{provider}: {prepared}");
+    }
+}
+
+/// The profile is written from all recorded chats
+/// (docs/design/worker/2_design.md §6), so the off of one provider does not
+/// promise that nothing of its chats is sent while another provider, chosen
+/// to write the profile, is on: it names that provider and what stops it.
+/// Where nobody is chosen, or the chosen provider is the one turned off or
+/// is off itself, nothing of these chats is sent and the notice says so.
+#[test]
+fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
+    for (writer, claude, off, reads) in [
+        ("claude-code", "on", "codex", true),
+        ("claude-code", "off", "codex", false),
+        ("none", "on", "codex", false),
+        ("claude-code", "on", "claude-code", false),
+    ] {
+        let case = format!("{writer} writes, claude-code {claude}, {off} is turned off");
+        let setup = Setup::new();
+        set_summaries(&setup, &[claude]);
+        let chosen = switched(&setup, &["summaries", "profile", "--writer", writer]);
+        assert!(chosen.status.success(), "{case}: {}", text(&chosen.stderr));
+
+        let out = switched(&setup, &["--provider", off, "summaries", "off"]);
+
+        assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        let said = text(&out.stderr);
+        assert_eq!(
+            said.contains("claude-code still reads some of their text")
+                && said.contains("scribe summaries profile --writer none"),
+            reads,
+            "{case}: {said}"
+        );
+        assert_eq!(
+            said.contains("nothing more is prepared or sent"),
+            !reads,
+            "{case}: {said}"
+        );
+    }
+}
+
+/// A `memory apply` conflict names `prepare`/`apply` once any provider's
+/// summary switch is set, and Orbit's job while none is set
+/// (docs/design/worker/2_design.md §9): basis mismatch, forgotten session,
+/// stale `passed_stems` and mismatched derived fields all name the same
+/// rebuild.
+#[test]
+fn memory_apply_conflicts_name_prepare_and_apply_once_a_switch_is_set() {
+    let apply_req = |prepared: &Value, mutate: &dyn Fn(&mut Value)| {
+        let mut request = json!({
+            "basis": prepared["basis"],
+            "cursor_to": prepared["cursor_to"],
+            "session_ids": prepared["session_ids"],
+            "backlog": prepared["backlog"],
+            "passed_stems": prepared["passed_stems"],
+            "answer": profile_answer("scribe, a memory store."),
+            "allow_retry": false,
+        });
+        mutate(&mut request);
+        request.to_string().into_bytes()
+    };
+    let failed_said = |setup: &Setup, body: Vec<u8>| {
+        let out = setup.run_any(&["memory", "apply", "--json"], &body);
+        assert_ne!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout) + &text(&out.stderr)
+    };
+    let check = |steps: &[&str], said: &str, what: &str| {
+        assert!(said.contains("memory_changed"), "{steps:?} {what}: {said}");
+        if steps.is_empty() {
+            assert!(
+                said.contains("orbit run job scribe-memory-refresh"),
+                "{steps:?} {what}: {said}"
+            );
+        } else {
+            assert!(
+                !said.contains("orbit run job scribe-memory-refresh"),
+                "{steps:?} {what}: {said}"
+            );
+            assert!(
+                said.contains("scribe memory prepare --json"),
+                "{steps:?} {what}: {said}"
+            );
+            assert!(
+                said.contains("scribe memory apply"),
+                "{steps:?} {what}: {said}"
+            );
+        }
+    };
+
+    for steps in [&[][..], &["on"][..], &["off"][..]] {
+        // Forged derived fields and a stale stem: the store does not move,
+        // so each refusal names the rebuild from the same prepared basis.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        set_summaries(&setup, steps);
+        let forged_ids = apply_req(&prepared, &|request| {
+            request["session_ids"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("does-not-exist"));
+        });
+        check(steps, &failed_said(&setup, forged_ids), "session_ids");
+        let stale_stem = apply_req(&prepared, &|request| {
+            request["passed_stems"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("2099-01-01-no-such-item"));
+        });
+        check(steps, &failed_said(&setup, stale_stem), "passed_stems");
+
+        // A session forgotten after `prepare` was read.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        set_summaries(&setup, steps);
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE sessions SET forgotten = '2026-12-28T00:00:00Z' WHERE provider_session = '{ON}'"
+            ),
+        );
+        let forgotten = apply_req(&prepared, &|_| {});
+        check(steps, &failed_said(&setup, forgotten), "forgotten session");
+
+        // A concurrent write: the first apply commits, the stale retry
+        // meets the changed basis.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        set_summaries(&setup, steps);
+        let body = apply_req(&prepared, &|_| {});
+        setup.run(&["memory", "apply", "--json"], &body);
+        check(steps, &failed_said(&setup, body), "basis mismatch");
+    }
+}
+
+/// Orbit's profile job has nothing to do once any provider's switch has
+/// been set, so `memory refresh` does not send the user to it, also for
+/// Antigravity, whose own switch was never set.
+#[test]
+fn a_refresh_for_antigravity_names_no_orbit_job_once_another_switch_is_set() {
+    let refresh = |setup: &Setup| {
+        let out = setup.run_any(&["--provider", "antigravity", "memory", "refresh"], b"");
+        text(&out.stdout) + &text(&out.stderr)
+    };
+    let setup = Setup::new();
+    let before = refresh(&setup);
+    assert!(before.contains("scribe-memory-refresh"), "{before}");
+    set_summaries(&setup, &["off"]);
+    let after = refresh(&setup);
+    assert!(!after.contains("scribe-memory-refresh"), "{after}");
 }

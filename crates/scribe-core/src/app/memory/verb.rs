@@ -610,142 +610,166 @@ fn write_refresh(
         None => None,
     };
     store.write(|tx| {
-            // The turn first: once a provider's summary switch has been set
-            // the plugin's routine writes no profile, whatever else matches,
-            // and a worker writes none once what its run began with no
-            // longer stands.
-            let gate = match by {
-                Caller::Hand => None,
-                Caller::Routine => {
-                    if tx.sessions().summaries_set_now()? {
-                        return Err(crate::Error::ProfileSummariesSet);
-                    }
-                    None
+        // The turn first: once a provider's summary switch has been set
+        // the plugin's routine writes no profile, whatever else matches,
+        // and a worker writes none once what its run began with no
+        // longer stands.
+        let gate = match by {
+            Caller::Hand => None,
+            Caller::Routine => {
+                if tx.sessions().summaries_set_now()? {
+                    return Err(crate::Error::ProfileSummariesSet);
                 }
-                Caller::Worker(began) => {
-                    let switch = tx.sessions().summaries_now(began.provider)?;
-                    let turn = tx.sessions().profile_turn_now()?;
-                    if !writer::stands(&began, switch, &turn) {
-                        return Err(crate::Error::ProfileWriterChanged);
-                    }
-                    Some((began.provider, turn))
+                None
+            }
+            Caller::Worker(began) => {
+                let switch = tx.sessions().summaries_now(began.provider)?;
+                let turn = tx.sessions().profile_turn_now()?;
+                if !writer::stands(&began, switch, &turn) {
+                    return Err(crate::Error::ProfileWriterChanged);
                 }
+                Some((began.provider, turn))
+            }
+        };
+        // Once any provider's summary switch has been set Orbit's
+        // profile job answers that there is nothing to do, so a
+        // conflict names `prepare`/`apply` instead of that job
+        // (docs/design/worker/2_design.md §9).
+        let switched = tx.sessions().summaries_set_now()?;
+        let forgotten = tx.sessions().forgotten_ids()?;
+        if request
+            .session_ids
+            .iter()
+            .any(|session| forgotten.iter().any(|id| id.as_str() == session))
+        {
+            return Err(refusal(
+                WriteRefusal::MemoryChanged,
+                format!(
+                    "a session was forgotten while the profile was rebuilt; {}",
+                    apply_again(switched)
+                ),
+            ));
+        }
+        let config = tx.tags().config()?;
+        let (entries, skipped) = tx.entries().all()?;
+        if let Some(bad) = skipped.into_iter().next() {
+            return Err(bad.error);
+        }
+        let tags: Vec<String> = config
+            .tags
+            .tags()
+            .iter()
+            .map(|tag| tag.name.to_string())
+            .collect();
+        let known: BTreeSet<String> = entries.iter().map(|entry| entry.id.to_string()).collect();
+        let mut loaded = tx.sessions().loaded()?;
+        if let Some((_, bad)) = loaded.skipped.pop() {
+            return Err(bad.error);
+        }
+        let forgotten_at = std::mem::take(&mut loaded.forgotten);
+        let control = std::mem::take(&mut loaded.control);
+        let records = loaded.records;
+        let mask = |text: &str| redactor.mask(text);
+        let (written, journal) = tx.memory().commit(now, |rows, files| {
+            let (latest, closed) = rows.revisions()?;
+            if let Some((provider, turn)) = &gate {
+                // The rule again, over the store as it now is: a chat of
+                // another provider recorded since the request was read
+                // takes the answer's turn away.
+                let first = rows.revision(1)?.map(|first| first.created);
+                let since = writer::since(first, files.profile.is_some());
+                let hints = latest.is_none() && !rows.history(HINT_KINDS)?.is_empty();
+                let words = Words::of(&entries, &records, &control, &forgotten_at, since, hints);
+                if writer::refused(*provider, turn, &words).is_some() {
+                    return Err(crate::Error::ProfileWriterChanged);
+                }
+            }
+            let basis = Basis {
+                latest: latest.as_ref().map(|revision| revision.number),
+                file: files.profile.as_deref().map(|text| rows.digest(text)),
+                cursor: rows.cursor()?,
+                now: files.now.iter().map(|item| item.stem.clone()).collect(),
             };
-            let forgotten = tx.sessions().forgotten_ids()?;
-            if request
-                .session_ids
-                .iter()
-                .any(|session| forgotten.iter().any(|id| id.as_str() == session))
-            {
+            if basis != request.basis {
                 return Err(refusal(
                     WriteRefusal::MemoryChanged,
-                    "a session was forgotten while the profile was rebuilt; run 'orbit run job scribe-memory-refresh' again",
+                    format!(
+                        "memory changed while the profile was rebuilt; nothing was written, {}",
+                        apply_again(switched)
+                    ),
                 ));
             }
-            let config = tx.tags().config()?;
-            let (entries, skipped) = tx.entries().all()?;
-            if let Some(bad) = skipped.into_iter().next() {
-                return Err(bad.error);
-            }
-            let tags: Vec<String> = config
-                .tags
-                .tags()
-                .iter()
-                .map(|tag| tag.name.to_string())
-                .collect();
-            let known: BTreeSet<String> =
-                entries.iter().map(|entry| entry.id.to_string()).collect();
-            let mut loaded = tx.sessions().loaded()?;
-            if let Some((_, bad)) = loaded.skipped.pop() {
-                return Err(bad.error);
-            }
-            let forgotten_at = std::mem::take(&mut loaded.forgotten);
-            let control = std::mem::take(&mut loaded.control);
-            let records = loaded.records;
-            let mask = |text: &str| redactor.mask(text);
-            let (written, journal) = tx.memory().commit(now, |rows, files| {
-                let (latest, closed) = rows.revisions()?;
-                if let Some((provider, turn)) = &gate {
-                    // The rule again, over the store as it now is: a chat of
-                    // another provider recorded since the request was read
-                    // takes the answer's turn away.
-                    let first = rows.revision(1)?.map(|first| first.created);
-                    let since = writer::since(first, files.profile.is_some());
-                    let hints = latest.is_none() && !rows.history(HINT_KINDS)?.is_empty();
-                    let words =
-                        Words::of(&entries, &records, &control, &forgotten_at, since, hints);
-                    if writer::refused(*provider, turn, &words).is_some() {
-                        return Err(crate::Error::ProfileWriterChanged);
-                    }
-                }
-                let basis = Basis {
-                    latest: latest.as_ref().map(|revision| revision.number),
-                    file: files.profile.as_deref().map(|text| rows.digest(text)),
-                    cursor: rows.cursor()?,
-                    now: files.now.iter().map(|item| item.stem.clone()).collect(),
-                };
-                if basis != request.basis {
-                    return Err(refusal(
-                        WriteRefusal::MemoryChanged,
-                        "memory changed while the profile was rebuilt; nothing was written, run 'orbit run job scribe-memory-refresh' again",
-                    ));
-                }
-                let current = files
-                    .profile
-                    .clone()
-                    .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
-                    .unwrap_or_else(profile::template);
-                let pinned = profile::pinned(&current)
-                    .or_else(|| {
-                        closed.as_ref().and_then(|revision| profile::pinned(&revision.content))
-                    })
-                    .unwrap_or_default()
-                    .to_owned();
-                let passed = checked_passed(&request.passed_stems, &files.now, now)?;
-                let backlog = check_refresh_sessions(
-                    request,
-                    cursor_to.as_ref(),
-                    basis.cursor.as_ref(),
-                    &records,
-                    now,
-                )?;
-                plan_refresh_commit(
-                    rows,
-                    RefreshCommitState {
-                        files,
-                        latest: latest.as_ref(),
-                        closed: closed.as_ref(),
-                        pinned: &pinned,
-                        tags: &tags,
-                        known: &known,
-                        passed: &passed,
-                        backlog,
-                        cursor_to: cursor_to.as_ref(),
-                    },
-                    request,
-                    &mask,
-                    guard,
-                    now,
-                )
-            })?;
-            let mut written = written;
-            written.revision = journal.revision();
-            if gate.is_some() {
-                // With the profile, in the one write: the next run is due a
-                // week from this one.
-                tx.sessions().keep_profile_run(now)?;
-            }
-            Ok(written)
-        })
+            let current = files
+                .profile
+                .clone()
+                .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
+                .unwrap_or_else(profile::template);
+            let pinned = profile::pinned(&current)
+                .or_else(|| {
+                    closed
+                        .as_ref()
+                        .and_then(|revision| profile::pinned(&revision.content))
+                })
+                .unwrap_or_default()
+                .to_owned();
+            let passed = checked_passed(&request.passed_stems, &files.now, now, switched)?;
+            let backlog = check_refresh_sessions(
+                request,
+                cursor_to.as_ref(),
+                basis.cursor.as_ref(),
+                &records,
+                now,
+                switched,
+            )?;
+            plan_refresh_commit(
+                rows,
+                RefreshCommitState {
+                    files,
+                    latest: latest.as_ref(),
+                    closed: closed.as_ref(),
+                    pinned: &pinned,
+                    tags: &tags,
+                    known: &known,
+                    passed: &passed,
+                    backlog,
+                    cursor_to: cursor_to.as_ref(),
+                },
+                request,
+                &mask,
+                guard,
+                now,
+            )
+        })?;
+        let mut written = written;
+        written.revision = journal.revision();
+        if gate.is_some() {
+            // With the profile, in the one write: the next run is due a
+            // week from this one.
+            tx.sessions().keep_profile_run(now)?;
+        }
+        Ok(written)
+    })
+}
+
+/// What a `memory apply` conflict names as the way to rebuild: Orbit's job
+/// while no provider's summary switch has been set, `prepare`/`apply` once
+/// any switch is set (docs/design/worker/2_design.md §9).
+fn apply_again(switched: bool) -> &'static str {
+    if switched {
+        "run 'scribe memory prepare --json' and 'scribe memory apply' again"
+    } else {
+        "run 'orbit run job scribe-memory-refresh' again"
+    }
 }
 
 /// The refusal for an apply request whose derived fields fall outside what
 /// `prepare` would cover on the live store.
-fn not_prepared(what: &str) -> crate::Error {
+fn not_prepared(what: &str, switched: bool) -> crate::Error {
     refusal(
         WriteRefusal::MemoryChanged,
         format!(
-            "{what} does not match what 'memory prepare' covers; nothing was written, run 'orbit run job scribe-memory-refresh' again"
+            "{what} does not match what 'memory prepare' covers; nothing was written, {}",
+            apply_again(switched)
         ),
     )
 }
@@ -763,6 +787,7 @@ fn checked_passed(
     stems: &[Stem],
     now_items: &[NowItem],
     now: OffsetDateTime,
+    switched: bool,
 ) -> Result<Vec<NowItem>> {
     let today = now.date();
     let mut passed: Vec<NowItem> = Vec::with_capacity(stems.len());
@@ -770,12 +795,16 @@ fn checked_passed(
         let Some(item) = now_items.iter().find(|item| &item.stem == stem) else {
             return Err(refusal(
                 WriteRefusal::MemoryChanged,
-                "memory changed while the profile was rebuilt; nothing was written, run 'orbit run job scribe-memory-refresh' again",
+                format!(
+                    "memory changed while the profile was rebuilt; nothing was written, {}",
+                    apply_again(switched)
+                ),
             ));
         };
         if !memory::settles(item, today) {
             return Err(not_prepared(
                 "passed_stems names an open now item within its 14 days, which",
+                switched,
             ));
         }
         if !passed.iter().any(|existing| existing.stem == item.stem) {
@@ -797,6 +826,7 @@ fn check_refresh_sessions(
     cursor: Option<&(OffsetDateTime, String)>,
     records: &[crate::SessionRecord],
     now: OffsetDateTime,
+    switched: bool,
 ) -> Result<usize> {
     let due: Vec<&crate::SessionRecord> = records
         .iter()
@@ -804,17 +834,17 @@ fn check_refresh_sessions(
         .collect();
     let ids: BTreeSet<&str> = request.session_ids.iter().map(String::as_str).collect();
     if ids.len() != request.session_ids.len() || ids.len() > REFRESH_SESSIONS {
-        return Err(not_prepared("session_ids"));
+        return Err(not_prepared("session_ids", switched));
     }
     if !ids
         .iter()
         .all(|id| due.iter().any(|record| record.id.as_str() == *id))
     {
-        return Err(not_prepared("session_ids"));
+        return Err(not_prepared("session_ids", switched));
     }
     let Some((at, session)) = cursor_to else {
         if !ids.is_empty() {
-            return Err(not_prepared("cursor_to"));
+            return Err(not_prepared("cursor_to", switched));
         }
         return Ok(due.len());
     };
@@ -827,12 +857,12 @@ fn check_refresh_sessions(
             .iter()
             .any(|record| record.id.as_str() == session.as_str() && record.updated == *at)
     {
-        return Err(not_prepared("cursor_to"));
+        return Err(not_prepared("cursor_to", switched));
     }
     if due.iter().any(|record| {
         (record.updated, record.id.as_str()) <= to && !ids.contains(record.id.as_str())
     }) {
-        return Err(not_prepared("cursor_to"));
+        return Err(not_prepared("cursor_to", switched));
     }
     Ok(due
         .iter()

@@ -53,7 +53,7 @@ Each variable scribe reads by name is listed here, generated from its declaratio
 
 ### Secret redaction
 
-Scribe masks the three default credential variables (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY`) when present. It also reads variable names listed in `[redact] env` in `config.toml` (in your [data directory](data.md)) and refuses writes when any explicit name has no value in the writing process.
+Scribe masks the three default credential variables (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY`) when present. It also masks its own sign-in file (`<root>/sign-in/claude-code`) when that file gives a secret — a line in API-key form is refused as a sign-in but still masked — and reads variable names listed in `[redact] env` in `config.toml` (in your [data directory](data.md)), refusing writes when any explicit name has no value in the writing process.
 
 ## Output format
 
