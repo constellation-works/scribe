@@ -25,7 +25,7 @@ scribe group join <slug> --author <name>
 scribe group join <group> --as reviewer --author aide
 ```
 
-Use the full group ID when joining without a seat name. Scribe reuses your membership or chooses a free name based on your session ID. The generated name appears in `seats` for compatibility and grants no Formation role. A project slug still works. Only use `--replace` with an explicit seat.
+Use the full group ID when joining without a seat name. Scribe reuses your membership or chooses a free name based on your session ID, so sessions that join at the same time each get their own. The generated name appears in `seats` for compatibility and grants no Formation role. A project slug still works. Only use `--replace` with an explicit seat.
 
 Opening and joining let Scribe save eligible typed messages, including earlier turns. Ongoing capture follows the current holder of each seat while the group is open. An opener joins separately for ongoing capture.
 

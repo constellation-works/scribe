@@ -1,7 +1,7 @@
 //! `scribe group join` (ORB-27707 step 3c): seat the calling session in a
 //! group under its own author name.
 
-use super::rule::{JoinGroup, automatic_seat};
+use super::rule::JoinGroup;
 use super::verb::GroupVerbs;
 use super::{Error as GroupError, earlier_turns, ended};
 use crate::app::session::{self, ClearedPredecessor};
@@ -68,45 +68,25 @@ pub fn run<E: PortError>(
     if automatic && replace {
         return Err(GroupError::Usage("pass --as with --replace".into()));
     }
-    let seat = match seat {
-        Some(seat) => seat,
-        None if group.slug.is_some() || group.id == id => {
-            // A retry keeps the seat this session already holds, even
-            // when the short name it first missed has since been freed.
-            match group
-                .seats
-                .iter()
-                .find(|seat| seat.transcripts.contains(&caller))
-            {
-                Some(held) => Label::sanitized(&held.name, "member"),
-                None => automatic_seat(&caller, |name| {
-                    Ok::<_, std::convert::Infallible>(
-                        group.seats.iter().any(|seat| seat.name == name),
-                    )
-                })
-                .unwrap_or_else(|infallible| match infallible {}),
-            }
-        }
-        None => {
-            return Err(GroupError::Usage(
-                "use the full group id to join without --as".into(),
-            ));
-        }
-    };
-    let seat_exists = group
-        .seats
-        .iter()
-        .any(|other_seat| other_seat.name == seat.as_str());
+    if automatic && group.slug.is_none() && group.id != id {
+        return Err(GroupError::Usage(
+            "use the full group id to join without --as".into(),
+        ));
+    }
+    // Only a named seat is looked up in the roster read above. The write
+    // chooses an automatic one, from the membership it sees under its lock.
+    let named = seat.as_ref().and_then(|seat| {
+        group
+            .seats
+            .iter()
+            .find(|other_seat| other_seat.name == seat.as_str())
+    });
     let role = role.or_else(|| {
-        ((automatic || group.slug.is_some()) && !seat_exists)
+        (group.slug.is_some() && seat.is_some() && named.is_none())
             .then(|| "member".parse::<Role>().ok())
             .flatten()
     });
-    let latest = group
-        .seats
-        .iter()
-        .find(|other_seat| other_seat.name == seat.as_str())
-        .and_then(|seat| seat.transcripts.last());
+    let latest = named.and_then(|seat| seat.transcripts.last());
     let (ended, predecessor) = match latest {
         Some(previous) if !replace && previous != &caller => {
             let predecessor = if provider == Provider::ClaudeCode {
@@ -138,7 +118,7 @@ pub fn run<E: PortError>(
     let earlier = earlier_turns(ctx, provider, &caller)?;
     let join = JoinGroup {
         group: &group.id,
-        seat: &seat,
+        seat: seat.as_ref(),
         role: role.as_ref(),
         session: &caller,
         author: &author,

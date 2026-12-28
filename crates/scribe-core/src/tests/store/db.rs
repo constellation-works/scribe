@@ -861,7 +861,7 @@ fn project_group_automatic_seat_avoids_every_taken_name() {
         .join_group(
             JoinGroup {
                 group: "seat-taking",
-                seat: &seat,
+                seat: Some(&seat),
                 role: None,
                 session: &two,
                 author: &author,
@@ -1189,7 +1189,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
             .join_group(
                 JoinGroup {
                     group: "restored",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &replacement,
                     author: &author,
@@ -1402,7 +1402,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
             .join_group(
                 JoinGroup {
                     group: "forget-restored",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &replacement,
                     author: &author,
@@ -1614,7 +1614,7 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
             .join_group(
                 JoinGroup {
                     group: "keep-holder",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: active,
                     author: &author,
@@ -1954,7 +1954,7 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
             .join_group(
                 JoinGroup {
                     group: "empty-snapshot",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &session,
                     author: &author,
@@ -2024,7 +2024,7 @@ fn a_join_backfill_takes_only_the_joining_sessions_own_user_turns() {
             .join_group(
                 JoinGroup {
                     group: "backfill",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &session,
                     author: &author,
