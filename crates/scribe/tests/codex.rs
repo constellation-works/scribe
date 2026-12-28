@@ -1338,7 +1338,7 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     assert_eq!(refused_reply["error"]["code"], "transcript_not_found");
 }
 
-/// With summaries off for Codex no hand-off names `scribe summaries on`.
+/// With summaries off for Codex no hand-off names `scribe summary on`.
 /// Scribe has no run of its own for Codex, so the command is refused for
 /// it, and without `--provider` it would turn on Claude Code's summaries
 /// (docs/design/worker/2_design.md §9).
@@ -1348,7 +1348,7 @@ fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
     let mut codex = Codex::new(&fixture);
     codex.typed("choice", "t", "We choose compact widgets.");
     codex.write();
-    fixture.check(Cli(&["--provider", "codex", "summaries", "off"]), Success);
+    fixture.check(Cli(&["--provider", "codex", "summary", "off"]), Success);
     let said = |what: &str, args: &[&str]| {
         let out = fixture.check(Cli(args), Capture);
         let out = text(&out.stderr);
@@ -1356,7 +1356,7 @@ fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
             out.contains("Scribe cannot summarise codex chats yet"),
             "{what}: {out}"
         );
-        for command in ["scribe summaries on", "orbit run", "scribe work"] {
+        for command in ["scribe summary on", "orbit run", "scribe summary run"] {
             assert!(!out.contains(command), "{what}: {out}");
         }
         out

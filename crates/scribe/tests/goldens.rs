@@ -82,7 +82,7 @@ fn root_and_mark_help_promise_no_retry_or_model_call() {
     // command makes "no model call", so only the mark page bans "model".
     let fx = Fixture::new();
     let root = fx.check(&["--help"], Text);
-    let mark = fx.check(&["mark", "--help"], Text);
+    let mark = fx.check(&["entry", "mark", "--help"], Text);
     assert!(
         !root.contains("retry"),
         "root help promises a retry:\n{root}"
@@ -107,6 +107,13 @@ fn every_help_page_has_a_golden() {
         "session-pass-apply",
         "session-pass-prepare",
         "tag",
+        "work",
+        "summaries",
+        "summaries-on",
+        "summaries-off",
+        "summaries-profile",
+        "mark",
+        "mark-list",
     ];
     let mut pages: Vec<String> = hidden.map(String::from).into();
     pages.push(String::from("root"));
@@ -232,7 +239,7 @@ fn mark_list_matches_goldens() {
     );
     let mut failures = Vec::new();
     for (suffix, mode) in MODES {
-        let out = fx.check(&[&["mark", "list"][..], *mode].concat(), Success);
+        let out = fx.check(&[&["entry", "mark"][..], *mode].concat(), Success);
         failures.extend(compare_golden(
             &format!("output/mark-list.{suffix}"),
             &text(&out.stdout),

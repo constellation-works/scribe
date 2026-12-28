@@ -23,7 +23,7 @@ After the agent replies, the `Stop` hook hands the marked line to the agent with
 | `#scribe <tag>: …` or `… to <tag>` | Suggests that tag as `--tag` (for example, `… to preferences`). |
 | `#scribe/global …` | Suggests `--project global`, so the entry applies to every repository. |
 
-A line you queue while the agent works and a slash command's arguments are marked the same way. Run `scribe mark list` to see markers that have no entry from scribe yet, or add `--session <id>` (a provider session id or a unique prefix) to narrow it to one session.
+A line you queue while the agent works and a slash command's arguments are marked the same way. Run `scribe entry mark` to see markers that have no entry from scribe yet, or add `--session <id>` (a provider session id or a unique prefix) to narrow it to one session.
 
 ## Settle a proposal
 

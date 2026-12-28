@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-12-18
 ---
 
@@ -11,7 +11,7 @@ last_validated: 2026-12-18
 Scribe is a CLI over one store. Every command and hook parses its input, calls
 one `exec` in `scribe-core`, and renders what comes back. Everything about one
 subject (`group`, `entry`, `session`) is in one app folder in the core and one
-repository in the store. Scribe starts a model in two commands only, `scribe work`
+repository in the store. Scribe starts a model in two commands only, `scribe summary run`
 and `scribe status --check`, both in the `work` app ([model calls](#model-calls)).
 Other work that needs a model is an Orbit job that reads and writes through
 scribe's commands.
@@ -139,9 +139,9 @@ Invariants:
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session`, except `status --check`, which runs the `work` app's check |
-| `work`, `summaries` | `work` |
+| `summary`, including `summary run` (old `work` and `summaries` hidden) | `work` |
 | `transcript` | `transcript` |
-| `mark` | `mark` |
+| `entry mark` (old `mark list` hidden) | `mark` |
 | `proposal` | `proposal` |
 | `memory` | `memory` |
 | `tag` | `tag` |
@@ -334,14 +334,14 @@ Two commands start a model. Both run in the `work` app (`app/work/`; the worker
 and its design are in [worker design](../../worker/2_design.md)), and both use
 Scribe's own sign-in, not the user's:
 
-- `scribe work` is one worker. It summarises the due chats of a provider whose
-  summary switch is on (`scribe summaries on`; Claude Code only for now). It
+- `scribe summary run` is one worker. It summarises the due chats of a provider whose
+  summary switch is on (`scribe summary on`; Claude Code only for now). It
   ends at its deadline, or when the switch changes during a call.
 - `scribe status --check` makes one small confined run with an invented request,
   to show that the sign-in, the sandbox and the provider work together. It
   writes nothing to the store.
 
-`scribe summaries on` and `off` start no model: they set the provider's
+`scribe summary on` and `off` start no model: they set the provider's
 switch in the store and ask the service manager, through
 `app/session/timer/manage.rs`, to load or remove the timer's job (the real
 `launchctl` or `systemctl`, or the stand-in `SCRIBE_SERVICE_MANAGER` names).

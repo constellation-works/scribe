@@ -88,7 +88,7 @@ const IDLE_GAP: Duration = Duration::minutes(30);
 const MAX_READ: usize = 8;
 
 /// The command that answers who writes the profile.
-pub const PROFILE_COMMAND: &str = "scribe summaries profile";
+pub const PROFILE_COMMAND: &str = "scribe summary profile";
 
 /// A profile renewed longer ago than this is reported by `scribe status`
 /// where a refresh is expected ([`StaleProfile`]): two weeks, the weekly
@@ -248,7 +248,7 @@ pub struct Stall {
 
 /// A provider that refused Scribe's sign-in. No worker calls it again until
 /// the sign-in file is replaced or rewritten, or the user runs `scribe
-/// summaries on`.
+/// summary on`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paused {
     /// The provider.
@@ -275,7 +275,7 @@ impl Paused {
 /// Who writes the profile, while a provider's summaries are on (§6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileState {
-    /// The user's answer to `scribe summaries profile`, or `None` while
+    /// The user's answer to `scribe summary profile`, or `None` while
     /// the question was never answered.
     pub choice: Option<ProfileWriter>,
     /// Whether the profile waits for that answer: there is none, and the
@@ -910,7 +910,7 @@ fn paused<E: PortError>(
 pub fn sign_in_paused(at: OffsetDateTime, path: &Path) -> String {
     format!(
         "the sign-in was refused on {}, and no call is made until it is replaced or `scribe \
-         summaries on` is run: {}",
+         summary on` is run: {}",
         short(at),
         new_sign_in(path)
     )

@@ -58,7 +58,7 @@ pub mod action {
     pub use crate::store::Pickup;
 }
 
-/// The mark record `scribe mark` renders (the store's contracts). With
+/// The mark record `scribe entry mark` renders (the store's contracts). With
 /// `test-support`, also its state, for the binary's renderer fixtures.
 pub mod annotation {
     pub use scribe_store::MarkRecord;

@@ -73,7 +73,7 @@ A tag named after the marker or at the end of its line is the `--tag`;
 the `quote` as theirs. When the line marks nothing, record nothing.
 
 A queued line and a slash command's arguments are marked the same way.
-`scribe mark list` shows the markers with no entry from scribe.
+`scribe entry mark` shows the markers with no entry from scribe.
 
 ## Settlement and deletion by the human
 
@@ -130,13 +130,13 @@ Only when `session_provider_only` is false or absent does legacy routing use
 those settings.
 
 Scribe's own summaries are a second path, and a provider's summary switch
-divides the work between the two. `scribe summaries on` (Claude Code only, for
-now) asks the human for a yes, then lets `scribe work` send the text of the due
+divides the work between the two. `scribe summary on` (Claude Code only, for
+now) asks the human for a yes, then lets `scribe summary run` send the text of the due
 chats switched on with `/scribe on` to the provider, with Scribe's own sign-in.
 
 Turning summaries on sends chat text to Anthropic, so run it only when the human
-asks for it, and let them answer the prompt. `scribe work` does nothing unless
-summaries are on. `scribe summaries off` stops both paths for that provider.
+asks for it, and let them answer the prompt. `scribe summary run` does nothing unless
+summaries are on. `scribe summary off` stops both paths for that provider.
 
 Once a provider's summary switch is set (on or off), the Orbit jobs do nothing
 for that provider's chats: `scribe-session-pass` and `scribe-session-catalog`

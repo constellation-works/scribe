@@ -515,7 +515,7 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
     assert_eq!(
         fix,
         format!(
-            "run `scribe summaries off --forget-sign-in`, then `scribe summaries on` at a \
+            "run `scribe summary off --forget-sign-in`, then `scribe summary on` at a \
              terminal, which asks for a new token of `claude setup-token`; or replace {} by hand",
             file.display()
         )
@@ -657,43 +657,43 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "empty",
             |setup| setup.sign_in("\n"),
             "signin_empty",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "two lines",
             |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "an API key",
             |setup| setup.sign_in(&format!("{API_KEY}\n")),
             "signin_api_key",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a space inside",
             |setup| setup.sign_in("sk-ant-oat01 invented\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "too short to be masked",
             |setup| setup.sign_in("sk-ant7\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a quote inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\"quote\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a backslash inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\\slash\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "readable by others",
@@ -888,7 +888,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
     assert_eq!(
         found["sign_in"]["fix"],
         format!(
-            "remove {} yourself, then run `scribe summaries on` at a terminal, which asks for \
+            "remove {} yourself, then run `scribe summary on` at a terminal, which asks for \
              the token of `claude setup-token`",
             path.display()
         ),

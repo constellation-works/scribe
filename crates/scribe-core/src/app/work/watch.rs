@@ -77,7 +77,7 @@ impl Watch<'_> {
     pub(super) fn stop(&self) -> Option<String> {
         if OffsetDateTime::now_utc() - self.began >= DEADLINE {
             return Some(format!(
-                "scribe work: stopped at its {}-minute limit",
+                "scribe summary run: stopped at its {}-minute limit",
                 DEADLINE.as_secs() / 60
             ));
         }
@@ -91,7 +91,7 @@ impl Watch<'_> {
             .ok()?;
         (switch.position != Summaries::On || switch.changes != changes).then(|| {
             format!(
-                "scribe work: summaries for {} changed during a call; the call was stopped",
+                "scribe summary run: summaries for {} changed during a call; the call was stopped",
                 self.provider
             )
         })

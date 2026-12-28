@@ -19,7 +19,7 @@ Each provider has its own switch; --provider names it (claude-code by default).
 Summaries are available for Claude Code only.
 
 Examples:
-  scribe summaries on
-  scribe summaries off
-  scribe summaries off --forget-sign-in
-  scribe summaries off --provider codex
+  scribe summary on
+  scribe summary off
+  scribe summary off --forget-sign-in
+  scribe summary off --provider codex

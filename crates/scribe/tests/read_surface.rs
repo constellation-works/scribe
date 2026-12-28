@@ -81,7 +81,7 @@ fn public_lists_order_by_timestamp_before_limits_and_keep_cursor_batches() {
     );
     let proposals = ok_json(&fx, &["proposal", "list"]);
     assert_eq!(ids(&proposals, "proposals", "id"), ["p-1", "p-3", "p-2"]);
-    let marks = ok_json(&fx, &["mark", "list"]);
+    let marks = ok_json(&fx, &["entry", "mark"]);
     assert_eq!(ids(&marks, "marks", "message"), ["u-1", "u-2"]);
 }
 

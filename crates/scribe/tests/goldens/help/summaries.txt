@@ -1,6 +1,4 @@
-Turn Scribe's own summaries of recorded chats on or off
-
-Each provider has its own switch. On sends chat text to the provider and needs a yes; off stops it, and stops Orbit's plugin from summarising that provider's chats too.
+Moved to `scribe summary`
 
 Usage: scribe summaries [OPTIONS] <COMMAND>
 

@@ -34,7 +34,7 @@ pub(in crate::app::session) fn service(job: &Job) -> Result<String, Unwritable> 
          \n\
          [Service]\n\
          Type=exec\n\
-         ExecStart={program} --root {root} work\n\
+         ExecStart={program} --root {root} summary run\n\
          {environment}\
          MemoryMax={MEMORY_MAX}\n\
          TasksMax={TASKS_MAX}\n\
@@ -64,7 +64,11 @@ fn started(file: &str) -> Option<(&str, &str)> {
     let (program, rest) = line
         .strip_prefix("ExecStart=\"")?
         .split_once("\" --root \"")?;
-    Some((program, rest.strip_suffix("\" work")?))
+    // An installed job from before the rename must still belong to its store.
+    let root = rest
+        .strip_suffix("\" summary run")
+        .or_else(|| rest.strip_suffix("\" work"))?;
+    Some((program, root))
 }
 
 /// The timer's file. It names nothing of the user's, so it is the same

@@ -785,7 +785,7 @@ pub struct SignInRefusal {
     pub file: String,
 }
 
-/// What `scribe summaries on` found on this machine for the worker's runs
+/// What `scribe summary on` found on this machine for the worker's runs
 /// (docs/design/worker/2_design.md §2). The timer's job is written from
 /// its paths, and every run starts the launcher it names. Paths are text:
 /// a job file can carry nothing else.

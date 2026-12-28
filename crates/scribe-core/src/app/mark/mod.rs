@@ -1,5 +1,5 @@
 //! The `mark` app: the `#scribe` markers scribe wrote no entry for
-//! (`scribe mark`, 2_design.md §14.5), and recording each marker's outcome
+//! (`scribe entry mark`, 2_design.md §14.5), and recording each marker's outcome
 //! for the hooks.
 
 mod list;
@@ -22,7 +22,7 @@ pub use verb::MarkVerbs;
 
 /// A `mark` command.
 pub enum Command {
-    /// `mark list`, of one session when given.
+    /// `entry mark`, of one session when given.
     List {
         /// The session: an id or unique prefix.
         session: Option<SessionId>,

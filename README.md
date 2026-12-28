@@ -33,7 +33,7 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries. For Claude Code, `scribe summaries on` lets Scribe summarise recorded chats and refresh the profile itself, without Orbit ([commands](docs/guide/commands.md)).
+The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries. For Claude Code, `scribe summary on` lets Scribe summarise recorded chats and refresh the profile itself, without Orbit ([commands](docs/guide/commands.md)).
 
 ## Quick start
 

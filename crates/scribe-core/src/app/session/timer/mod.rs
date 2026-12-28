@@ -1,4 +1,4 @@
-//! The job that starts the worker (`scribe work`): a launchd agent on macOS, a systemd user
+//! The job that starts the worker (`scribe summary run`): a launchd agent on macOS, a systemd user
 //! timer on Linux (docs/design/worker/2_design.md §2).
 //!
 //! This file decides which program loads and removes that job. A scribe
@@ -53,14 +53,14 @@ pub(super) const LABEL: &str = "works.constellation.scribe.work";
 pub(super) const MISSING: &str = "timer_missing";
 
 /// What installs the job again, and loads it.
-const INSTALL: &str = "run `scribe summaries on` again";
+const INSTALL: &str = "run `scribe summary on` again";
 
 /// Where systemd keeps one empty file, named as the account, for each
 /// account whose services go on running after its last session ended.
 const LINGER_DIR: &str = "/var/lib/systemd/linger";
 
 /// What a user without a timer does instead.
-const BY_HAND: &str = "run `scribe work` yourself, or from a scheduler of your own";
+const BY_HAND: &str = "run `scribe summary run` yourself, or from a scheduler of your own";
 
 /// Where a background job looks for programs: the system's folders. A run
 /// starts the provider's launcher by its recorded path, so the job needs
@@ -101,7 +101,7 @@ pub(super) struct Unwritable(pub(super) String);
 /// What the job runs: this scribe, on one store, with the folders and
 /// files that were recorded for the provider's runs in its environment. A
 /// background job starts with almost none of what a shell sets, so
-/// `scribe summaries on` records in the store what a run needs, and the
+/// `scribe summary on` records in the store what a run needs, and the
 /// job's files are written from that record and this scribe's own path
 /// alone: never from the environment of whoever runs a command (§2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -251,7 +251,7 @@ impl From<Timer> for TimerState {
                     root.display()
                 ),
                 "turn summaries off in that store, then on again in this one; until then run \
-                 `scribe work` for this store yourself",
+                 `scribe summary run` for this store yourself",
             ),
             Timer::NotLoaded(detail) => Self {
                 failed: true,
@@ -259,9 +259,9 @@ impl From<Timer> for TimerState {
                     "not_loaded",
                     "timer_not_loaded",
                     detail,
-                    "run `scribe summaries on` again, which loads the timer; where the service \
+                    "run `scribe summary on` again, which loads the timer; where the service \
                      manager reports the same again, fix that first; until a timer is loaded, \
-                     run `scribe work` yourself",
+                     run `scribe summary run` yourself",
                 )
             },
             Timer::NotUnloaded { detail, tried } => Self {
@@ -295,7 +295,7 @@ pub(super) fn found(stands: Stands, never_ran: Option<time::OffsetDateTime>) -> 
                 since.to_offset(time::UtcOffset::UTC).minute(),
                 since.to_offset(time::UtcOffset::UTC).date(),
             ),
-            "run `scribe work` and read what it reports, then run `scribe summaries on` \
+            "run `scribe summary run` and read what it reports, then run `scribe summary on` \
              again, which loads the job",
         ),
         (Stands::Missing, _) => TimerState::wrong(

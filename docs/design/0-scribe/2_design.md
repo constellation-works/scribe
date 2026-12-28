@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -5099,7 +5099,7 @@ Not built until seen:
 > marker `refused` `agent_handoff`. Daniel: "Any operations that require
 > agent invocations … should be executed as orbit jobs". §14.2's model
 > call, §14.3's window and call, §14.4's scribe-written entry and §14.5's
-> retries and `scribe mark retry` describe the removed design. Detection
+> retries and `scribe entry mark retry` describe the removed design. Detection
 > (§14.1) and the echo at submit remain. SQLite's `marks` table holds
 > marker outcomes ([§15.11](#1511-every-record-kind-and-state-file-fate-and-migration)).
 > The current
@@ -5386,13 +5386,13 @@ differs from the text above:
   settings command's, §4.1), read apart from its `<command-…>` tags so a
   marker right after `<command-args>` counts. A session never switched on is cataloged too.
 - **Given up** ([ORB-27648]). A marker `refused` `model_failed` is not
-  lost. The Stop echo names `scribe mark retry <session>`; the agent's
+  lost. The Stop echo names `scribe entry mark retry <session>`; the agent's
   context (`additionalContext` on the Stop reply) carries the echo, the
   marked line and a note: record it yourself with the user's exact words
   (`scribe entry add`) if they want it kept, or ask them to retry. So the
   prompt hook's agent note says scribe will tell the agent if it gives up,
-  and to record it only then. `scribe mark list` lists pending and given-up
-  markers; `scribe mark retry <session>` turns the session's given-up
+  and to record it only then. `scribe entry mark` lists pending and given-up
+  markers; `scribe entry mark retry <session>` turns the session's given-up
   markers back to `pending` with no attempts and catalogs its transcript
   as Stop does, unbounded by turns, exiting `model_failed` if a call fails
   again. A hook runs with the environment of the app that launched the
@@ -5411,8 +5411,8 @@ differs from the text above:
   code; a refusal audits its code (`quote_not_verbatim`, `unknown_tag`,
   `annotation_out_of_bounds`, `covered`, `needs_redaction`,
   `model_failed`, or the two above); a pending retry audits nothing.
-  `scribe mark retry` writes one line (`mark retry`, `session:<id>`, the
-  code when it fails); `mark list` is read-only and not audited.
+  `scribe entry mark retry` writes one line (`mark retry`, `session:<id>`, the
+  code when it fails); `entry mark` is read-only and not audited.
 - **Codex** ([ORB-26535]). Under `--provider codex` the prompt hook
   (`hook/codex.rs`) echoes a marker once the typed turn is verified in the
   rollout (before that it says Stop will retry), and Stop catalogs it from
@@ -8351,7 +8351,7 @@ overrides still reach Orbit activities.
 
 - **No OS lock held across Orbit steps.** Unlike the retired in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness for session pass and memory refresh relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes, `Basis` for memory refresh), which may reject and retry a window if a concurrent writer modifies the same record mid-call. Group close is a CLI command; when supplied, `--if-evidence` checks the group's evidence digest inside the write transaction.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** `scribe` starts a model only in `scribe work` and `scribe status --check` ([architecture spec, model calls](specs/architecture.md#model-calls)). So `scribe memory refresh` still requires either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs, and automated `scribe session pass` requires Orbit too, except for Claude Code chats that `scribe work` summarises once summaries are on.
+- **Standalone hosts without Orbit.** `scribe` starts a model only in `scribe summary run` and `scribe status --check` ([architecture spec, model calls](specs/architecture.md#model-calls)). So `scribe memory refresh` still requires either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs, and automated `scribe session pass` requires Orbit too, except for Claude Code chats that `scribe summary run` summarises once summaries are on.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions

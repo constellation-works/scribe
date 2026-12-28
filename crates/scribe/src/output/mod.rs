@@ -93,7 +93,7 @@ pub(crate) enum Records {
     },
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
-    /// `mark list`: `#scribe` markers as `marks.json` stores them.
+    /// `entry mark`: `#scribe` markers as `marks.json` stores them.
     Marks(Vec<scribe_core::annotation::MarkRecord>),
 }
 
@@ -149,9 +149,9 @@ pub(crate) enum Record {
     Status(Box<StatusPayload>),
     /// `status --check`.
     StatusCheck(Box<scribe_core::app::work::Check>),
-    /// `summaries on` or `summaries off`.
+    /// `summary on` or `summary off`.
     Summaries(Box<scribe_core::app::work::Switched>),
-    /// `summaries profile`.
+    /// `summary profile`.
     ProfileWriter(Box<scribe_core::app::work::Chosen>),
     /// `work`.
     Worked(Box<scribe_core::app::work::Report>),
@@ -285,7 +285,7 @@ impl RenderOutput for Output {
                 message::emit(sink, shorts, now, page, listing.as_ref())
             }
             Self::Init { report, summaries } => init::emit(sink, report, summaries.as_deref()),
-            // Where init set the switch, it shows as `summaries on` shows it.
+            // Where init set the switch, it shows as `summary on` shows it.
             Self::InitSummaries(summaries) => {
                 init::say_summaries(sink, summaries);
                 match &summaries.switch {
@@ -341,7 +341,7 @@ impl RenderOutput for Output {
             } => status::timer_failure(switched)
                 .or_else(|| status::sign_in_left(switched))
                 .map_or(Ok(()), Err),
-            // A switch that init set ends as `summaries on` does: the
+            // A switch that init set ends as `summary on` does: the
             // report first, then the failure of the timer's load.
             Self::Init {
                 summaries: Some(summaries),

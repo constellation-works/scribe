@@ -517,7 +517,7 @@ pub fn run_with(ctx: &Context, host: &dyn Host) -> Result<Report, CommandError> 
     let began = host.now();
     // What a stopped or killed worker left, once no provider of its can
     // still be running in it (§4). Under the lock, and whatever the switch
-    // says: a worker that `summaries off` stopped left one too.
+    // says: a worker that `summary off` stopped left one too.
     lock.remove_left_workdirs(Some(began - DEADLINE))?;
     let switch = summaries(ctx)?;
     report.calls_today = ctx.store().read().sessions().summary_calls(began.date())?;

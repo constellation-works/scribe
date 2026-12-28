@@ -31,7 +31,10 @@ const LOCKS_DIR: &str = "locks";
 const WORKER_LOCK: &str = "worker.lock";
 
 /// What the lock file says its holder is doing.
-const LABEL: &str = "scribe work";
+const LABEL: &str = "scribe summary run";
+
+/// An already running worker can outlive the binary that started it.
+const LEGACY_LABEL: &str = "scribe work";
 
 /// The folder under the root that holds one record for each working folder
 /// a worker has made and not yet removed.
@@ -352,10 +355,12 @@ impl Store {
             return Ok(None);
         };
         Ok(
-            (record.label == LABEL && alive(record.pid)).then_some(Running {
-                pid: record.pid,
-                since,
-            }),
+            (matches!(record.label.as_str(), LABEL | LEGACY_LABEL) && alive(record.pid)).then_some(
+                Running {
+                    pid: record.pid,
+                    since,
+                },
+            ),
         )
     }
 }

@@ -7,8 +7,8 @@ use super::common::console::{Sink, notice};
 use super::common::table::{Result, one_line};
 
 /// What is said when this scribe wrote and loaded the timer's job again.
-const TIMER_RELOADED: &str = "the timer of `scribe work` was written and loaded again: the job \
-    installed was another version's";
+const TIMER_RELOADED: &str = "the timer of `scribe summary run` was written and loaded again: \
+    the job installed was another version's";
 
 /// What `scribe init` did about summaries after its own work
 /// (docs/design/worker/2_design.md §6).
@@ -21,7 +21,7 @@ pub(crate) struct InitSummaries {
     pub(crate) state: &'static str,
     /// Whether init changed anything about summaries.
     pub(crate) changed: bool,
-    /// What the switch returned where init set it, as `summaries on`
+    /// What the switch returned where init set it, as `summary on`
     /// shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) switch: Option<Box<scribe_core::app::work::Switched>>,
@@ -87,6 +87,6 @@ fn timer_notice(timer: &scribe_core::app::session::TimerState) -> String {
     let detail = timer.detail.as_deref().unwrap_or_default();
     let fix = timer.fix.as_deref().unwrap_or_default();
     one_line(&format!(
-        "the timer of `scribe work` could not be loaded again, so no timer runs: {detail}; {fix}"
+        "the timer of `scribe summary run` could not be loaded again, so no timer runs: {detail}; {fix}"
     ))
 }

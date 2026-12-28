@@ -1,4 +1,4 @@
-//! Payloads and rendering for `scribe mark`.
+//! Payloads and rendering for `scribe entry mark`.
 
 use cw_cli::{Column, Mode};
 use scribe_core::ShortIds;
@@ -11,7 +11,7 @@ use super::common::table::{
     Cell, Result, cut, left, list_timestamp, right, shown_id, table, table_shorts,
 };
 
-/// Render a `mark list` result.
+/// Render a `entry mark` result.
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,

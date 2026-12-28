@@ -7,8 +7,8 @@ Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
 up to 200 times a day. It counts toward your plan. Once a week it also sends
 your profile, saved preferences and recent summaries, with some of your
-messages. A timer that Scribe installs for your account starts `scribe work`
-every five minutes. Turn it off any time with `scribe summaries off`.
+messages. A timer that Scribe installs for your account starts `scribe summary run`
+every five minutes. Turn it off any time with `scribe summary off`.
 Summarise recorded chats? [y/N] "
 }
 
@@ -89,7 +89,7 @@ fn init_on_record(setup: &Setup) -> bool {
 /// At a terminal `scribe init` does its own work and prints its report,
 /// and only then prints the notice and asks (docs/design/worker/2_design.md
 /// §6). Only a yes turns summaries on: then the switch is set and the
-/// timer installed as `summaries on` does it, and the missing sign-in is
+/// timer installed as `summary on` does it, and the missing sign-in is
 /// asked for at the hidden prompt, saved, and shown nowhere. Enter, a no
 /// and the end of input leave the switch as nobody set it and install no
 /// timer, and init does not ask a second time, but `--summaries` still
@@ -188,14 +188,14 @@ fn init_asks_once_after_its_report_and_only_a_yes_turns_summaries_on() {
             assert_eq!(again.finish().exit(), 0, "{case}");
             continue;
         }
-        let told = "scribe summaries on` asks any time";
+        let told = "scribe summary on` asks any time";
         assert!(shown.0.contains(told), "{case}: {}", shown.0);
         let shown = again.finish();
         assert_eq!(shown.exit(), 0, "{case}: {}", shown.0);
         assert!(!shown.0.contains("[y/N]"), "{case}: {}", shown.0);
         assert!(
             shown.0.contains("init asked once and does not ask again")
-                && shown.0.contains("scribe summaries on"),
+                && shown.0.contains("scribe summary on"),
             "{case}: {}",
             shown.0
         );
@@ -229,7 +229,7 @@ fn without_a_terminal_init_asks_nothing_and_only_the_flag_says_yes() {
     assert_eq!(report["changed"], true, "{report}");
     assert!(
         told.contains("it asks only at a terminal and without --json")
-            && told.contains("scribe summaries on")
+            && told.contains("scribe summary on")
             && told.contains("--summaries"),
         "{told}"
     );
@@ -305,7 +305,7 @@ fn without_a_terminal_init_asks_nothing_and_only_the_flag_says_yes() {
 /// (docs/design/worker/2_design.md §9): where the switch was set before,
 /// on or off, and on a store that holds a summary of one of the
 /// provider's chats, which Orbit's plugin wrote. There it names `scribe
-/// summaries on`; where summaries are on it says nothing after its report.
+/// summary on`; where summaries are on it says nothing after its report.
 /// Each row is at a terminal, where it would have asked. That init asked
 /// before is in the test of the answers.
 #[test]
@@ -337,7 +337,7 @@ fn init_does_not_ask_where_the_switch_was_set_or_summaries_exist() {
         let said = shown.0.replace('\n', " ");
         match case {
             "off" => assert!(
-                said.contains("summaries are off") && said.contains("scribe summaries on"),
+                said.contains("summaries are off") && said.contains("scribe summary on"),
                 "{}",
                 shown.0
             ),
@@ -350,7 +350,7 @@ fn init_does_not_ask_where_the_switch_was_set_or_summaries_exist() {
             }
             _ => assert!(
                 said.contains("holds summaries of this provider's chats already")
-                    && said.contains("scribe summaries on"),
+                    && said.contains("scribe summary on"),
                 "{}",
                 shown.0
             ),
@@ -393,7 +393,7 @@ fn init_for_a_provider_scribe_cannot_summarise_says_so() {
 }
 
 /// A yes whose timer cannot be loaded leaves init's own work done and the
-/// switch on, as after `summaries on`: init prints its report, which says
+/// switch on, as after `summary on`: init prints its report, which says
 /// where the timer stands, and ends with the load's code, so a script
 /// that passed `--summaries` sees it.
 #[test]
@@ -422,7 +422,7 @@ fn a_timer_that_cannot_be_loaded_after_a_yes_is_inits_error_after_its_report() {
     assert_eq!(stands(&setup), "on");
 }
 
-/// A daily limit in the config that is none would refuse `summaries on`.
+/// A daily limit in the config that is none would refuse `summary on`.
 /// `--summaries` is refused for it before anything is installed. Without
 /// the flag init does its own work, asks nothing, since the notice names
 /// the limit, and says why: `scribe update` runs init in every project,

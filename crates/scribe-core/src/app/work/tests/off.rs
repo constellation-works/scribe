@@ -1,4 +1,4 @@
-//! What `summaries off` does about the working folder of a run, after its
+//! What `summary off` does about the working folder of a run, after its
 //! switch is written (`work/mod.rs`). Through the command its wait for a
 //! worker's lock is ten seconds, so the wait is shortened here (STD-04
 //! R23); what an off does to a worker in a call is tested through the
@@ -17,7 +17,7 @@ use crate::app::work::{Command, exec, folder_left_within};
 use crate::composition::Context;
 use crate::store::WorkerTurn;
 
-/// After `summaries off`, while a worker goes on holding the store: the
+/// After `summary off`, while a worker goes on holding the store: the
 /// wait ends when its time is over and the folder is left and said to be.
 /// Once the worker has ended, the folder and its record go, however new.
 /// While summaries are on nothing is removed or waited for, and with

@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 created_date: 2026-11-28
-updated_date: 2026-12-23
+updated_date: 2026-12-28
 last_validated: 2026-12-04
 ---
 
@@ -81,7 +81,7 @@ The optional columns of each list, first to go on the left:
 | `tag list` | `DESCRIPTION` | `ROUTE`, `REJECTED`, `RETIRED`, `ACTION`, `SOURCE`, `ALIASES` |
 | `group list` | `TITLE` | `KIND`, `PROJECT` |
 | `transcript list` | `FIRST PROMPT` | `BYTES`, `ENDED`, `USER TURNS`, `PROJECT` |
-| `mark list` | `MESSAGE` | `ATTEMPTS`, `MARKER` |
+| `entry mark` | `MESSAGE` | `ATTEMPTS`, `MARKER` |
 | `memory rules` | `VALUE`, `MEANING` | `MEANING`, `ORIGIN` |
 
 - **`entry list`** keeps the order and the 20 columns of room its bug fix

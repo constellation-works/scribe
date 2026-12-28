@@ -1,5 +1,5 @@
 // Scribe's own worker (docs/design/worker/2_design.md §2, §3, §9), through
-// `scribe work` and a substitute `claude` on PATH. The sign-in is invented
+// `scribe summary run` and a substitute `claude` on PATH. The sign-in is invented
 // and no test reaches the network or a real provider. A run is confined, so
 // the substitute keeps nothing between calls: it answers from its request.
 
@@ -91,15 +91,15 @@ fn work_ready(setup: &Setup) -> bool {
     true
 }
 
-/// `scribe summaries profile --writer <writer>`.
+/// `scribe summary profile --writer <writer>`.
 fn profile_writer(setup: &Setup, writer: &str) {
-    let out = switched(setup, &["summaries", "profile", "--writer", writer]);
+    let out = switched(setup, &["summary", "profile", "--writer", writer]);
     assert!(out.status.success(), "{}", text(&out.stderr));
 }
 
-/// `scribe work --json`, not yet started.
+/// `scribe summary run --json`, not yet started.
 fn work_command(setup: &Setup) -> std::process::Command {
-    let mut command = setup.fx.cmd(&["work", "--json"]);
+    let mut command = setup.fx.cmd(&["summary", "run", "--json"]);
     command
         .env("PATH", &setup.path)
         .env("TMPDIR", setup.fx.elsewhere("tmp"));
@@ -372,7 +372,7 @@ fn two_workers_never_run_together() {
     );
     let holder = second["detail"].as_str().unwrap();
     assert!(
-        holder.contains(&first.id().to_string()) && holder.contains("scribe work"),
+        holder.contains(&first.id().to_string()) && holder.contains("scribe summary run"),
         "{holder}"
     );
     let first = first.wait_with_output().unwrap();
@@ -468,7 +468,7 @@ fn summaries_off_stops_a_call_in_progress() {
     let left = left_working_folder(&setup);
     let started = std::time::Instant::now();
 
-    let off = switched(&setup, &["summaries", "off"]);
+    let off = switched(&setup, &["summary", "off"]);
 
     assert!(off.status.success(), "{}", text(&off.stderr));
     assert!(
@@ -492,7 +492,8 @@ fn summaries_off_stops_a_call_in_progress() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "after:143\n");
     assert!(
-        text(&out.stderr).contains("scribe work: summaries for claude-code changed during a call"),
+        text(&out.stderr)
+            .contains("scribe summary run: summaries for claude-code changed during a call"),
         "{}",
         text(&out.stderr)
     );
@@ -709,7 +710,7 @@ fn a_refused_sign_in_pauses_the_provider_until_the_file_is_replaced() {
     );
     let other = shown["next"][1].as_str().unwrap_or_default();
     assert!(
-        other.contains("`scribe status --check`") && other.contains("scribe summaries on"),
+        other.contains("`scribe status --check`") && other.contains("scribe summary on"),
         "{shown}"
     );
     assert_eq!(shown["next"].as_array().map(Vec::len), Some(2), "{shown}");
@@ -1112,7 +1113,7 @@ fn a_summarys_call_carries_the_schema_of_its_answer() {
 
 /// A pause is told only where summaries are on: off or never set shows no
 /// warning and starts no call. Off alone does not end a pause. `scribe
-/// summaries on` does, as the user's own word to try again, whether
+/// summary on` does, as the user's own word to try again, whether
 /// summaries were off or on; it asks as before, and without a yes the pause
 /// stays. A sign-in that is still refused then costs one call, and the
 /// pause is back.
@@ -1148,13 +1149,13 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
 
     // On again, without a yes and with no terminal to ask on: refused, and
     // the pause is still there.
-    let (code, _) = on(&["summaries", "on", "--json"]);
+    let (code, _) = on(&["summary", "on", "--json"]);
     assert_eq!(code, Some(2));
     assert!(refusal_on_record(&setup));
 
     // On again with a yes ends the pause. The sign-in is still refused:
     // one call, and the pause is back.
-    let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
+    let (code, said) = on(&["summary", "on", "--yes", "--json"]);
     assert_eq!(code, Some(0));
     assert_eq!(said, support::switched_on(&setup.fx, true, true));
     assert!(!refusal_on_record(&setup));
@@ -1171,10 +1172,10 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
     // The same while summaries are on: the switch does not change, the
     // pause ends, and the command leaves its line in the audit log.
     let lines = switch_audit(&setup).len();
-    let (code, _) = on(&["summaries", "on", "--json"]);
+    let (code, _) = on(&["summary", "on", "--json"]);
     assert_eq!(code, Some(2));
     assert_eq!(status(&setup)["problem"], "signin_expired");
-    let (code, said) = on(&["summaries", "on", "--yes", "--json"]);
+    let (code, said) = on(&["summary", "on", "--yes", "--json"]);
     assert_eq!(code, Some(0));
     assert_eq!(said, support::switched_on(&setup.fx, false, true));
     assert_eq!(
@@ -1186,7 +1187,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
         )]
     );
     // With no pause to end, on while on changes nothing and logs nothing.
-    let (_, said) = on(&["summaries", "on", "--yes", "--json"]);
+    let (_, said) = on(&["summary", "on", "--yes", "--json"]);
     assert_eq!(
         (&said["changed"], &said["pause_ended"]),
         (&json!(false), &json!(false)),
@@ -1222,7 +1223,7 @@ fn a_pause_is_told_only_while_on_and_summaries_on_ends_it() {
 }
 
 /// A refused sign-in pauses the provider only while the file it refused is
-/// the one in place. `summaries on --yes` ends the pause only then. A file
+/// the one in place. `summary on --yes` ends the pause only then. A file
 /// replaced or removed since ended it already: the command ends nothing,
 /// says `nothing changed` where the switch was on already, and writes no
 /// audit line for it, yet still removes the stale row. The refusal is
@@ -1275,7 +1276,7 @@ fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
         );
         let lines = switch_audit(&setup).len();
 
-        let out = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+        let out = switched(&setup, &["summary", "on", "--yes", "--json"]);
         assert_eq!(out.status.code(), Some(0), "{case}: {}", text(&out.stderr));
         let said: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(said, support::switched_on(&setup.fx, !on, kept), "{case}");
@@ -1316,7 +1317,7 @@ fn summaries_on_ends_a_pause_only_while_the_refused_sign_in_is_in_place() {
 /// (docs/design/worker/2_design.md §4): loosening `<root>/sign-in` to mode
 /// `0755` or replacing `<root>/sign-in` with a symlink leaves the underlying
 /// `claude-code` file's metadata unchanged, yet `scribe status` and
-/// `scribe brief` must stop reporting `signin_expired` and `scribe work`
+/// `scribe brief` must stop reporting `signin_expired` and `scribe summary run`
 /// must report `signin_permissions` or `signin_link` instead of pausing.
 /// The refusal is seeded as a worker writes it, so no provider run and no
 /// confinement is needed.
@@ -1483,7 +1484,7 @@ fn refusal_told(token: &str) -> Option<Vec<String>> {
             .filter(|line| line.contains("Scribe summaries"))
             .map(str::to_owned),
     );
-    let ended_by = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let ended_by = switched(&setup, &["summary", "on", "--yes", "--json"]);
     told.push(format!(
         "{}{}",
         text(&ended_by.stdout),
@@ -1515,7 +1516,7 @@ fn refusal_told(token: &str) -> Option<Vec<String>> {
 
 /// What Scribe keeps and says about a refused sign-in is the same for a
 /// short token and a long one of other characters: the row, the worker's
-/// reports, the brief, the status, the answer of `summaries on` and the
+/// reports, the brief, the status, the answer of `summary on` and the
 /// audit log.
 #[cfg(unix)]
 #[test]
@@ -1679,7 +1680,7 @@ fn a_pause_leaves_typed_messages_and_the_other_provider_alone() {
         "{page}"
     );
     assert!(!page.contains('\u{202e}'), "{page}");
-    for (args, lines) in [(&["status"][..], 2), (&["work"][..], 1)] {
+    for (args, lines) in [(&["status"][..], 2), (&["summary", "run"][..], 1)] {
         let out = setup
             .fx
             .cmd(args)
@@ -2066,7 +2067,7 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
             assert!(out.status.success(), "{case}: {}", text(&out.stderr));
         };
         if case == "readable" {
-            record(in_case(setup.fx.cmd(&["summaries", "on", "--yes"])));
+            record(in_case(setup.fx.cmd(&["summary", "on", "--yes"])));
         }
 
         for first in [true, false] {
@@ -2264,7 +2265,7 @@ fn the_worker_writes_the_windows_of_a_cataloged_chat() {
     provider(&setup, &printed(&work_answer()));
     let begun = setup.run_any(&["session", "catalog", NEVER, "--author", "opus"], b"");
     assert!(begun.status.success(), "{}", text(&begun.stderr));
-    assert!(text(&begun.stderr).contains("run scribe work"));
+    assert!(text(&begun.stderr).contains("run scribe summary run"));
 
     let report = work(&setup);
 

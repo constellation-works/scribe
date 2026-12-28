@@ -24,9 +24,9 @@ milestone, the hit's `cite` is the id for `scribe memory show`; settled
   `profile_refresh_crew` (default `haiku`) whether `session_provider_only` is
   true or false: provider binding does not apply to it.
 
-  Once any provider's summary switch is set (`scribe summaries on` or `off`),
+  Once any provider's summary switch is set (`scribe summary on` or `off`),
   the job has nothing to do: its prepare answers `nothing_new`, and its apply
-  refuses an answer it holds with `summaries_changed`. `scribe work` does not
+  refuses an answer it holds with `summaries_changed`. `scribe summary run` does not
   write the profile, so no job refreshes it then; the manual steps below still
   work.
 

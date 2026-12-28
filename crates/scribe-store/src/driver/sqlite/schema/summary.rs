@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS summary_refusals (
 /// it no sign-in was ever refused.
 pub(crate) const REFUSALS_VERSION: u32 = 35;
 
-/// Version 36: what `scribe summaries on` found on the machine for the
+/// Version 36: what `scribe summary on` found on the machine for the
 /// worker's runs, and how a provider's worker last ended. `summary_setups`
 /// holds the full path of a provider's launcher, `NULL` where none was
 /// found. `summary_setup_paths` holds each folder or file a run is told of
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS summary_looks (
 pub(crate) const WORKER_VERSION: u32 = 36;
 
 /// Version 37: the one row of the profile's writer. `choice` is the user's
-/// answer to `scribe summaries profile`, `NULL` while it was never
+/// answer to `scribe summary profile`, `NULL` while it was never
 /// answered, and `changes` counts how often the answer changed. `ran` is
 /// when a worker's profile run last finished; `failed` and `code` are the
 /// last run that failed since, and a run that finishes clears them. `IF

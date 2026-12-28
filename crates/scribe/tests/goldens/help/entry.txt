@@ -5,6 +5,7 @@ Usage: scribe entry [OPTIONS] <COMMAND>
 Read:
   list       List entries, newest first
   show       Show one entry in full: what was said, its content and its cite
+  mark       List #scribe markers with no entry from Scribe, newest first
 
 Change:
   add        Add an agent note, decision or open item

@@ -44,6 +44,9 @@ Examples:
 /// Verbs on the `entry` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum EntryCommand {
+    /// List #scribe markers with no entry from Scribe, newest first
+    #[command(after_help = super::mark::LIST_EXAMPLES)]
+    Mark(super::mark::ListArgs),
     /// Add an agent note, decision or open item
     #[command(after_help = add::ADD_EXAMPLES)]
     Add(Box<AddArgs>),
@@ -110,6 +113,7 @@ pub(super) fn run(command: EntryCommand, ctx: &Context) -> Result<Output, CliErr
         EntryCommand::Retire(args) => retire::run(args, ctx),
         EntryCommand::Supersede(args) => supersede::run(args, ctx),
         EntryCommand::Forget(args) => forget::run(args, ctx),
+        EntryCommand::Mark(args) => super::mark::run(super::mark::MarkCommand::List(args), ctx),
         EntryCommand::List(args) => list::run(args, ctx),
         EntryCommand::Show(args) => show::run(args, ctx),
         EntryCommand::Pickup(args) => pickup::run(args, ctx),
