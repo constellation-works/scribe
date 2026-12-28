@@ -154,7 +154,11 @@ pub fn run<E: PortError>(
             .into(),
     );
     if !automatic {
-        notices.push("Named seats are being retired. Use the full group id without --as or --role for new joins.".into());
+        notices.push(
+            "Named seats are being retired. Use the full group id without --as or --role \
+             for new joins."
+                .into(),
+        );
     }
     if !changed {
         notices.push("session already holds this seat".into());
