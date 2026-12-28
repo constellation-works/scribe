@@ -2,7 +2,7 @@
 title: Worker — Design
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-24
+updated_date: 2026-12-27
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -20,13 +20,14 @@ related_artifacts: [ORB-40393, ORB-40381]
 Built so far: section 1; section 2, the timer, whose real load by launchd and
 systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
-section 5; `scribe summaries on`, `off` and `profile` of section 6 and its
-weekly profile run for Claude Code; section 7; and section 9's switch. Of
+section 5; section 6 for Claude Code: `scribe init`'s question and
+`--summaries`, `scribe summaries on`, `off` and `profile`, and the weekly
+profile run; section 7; and section 9's switch. Of
 section 4's setup steps: the hidden prompt for the token at `scribe
 summaries on`, `--forget-sign-in`, the refusal of an API key, and what
 whoever sets up or removes the sign-in is told about cancelling the token.
-Not built: `scribe init`'s question and `--summaries`, a run of Scribe's own
-for Codex and Antigravity, and of section 4 the notice before a token ends.
+Not built: a run of Scribe's own for Codex and Antigravity, and of section 4
+the notice before a token ends.
 The design keeps the session pass itself:
 `prepare` still chooses and redacts a window, and `apply` still checks every
 quote, bound and basis before one transaction writes it. Only what happens
@@ -738,13 +739,13 @@ back.
 
 **What is proven, and when the rest is.** Scribe ran its own model calls before
 Orbit did, so part of this was tried then. These runs show that the providers
-answer this way. None of them used `cw-sandbox` or the worker, which do not exist
-yet; steps 3 and 5 test those.
+answer this way. Only the Claude Code calls of 2026-12-23 went through
+`cw-sandbox` and the worker's own confinement; step 5 tests Codex there.
 
 | Run | Evidence | Still to prove |
 |---|---|---|
-| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]) | One answer through `cw-sandbox` with Scribe's own sign-in, in step 3 |
-| Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible, so this does not satisfy step 3 | One answer with the home folder hidden: the worker's first run by hand in step 3, before it ships on Linux |
+| Claude Code on macOS, token only | Answered on 2026-11-03 from a cleared environment, with the home folder visible ([ORB-21778], `bf2a98db`). Answered once on 2026-12-22 with the whole home folder hidden by hand-written Seatbelt rules (the author's run, recorded on [ORB-40393]). On 2026-12-23 the real program was started twice under the worker's own Seatbelt rules with no token, the network denied and the keychain out of reach: it reached its sign-in check and said it was not signed in, so it does not fall back on the user's keychain there ([ORB-40709]). The same day `scribe status --check` made two calls through `cw-sandbox` 0.1.0 with the home folder hidden and an invented sentence: the provider refused an invented token, and answered in the form asked for with Scribe's own sign-in ([ORB-40709]) | A whole run with the real provider, from preparing a chat to the stored summary, and an answer through `cw-sandbox` 0.2.0. [ORB-40709] records neither |
+| Claude Code on Linux, token only | Orbit runs it there under Bubblewrap with the token passed in, but with the home folder visible. On 2026-12-23 `scribe status --check` made the same two calls as on macOS, through `cw-sandbox` 0.1.0 and Bubblewrap with the home folder hidden, with the same two results ([ORB-40709]) | The same as on macOS, on Linux itself |
 | Codex on macOS, confined | A real model answered on 2026-11-12 inside Orbit's sandbox ([ORB-24197]). It read the user's own sign-in, which could not be written | An answer with a sign-in in Scribe's own folder, together with its renewal, in step 5 |
 | Codex on Linux, confined | None | The same as on macOS, on Linux itself, in step 5 |
 
@@ -778,30 +779,50 @@ itself:
 
 ## 6. What the user is told
 
-`scribe init` prints this and waits for an answer:
+`scribe init` does its own work and prints its report. Then it prints this and
+waits for an answer:
 
 > Scribe can summarise the chats you record with /scribe on. It sends their
 > text to Anthropic with a sign-in you create for Scribe, using a small model,
 > up to 200 times a day. It counts toward your plan. Once a week it also sends
 > your profile, saved preferences and recent summaries, with some of your
-> messages. Turn it off any time with `scribe summaries off`.
+> messages. A timer that Scribe installs for your account starts `scribe work`
+> every five minutes. Turn it off any time with `scribe summaries off`.
 > Summarise recorded chats? [y/N]
 
-The names follow the provider. Only a yes turns summaries on. A script passes
+The names follow the provider, and the number of calls is the daily limit in
+force (§3). Only `y` or `yes` turns summaries on. A script passes
 `--summaries` or gets none. A user with only Codex is told that summaries are
 not available yet, until step 5 of the plan. Saving typed messages sends
 nothing anywhere and needs no answer.
+
+*Once.* Init asks once for each provider of a store. Enter, any other word and
+the end of input are answers that are not a yes: the switch stays as it was,
+the store keeps that init asked, and later inits name `scribe summaries on`
+and ask nothing. Ctrl-C is no answer: init's own work is done and on record by
+then, and the next init asks. `--summaries` says yes whatever was answered
+before. Init also asks nothing where the switch was set before or where the
+store holds summaries already (§9).
+
+*After a yes* the switch is set as `scribe summaries on` sets it: the timer is
+installed, and a missing sign-in is asked for at the hidden prompt (§4). A
+timer that cannot be loaded is init's error, after its report.
+
+*Without a person to ask,* with no terminal or with `--json`, init asks
+nothing, neither this nor the token, and says how summaries are turned on.
+With `--json` there is one report at the end, and it says what init did about
+summaries. `scribe update` starts init that way in every project, so an update
+asks nobody. Everything that would refuse `scribe summaries on` refuses
+`--summaries` before anything is installed, also for a provider that has no
+run of Scribe's own. Without the flag it is no reason for init to fail.
 
 **`scribe summaries on`** asks the same question outside `scribe init`. On a
 terminal it prints the notice and waits, and only `y` or `yes` turns summaries
 on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
 the flag by which a caller states that the user has read the notice and agreed.
 An agent passes it only when the user's own turn says to turn summaries on.
-Its notice has the sentence on the weekly profile as above, and after it
-says what this build does: "A timer that Scribe installs for your account
-starts `scribe work` every five minutes." After a yes it says
-where the timer stands and what it recorded for it (§2). The number of calls
-in the notice is the daily limit in force (§3). `scribe summaries
+Its notice is the one above, from one place in the code. After a yes it says
+where the timer stands and what it recorded for it (§2). `scribe summaries
 off` asks nothing; with `--forget-sign-in` it also deletes Scribe's copy of
 the sign-in (§4). Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
@@ -1155,6 +1176,8 @@ its write, under the store lock.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
 Enter there must not change what works. It names `scribe summaries on` instead.
+Nor does it ask where the switch was set before: off, it names `scribe
+summaries on`; on, it says nothing of it.
 
 The tests turn a provider on and then off with the old routine still installed,
 and check that nothing is prepared, sent or stored for it afterwards.

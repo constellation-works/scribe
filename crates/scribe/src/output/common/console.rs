@@ -84,9 +84,10 @@ impl Console {
         }
     }
 
-    /// Whether rendering needs session display names; JSON keeps provider ids.
-    pub(crate) fn shortens_ids(&self) -> bool {
-        self.terminal.mode() != Mode::Json
+    /// Whether the user gets one JSON document. It keeps provider ids, so
+    /// only the other modes need session display names.
+    pub(crate) fn is_json(&self) -> bool {
+        self.terminal.mode() == Mode::Json
     }
 
     /// The sink for `style`. A document the user reads in JSON is indented, as
@@ -153,15 +154,15 @@ pub(crate) fn init_logging(log: Option<&OsStr>) {
         .try_init();
 }
 
-/// Render a command's outcome and return the process exit code. On writable
-/// stdout a session pass report with a failed pass is printed, then reported
-/// as an error naming each failed session, its code and its redacted reason
-/// (exit 1, STD-01 R20); on a closed stdout the report ends silently with
-/// exit 0 and no aggregate pass error (STD-01 R13).
+/// Render a command's outcome, or report its error and return the exit
+/// code. On writable stdout a session pass report with a failed pass is
+/// printed, then reported as an error naming each failed session, its code
+/// and its redacted reason (exit 1, STD-01 R20); on a closed stdout the
+/// report ends silently with exit 0 and no aggregate pass error (STD-01 R13).
 pub(crate) fn finish<T: RenderOutput>(
     console: &Console,
     outcome: Result<(T, ShortIds, OffsetDateTime), CliError>,
-) -> ExitCode {
+) -> Result<(), ExitCode> {
     let result = outcome.and_then(|(output, shorts, now)| {
         let mut sink = console.sink(output.sink_style());
         output
@@ -176,13 +177,10 @@ pub(crate) fn finish<T: RenderOutput>(
         }
         output.after_emit()
     });
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => {
-            report_error(console.terminal.mode() == Mode::Json, &err);
-            ExitCode::from(err.exit_code())
-        }
-    }
+    result.map_err(|err| {
+        report_error(console.is_json(), &err);
+        ExitCode::from(err.exit_code())
+    })
 }
 
 /// Handle `completions <shell>` before any context or store resolution:

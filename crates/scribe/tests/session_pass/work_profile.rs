@@ -791,7 +791,7 @@ fn a_store_from_before_the_choice_reads_as_never_chosen() {
     profile_writer(&setup, "none");
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE summary_profile; PRAGMA user_version = 36;",
+        "DROP TABLE summary_profile; DROP TABLE summary_questions; PRAGMA user_version = 36;",
     );
     let rows = |setup: &Setup| {
         let worker = status(setup)["worker"].clone();
@@ -825,7 +825,7 @@ fn a_store_from_before_the_choice_reads_as_never_chosen() {
     profile_writer(&setup, "none");
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert!(
         tables.contains(&String::from("summary_profile")),
         "{tables:?}"

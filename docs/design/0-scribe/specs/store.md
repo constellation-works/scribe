@@ -373,7 +373,13 @@ provider's transcripts as a whole removes it too, and `#scribe forget` does.
 It is omitted from exports, and reads of an older database find no such
 session.
 
-### Tables (version 38)
+Version 39 adds `summary_questions`: that `scribe init` asked about a
+provider's summaries and the answer was not a yes, so that it asks once
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)). It is
+omitted from exports. Reads of an older database find that init never asked,
+and no read upgrades it.
+
+### Tables (version 39)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -398,6 +404,7 @@ session.
 | `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
 | `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
 | `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summaries profile`, and a worker after its profile run; one row |
+| `summary_questions` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `asked TEXT NOT NULL`, when (version 39) | `scribe init`, after an answer that is not a yes; one row per provider, kept as first written |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

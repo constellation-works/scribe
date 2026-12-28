@@ -524,6 +524,7 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
         "UPDATE summary_switches SET changed = '2026-12-22T09:00:00Z';
          DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 35;",
     );
     let version = || -> i64 {
@@ -552,7 +553,7 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
     assert_eq!(version(), 35, "a read upgraded the store");
 
     set_summaries(&setup, &["on"]);
-    assert_eq!(version(), 38);
+    assert_eq!(version(), 39);
     // Summaries were already on more than 35 minutes earlier, so `changed`
     // is unchanged; recording the setup restarts the grace window.
     quiet(&setup, "turned on again");

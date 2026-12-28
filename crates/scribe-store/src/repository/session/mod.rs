@@ -5,6 +5,7 @@ mod checkpoint;
 mod export_row;
 mod forget;
 mod profile;
+mod question;
 mod resolve;
 mod row;
 mod summary;
