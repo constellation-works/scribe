@@ -103,7 +103,7 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `transcript` | `session`, `tag` |
 | `group`, `search` | `entry`, `session`, `tag` |
 | `message` | `session`, `tag` |
-| `brief` | `memory`, `session` |
+| `brief` | `entry`, `memory`, `session` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
 | `work` | `session` |
 

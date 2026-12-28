@@ -47,6 +47,13 @@ fn a_well_formed_handoff_passes_including_fenced_headings_inside_sections() {
     let nested = valid_body().replace("## State\n", "## State\n```\n```rust\n## State\n```\n");
     assert!(handoff::check(&nested).is_ok());
     assert!(handoff::is_handoff(&nested));
+
+    let after_inline_code_span = valid_body().replace(
+        "\n## In flight\n",
+        "\n```make ci``` before each push\n## In flight\n",
+    );
+    assert!(handoff::check(&after_inline_code_span).is_ok());
+    assert!(handoff::is_handoff(&after_inline_code_span));
 }
 
 #[test]
