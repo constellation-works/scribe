@@ -26,18 +26,18 @@ Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum ProposalCommand {
     /// Open a proposal, including against an entry of the user's
-    #[command(after_help = add::ADD_EXAMPLES)]
+    #[command(display_order = 3, after_help = add::ADD_EXAMPLES)]
     Add(AddArgs),
     /// Approve or reject a proposal or candidate
     ///
     /// Approves or rejects a proposal about an agent entry, or a claim on the user's instruction.
-    #[command(after_help = settle::SETTLE_EXAMPLES)]
+    #[command(display_order = 4, after_help = settle::SETTLE_EXAMPLES)]
     Settle(SettleArgs),
     /// List proposals, newest first
-    #[command(after_help = list::LIST_EXAMPLES)]
+    #[command(display_order = 1, after_help = list::LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one proposal in full: a claim's context, subject and quote
-    #[command(after_help = show::SHOW_EXAMPLES)]
+    #[command(display_order = 2, after_help = show::SHOW_EXAMPLES)]
     Show(ShowArgs),
 }
 

@@ -53,31 +53,31 @@ pub(crate) enum MemoryCommand {
     ///
     /// Shows the memory block (Profile, Now, Milestones), one file by id, or one stored profile
     /// revision.
-    #[command(after_help = show::SHOW_EXAMPLES)]
+    #[command(display_order = 1, after_help = show::SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// Show memory's fixed rules
     ///
     /// Shows memory's fixed rules and values; memory has no switches.
-    #[command(after_help = rule::RULES_EXAMPLES)]
+    #[command(display_order = 2, after_help = rule::RULES_EXAMPLES)]
     Rules(RulesArgs),
     /// Mark a now item as raised in this session
     ///
     /// Marks a now item as raised in this session, so it is not raised again unprompted.
-    #[command(after_help = ack::ACK_EXAMPLES)]
+    #[command(display_order = 3, after_help = ack::ACK_EXAMPLES)]
     Ack(AckArgs),
     /// Forget a now item or milestone for good
     ///
     /// Removes a now item or milestone file for good, with its history.
-    #[command(after_help = forget::FORGET_EXAMPLES)]
+    #[command(display_order = 6, after_help = forget::FORGET_EXAMPLES)]
     Forget(ForgetArgs),
     /// Write a stored profile revision back as the profile
-    #[command(after_help = restore::RESTORE_EXAMPLES)]
+    #[command(display_order = 4, after_help = restore::RESTORE_EXAMPLES)]
     Restore(RestoreArgs),
     /// Run deterministic refresh checks or point to the Orbit refresh job
     ///
     /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to
     /// the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
-    #[command(after_help = refresh::REFRESH_EXAMPLES)]
+    #[command(display_order = 5, after_help = refresh::REFRESH_EXAMPLES)]
     Refresh(RefreshArgs),
     /// Prepare bounded profile refresh inputs and optimistic basis
     ///

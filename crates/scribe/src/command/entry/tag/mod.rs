@@ -26,18 +26,18 @@ Examples:
 #[derive(Debug, Subcommand)]
 pub(crate) enum TagCommand {
     /// Create an agent-owned tag in the store
-    #[command(after_help = add::ADD_EXAMPLES)]
+    #[command(display_order = 3, after_help = add::ADD_EXAMPLES)]
     Add(AddArgs),
     /// Update an agent-owned store tag
     ///
     /// Updates a store tag; configured tags remain in config.toml.
-    #[command(after_help = update::UPDATE_EXAMPLES)]
+    #[command(display_order = 4, after_help = update::UPDATE_EXAMPLES)]
     Update(UpdateArgs),
     /// List config and store tags, their aliases, sources and entry counts
-    #[command(after_help = list::LIST_EXAMPLES)]
+    #[command(display_order = 1, after_help = list::LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one tag's settings and capture rules, with each field's origin
-    #[command(after_help = show::SHOW_EXAMPLES)]
+    #[command(display_order = 2, after_help = show::SHOW_EXAMPLES)]
     Show(ShowArgs),
 }
 
