@@ -14,7 +14,7 @@ fn the_service_runs_this_scribe_once_with_the_recorded_paths_within_the_three_li
          \n\
          [Service]\n\
          Type=exec\n\
-         ExecStart=\"/opt/plain/bin/scribe\" --root \"/home/plain/.scribe\" work\n\
+         ExecStart=\"/opt/plain/bin/scribe\" --root \"/home/plain/.scribe\" summary run\n\
          Environment=\"PATH=/usr/bin:/bin\"\n\
          Environment=\"HOME=/home/plain\"\n\
          Environment=\"SSL_CERT_FILE=/etc/plain/ca.pem\"\n\
@@ -45,7 +45,7 @@ fn a_space_stays_inside_its_word_and_a_specifier_names_nothing() {
     assert_eq!(service.lines().count(), 12, "{service}");
     assert!(
         service.contains(
-            "\nExecStart=\"/opt/a b %%h %%n;c/bin/scribe\" --root \"/home/a b %%h %%n;c/.scribe\" work\n"
+            "\nExecStart=\"/opt/a b %%h %%n;c/bin/scribe\" --root \"/home/a b %%h %%n;c/.scribe\" summary run\n"
         ),
         "{service}"
     );

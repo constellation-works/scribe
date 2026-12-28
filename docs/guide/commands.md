@@ -158,7 +158,7 @@ scribe session catalog <id> --author <name>
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
 
-Once you have turned Scribe's own summaries on for a provider, its windows are written by `scribe work`, not by the Orbit jobs, and these commands say so.
+Once you have turned Scribe's own summaries on for a provider, its windows are written by `scribe summary run`, not by the Orbit jobs, and these commands say so.
 
 Save messages you typed that no hook saved, when `scribe status` shows unfinished chats:
 
@@ -191,26 +191,34 @@ Add `--check` to try Scribe's own summary run once. It sends one invented senten
 scribe status --check
 ```
 
-Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). [`scribe init`](project-init.md#summaries) asks the same question once. `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. At a terminal, `on` then asks for Scribe's own Claude Code sign-in if the store has none: run `claude setup-token` in another terminal and paste the token at the prompt, which does not show it. The token is saved in `<root>/sign-in/claude-code` before summaries are turned on. It is valid for a year, needs a paid Claude plan, and cannot be cancelled early by any documented way; an API key is not accepted. Without a terminal nothing is asked: `--yes` answers the notice only, and the reply names the step that saves the file by hand. To replace a saved token, run `scribe summaries off --forget-sign-in`, then `scribe summaries on`. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not. With `--forget-sign-in`, `off` also deletes Scribe's copy of the sign-in (`<root>/sign-in/claude-code`) and nothing else. Deleting that copy does not cancel the token, which stays valid until it ends.
+**Moving existing scripts.** Replace `scribe summaries on|off|profile` with
+`scribe summary on|off|profile`, `scribe work` with `scribe summary run`, and
+`scribe mark list` with `scribe entry mark`. The old forms still run and print
+a migration notice on standard error. The worker keeps its service name.
+Run `scribe update` to refresh an installed job. If an older updater left the
+previous command in place, it still runs. Run `scribe status` to check it.
+Keep using `scribe store migrate` for unverified memory items.
 
-`on` also installs a timer for your account that starts `scribe work` every five minutes: a launchd agent on macOS, a systemd user timer on Linux. It records where it found the provider's program and which folders your shell names, says each, and writes the timer from that record. It tells you when no timer could be installed and why; summaries are on either way, and `scribe work` can be run by hand. On Linux it says when the timer stops at logout. `off` removes the timer once no provider's summaries are on. After `scribe update`, run `scribe summaries on` again if `scribe status` reports `timer_missing`.
+Turn Scribe's own summaries on or off for a provider (Claude Code unless `--provider` names another). [`scribe init`](project-init.md#summaries) asks the same question once. `on` says what is sent and where, and asks; only a yes turns them on. Without a terminal to ask on it changes nothing, unless `--yes` says that you have read the notice and agreed. Where the store already holds summaries, `on` also says that summaries Orbit's plugin wrote earlier are sent on with their chat. At a terminal, `on` then asks for Scribe's own Claude Code sign-in if the store has none: run `claude setup-token` in another terminal and paste the token at the prompt, which does not show it. The token is saved in `<root>/sign-in/claude-code` before summaries are turned on. It is valid for a year, needs a paid Claude plan, and cannot be cancelled early by any documented way; an API key is not accepted. Without a terminal nothing is asked: `--yes` answers the notice only, and the reply names the step that saves the file by hand. To replace a saved token, run `scribe summary off --forget-sign-in`, then `scribe summary on`. `off` stops them, and stops Orbit's plugin from summarising that provider's chats as well. It also removes the working folder of a run it stopped, and says so where it could not. With `--forget-sign-in`, `off` also deletes Scribe's copy of the sign-in (`<root>/sign-in/claude-code`) and nothing else. Deleting that copy does not cancel the token, which stays valid until it ends.
 
-Once a week the worker also rebuilds your profile, from all your recorded chats, saved preferences and current profile. While everything it would send came from the one provider whose summaries are on, it does so without asking. When some of it came from another provider, or Scribe can no longer tell where it came from, the profile is paused: `scribe status` and the brief show `profile_paused`, and `scribe summaries profile` asks which provider should write it, or none. With none, chats are still summarised and the profile stays as it is. Without a terminal, pass `--writer claude-code`, `--writer codex` or `--writer none`. Codex can be chosen, but nothing writes the profile for it until Scribe has a run of its own for Codex. `scribe status` shows who writes the profile and the last profile run that failed.
+`on` also installs a timer for your account that starts `scribe summary run` every five minutes: a launchd agent on macOS, a systemd user timer on Linux. It records where it found the provider's program and which folders your shell names, says each, and writes the timer from that record. It tells you when no timer could be installed and why; summaries are on either way, and `scribe summary run` can be run by hand. On Linux it says when the timer stops at logout. `off` removes the timer once no provider's summaries are on. After `scribe update`, run `scribe summary on` again if `scribe status` reports `timer_missing`.
 
-Where a refresh is expected and the profile has not been renewed for more than two weeks, `scribe status` also says since when, and what runs the refresh: Orbit's job, or `scribe work`.
+Once a week the worker also rebuilds your profile, from all your recorded chats, saved preferences and current profile. While everything it would send came from the one provider whose summaries are on, it does so without asking. When some of it came from another provider, or Scribe can no longer tell where it came from, the profile is paused: `scribe status` and the brief show `profile_paused`, and `scribe summary profile` asks which provider should write it, or none. With none, chats are still summarised and the profile stays as it is. Without a terminal, pass `--writer claude-code`, `--writer codex` or `--writer none`. Codex can be chosen, but nothing writes the profile for it until Scribe has a run of its own for Codex. `scribe status` shows who writes the profile and the last profile run that failed.
+
+Where a refresh is expected and the profile has not been renewed for more than two weeks, `scribe status` also says since when, and what runs the refresh: Orbit's job, or `scribe summary run`.
 
 ```sh
-scribe summaries on
-scribe summaries off
-scribe summaries off --forget-sign-in
-scribe summaries profile
-scribe summaries profile --writer none
+scribe summary on
+scribe summary off
+scribe summary off --forget-sign-in
+scribe summary profile
+scribe summary profile --writer none
 ```
 
 Summarise the recorded chats that are due, then stop. It does nothing unless summaries are on. Each chat's new messages go to the provider that wrote the chat, from the sandbox the check uses, and the answer is stored as Orbit's pass would store it. One run starts at most 10 summaries, starts none after 12 minutes and stops at 30; a day has 200 calls, or as many as `daily_limit` under `[summaries]` in `config.toml` says. Only one runs at a time. It prints what it did and, when it ended early, a code that says why. When the provider ends two calls in a row without an answer, the run ends with `provider_failing` and leaves the other chats for later; `scribe status` then points to `scribe status --check`, which shows what the provider says. Once an hour it also saves the messages you typed that no hook saved, as `scribe session catch-up` does. `scribe status` shows the timer, a running worker, how the last one ended and the day's calls.
 
 ```sh
-scribe work
+scribe summary run
 ```
 
 Print the brief (the summary injected at session start; `--project` defaults to the current directory's discovered project) and inspect or refresh memory:
@@ -278,7 +286,7 @@ How scribe prints session ids depends on the command and output mode:
 | Output | Printed session id |
 | --- | --- |
 | Terminal `session list` (flat or `--tree`) and `transcript list` | Shortest unique prefix across the store, at least eight characters (the first group of a Claude Code UUID), extended past any numeric `s-<n>` form up to the full id; accepted back on input. |
-| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters), extended past any numeric `s-<n>` form up to the full id. |
+| Terminal `group show` and `entry mark` | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters), extended past any numeric `s-<n>` form up to the full id. |
 | Piped output (every listing) | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters), extended past any numeric `s-<n>` form up to the full id. |
 | `--json` | The full provider id. |
 

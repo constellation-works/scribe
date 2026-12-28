@@ -228,7 +228,7 @@ fn a_handed_over_marker_stays_listed() {
     assert!(!out.stdout.is_empty());
     assert_eq!(marks_json(&fx)[0]["code"], "agent_handoff");
 
-    let listed = fx.check(Cli(&["mark", "list", "--json"]), Success);
+    let listed = fx.check(Cli(&["entry", "mark", "--json"]), Success);
     let doc: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(doc["total"], 1, "{doc}");
     assert_eq!(doc["marks"][0]["message"], "u-1");

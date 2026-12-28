@@ -8,11 +8,11 @@
 //! provider work together on this machine. It writes nothing to the store
 //! and calls no other app.
 //!
-//! `summaries on` and `summaries off` set a provider's summary switch
+//! `summary on` and `summary off` set a provider's summary switch
 //! (§9): whether Scribe's own runs summarise that provider's chats, or
 //! nobody does.
 //!
-//! `scribe work` is one worker (`run.rs`): it summarises the Claude Code
+//! `scribe summary run` is one worker (`run.rs`): it summarises the Claude Code
 //! chats that are due, through the session app's own `prepare` and `apply`,
 //! and ends. A watcher (`watch.rs`) ends it at its deadline, or when the
 //! switch changes during a call.
@@ -44,7 +44,7 @@ pub use crate::session::ProfileWriter;
 pub use call::Failed;
 pub use run::{Ask, DAILY_LIMIT, DEADLINE, Host, Report, START_BY, WINDOWS, run_with};
 
-/// The code of a sign-in file that `summaries off --forget-sign-in` could
+/// The code of a sign-in file that `summary off --forget-sign-in` could
 /// not remove.
 pub const SIGN_IN_LEFT: &str = "signin_not_removed";
 
@@ -59,7 +59,7 @@ const CHECK_SCHEMA: &str = concat!(
     r#""required":["answer"],"additionalProperties":false}"#
 );
 
-/// How long the removal after `summaries off` waits for a worker that the
+/// How long the removal after `summary off` waits for a worker that the
 /// switch ends: its watcher looks every two seconds, and stopping its
 /// provider takes up to three more.
 const OFF_WAIT: Duration = Duration::from_secs(10);
@@ -70,7 +70,7 @@ const CLAUDE: &str = "claude";
 /// What is found when no provider program is on `PATH`.
 const NO_PROGRAM: &str = "no `claude` program is on PATH";
 
-/// The variables whose value `summaries on` records for the timer's job,
+/// The variables whose value `summary on` records for the timer's job,
 /// besides the home folder: where the providers keep their chats, and the
 /// trust store the host configured. Each names a folder or a file. A
 /// proxy's address, which may carry a password, is never recorded.
@@ -187,7 +187,7 @@ impl Host for Machine<'_> {
 pub enum Command {
     /// `status --check`: make one small confined run and report each part.
     Check,
-    /// `summaries on` or `summaries off`: set `provider`'s summary switch.
+    /// `summary on` or `summary off`: set `provider`'s summary switch.
     Summaries {
         /// The provider whose chats the switch is for.
         provider: Provider,
@@ -196,11 +196,11 @@ pub enum Command {
         /// Also delete Scribe's own sign-in for the provider, once the
         /// switch is set (docs/design/worker/2_design.md §4).
         forget_sign_in: bool,
-        /// What the user pasted at the prompt of `summaries on`, to be
+        /// What the user pasted at the prompt of `summary on`, to be
         /// saved as Scribe's own sign-in before the switch is set (§4).
         sign_in: Option<Typed>,
     },
-    /// `summaries profile`: the user's answer to who writes the profile
+    /// `summary profile`: the user's answer to who writes the profile
     /// (docs/design/worker/2_design.md §6).
     Profile {
         /// The provider whose run of Scribe's own writes it, or nobody.
@@ -261,7 +261,7 @@ impl Command {
     }
 }
 
-/// Who writes the profile after `summaries profile`.
+/// Who writes the profile after `summary profile`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Chosen {
     /// The writer: `claude-code`, `codex`, or `none` for nobody.
@@ -273,7 +273,7 @@ pub struct Chosen {
     pub detail: Option<String>,
 }
 
-/// Where a provider's summary switch stands after `summaries on` or `off`.
+/// Where a provider's summary switch stands after `summary on` or `off`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Switched {
     /// The provider.
@@ -284,34 +284,34 @@ pub struct Switched {
     /// Whether this command changed it.
     pub changed: bool,
     /// Whether this command ended the pause after a refused sign-in: only
-    /// `summaries on` does, and the next worker then calls again.
+    /// `summary on` does, and the next worker then calls again.
     pub pause_ended: bool,
     /// The job that starts the worker, after this command
     /// (docs/design/worker/2_design.md §2).
     pub timer: TimerState,
-    /// What `summaries on` found here and recorded for the worker's runs,
+    /// What `summary on` found here and recorded for the worker's runs,
     /// or `None` for a command that recorded nothing.
     pub recorded: Option<Recorded>,
-    /// The names in `[redact] env` after `summaries on`. The timer's
+    /// The names in `[redact] env` after `summary on`. The timer's
     /// worker has none of them and stores nothing while one is missing.
     pub timer_lacks: Vec<String>,
     /// Whether the job this command loaded stops when the account's last
     /// session on this machine ends: Linux without lingering (§2).
     pub timer_stops_at_logout: bool,
     /// What this command did about Scribe's own sign-in or found of it,
-    /// or `None`: `summaries off` without `--forget-sign-in`, and
-    /// `summaries on` with a usable sign-in that it left alone (§4).
+    /// or `None`: `summary off` without `--forget-sign-in`, and
+    /// `summary on` with a usable sign-in that it left alone (§4).
     pub sign_in: Option<Box<OwnSignIn>>,
 }
 
-/// What `summaries on` or `summaries off --forget-sign-in` did about
+/// What `summary on` or `summary off --forget-sign-in` did about
 /// Scribe's own sign-in file, or found of it. Nothing of what the file
 /// holds or held is in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct OwnSignIn {
-    /// After `summaries on`: `saved` when the token pasted at its prompt
+    /// After `summary on`: `saved` when the token pasted at its prompt
     /// was saved, or `unusable` when there is no usable sign-in and none
-    /// was asked for. After `summaries off --forget-sign-in`: `removed`;
+    /// was asked for. After `summary off --forget-sign-in`: `removed`;
     /// `none` when there was no file to remove, as for a provider Scribe
     /// keeps no sign-in for; or `left` when the file could not be removed.
     pub state: &'static str,
@@ -337,7 +337,7 @@ impl OwnSignIn {
     }
 }
 
-/// What `summaries on` recorded for the worker's runs: paths and names
+/// What `summary on` recorded for the worker's runs: paths and names
 /// only (§2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Recorded {
@@ -596,7 +596,7 @@ fn not_saved(fault: SignInFault) -> CommandError {
     }
 }
 
-/// What `summaries on` says of a sign-in it did not ask for and that is
+/// What `summary on` says of a sign-in it did not ask for and that is
 /// not usable: its code and the step. `None` for a usable one.
 fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
     let fault = crate::app::session::usable_sign_in(ctx.store()).err()?;
@@ -608,12 +608,12 @@ fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
     }))
 }
 
-/// Why `summaries on` would ask for the token at its prompt for
+/// Why `summary on` would ask for the token at its prompt for
 /// `provider`, with the file the token is saved as, or `None` where it
 /// would not: the sign-in is usable, or its place is not the user's own
 /// private file.
 ///
-/// Everything that can refuse `summaries on` by reading is read here
+/// Everything that can refuse `summary on` by reading is read here
 /// first, so nobody pastes a token into a command that then refuses: the
 /// config, what the worker's runs need, and the timer's plan.
 ///
@@ -858,7 +858,7 @@ fn forget_sign_in(ctx: &Context, provider: Provider) -> Box<OwnSignIn> {
     }
 }
 
-/// After `summaries off`: remove what a worker's run left in the temporary
+/// After `summary off`: remove what a worker's run left in the temporary
 /// folder, once no provider's summaries are on, and say whether a folder
 /// is left. No later worker comes to do it then, and it is the moment at
 /// which the user expects nothing to be left (§4).
@@ -902,7 +902,7 @@ fn folder_left_within(ctx: &Context, wait: Duration) -> bool {
     }
 }
 
-/// What `summaries on` records for the worker's runs, read from this
+/// What `summary on` records for the worker's runs, read from this
 /// command's own environment, and the names in `[redact] env`. A variable
 /// whose value Scribe masks is never recorded, whatever it names.
 ///
@@ -951,12 +951,12 @@ fn found(ctx: &Context, now: OffsetDateTime) -> Result<(WorkerSetup, Vec<String>
 }
 
 /// The provider's program for a worker's run, with every link resolved:
-/// behind the launcher that `summaries on` recorded, and on a store where
+/// behind the launcher that `summary on` recorded, and on a store where
 /// none is recorded the `claude` on `PATH`. A background job has a `PATH`
 /// without the user's folders, so a worker of the timer finds the program
 /// by the record alone.
 fn program(ctx: &Context) -> Result<PathBuf, Missing> {
-    let again = "run `scribe summaries on` again where `claude` is on PATH";
+    let again = "run `scribe summary on` again where `claude` is on PATH";
     let recorded = ctx
         .store()
         .read()
@@ -974,7 +974,7 @@ fn program(ctx: &Context) -> Result<PathBuf, Missing> {
         }),
         None => ctx.provider_program(CLAUDE).ok_or_else(|| Missing {
             detail: String::from(NO_PROGRAM),
-            fix: "install Claude Code, then run `scribe summaries on` again",
+            fix: "install Claude Code, then run `scribe summary on` again",
         }),
     }
 }
@@ -983,7 +983,7 @@ fn check(ctx: &Context) -> Check {
     let (sign_in, token) = sign_in(ctx);
     // The `claude` on this shell's `PATH`: the check reads the sign-in file
     // and nothing else of the store, so not the launcher that
-    // `summaries on` recorded. What a worker of the timer found is in its
+    // `summary on` recorded. What a worker of the timer found is in its
     // last end, which `scribe status` shows.
     let program = ctx.provider_program(CLAUDE);
     // Whether the machine can confine a run at all, and then whether it

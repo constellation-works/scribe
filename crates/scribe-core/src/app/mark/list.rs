@@ -1,11 +1,11 @@
-//! `scribe mark list`: the markers scribe wrote no entry for. Read-only: no
+//! `scribe entry mark`: the markers scribe wrote no entry for. Read-only: no
 //! lock, no audit, no write.
 
 use crate::runtime::{Ctx, PortError, resolve};
 use crate::store::MarkRecord;
 use crate::{Provider, Result, SessionId};
 
-/// `mark list`: the markers scribe wrote no entry for (pending, given up
+/// `entry mark`: the markers scribe wrote no entry for (pending, given up
 /// or handed to the agent), of `session` when
 /// given, resolved across the store and the `provider` transcripts on disk
 /// (an unknown id is kept as typed). The session as resolved, and the

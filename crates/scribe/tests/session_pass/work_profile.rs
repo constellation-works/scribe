@@ -1,6 +1,6 @@
 // The weekly profile run of Scribe's own worker
-// (docs/design/worker/2_design.md §6), through `scribe work`, `scribe
-// summaries profile` and a substitute `claude` on PATH. The sign-in and
+// (docs/design/worker/2_design.md §6), through `scribe summary run`, `scribe
+// summary profile` and a substitute `claude` on PATH. The sign-in and
 // every text are invented, and no test reaches a real provider.
 
 /// Put a substitute `claude` on PATH that runs `profile` for a profile
@@ -231,11 +231,11 @@ fn assert_paused(setup: &Setup, case: &str) {
     assert_eq!(shown["profile"]["paused"], true, "{case}: {shown}");
     assert_eq!(shown["profile"]["writer"], Value::Null, "{case}: {shown}");
     let next = shown["next"].to_string();
-    assert!(next.contains("scribe summaries profile"), "{case}: {shown}");
+    assert!(next.contains("scribe summary profile"), "{case}: {shown}");
     let before = support::snapshot(&setup.fx.root());
     let told = brief(setup);
     assert!(
-        told.contains("profile_paused") && told.contains("scribe summaries profile"),
+        told.contains("profile_paused") && told.contains("scribe summary profile"),
         "{case}: {told}"
     );
     status(setup);
@@ -310,7 +310,7 @@ fn a_worker_writes_the_profile_once_a_week() {
 /// preference forgotten then, which still names its chat, or names none
 /// and no longer says whether it quoted one; and so does a line an old
 /// store kept of the profile it wrote, which the first request carries
-/// and which says nobody's name. The answer to `scribe summaries
+/// and which says nobody's name. The answer to `scribe summary
 /// profile` ends the pause.
 #[test]
 fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
@@ -609,7 +609,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
 
         let out = switched(
             &setup,
-            &["summaries", "profile", "--writer", writer, "--json"],
+            &["summary", "profile", "--writer", writer, "--json"],
         );
 
         assert!(out.status.success(), "{writer}: {}", text(&out.stderr));
@@ -631,7 +631,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
         );
         let again = switched(
             &setup,
-            &["summaries", "profile", "--writer", writer, "--json"],
+            &["summary", "profile", "--writer", writer, "--json"],
         );
         let same: Value = serde_json::from_slice(&again.stdout).unwrap();
         assert_eq!(same["changed"], false, "{same}");
@@ -668,7 +668,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
     }
 }
 
-/// `scribe summaries profile` changes nothing without the user's answer:
+/// `scribe summary profile` changes nothing without the user's answer:
 /// with no terminal to ask on it exits 2 and names `--writer`, and a
 /// writer that is none of the three is refused. `--provider` does not
 /// choose the writer, and `claude` is taken as the question says it.
@@ -676,10 +676,10 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
 fn only_an_answer_chooses_the_profiles_writer() {
     let setup = Setup::new();
     let chosen = || status_writer(&setup);
-    let refused = switched(&setup, &["summaries", "profile"]);
+    let refused = switched(&setup, &["summary", "profile"]);
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
     assert!(text(&refused.stderr).contains("--writer"));
-    let unknown = switched(&setup, &["summaries", "profile", "--writer", "gemini"]);
+    let unknown = switched(&setup, &["summary", "profile", "--writer", "gemini"]);
     assert_eq!(unknown.status.code(), Some(2), "{}", text(&unknown.stderr));
     assert_eq!(chosen(), None);
 
@@ -688,7 +688,7 @@ fn only_an_answer_chooses_the_profiles_writer() {
         &[
             "--provider",
             "codex",
-            "summaries",
+            "summary",
             "profile",
             "--writer",
             "claude",

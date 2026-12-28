@@ -35,7 +35,7 @@ fn strings(file: &str) -> Vec<String> {
         .collect()
 }
 
-/// What the file must hold for `job`, in order: the label, the four
+/// What the file must hold for `job`, in order: the label, the five
 /// arguments, the `PATH`, the two recorded paths, the process type.
 fn expected(job: &Job) -> Vec<String> {
     vec![
@@ -43,7 +43,8 @@ fn expected(job: &Job) -> Vec<String> {
         job.program.to_str().unwrap().to_owned(),
         String::from("--root"),
         job.root.to_str().unwrap().to_owned(),
-        String::from("work"),
+        String::from("summary"),
+        String::from("run"),
         String::from("/usr/bin:/bin"),
         job.paths[0].1.clone(),
         job.paths[1].1.clone(),
@@ -114,7 +115,7 @@ fn a_path_no_file_can_carry_writes_nothing() {
     let mut none = job("plain");
     none.paths.clear();
     let file = file(&none).unwrap();
-    assert_eq!(strings(&file)[5..], ["/usr/bin:/bin", "Background"]);
+    assert_eq!(strings(&file)[6..], ["/usr/bin:/bin", "Background"]);
 }
 
 /// The agent hands the recorded home folder to the worker, under `HOME`.
@@ -158,13 +159,14 @@ fn plutil_reads_back_the_paths_that_went_in() {
         assert_eq!(read("ProgramArguments.0"), expected[1], "{hostile}");
         assert_eq!(read("ProgramArguments.1"), "--root", "{hostile}");
         assert_eq!(read("ProgramArguments.2"), expected[3], "{hostile}");
-        assert_eq!(read("ProgramArguments.3"), "work", "{hostile}");
-        assert_eq!(read("ProgramArguments"), "4", "{hostile}");
-        assert_eq!(read("EnvironmentVariables.PATH"), expected[5], "{hostile}");
-        assert_eq!(read("EnvironmentVariables.HOME"), expected[6], "{hostile}");
+        assert_eq!(read("ProgramArguments.3"), "summary", "{hostile}");
+        assert_eq!(read("ProgramArguments.4"), "run", "{hostile}");
+        assert_eq!(read("ProgramArguments"), "5", "{hostile}");
+        assert_eq!(read("EnvironmentVariables.PATH"), expected[6], "{hostile}");
+        assert_eq!(read("EnvironmentVariables.HOME"), expected[7], "{hostile}");
         assert_eq!(
             read("EnvironmentVariables.SSL_CERT_FILE"),
-            expected[7],
+            expected[8],
             "{hostile}"
         );
         // Of a dictionary plutil prints the keys: this one has these three.

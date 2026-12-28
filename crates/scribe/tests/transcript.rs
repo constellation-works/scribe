@@ -607,7 +607,7 @@ fn antigravity_off_never_routes_commands_to_orbit_jobs() {
     let root = fx.home().join(".gemini/antigravity-ide");
     let id = "agy-off";
     fx.antigravity_log(&root, id, &[antigravity_input(1, "An invented chat.")]);
-    let mut off = fx.cmd(&["--provider", "antigravity", "summaries", "off"]);
+    let mut off = fx.cmd(&["--provider", "antigravity", "summary", "off"]);
     fx.check(&mut off, Success);
     for args in [
         vec![

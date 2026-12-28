@@ -13,13 +13,10 @@ Global options:
       --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
       --json             Same as --format json
 
-A marker is listed when scribe wrote no entry for it: handed to the agent to
-record (outcome refused, code agent_handoff), or left from before scribe
-stopped calling a model for markers: pending (the session's next reply hands
-it over) or given up (code model_failed). It holds ids only; the line it
-marks is in the session's transcript. Whether the agent recorded it is in
-scribe entry list.
+List markers handed to an agent or left pending or unresolved by an older
+version. Each row gives IDs only. Look up the original line in the session
+transcript and check scribe entry list for the agent's record.
 
 Examples:
-  scribe mark list
-  scribe mark list --session <id> --json
+  scribe entry mark
+  scribe entry mark --session <id> --json

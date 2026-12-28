@@ -1,4 +1,4 @@
-//! `scribe work`: one worker (docs/design/worker/2_design.md §2, §3). It
+//! `scribe summary run`: one worker (docs/design/worker/2_design.md §2, §3). It
 //! summarises the Claude Code chats that are due, with Scribe's own sign-in
 //! and without Orbit, and ends.
 
@@ -10,7 +10,7 @@ use crate::error::CliError;
 use crate::output::{Output, Record, warn};
 
 pub(super) const EXAMPLES: &str = "\
-Does nothing unless summaries are on (`scribe summaries on`). Each summary
+Does nothing unless summaries are on (`scribe summary on`). Each summary
 sends one window of a recorded chat to Anthropic with Scribe's own sign-in
 (<root>/sign-in/claude-code), from a sandbox that hides the home folder, the
 store and the transcripts. One worker starts at most 10 windows, none after
@@ -21,8 +21,8 @@ ended before the work ran out, `code` says why. Only Claude Code chats are
 summarised yet.
 
 Examples:
-  scribe work
-  scribe work --json | jq '.code'";
+  scribe summary run
+  scribe summary run --json | jq '.code'";
 
 /// Arguments to `work`.
 #[derive(Debug, Args)]

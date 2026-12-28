@@ -260,7 +260,7 @@ enum Named {
     Other(PathBuf),
 }
 
-/// What `summaries on` will do about the job of `ctx`'s store, found by
+/// What `summary on` will do about the job of `ctx`'s store, found by
 /// reading alone. The job is written from `paths`, which the command is
 /// about to record, and this scribe's own path.
 ///

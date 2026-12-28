@@ -518,7 +518,7 @@ fn a_worker_past_thirty_minutes_neither_calls_nor_stores() {
     );
 }
 
-/// The first guard of `summaries off` (§9): the worker reads the switch
+/// The first guard of `summary off` (§9): the worker reads the switch
 /// again just before each call. Every other test changes the switch while a
 /// call waits or before the worker begins, where `prepare`, the watcher or
 /// `apply` refuses it, so none would notice the loss of this guard. Here

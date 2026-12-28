@@ -4,7 +4,7 @@
 //! before the switch existed; on, Scribe's own worker; off, nobody. Once
 //! the switch is set, the plugin answers that there is nothing to do, so no
 //! text may send the user to one of its jobs. Nor may a text name `scribe
-//! summaries on` for a provider Scribe has no run of its own for: there the
+//! summary on` for a provider Scribe has no run of its own for: there the
 //! command is refused, and without `--provider` it would turn on another
 //! provider's summaries.
 
@@ -20,7 +20,7 @@ pub enum Writer {
     Orbit,
     /// Scribe's own worker: summaries are on.
     Worker,
-    /// Nobody: summaries are off, and `scribe summaries on` turns them on.
+    /// Nobody: summaries are off, and `scribe summary on` turns them on.
     Nobody,
     /// Nobody, and nothing turns them on: summaries are off for this
     /// provider, and Scribe has no run of its own for it yet.
@@ -61,11 +61,11 @@ impl Writer {
             ),
             Self::Worker => format!(
                 "the catalog switch is on; summaries are on for {provider}, so Scribe's own \
-                 worker writes its windows; run scribe work"
+                 worker writes its windows; run scribe summary run"
             ),
             Self::Nobody => format!(
                 "the catalog switch is on; summaries are off for {provider}, so nothing writes \
-                 its windows; scribe summaries on turns them on"
+                 its windows; scribe summary on turns them on"
             ),
             Self::NoRun(provider) => format!(
                 "the catalog switch is on; summaries are off for {provider}, so nothing writes \
@@ -85,10 +85,10 @@ impl Writer {
                 "its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`"
             ),
             Self::Worker => String::from(
-                "its windows run when Scribe's own worker next runs, or now with `scribe work`",
+                "its windows run when Scribe's own worker next runs, or now with `scribe summary run`",
             ),
             Self::Nobody => format!(
-                "summaries are off for {provider}, so its windows wait until `scribe summaries on`"
+                "summaries are off for {provider}, so its windows wait until `scribe summary on`"
             ),
             Self::NoRun(provider) => format!(
                 "summaries are off for {provider}, so nothing writes its windows; {}",
@@ -104,11 +104,11 @@ impl Writer {
             Self::Orbit => String::from(
                 "run 'orbit run job scribe-session-catalog' for the session again to resume",
             ),
-            Self::Worker => {
-                String::from("summaries are on, so Scribe's own worker ('scribe work') resumes it")
-            }
+            Self::Worker => String::from(
+                "summaries are on, so Scribe's own worker ('scribe summary run') resumes it",
+            ),
             Self::Nobody => {
-                String::from("summaries are off, so nothing resumes it until 'scribe summaries on'")
+                String::from("summaries are off, so nothing resumes it until 'scribe summary on'")
             }
             Self::NoRun(provider) => format!(
                 "summaries are off for {provider}, so nothing resumes it; {}",
@@ -126,11 +126,11 @@ impl Writer {
             Self::Orbit => String::from("no session pass is due"),
             Self::Worker => format!(
                 "no session pass is due here; summaries are on for {provider}, so Scribe's \
-                 own worker passes its sessions; run scribe work"
+                 own worker passes its sessions; run scribe summary run"
             ),
             Self::Nobody => format!(
                 "no session pass is due here; summaries are off for {provider}, so nothing \
-                 passes its sessions; scribe summaries on turns them on"
+                 passes its sessions; scribe summary on turns them on"
             ),
             Self::NoRun(provider) => format!(
                 "no session pass is due here; summaries are off for {provider}, so nothing \
@@ -157,11 +157,11 @@ impl Writer {
             }
             Self::Worker => format!(
                 "session windows are ready; summaries are on for {provider}, so Scribe's own \
-                 worker writes them in its own order; run scribe work"
+                 worker writes them in its own order; run scribe summary run"
             ),
             Self::Nobody => format!(
                 "session windows are ready; summaries are off for {provider}, so nothing \
-                 writes them; scribe summaries on turns them on"
+                 writes them; scribe summary on turns them on"
             ),
             Self::NoRun(provider) => format!(
                 "session windows are ready; summaries are off for {provider}, so nothing \
@@ -180,11 +180,11 @@ impl Writer {
                 "automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
             ),
             Self::Worker => String::from(
-                "summaries are on, so Scribe's own worker ('scribe work') retries them, with backoff",
+                "summaries are on, so Scribe's own worker ('scribe summary run') retries them, with backoff",
             ),
-            Self::Nobody => String::from(
-                "summaries are off, so nothing retries them until 'scribe summaries on'",
-            ),
+            Self::Nobody => {
+                String::from("summaries are off, so nothing retries them until 'scribe summary on'")
+            }
             Self::NoRun(provider) => format!(
                 "summaries are off for {provider}, so nothing retries them; {}",
                 no_run(provider)
@@ -201,10 +201,10 @@ impl Writer {
                 String::from("use 'orbit run job scribe-session-pass' with this session")
             }
             Self::Worker => String::from(
-                "summaries are on, so Scribe's own worker ('scribe work') passes it when it is due",
+                "summaries are on, so Scribe's own worker ('scribe summary run') passes it when it is due",
             ),
             Self::Nobody => {
-                String::from("summaries are off, so nothing passes it until 'scribe summaries on'")
+                String::from("summaries are off, so nothing passes it until 'scribe summary on'")
             }
             Self::NoRun(provider) => format!(
                 "summaries are off for {provider}, so nothing passes it; {}",

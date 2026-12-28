@@ -1781,7 +1781,7 @@ fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
         let path = fake_github(&fx);
         let exe = install_copy(&fx.elsewhere("install/scribe"), true);
         if installed {
-            let on = fx.cmd(&["summaries", "on", "--yes"]).output().unwrap();
+            let on = fx.cmd(&["summary", "on", "--yes"]).output().unwrap();
             assert!(
                 on.status.success(),
                 "{}",
@@ -1802,7 +1802,7 @@ fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
         assert_eq!(report["binary"], "replaced", "{report}");
         let next = report["next"].to_string();
         assert_eq!(
-            next.contains("If `scribe status` reports timer_missing, run `scribe summaries on`"),
+            next.contains("If `scribe status` reports timer_missing, run `scribe summary on`"),
             installed,
             "{next}"
         );

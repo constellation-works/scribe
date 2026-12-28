@@ -116,7 +116,7 @@ impl MarkRecord {
     /// Whether scribe itself wrote no entry and no answer for it: pending
     /// from before ORB-27911 (the next `Stop` hands it over), given up
     /// ([`MarkRecord::gave_up`]) or handed to the agent
-    /// ([`MarkRecord::handed_off`]). `scribe mark list` lists these.
+    /// ([`MarkRecord::handed_off`]). `scribe entry mark` lists these.
     #[must_use]
     pub fn uncataloged(&self) -> bool {
         self.outcome == MarkState::Pending || self.gave_up() || self.handed_off()

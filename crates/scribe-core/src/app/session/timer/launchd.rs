@@ -14,7 +14,13 @@ const PROCESSES: u32 = 2048;
 /// The agent's file for `job`. Every value is escaped as XML text, so no
 /// path can add a key, an argument or a program.
 pub(in crate::app::session) fn file(job: &Job) -> Result<String, Unwritable> {
-    let arguments = [text(&job.program)?, "--root", text(&job.root)?, "work"];
+    let arguments = [
+        text(&job.program)?,
+        "--root",
+        text(&job.root)?,
+        "summary",
+        "run",
+    ];
     let arguments: String = arguments
         .iter()
         .map(|argument| format!("        <string>{}</string>\n", escaped(argument)))

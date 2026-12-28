@@ -139,8 +139,8 @@ user's file could pass for one of Daniel's records.
 ├── control.json                         0600, optional; after the move only the format stamp
 ├── pre-sqlite-<yyyy-mm-dd>/             0700, the files the phase 6–7 move took in (`sessions/`, `entries/`, the JSON documents, `audit.jsonl`, `.codex-<id>.lock`); imported into the archive tables and removed by the next write (phase 8)
 ├── locks/codex-<id>.lock                0600, the Codex ingestion lock of a session (phase 6)
-├── locks/worker.lock                    0600, the lock one `scribe work` holds from start to end; never deleted
-├── runs/<folder>.json                   0600, one record for each working folder a `scribe work` made outside the store and has not yet removed
+├── locks/worker.lock                    0600, the lock one `scribe summary run` holds from start to end; never deleted
+├── runs/<folder>.json                   0600, one record for each working folder a `scribe summary run` made outside the store and has not yet removed
 ├── proposals.json                       0600, optional until the move (formats 1–26); after it an empty format stamp
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
@@ -154,7 +154,7 @@ user's file could pass for one of Daniel's records.
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
 ├── audit.jsonl                          0600, kit audit starts and outcomes
 ├── sign-in/                             0700, Scribe's own provider sign-ins, made by the user ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); never exported
-├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read by every writer's redactor (`Context::redactor`), by worker runs (`scribe work` / `scribe status --check`) and `scribe summaries on`, and by `scribe status`, refused unread when it is a link, another user's, open to others, not a regular file or multi-hard-link
+├── sign-in/claude-code                  0600, one line: the token of `claude setup-token`; read by every writer's redactor (`Context::redactor`), by worker runs (`scribe summary run` / `scribe status --check`) and `scribe summary on`, and by `scribe status`, refused unread when it is a link, another user's, open to others, not a regular file or multi-hard-link
 ├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
@@ -335,14 +335,14 @@ checks the sign-in folder and the file without opening it). A row for
 another file, or for a file that check gives no identity for — as under a
 sign-in folder open to others or a link in its place, though the file
 itself is unchanged — is removed by the next worker that comes to start a
-window, and by `scribe summaries on`, which removes the provider's row
+window, and by `scribe summary on`, which removes the provider's row
 either way. Reads remove nothing, so until that worker or command,
 restoring a usable folder with the same file shows the pause again. It is
 omitted from exports, and reads of an older database find no refusal.
 
 Version 36 adds what the timer's worker needs
 ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
-`summary_setups` and `summary_setup_paths` hold what `scribe summaries on`
+`summary_setups` and `summary_setup_paths` hold what `scribe summary on`
 found in its shell and recorded: the full path of the provider's launcher,
 and the folders and trust-store paths by the name of their variable. The
 timer's job is written from them, and a worker runs the recorded launcher.
@@ -354,11 +354,11 @@ typed messages that no hook saved. All four are omitted from exports. Reads
 of an older database find nothing recorded, no end and no look: a store
 whose summaries were on before version 36 has a worker that finds the
 provider on `PATH`, and `scribe status` reports `timer_missing` until
-`scribe summaries on` is run again.
+`scribe summary on` is run again.
 
 Version 37 adds `summary_profile`, one row for who writes the profile
 ([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)): the
-user's answer to `scribe summaries profile` with a counter that every change
+user's answer to `scribe summary profile` with a counter that every change
 of the answer raises, when a worker's profile run last finished, and the time
 and code of the last run that failed since. It is omitted from exports, as
 the switches are. Reads of an older database find no choice, no run and no
@@ -398,12 +398,12 @@ and no read upgrades it.
 | `message_seen` | Primary key `(session, id_hash)`; `permitted INTEGER` and `message INTEGER`, as in `group_claude_seen` (version 32) | the same write; replaced when the chat is read again from its start |
 | `summary_switches` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `state TEXT NOT NULL`, `on` or `off`; `changes INTEGER NOT NULL`, at least 1, raised by one each time the state changes; `changed TEXT NOT NULL`, when it last did (version 34) | setting a provider's summary switch; one row per provider ever set |
 | `summary_calls` | `day TEXT PRIMARY KEY`, a UTC date of 10 characters; `calls INTEGER NOT NULL`, at least 1 (version 34) | the worker, before it sends each call |
-| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker that comes to start a window once the file is another one or the sign-in path gives no identity for it (an unusable `sign-in` folder among them), and by `scribe summaries on` |
-| `summary_setups` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `launcher TEXT`, nonempty or null where none was on `PATH`; `recorded TEXT NOT NULL`, when (version 36) | `scribe summaries on` |
-| `summary_setup_paths` | `name TEXT PRIMARY KEY`, nonempty, a variable's name; `path TEXT NOT NULL`, nonempty (version 36) | `scribe summaries on`, which replaces all rows |
+| `summary_refusals` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `refused TEXT NOT NULL`, when; `file TEXT NOT NULL`, nonempty, the refused sign-in file's device, inode, change time and modification time (version 35) | the worker, when the provider refuses the sign-in; removed by the next worker that comes to start a window once the file is another one or the sign-in path gives no identity for it (an unusable `sign-in` folder among them), and by `scribe summary on` |
+| `summary_setups` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `launcher TEXT`, nonempty or null where none was on `PATH`; `recorded TEXT NOT NULL`, when (version 36) | `scribe summary on` |
+| `summary_setup_paths` | `name TEXT PRIMARY KEY`, nonempty, a variable's name; `path TEXT NOT NULL`, nonempty (version 36) | `scribe summary on`, which replaces all rows |
 | `summary_ends` | `provider TEXT PRIMARY KEY`, as above; `code TEXT`, nonempty or null; `since TEXT NOT NULL`; `changes INTEGER NOT NULL`, at least 1, the switch's counter (version 36) | a worker that found summaries on, when its end differs from the one kept |
 | `summary_looks` | `provider TEXT PRIMARY KEY`, as above; `looked TEXT NOT NULL`, when (version 36) | the first worker of an hour, after it read the transcripts on |
-| `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summaries profile`, and a worker after its profile run; one row |
+| `summary_profile` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `choice TEXT`, `claude-code`, `codex` or `none`, or null while the user never answered; `changes INTEGER NOT NULL`, at least 0, raised by one each time the choice changes; `chosen TEXT`, when it last did; `ran TEXT`, when a worker's profile run last finished; `failed TEXT` and `code TEXT`, both null or both set, `code` nonempty: the last run that failed since (version 37) | `scribe summary profile`, and a worker after its profile run; one row |
 | `summary_questions` | `provider TEXT PRIMARY KEY`, one of `claude-code`, `codex`, `antigravity`; `asked TEXT NOT NULL`, when (version 39) | `scribe init`, after an answer that is not a yes; one row per provider, kept as first written |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
@@ -668,13 +668,14 @@ steps (ORB-28143).
 - **Locks.** The Codex ingestion lock is `locks/codex-<id>.lock`, created
   `0600` in a `0700` directory and kept after release. The phase 6 rebuild
   lock (`locks/rebuild-<id>.lock`) was retired with the job (ORB-28143).
-  The worker's lock is `locks/worker.lock`: one `scribe work` holds it from
+  The worker's lock is `locks/worker.lock`: one `scribe summary run` holds it from
   start to end without waiting for it, so a second worker ends at once. The
   operating system releases it when the worker's process ends, and the
   provider a worker starts does not inherit it
   ([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)).
   The lock file holds one line that names its holder: the process, when it
-  took the lock, and `scribe work`. `scribe status` reads that line without
+  took the lock, and `scribe summary run`. An older worker may still hold
+  the same lock under the label `scribe work`. `scribe status` reads either label without
   taking the lock, and takes it as a running worker only while a process has
   that id; a torn or empty line names nobody.
   A worker's working folders lie outside the store. `runs/<folder>.json`
@@ -683,7 +684,7 @@ steps (ORB-28143).
   removes a recorded folder that an earlier worker left once it is older than
   the worker's limit, and only when the path still holds that directory, owned
   by this user; anything else at the path is left and only the record goes.
-  `scribe summaries off` that leaves no provider's summaries on takes that lock,
+  `scribe summary off` that leaves no provider's summaries on takes that lock,
   waiting a few seconds for a worker that is ending, and removes every recorded
   folder by the same rule, whatever its age
   ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).

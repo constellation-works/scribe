@@ -1,0 +1,22 @@
+List #scribe markers with no entry from Scribe, newest first
+
+Usage: scribe entry mark [OPTIONS]
+
+Options:
+      --session <SESSION>  Only this session's markers (id or prefix) [default: every session]
+  -h, --help               Print help
+  -V, --version            Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
+
+List markers handed to an agent or left pending or unresolved by an older
+version. Each row gives IDs only. Look up the original line in the session
+transcript and check scribe entry list for the agent's record.
+
+Examples:
+  scribe entry mark
+  scribe entry mark --session <id> --json

@@ -22,18 +22,19 @@ const CHECK: &str = "Check every part of Scribe's own run on this machine: scrib
 /// The second way out of a pause, for a refusal that was not the sign-in's
 /// fault.
 const END_PAUSE: &str = "If `scribe status --check` finds every part in order, end the pause: \
-                         scribe summaries on";
+                         scribe summary on";
 
 /// The step that runs Scribe's own worker by hand, for a provider whose
 /// summaries are on: Orbit's plugin gets no work for it.
-const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
+const WORK: &str = "Run Scribe's worker and read what it reports: scribe summary run";
 
 /// The step that renews a profile the weekly refresh has not renewed for
 /// two weeks, where Orbit's job writes it: the job, run now.
 const RENEW_ORBIT: &str = "Run Orbit's weekly profile job now: orbit run job scribe-memory-refresh";
 
 /// The step that renews such a profile where Scribe's own worker writes it.
-const RENEW_WORKER: &str = "Run Scribe's worker, which writes the profile weekly: scribe work";
+const RENEW_WORKER: &str =
+    "Run Scribe's worker, which writes the profile weekly: scribe summary run";
 
 /// What an unusable sign-in file means for everything that is saved.
 const NOT_MASKED: &str = "what Scribe saves is masked without the sign-in's value";
@@ -45,19 +46,19 @@ const ASK_PROVIDER: &str = "See what the provider says, with one call of the che
 
 /// The step that writes the timer's job and has it loaded.
 const INSTALL: &str = "Install the timer's job, which starts the worker every five minutes: \
-                       scribe summaries on";
+                       scribe summary on";
 
 /// The step for a worker whose recorded launcher is gone. The check looks
 /// on the shell's `PATH` and would find the provider there, so it is not
 /// the step: recording anew is.
 const RECORD: &str = "Record where Claude Code is now, from a shell that finds `claude`, \
-                      installing it first where none does: scribe summaries on";
+                      installing it first where none does: scribe summary on";
 
 /// The three ways out for a worker that lacks a name of `[redact] env`,
 /// the one without a price first.
 const REDACT_ENV: [&str; 3] = [
     "The timer's worker lacks a name of [redact] env and stores nothing. Run the worker from a \
-     shell that has every name: scribe work",
+     shell that has every name: scribe summary run",
     if cfg!(target_os = "macos") {
         "Or give the names to the service manager, where every program of your session can \
          read them: launchctl setenv <NAME> <value>"
@@ -165,7 +166,7 @@ pub(crate) struct ProfileFailurePayload {
 /// Who writes the profile.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ProfilePayload {
-    /// The user's answer to `scribe summaries profile`: `claude-code`,
+    /// The user's answer to `scribe summary profile`: `claude-code`,
     /// `codex` or `none`; `null` while the question was never answered.
     pub(crate) writer: Option<&'static str>,
     /// Whether the profile waits for that answer: it could hold another
@@ -320,7 +321,7 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
             .map(|running| {
                 format!(
                     "Process {pid} has held the worker's lock since {}. See what it is, and \
-                     end it if it is `scribe work`: ps -p {pid}",
+                     end it if it is `scribe summary run`: ps -p {pid}",
                     short(running.since),
                     pid = running.pid
                 )
@@ -374,7 +375,7 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
         .filter(|timer| matches!(timer.state, "unavailable" | "other_store"));
     if let (None, Some(timer)) = (problem, by_hand) {
         steps.push(format!(
-            "No timer starts the worker for this store. {}: scribe work",
+            "No timer starts the worker for this store. {}: scribe summary run",
             capitalised(timer.fix.as_deref().unwrap_or("run it yourself"))
         ));
     }
@@ -713,14 +714,14 @@ pub(crate) fn timer_failure(
     ))
 }
 
-/// The failure `summaries off --forget-sign-in` ends with when the sign-in
+/// The failure `summary off --forget-sign-in` ends with when the sign-in
 /// file could not be deleted: reported after where the switch stands,
 /// which the command did set (STD-01 R20).
 pub(crate) fn sign_in_left(
     switched: &scribe_core::app::work::Switched,
 ) -> Option<crate::error::CliError> {
     let sign_in = switched.sign_in.as_ref()?;
-    // An unusable sign-in that `summaries on` found has a code too, and
+    // An unusable sign-in that `summary on` found has a code too, and
     // is a notice: the switch was the command's whole task.
     if sign_in.state != "left" {
         return None;

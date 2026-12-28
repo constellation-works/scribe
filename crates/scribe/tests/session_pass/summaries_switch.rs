@@ -11,9 +11,9 @@ fn switched(setup: &Setup, args: &[&str]) -> Output {
 fn set_summaries(setup: &Setup, steps: &[&str]) {
     for step in steps {
         let args: &[&str] = if *step == "on" {
-            &["summaries", "on", "--yes"]
+            &["summary", "on", "--yes"]
         } else {
-            &["summaries", "off"]
+            &["summary", "off"]
         };
         let out = switched(setup, args);
         assert!(out.status.success(), "{step}: {}", text(&out.stderr));
@@ -43,7 +43,7 @@ fn only_a_yes_turns_summaries_on() {
     setup.scribe("/scribe on");
 
     // No terminal and no --yes: nothing is asked and nothing changes.
-    let refused = switched(&setup, &["summaries", "on"]);
+    let refused = switched(&setup, &["summary", "on"]);
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
     assert!(
         text(&refused.stderr).contains("--yes"),
@@ -56,7 +56,7 @@ fn only_a_yes_turns_summaries_on() {
     // and not the missing terminal.
     for provider in ["codex", "antigravity"] {
         for yes in [&["--yes"][..], &[]] {
-            let args = [&["--provider", provider, "summaries", "on"], yes].concat();
+            let args = [&["--provider", provider, "summary", "on"], yes].concat();
             let refused = switched(&setup, &args);
             assert_eq!(refused.status.code(), Some(2), "{provider}");
             let said = text(&refused.stderr);
@@ -81,20 +81,20 @@ fn only_a_yes_turns_summaries_on() {
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true, "{prepared}");
 
-    let on = switched(&setup, &["summaries", "on", "--yes"]);
+    let on = switched(&setup, &["summary", "on", "--yes"]);
     assert!(on.status.success(), "{}", text(&on.stderr));
     assert_eq!(text(&on.stdout), "claude-code\ton\n");
     assert!(
-        text(&on.stderr).contains("`scribe work`"),
+        text(&on.stderr).contains("`scribe summary run`"),
         "{}",
         text(&on.stderr)
     );
-    let again = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let again = switched(&setup, &["summary", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&again.stdout).unwrap();
     assert_eq!(shown, support::switched_on(&setup.fx, false, false));
     assert!(text(&again.stderr).contains("nothing changed"));
 
-    let off = switched(&setup, &["summaries", "off"]);
+    let off = switched(&setup, &["summary", "off"]);
     assert!(off.status.success(), "{}", text(&off.stderr));
     assert_eq!(text(&off.stdout), "claude-code\toff\n");
     let said = text(&off.stderr);
@@ -158,7 +158,7 @@ fn the_plugin_is_given_no_work_once_the_switch_is_set() {
 
     let setup = Setup::new();
     setup.scribe("/scribe on");
-    let off = switched(&setup, &["--provider", "codex", "summaries", "off"]);
+    let off = switched(&setup, &["--provider", "codex", "summary", "off"]);
     assert!(off.status.success(), "{}", text(&off.stderr));
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true, "{prepared}");
@@ -355,10 +355,10 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     );
 
     // Reads: never set, and the store stays as it was.
-    let worker = switched(&setup, &["work", "--json"]);
+    let worker = switched(&setup, &["summary", "run", "--json"]);
     let report: Value = serde_json::from_slice(&worker.stdout).unwrap();
     assert_eq!(report["status"], "never_set", "{report}");
-    let asked = switched(&setup, &["summaries", "on"]);
+    let asked = switched(&setup, &["summary", "on"]);
     assert_eq!(asked.status.code(), Some(2), "{}", text(&asked.stderr));
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["done"], true, "{prepared}");
@@ -384,7 +384,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         )
     );
     assert_eq!(rows_outside_the_summary_family(&setup), before);
-    let shown = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let shown = switched(&setup, &["summary", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown, support::switched_on(&setup.fx, true, false));
     assert_eq!(said(&setup)["title"], "Defining crew levels");
@@ -464,17 +464,17 @@ fn a_hand_off_names_whoever_writes_the_windows() {
         (
             &[][..],
             "orbit run job scribe-",
-            ["scribe work", "scribe summaries on"],
+            ["scribe summary run", "scribe summary on"],
         ),
         (
             &["on"][..],
-            "scribe work",
-            ["orbit run", "scribe summaries on"],
+            "scribe summary run",
+            ["orbit run", "scribe summary on"],
         ),
         (
             &["on", "off"][..],
-            "scribe summaries on",
-            ["orbit run", "scribe work"],
+            "scribe summary on",
+            ["orbit run", "scribe summary run"],
         ),
     ] {
         let setup = memory_setup();
@@ -558,7 +558,7 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
                 words of other providers' chats.";
     let setup = Setup::new();
     setup.scribe("/scribe on");
-    let none = switched(&setup, &["summaries", "on", "--yes"]);
+    let none = switched(&setup, &["summary", "on", "--yes"]);
     assert!(none.status.success(), "{}", text(&none.stderr));
     assert!(!text(&none.stderr).contains("Orbit's plugin"));
     set_summaries(&setup, &["off"]);
@@ -570,7 +570,7 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
     setup.answer(&answer());
     setup.pass_session(ON);
     support::sql(&setup.fx.root(), "UPDATE sessions SET provider = 'codex'");
-    let other = switched(&setup, &["summaries", "on", "--yes"]);
+    let other = switched(&setup, &["summary", "on", "--yes"]);
     assert!(!text(&other.stderr).contains("Orbit's plugin"));
     set_summaries(&setup, &["off"]);
     support::sql(
@@ -578,12 +578,12 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
         "UPDATE sessions SET provider = 'claude-code'",
     );
 
-    let on = switched(&setup, &["summaries", "on", "--yes"]);
+    let on = switched(&setup, &["summary", "on", "--yes"]);
 
     assert!(on.status.success(), "{}", text(&on.stderr));
     assert!(text(&on.stderr).contains(said), "{}", text(&on.stderr));
     // Off says nothing of it.
-    let off = switched(&setup, &["summaries", "off"]);
+    let off = switched(&setup, &["summary", "off"]);
     assert!(!text(&off.stderr).contains("Orbit's plugin"));
 }
 
@@ -604,7 +604,7 @@ fn pass_names_the_writer_of_the_ready_codex_chat() {
                 said.contains("orbit run job scribe-session-pass"),
                 "{steps:?}: {said}"
             );
-            assert!(!said.contains("scribe work"), "{steps:?}: {said}");
+            assert!(!said.contains("scribe summary run"), "{steps:?}: {said}");
         }
     }
 }
@@ -617,7 +617,7 @@ fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
         let setup = memory_setup();
         setup.scribe("/scribe on");
         pass_on(&setup);
-        let off = switched(&setup, &["--provider", provider, "summaries", "off"]);
+        let off = switched(&setup, &["--provider", provider, "summary", "off"]);
         assert!(off.status.success(), "{}", text(&off.stderr));
         let said = text(&off.stderr);
         assert!(
@@ -651,16 +651,16 @@ fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
         let case = format!("{writer} writes, claude-code {claude}, {off} is turned off");
         let setup = Setup::new();
         set_summaries(&setup, &[claude]);
-        let chosen = switched(&setup, &["summaries", "profile", "--writer", writer]);
+        let chosen = switched(&setup, &["summary", "profile", "--writer", writer]);
         assert!(chosen.status.success(), "{case}: {}", text(&chosen.stderr));
 
-        let out = switched(&setup, &["--provider", off, "summaries", "off"]);
+        let out = switched(&setup, &["--provider", off, "summary", "off"]);
 
         assert!(out.status.success(), "{case}: {}", text(&out.stderr));
         let said = text(&out.stderr);
         assert_eq!(
             said.contains("claude-code still reads some of their text")
-                && said.contains("scribe summaries profile --writer none"),
+                && said.contains("scribe summary profile --writer none"),
             reads,
             "{case}: {said}"
         );

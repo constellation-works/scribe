@@ -1,4 +1,4 @@
-//! `scribe mark`: the `#scribe` markers scribe wrote no entry for
+//! `scribe entry mark`: the `#scribe` markers scribe wrote no entry for
 //! (docs/design/0-scribe/2_design.md §14.5). `list` shows each one handed to
 //! the agent to record (`agent_handoff`), and each left from before
 //! ORB-27911: pending (its session's next `Stop` hands it over) or given up
@@ -15,20 +15,17 @@ use crate::output::{Output, Records};
 
 pub(super) const EXAMPLES: &str = "\
 Examples:
-  scribe mark list
-  scribe mark list --session <id> --json";
+  scribe entry mark
+  scribe entry mark --session <id> --json";
 
-const LIST_EXAMPLES: &str = "\
-A marker is listed when scribe wrote no entry for it: handed to the agent to
-record (outcome refused, code agent_handoff), or left from before scribe
-stopped calling a model for markers: pending (the session's next reply hands
-it over) or given up (code model_failed). It holds ids only; the line it
-marks is in the session's transcript. Whether the agent recorded it is in
-scribe entry list.
+pub(super) const LIST_EXAMPLES: &str = "\
+List markers handed to an agent or left pending or unresolved by an older
+version. Each row gives IDs only. Look up the original line in the session
+transcript and check scribe entry list for the agent's record.
 
 Examples:
-  scribe mark list
-  scribe mark list --session <id> --json";
+  scribe entry mark
+  scribe entry mark --session <id> --json";
 
 /// Verbs on the `mark` noun.
 #[derive(Debug, Subcommand)]
@@ -38,7 +35,7 @@ pub(crate) enum MarkCommand {
     List(ListArgs),
 }
 
-/// Arguments to `mark list`.
+/// Arguments to `entry mark`.
 #[derive(Debug, Args)]
 pub(crate) struct ListArgs {
     /// Only this session's markers (id or prefix) [default: every session]

@@ -274,7 +274,7 @@ fn the_summary_switch_decides_who_is_named_and_whether_anything_warns() {
         assert_eq!(never["problem"], problem, "{never}");
         let next = never["next"].to_string();
         assert!(next.contains("orbit r"), "{next}");
-        assert!(!next.contains("scribe work"), "{next}");
+        assert!(!next.contains("scribe summary run"), "{next}");
         assert!(!next.contains("scribe status --check"), "{next}");
         assert!(brief(&setup).contains(warning));
 
@@ -287,7 +287,7 @@ fn the_summary_switch_decides_who_is_named_and_whether_anything_warns() {
         let next = on["next"].to_string();
         assert!(!next.contains("orbit"), "{next}");
         assert!(next.contains("scribe status --check"), "{next}");
-        assert_eq!(next.contains("scribe work"), !failing, "{next}");
+        assert_eq!(next.contains("scribe summary run"), !failing, "{next}");
         assert!(brief(&setup).contains(warning));
 
         set_summaries(&setup, &["off"]);
@@ -378,7 +378,7 @@ fn a_profile_the_worker_has_not_renewed_for_three_weeks_names_its_run() {
     let since = day_ago(21);
     assert_eq!(shown["profile_not_renewed_since"], json!(since), "{shown}");
     let next = shown["next"].to_string();
-    assert!(next.contains("scribe work"), "{next}");
+    assert!(next.contains("scribe summary run"), "{next}");
     assert!(!next.contains("orbit run job"), "{next}");
     let text = status_text(&setup);
     assert!(

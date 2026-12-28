@@ -151,7 +151,7 @@ pub enum CommandError {
         /// What failed and what to do.
         message: String,
     },
-    /// The token pasted at the prompt of `summaries on` was refused or not
+    /// The token pasted at the prompt of `summary on` was refused or not
     /// saved; nothing changed.
     #[error("{message}")]
     SignIn {
@@ -160,9 +160,9 @@ pub enum CommandError {
         /// What was found and the step. Nothing of what was pasted.
         message: String,
     },
-    /// `summaries on` saved the pasted token and then failed.
+    /// `summary on` saved the pasted token and then failed.
     #[error(
-        "the token you pasted is saved, so `scribe summaries on` will not ask for it again, but \
+        "the token you pasted is saved, so `scribe summary on` will not ask for it again, but \
          summaries were not turned on"
     )]
     SignInSaved(#[source] Box<Self>),

@@ -2,7 +2,7 @@
 //! deadline cannot be waited for through the built binary, so it is tested
 //! here (STD-04 R23): what the watcher decides, and a real watcher that
 //! fires by time, in a process of its own, during a real confined call.
-//! What a stop for a changed switch does is tested through `scribe work`
+//! What a stop for a changed switch does is tested through `scribe summary run`
 //! (`crates/scribe/tests/session_pass/work.rs`).
 #![expect(
     clippy::disallowed_methods,
@@ -301,7 +301,7 @@ fn the_watchdog_ends_a_worker_and_its_provider_at_the_deadline() {
         worker.status
     );
     assert!(
-        said.contains("scribe work: stopped at its 30-minute limit"),
+        said.contains("scribe summary run: stopped at its 30-minute limit"),
         "{said}"
     );
     assert!(!alive(&marker), "the provider outlived the worker");

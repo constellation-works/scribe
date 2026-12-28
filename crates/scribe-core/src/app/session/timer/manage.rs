@@ -124,7 +124,7 @@ pub(super) fn ask(ctx: &Context, manager: &Manager, request: &[String]) -> Resul
 /// Offer launchd the job in `request` until it takes it, for at most
 /// [`LAUNCHD_WAIT`]. launchd refuses a job while one of the same name is
 /// still ending: after this command unloaded it, or after another did, as
-/// `scribe summaries off` right before. Nothing tells that refusal from
+/// `scribe summary off` right before. Nothing tells that refusal from
 /// another, so every refusal is offered again; a program that could not
 /// run or did not end is not.
 ///

@@ -43,7 +43,7 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summaries` and `work` to `work`). `init` is the one command that calls two: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summary` to `work`). `init` is the one command that calls two: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
 
 | Command | App |
 |---|---|
@@ -51,10 +51,9 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session` (`status --check` -> `work`) |
-| `summaries` | `work` |
-| `work` | `work` (`work::run`) |
+| `summary` (old `summaries` and `work` hidden) | `work` (including `work::run`) |
 | `transcript` | `transcript` |
-| `mark` | `mark` |
+| `entry mark` (old `mark list` hidden) | `mark` |
 | `proposal` | `proposal` |
 | `memory` | `memory` |
 | `tag` (deprecated) | `tag` |
@@ -83,7 +82,7 @@ Both `command/` and `output/` declare a strict one-way import order so sibling m
 `command/` (20 modules):
 
 ```text
-instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < summaries < work < transcript < plugin
+instruction < store < brief < mark < entry < export < group < hook < init < update < memory < proposal < search < message < session < status < summaries < work < transcript < plugin
 ```
 
 `output/` (20 modules: `common/` plus one file per top-level command, STD-02 R48):

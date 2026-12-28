@@ -48,9 +48,9 @@ const ROOT_BY_REFERENCE: &str = concat!(
 /// What `update` says after it replaced the binary and ran no `init` of
 /// the new one, while a timer's job of this store is installed: only the
 /// new binary can tell whether its job is still the same.
-const TIMER_STEP: &str = "No project was converged, so the timer of `scribe work` is still the \
-    job the earlier version wrote. If `scribe status` reports timer_missing, run \
-    `scribe summaries on` to write and load it again.";
+const TIMER_STEP: &str = "No project was converged. Check the installed timer. \
+    If `scribe status` reports timer_missing, run \
+    `scribe summary on` to write and load it again.";
 
 /// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
@@ -353,9 +353,17 @@ pub(super) fn update(
         report.binary,
         BinaryStatus::Replaced | BinaryStatus::Upgraded
     );
-    let installed = || crate::app::session::TimerState::read(ctx).state == "installed";
-    if replaced && projects.is_empty() && installed() {
-        report.next.push(String::from(TIMER_STEP));
+    if projects.is_empty() {
+        // Even without a project to initialize, migrate the old worker
+        // invocation. Refresh only touches an existing job for this store.
+        if let Some(timer) = crate::app::session::refresh_timer(ctx) {
+            report.changed = true;
+            report
+                .next
+                .extend(timer_step(&serde_json::json!({"timer": timer})));
+        } else if replaced && crate::app::session::TimerState::read(ctx).state == "installed" {
+            report.next.push(String::from(TIMER_STEP));
+        }
     }
     for project in &mut projects {
         let converged = converge(children, &executable.invoked, project, &root)?;
@@ -1017,7 +1025,7 @@ fn timer_step(report: &serde_json::Value) -> Option<String> {
             .unwrap_or_default()
     };
     let line = format!(
-        "The timer of `scribe work` could not be loaded again, so no timer runs: {}; {}",
+        "The timer of `scribe summary run` could not be loaded again, so no timer runs: {}; {}",
         said("detail"),
         said("fix")
     );

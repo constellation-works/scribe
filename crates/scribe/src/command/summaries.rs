@@ -1,15 +1,15 @@
-//! `scribe summaries on` and `scribe summaries off`: who summarises the
+//! `scribe summary on` and `scribe summary off`: who summarises the
 //! chats of one provider (docs/design/worker/2_design.md §6, §9). Turning
 //! them on sends chat text to the provider, so only a yes does it: the
 //! user's answer at a terminal, or `--yes`.
 //!
-//! `scribe summaries profile`: which provider's run writes the profile,
+//! `scribe summary profile`: which provider's run writes the profile,
 //! which is rebuilt from all recorded chats (§6). It sends one provider
 //! what the user said to another, so only the user's own answer chooses:
 //! at a terminal, or `--writer`.
 //!
 //! What `scribe init` does about summaries after its own work is here too:
-//! it asks the question of `summaries on`, once, and a yes turns them on
+//! it asks the question of `summary on`, once, and a yes turns them on
 //! through the same command.
 
 use clap::{Args, Subcommand};
@@ -26,10 +26,10 @@ Each provider has its own switch; --provider names it (claude-code by default).
 Summaries are available for Claude Code only.
 
 Examples:
-  scribe summaries on
-  scribe summaries off
-  scribe summaries off --forget-sign-in
-  scribe summaries off --provider codex";
+  scribe summary on
+  scribe summary off
+  scribe summary off --forget-sign-in
+  scribe summary off --provider codex";
 
 pub(super) const PROFILE_EXAMPLES: &str = "\
 The profile is rebuilt once a week from all your recorded chats, so whoever
@@ -38,11 +38,11 @@ still summarised and the profile stays as it is. --provider has no meaning
 here and does not choose the writer.
 
 Examples:
-  scribe summaries profile
-  scribe summaries profile --writer claude-code
-  scribe summaries profile --writer none";
+  scribe summary profile
+  scribe summary profile --writer claude-code
+  scribe summary profile --writer none";
 
-/// What `summaries profile` asks, word for word as the design has it
+/// What `summary profile` asks, word for word as the design has it
 /// (docs/design/worker/2_design.md §6). An empty answer is none.
 pub(super) const PROFILE_QUESTION: &str = "\
 Your profile is written from all your recorded chats. Whoever writes it sees
@@ -50,11 +50,11 @@ your current profile, saved preferences, and summaries and some messages from
 chats you had with the other company. Who should write it?
 [claude/codex/none] ";
 
-/// What `summaries profile` says once nobody writes the profile.
+/// What `summary profile` says once nobody writes the profile.
 const NOBODY_WRITES: &str = "\
 nobody writes the profile: it stays as it is, and chats are still summarised";
 
-/// What `summaries on` says, before it asks and among its notices, on a
+/// What `summary on` says, before it asks and among its notices, on a
 /// store that holds a summary of one of the provider's chats: the worker
 /// sends a chat's earlier summary on with it, and the store does not say
 /// who wrote one (docs/design/worker/2_design.md §6).
@@ -66,39 +66,40 @@ hold words of other providers' chats.";
 /// The question itself, after the notice.
 const QUESTION: &str = "Summarise recorded chats? [y/N] ";
 
-/// What `summaries off` says about a request already on its way.
+/// What `summary off` says about a request already on its way.
 const OFF_NOTICE: &str =
     "A request that Orbit already holds may still go out, and text already sent cannot be recalled";
 
-const ON_NOTICE: &str = "summaries are on: a timer starts `scribe work` every five minutes";
+const ON_NOTICE: &str = "summaries are on: a timer starts `scribe summary run` every five minutes";
 
-/// What `summaries on` says where no timer starts the worker; why and what
+/// What `summary on` says where no timer starts the worker; why and what
 /// to do instead follow it.
-const ON_NO_TIMER: &str = "summaries are on, and no timer starts `scribe work` for this store";
+const ON_NO_TIMER: &str =
+    "summaries are on, and no timer starts `scribe summary run` for this store";
 
-/// What `summaries on` says on Linux for an account that does not linger.
+/// What `summary on` says on Linux for an account that does not linger.
 const STOPS_AT_LOGOUT: &str = "\
 the timer stops when your last session on this machine ends, and starts again when you log in: \
 this account does not linger. `loginctl enable-linger` keeps it running while you are logged out";
 
-/// What `summaries off` says when it could not remove what a run left in
+/// What `summary off` says when it could not remove what a run left in
 /// the temporary folder.
 const FOLDER_LEFT: &str = "\
 the working folder of a run is left in the temporary folder: a worker was still running, or \
-the folder could not be removed. `scribe work` removes it once it is 30 minutes old";
+the folder could not be removed. `scribe summary run` removes it once it is 30 minutes old";
 
 /// What a no says on a store where nobody has set the switch.
 const NEVER_SET_NOTICE: &str = "\
 summaries were never set: Scribe summarises nothing itself, and Orbit's plugin, where it is \
 installed, goes on as before";
 
-/// What `summaries on` says when it ended the pause after a refused
+/// What `summary on` says when it ended the pause after a refused
 /// sign-in.
 const PAUSE_ENDED: &str = "\
 the pause after a refused sign-in is ended: the next worker calls again, and pauses again if \
 the sign-in is still refused";
 
-/// What `summaries on` says before it asks for the token (§4). The place
+/// What `summary on` says before it asks for the token (§4). The place
 /// of the file and what is there now follow it.
 const TOKEN_NOTICE: &str = "\
 Scribe signs in to Claude Code with a token of its own. Run `claude setup-token`
@@ -109,28 +110,28 @@ early. It needs a paid Claude plan. An API key is not accepted.";
 /// The way out, and the prompt itself, after the notice and the place.
 const TOKEN_PROMPT: &str = "Ctrl-C stops here and changes nothing.\nToken: ";
 
-const STAYS_ON: &str = "summaries stay on; `scribe summaries off` turns them off";
+const STAYS_ON: &str = "summaries stay on; `scribe summary off` turns them off";
 
 const STAYS_OFF: &str = "summaries stay off: nobody summarises this provider's chats";
 
 /// What `init` says where the provider's summaries were turned off.
-const INIT_OFF: &str = "summaries are off for this provider; `scribe summaries on` turns them on";
+const INIT_OFF: &str = "summaries are off for this provider; `scribe summary on` turns them on";
 
 /// What `init` says on a store that holds a summary of one of the
 /// provider's chats: it does not ask there, since an Enter must not
 /// change what works (docs/design/worker/2_design.md §9).
 const INIT_EARLIER: &str = "\
 init did not ask about summaries: this store holds summaries of this provider's chats already, \
-and nothing about them changed. `scribe summaries on` asks";
+and nothing about them changed. `scribe summary on` asks";
 
 /// What `init` says where it asked before and the answer was not a yes.
 const INIT_ASKED: &str = "\
-summaries are not turned on; init asked once and does not ask again. `scribe summaries on` asks";
+summaries are not turned on; init asked once and does not ask again. `scribe summary on` asks";
 
 /// What `init` says where it asks nobody.
 const INIT_NOBODY: &str = "\
 init did not ask about summaries, and nothing about them changed: it asks only at a terminal \
-and without --json. `scribe summaries on` asks; a script passes --summaries once the user has \
+and without --json. `scribe summary on` asks; a script passes --summaries once the user has \
 agreed";
 
 /// What `init` says where the notice cannot be worded; why follows it.
@@ -138,7 +139,7 @@ const INIT_UNREADY: &str = "init did not ask about summaries, and nothing about 
 
 /// What `init` says after an answer that was not a yes.
 const INIT_NO: &str = "\
-summaries are not turned on, and init does not ask again; `scribe summaries on` asks any time";
+summaries are not turned on, and init does not ask again; `scribe summary on` asks any time";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum SummariesCommand {
@@ -335,7 +336,7 @@ pub(super) fn init(args: &InitArgs, ctx: &Context, json: bool) -> Result<Output,
 ///
 /// # Errors
 ///
-/// The answer's read error, or what `summaries on` fails with.
+/// The answer's read error, or what `summary on` fails with.
 pub(crate) fn after_init(yes: bool, ctx: &Context) -> Result<Output, CliError> {
     let summaries = init_asking(ctx, yes, &ask, &ask_hidden)?;
     Ok(Output::InitSummaries(Box::new(summaries)))
@@ -344,7 +345,7 @@ pub(crate) fn after_init(yes: bool, ctx: &Context) -> Result<Output, CliError> {
 /// What `scribe init` does about summaries (docs/design/worker/2_design.md
 /// §6, §9), with who is asked as [`run_asking`] has it. Only a yes turns
 /// them on: `yes` is the script's, `--summaries`, and otherwise the user is
-/// asked, with the notice of `summaries on`. Nobody is asked for a provider
+/// asked, with the notice of `summary on`. Nobody is asked for a provider
 /// Scribe cannot summarise, where the switch was set before, where the
 /// store holds a summary of one of the provider's chats, or where init
 /// asked before. Enter, any other word and the end of input are an answer
@@ -419,7 +420,7 @@ pub(super) fn init_asking(
     })
 }
 
-/// `summaries profile`: the answer of `--writer`, or the one `ask` gets,
+/// `summary profile`: the answer of `--writer`, or the one `ask` gets,
 /// recorded as the profile's writer. The provider the command line names
 /// has no part in it.
 fn profile(
@@ -467,7 +468,7 @@ fn answered(
         })?
         .ok_or_else(|| {
             CliError::Usage(String::from(
-                "summaries profile asks before one provider reads chats you had with another, \
+                "summary profile asks before one provider reads chats you had with another, \
                  and there is no terminal to ask on; nothing changed. Pass --writer \
                  claude-code, codex or none once the user has chosen",
             ))
@@ -490,7 +491,7 @@ fn off_notice(provider: &str, reader: Option<Provider>) -> String {
         None => String::from("nothing more is prepared or sent for its chats"),
         Some(reader) => format!(
             "its chats are no longer summarised, but {reader} still reads some of their text: it \
-             writes your weekly profile from all recorded chats. `scribe summaries profile \
+             writes your weekly profile from all recorded chats. `scribe summary profile \
              --writer none` stops that"
         ),
     };
@@ -551,9 +552,9 @@ pub(super) fn notices(
     notices
 }
 
-/// What a switch says of Scribe's own sign-in. After `summaries on`: that
+/// What a switch says of Scribe's own sign-in. After `summary on`: that
 /// the pasted token is saved and how to try it, or that there is no usable
-/// sign-in, with its code and the step. After `summaries off
+/// sign-in, with its code and the step. After `summary off
 /// --forget-sign-in`: what became of the file, and that the token itself is
 /// not cancelled.
 fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
@@ -602,7 +603,7 @@ fn why(timer: &work::TimerState) -> String {
     }
 }
 
-/// What `summaries on` recorded for the worker's runs: the command may be
+/// What `summary on` recorded for the worker's runs: the command may be
 /// run from a shell with other settings than the user's usual one, so it
 /// names each path it took.
 fn recorded_notice(recorded: &work::Recorded) -> String {
@@ -622,7 +623,7 @@ fn recorded_notice(recorded: &work::Recorded) -> String {
         .collect();
     format!(
         "recorded for the worker's runs: {launcher}{paths}. The timer's job has these and no \
-         other setting of this shell; run `scribe summaries on` again to record them anew"
+         other setting of this shell; run `scribe summary on` again to record them anew"
     )
 }
 
@@ -636,7 +637,7 @@ fn lacks_notice(names: &[String]) -> String {
     };
     format!(
         "[redact] env names {}, which the timer's worker does not have: it stores nothing and \
-         ends with redact_env_unset. Run `scribe work` yourself from a shell that has every \
+         ends with redact_env_unset. Run `scribe summary run` yourself from a shell that has every \
          name; or give them to the service manager (`{give}`), where every program of your \
          session can read them; or take them out of [redact] env, and Scribe no longer masks \
          their values",
@@ -649,7 +650,7 @@ fn earlier(ctx: &Context) -> Result<bool, CliError> {
     Ok(work::summarised(ctx, ctx.provider())?)
 }
 
-/// What `summaries on` tells the user before it asks, with the daily
+/// What `summary on` tells the user before it asks, with the daily
 /// limit in force. It says only what this build does.
 fn notice(daily_limit: u32) -> String {
     format!(
@@ -658,8 +659,8 @@ Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
 up to {daily_limit} times a day. It counts toward your plan. Once a week it also sends
 your profile, saved preferences and recent summaries, with some of your
-messages. A timer that Scribe installs for your account starts `scribe work`
-every five minutes. Turn it off any time with `scribe summaries off`."
+messages. A timer that Scribe installs for your account starts `scribe summary run`
+every five minutes. Turn it off any time with `scribe summary off`."
     )
 }
 
@@ -718,7 +719,7 @@ fn agreed(
         })?
         .ok_or_else(|| {
             CliError::Usage(String::from(
-                "summaries on asks before it sends chat text anywhere, and there is no terminal \
+                "summary on asks before it sends chat text anywhere, and there is no terminal \
                  to ask on; nothing changed. Pass --yes once the user has agreed",
             ))
         })?;

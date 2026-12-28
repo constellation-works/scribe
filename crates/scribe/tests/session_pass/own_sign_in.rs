@@ -252,7 +252,7 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
     }
 }
 
-/// `scribe summaries off --forget-sign-in` deletes Scribe's own sign-in
+/// `scribe summary off --forget-sign-in` deletes Scribe's own sign-in
 /// file and nothing else (docs/design/worker/2_design.md §4): the folder
 /// and a file beside it stay. It says that the token itself is not
 /// cancelled, and succeeds where there is no file. Without the flag the
@@ -273,14 +273,14 @@ fn summaries_off_forgets_the_sign_in_only_when_asked() {
         (out.status.code(), printed, text(&out.stderr))
     };
 
-    let (code, said, _) = off(&["summaries", "off", "--json"]);
+    let (code, said, _) = off(&["summary", "off", "--json"]);
     assert_eq!((code, &said["sign_in"]), (Some(0), &Value::Null), "{said}");
     assert!(file.exists(), "off alone deleted the sign-in");
 
     // Scribe keeps no sign-in for another provider, and says that: not
     // that it holds none, while Claude Code's lies there.
     let (code, said, told) = off(&[
-        "summaries",
+        "summary",
         "off",
         "--forget-sign-in",
         "--provider",
@@ -301,7 +301,7 @@ fn summaries_off_forgets_the_sign_in_only_when_asked() {
     let config = setup.fx.root().join("config.toml");
     std::fs::write(&config, "[summaries]\ndaily_limit = 0\n").unwrap();
     make_private(&config);
-    let (code, said, told) = off(&["summaries", "off", "--forget-sign-in", "--json"]);
+    let (code, said, told) = off(&["summary", "off", "--forget-sign-in", "--json"]);
     assert_eq!(code, Some(0), "{told}");
     assert_eq!(
         said["sign_in"],
@@ -316,7 +316,7 @@ fn summaries_off_forgets_the_sign_in_only_when_asked() {
 
     // None is left: a success that says so, and still what holds for the
     // token.
-    let (code, said, told) = off(&["summaries", "off", "--forget-sign-in", "--json"]);
+    let (code, said, told) = off(&["summary", "off", "--forget-sign-in", "--json"]);
     assert_eq!((code, &said["sign_in"]["state"]), (Some(0), &json!("none")));
     assert!(told.contains("nothing changed"), "{told}");
     assert!(told.contains("does not cancel the token"), "{told}");
@@ -361,7 +361,7 @@ fn forgetting_the_sign_in_deletes_nothing_that_is_not_scribes_own_file() {
         };
         std::os::unix::fs::symlink(leads_to, &link).unwrap();
 
-        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        let out = switched(&setup, &["summary", "off", "--forget-sign-in", "--json"]);
         let said: Value = serde_json::from_slice(&out.stdout).unwrap();
         let told = text(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{place}: {told}");
@@ -426,7 +426,7 @@ fn forgetting_a_linked_sign_in_folder_is_refused_without_following_it() {
         }
         std::os::unix::fs::symlink(&target, &folder).unwrap();
 
-        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        let out = switched(&setup, &["summary", "off", "--forget-sign-in", "--json"]);
         if case == "an unsearchable directory" {
             std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
@@ -512,7 +512,7 @@ fn holding(setup: &Setup, token: &str) -> Vec<String> {
         .collect()
 }
 
-/// At a terminal with no sign-in, `summaries on` asks for the token and
+/// At a terminal with no sign-in, `summary on` asks for the token and
 /// shows nothing of what is pasted (docs/design/worker/2_design.md §4).
 /// The prompt says what setup promises: the command that makes the token,
 /// a year, no known way to cancel it, a paid plan, no API key. The token
@@ -533,7 +533,7 @@ fn summaries_on_asks_for_the_token_at_a_terminal_and_shows_nothing_of_it() {
     set_summaries(&setup, &["on"]);
     let lines_before = switch_audit(&setup).len();
 
-    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on"#);
+    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on"#);
     terminal.wait_for("Summarise recorded chats? [y/N] ");
     terminal.send(b"y\n");
     terminal.wait_for(token_prompt());
@@ -586,7 +586,7 @@ fn summaries_on_asks_for_the_token_at_a_terminal_and_shows_nothing_of_it() {
 /// stands as a worker reads it.
 fn after_prompt(setup: &Setup) -> (bool, String) {
     let file = setup.fx.root().join("sign-in/claude-code");
-    let worker = switched(setup, &["work", "--json"]);
+    let worker = switched(setup, &["summary", "run", "--json"]);
     let report: Value = serde_json::from_slice(&worker.stdout).unwrap_or(Value::Null);
     (
         file.symlink_metadata().is_ok(),
@@ -613,7 +613,7 @@ fn the_echo_is_back_however_the_prompt_ends() {
         ("SIGHUP", 129),
     ] {
         let setup = Setup::new();
-        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes --json"#);
+        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes --json"#);
         terminal.wait_for(token_prompt());
         match case {
             "a refused answer" => terminal.send(b"\n"),
@@ -663,7 +663,7 @@ fn the_keys_that_stop_a_program_do_not_stop_the_prompt() {
     };
     for (case, key) in keys {
         let setup = Setup::new();
-        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes --json"#);
+        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes --json"#);
         terminal.wait_for(token_prompt());
         terminal.send(key);
         std::thread::sleep(std::time::Duration::from_millis(400));
@@ -707,7 +707,7 @@ fn a_paste_that_is_no_token_is_refused_and_nothing_is_saved() {
     // After Scribe: whatever is still waiting on the terminal, as the
     // shell would read it next.
     let line = concat!(
-        r#""$SCRIBE" summaries on --yes --json; code=$?; "#,
+        r#""$SCRIBE" summary on --yes --json; code=$?; "#,
         r#"stty -icanon min 0 time 5; rest=$(dd bs=1 count=64 2>/dev/null); stty icanon; "#,
         r#"echo "rest=[$rest]"; (exit $code)"#,
     );
@@ -779,7 +779,7 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
             save_sign_in(&setup, "");
         }
 
-        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes --json"#);
+        let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes --json"#);
         terminal.wait_for(token_prompt());
         match case {
             "a link at the file" => {
@@ -844,7 +844,7 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
 
 /// Nothing is asked where Scribe would not save: with a usable sign-in,
 /// with something at the file's place that is not the user's own file,
-/// and before a `summaries on` that is refused for another reason, so
+/// and before a `summary on` that is refused for another reason, so
 /// nobody pastes a token into a command that then refuses. Where the
 /// place is not the user's own, the switch is set as before and a notice
 /// gives the sign-in's code and the step.
@@ -874,7 +874,7 @@ fn nothing_is_asked_where_scribe_would_not_save() {
             .ok()
             .map(|meta| (meta.ino(), meta.mtime(), meta.mtime_nsec()));
 
-        let terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes --json"#);
+        let terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes --json"#);
         let shown = terminal.finish();
 
         assert_eq!(shown.exit(), exit, "{case}: {}", shown.0);
@@ -914,7 +914,7 @@ fn without_a_terminal_nothing_is_asked_and_stdin_is_left_unread() {
     let out = std::process::Command::new("/bin/sh")
         .args([
             "-c",
-            r#"printf '%s\n' "$PASTED" | { "$SCRIBE" summaries on --yes --json > "$HOME/answer.json" 2> "$HOME/notices"; echo "exit=$?"; cat; }"#,
+            r#"printf '%s\n' "$PASTED" | { "$SCRIBE" summary on --yes --json > "$HOME/answer.json" 2> "$HOME/notices"; echo "exit=$?"; cat; }"#,
         ])
         .env_clear()
         .env("HOME", setup.fx.home())
@@ -972,7 +972,7 @@ fn the_json_answer_says_the_sign_in_was_saved_also_when_the_timer_fails() {
         }
         let mut terminal = Terminal::start(
             &setup.fx,
-            r#""$SCRIBE" summaries on --yes --json > "$HOME/answer.json""#,
+            r#""$SCRIBE" summary on --yes --json > "$HOME/answer.json""#,
         );
         terminal.wait_for(token_prompt());
         terminal.send(format!("{token}\n").as_bytes());
@@ -1003,8 +1003,8 @@ fn the_json_answer_says_the_sign_in_was_saved_also_when_the_timer_fails() {
     }
 }
 
-/// A token is replaced with what exists: `summaries off --forget-sign-in`,
-/// then `summaries on`, which asks again because the file is gone
+/// A token is replaced with what exists: `summary off --forget-sign-in`,
+/// then `summary on`, which asks again because the file is gone
 /// (docs/design/worker/2_design.md §4). The new file is another file, so
 /// a pause for the old one no longer shows. What an interrupted save left
 /// in the folder goes with either command, by the kit's exact name form
@@ -1028,8 +1028,8 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
         assert_eq!(status(&setup)["problem"], "signin_expired");
         let step = status(&setup)["next"][0].as_str().unwrap().to_owned();
         assert!(
-            step.contains("`scribe summaries off --forget-sign-in`")
-                && step.contains("`scribe summaries on`"),
+            step.contains("`scribe summary off --forget-sign-in`")
+                && step.contains("`scribe summary on`"),
             "{step}"
         );
     }
@@ -1075,7 +1075,7 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
         );
     };
 
-    let forgot = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+    let forgot = switched(&setup, &["summary", "off", "--forget-sign-in", "--json"]);
     assert_eq!(forgot.status.code(), Some(0), "{}", text(&forgot.stderr));
     assert!(file.symlink_metadata().is_err(), "the sign-in is left");
     assert!(
@@ -1086,7 +1086,7 @@ fn a_token_is_replaced_by_forgetting_it_and_turning_summaries_on_again() {
     // A second leftover, for the save.
     let unfinished = leftover(".cw-fs-tmp-Zz99Yy");
 
-    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes"#);
+    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes"#);
     terminal.wait_for(token_prompt());
     terminal.send(format!("{new}\n").as_bytes());
     let shown = terminal.finish();
@@ -1140,7 +1140,7 @@ fn a_save_that_cannot_write_leaves_the_old_file_whole() {
     let folder = file.parent().unwrap();
     std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o500)).unwrap();
 
-    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes --json"#);
+    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes --json"#);
     terminal.wait_for(token_prompt());
     terminal.send(format!("{token}\n").as_bytes());
     let shown = terminal.finish();
@@ -1163,9 +1163,9 @@ fn a_save_that_cannot_write_leaves_the_old_file_whole() {
 
 /// A switch that fails after the save leaves the token saved, and the
 /// error says so in one sentence before it gives its own cause
-/// (docs/design/worker/2_design.md §4): the next `summaries on` does not
+/// (docs/design/worker/2_design.md §4): the next `summary on` does not
 /// ask again. Here the store's database takes no write, which nothing
-/// that `summaries on` reads beforehand can tell.
+/// that `summary on` reads beforehand can tell.
 #[test]
 fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1179,7 +1179,7 @@ fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
     let lines_before = switch_audit(&setup).len();
     std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
 
-    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes"#);
+    let mut terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes"#);
     terminal.wait_for(token_prompt());
     terminal.send(format!("{token}\n").as_bytes());
     let shown = terminal.finish();
@@ -1188,7 +1188,7 @@ fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
     assert_eq!(shown.exit(), 1, "{}", shown.0);
     assert!(
         shown.0.contains(
-            "the token you pasted is saved, so `scribe summaries on` will not ask for it again, \
+            "the token you pasted is saved, so `scribe summary on` will not ask for it again, \
              but summaries were not turned on"
         ),
         "{}",
@@ -1208,7 +1208,7 @@ fn a_switch_that_fails_after_the_save_says_that_the_token_is_saved() {
     assert!(!code.is_empty(), "{audit:?}");
 
     // The next one asks for nothing and turns summaries on.
-    let terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summaries on --yes"#);
+    let terminal = Terminal::start(&setup.fx, r#""$SCRIBE" summary on --yes"#);
     let shown = terminal.finish();
     assert_eq!(shown.exit(), 0, "{}", shown.0);
     assert!(!shown.0.contains(token_prompt()), "{}", shown.0);
@@ -1225,7 +1225,7 @@ fn the_prompt_ends_where_the_signal_that_wakes_its_thread_is_ignored() {
 
     let setup = Setup::new();
     let token = work_token();
-    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summaries on --yes"#);
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summary on --yes"#);
     terminal.wait_for(token_prompt());
     terminal.send(format!("{token}\n").as_bytes());
     let shown = terminal.finish();
@@ -1252,7 +1252,7 @@ fn a_request_to_end_as_the_prompt_ends_finds_the_echo_on() {
 
     let setup = Setup::new();
     let token = work_token();
-    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summaries on --yes"#);
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' USR1; "$SCRIBE" summary on --yes"#);
     terminal.wait_for(token_prompt());
     let program = terminal.program().to_string();
     terminal.send(format!("{token}\n").as_bytes());
@@ -1285,7 +1285,7 @@ fn an_ignored_signal_does_not_hold_up_the_line_being_read() {
 
     let setup = Setup::new();
     let token = work_token();
-    let mut terminal = Terminal::start(&setup.fx, r#"trap '' TERM; "$SCRIBE" summaries on --yes"#);
+    let mut terminal = Terminal::start(&setup.fx, r#"trap '' TERM; "$SCRIBE" summary on --yes"#);
     terminal.wait_for(token_prompt());
     let program = terminal.program().to_string();
     terminal.send(format!("{token}\n").as_bytes());
@@ -1346,7 +1346,7 @@ fn forgetting_the_sign_in_leaves_no_token_in_what_a_save_left() {
             other => panic!("no such case: {other}"),
         }
 
-        let out = switched(&setup, &["summaries", "off", "--forget-sign-in", "--json"]);
+        let out = switched(&setup, &["summary", "off", "--forget-sign-in", "--json"]);
         mode(&folder, 0o700);
 
         let said: Value = serde_json::from_slice(&out.stdout).unwrap();

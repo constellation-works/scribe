@@ -91,8 +91,7 @@ pub struct SessionEndPayload {
     pub transcript_path: Option<PathBuf>,
 }
 
-/// The fields of the `Stop` payload scribe uses. `scribe mark retry` builds
-/// one for a session's transcript to catalog its markers as `Stop` would.
+/// The fields Scribe reads from the provider's `Stop` payload.
 #[derive(Debug, Deserialize)]
 pub struct StopPayload {
     /// The session id.

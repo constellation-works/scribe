@@ -221,7 +221,7 @@ fn a_program_in_a_cargo_profile_folder_counts_as_built_in_place() {
 
 /// An account lingers when systemd's folder holds a file of its name. The
 /// folder is the system's, so no command can be shown both answers on one
-/// machine; `summaries on` is tested against the machine's own answer.
+/// machine; `summary on` is tested against the machine's own answer.
 #[test]
 fn an_account_lingers_only_where_systemd_keeps_its_file() {
     let dir = tempfile::tempdir().unwrap();

@@ -21,6 +21,6 @@ still summarised and the profile stays as it is. --provider has no meaning
 here and does not choose the writer.
 
 Examples:
-  scribe summaries profile
-  scribe summaries profile --writer claude-code
-  scribe summaries profile --writer none
+  scribe summary profile
+  scribe summary profile --writer claude-code
+  scribe summary profile --writer none

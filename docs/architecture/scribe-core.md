@@ -4,7 +4,7 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-12-27
 ---
 
@@ -125,7 +125,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 | Scaffold and updater locks | `app/init/install.rs`, `app/update/flow.rs` | Use `cw-fs` for project scaffold writes, init locking, and the updater installation lock. |
 | Supervised child runs | `app/update/child.rs` | Spawns `curl`, `npm` and the new binary's `init`, each through `cw-supervise`. |
 | Confined provider runs | `app/work/call.rs`, `app/work/confine/` | Spawns the provider for Scribe's own runs: confined by `cw-sandbox` (Seatbelt on macOS, Bubblewrap on Linux), supervised by `cw-supervise`, with Scribe's own sign-in as one variable. No run starts where the sandbox cannot be applied. |
-| Timer service-manager requests | `app/session/timer/manage.rs` | Spawns `launchctl` or `systemctl` (or the stand-in `SCRIBE_SERVICE_MANAGER` names) through `cw-supervise` to load and unload the job that starts `scribe work`; each request is one fixed argument list under a deadline. |
+| Timer service-manager requests | `app/session/timer/manage.rs` | Spawns `launchctl` or `systemctl` (or the stand-in `SCRIBE_SERVICE_MANAGER` names) through `cw-supervise` to load and unload the job that starts `scribe summary run`; each request is one fixed argument list under a deadline. |
 | Orbit activities | `session`, `memory`, `scribe-tools` | Session pass, catalog, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close is a CLI command; its optional `--if-evidence` flag checks the evidence digest only when supplied. |
 
 ## Dependencies

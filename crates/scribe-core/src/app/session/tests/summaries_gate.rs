@@ -1,4 +1,4 @@
-//! The second guard of `summaries off` (docs/design/worker/2_design.md §9):
+//! The second guard of `summary off` (docs/design/worker/2_design.md §9):
 //! `apply` looks at the provider's summary switch again inside its write,
 //! under the store lock. Through the built binary a switch can only be
 //! changed before `apply` starts or while a call waits, and `apply`'s first

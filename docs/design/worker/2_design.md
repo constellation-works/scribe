@@ -2,7 +2,7 @@
 title: Worker — Design
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-27
+updated_date: 2026-12-28
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -21,10 +21,10 @@ Built so far: section 1; section 2, the timer, whose real load by launchd and
 systemd runs on hosted CI;
 section 3 for Claude Code; section 4's confinement, sign-in file and pause;
 section 5; section 6 for Claude Code: `scribe init`'s question and
-`--summaries`, `scribe summaries on`, `off` and `profile`, and the weekly
+`--summaries`, `scribe summary on`, `off` and `profile`, and the weekly
 profile run; section 7; and section 9's switch. Of
 section 4's setup steps: the hidden prompt for the token at `scribe
-summaries on`, `--forget-sign-in`, the refusal of an API key, and what
+summary on`, `--forget-sign-in`, the refusal of an API key, and what
 whoever sets up or removes the sign-in is told about cancelling the token.
 Not built: a run of Scribe's own for Codex and Antigravity, and of section 4
 the notice before a token ends.
@@ -111,7 +111,7 @@ our release rules that is a breaking change, so it ships in one.
 
 ## 2. The timer starts the worker
 
-Turning summaries on installs one user-level job that runs `scribe work` every
+Turning summaries on installs one user-level job that runs `scribe summary run` every
 five minutes: a launchd agent on macOS, a systemd user timer on Linux. The
 worker checks which chats are due and usually exits at once. A wider look at
 transcripts that hooks may have missed happens hourly: the first worker of an
@@ -178,7 +178,7 @@ runs the same window, and still counts the lost call.
 **What the job is written from.** Setup records the full path of the
 provider's launcher, such as `~/.local/bin/claude`, because a background job
 has a shorter `PATH`. Each run resolves it again, since the program behind it
-moves with every update. `scribe summaries on` records it in the store as it
+moves with every update. `scribe summary on` records it in the store as it
 finds it on the `PATH` of the shell it is run from, with the home folder and
 those of `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`,
 `SSL_CERT_FILE`, `SSL_CERT_DIR` and `NODE_EXTRA_CA_CERTS` that the shell names,
@@ -188,29 +188,29 @@ no locale, no `SCRIBE_LOG`, no token and no variable that `[redact] env`
 names. The service manager is never asked what it has. A worker started by
 hand runs the recorded launcher too. A store whose summaries were turned on
 before the record existed has none: its worker finds the provider on `PATH`
-as before, and `scribe status` reports `timer_missing` until `scribe summaries
+as before, and `scribe status` reports `timer_missing` until `scribe summary
 on` is run again.
 
 The timer's worker therefore has none of the variables that `[redact] env`
 names, and a worker stores nothing while one of them is unset: it ends with
-`redact_env_unset`. `scribe summaries on` says so and names three ways, the
-one without a price first: run `scribe work` from a shell that has the name;
+`redact_env_unset`. `scribe summary on` says so and names three ways, the
+one without a price first: run `scribe summary run` from a shell that has the name;
 give the name to the service manager, where every program of the user's
 session can read it; or take the name out of `[redact] env`, and Scribe no
 longer masks that value. `scribe status` names the same three.
 
-**Installing and removing.** `scribe summaries on` writes the switch, then
+**Installing and removing.** `scribe summary on` writes the switch, then
 writes the job's files and has the service manager load them. `scribe
-summaries off` writes the switch, then removes the job when no provider's
+summary off` writes the switch, then removes the job when no provider's
 summaries are on, then removes what a run left (§4). The service manager is
 asked only after the switch's write is committed, so one that hangs or fails
 holds no switch back, and a worker sees an off from then on.
 
 - **A load that fails** leaves summaries on and none of the job's files that
   the command wrote, and the command exits 1 with `timer_not_loaded`, what
-  the service manager said and the step: run `scribe summaries on` again,
+  the service manager said and the step: run `scribe summary on` again,
   which loads the timer, fix what the service manager said where it says the
-  same again, and run `scribe work` by hand until then. `--json` carries the
+  same again, and run `scribe summary run` by hand until then. `--json` carries the
   timer's state. A link that lies where one of the job's files belongs is
   refused before a byte is written. The answer names it, and it stays as it
   is with what it leads to: it is the user's, and it may lead to another
@@ -219,25 +219,25 @@ holds no switch back, and a worker sees an off from then on.
   that no link of systemd's own is left for a unit that is gone. Where that
   fails as well, the answer is the same; a link left then leads to no file
   and starts nothing.
-- **No service manager that Scribe may use**: `scribe summaries on` exits 0,
-  says that no timer starts the worker and why, and that `scribe work` can be
+- **No service manager that Scribe may use**: `scribe summary on` exits 0,
+  says that no timer starts the worker and why, and that `scribe summary run` can be
   run by hand or from a scheduler of the user's own.
 - **One job for an account.** The job's name is fixed. Where the job
-  installed names another root whose store still exists, `summaries on`
+  installed names another root whose store still exists, `summary on`
   leaves it, sets the switch and says that this store gets no timer.
-  `summaries off` and `scribe update` touch only a job that names their own
+  `summary off` and `scribe update` touch only a job that names their own
   root.
-- **Lingering.** On Linux, `summaries on` reads whether systemd keeps the
+- **Lingering.** On Linux, `summary on` reads whether systemd keeps the
   account's lingering file, never asks `loginctl`, and says when the timer
   stops at logout.
 
 **Who may ask the service manager.** A scribe that sits in a build folder asks
 only the program that `SCRIBE_SERVICE_MANAGER` names by its full path. Without
-one, `summaries on` is refused and changes nothing. An installed scribe that
+one, `summary on` is refused and changes nothing. An installed scribe that
 finds that variable set, or whose `HOME` is not its account's own home folder,
 manages no job and says so. No test, and no build that a test runs, can
 therefore reach the real `launchctl` or `systemctl`. None of this stops
-`summaries off`: the switch is set first. Where Scribe may not ask the service
+`summary off`: the switch is set first. Where Scribe may not ask the service
 manager, it still removes this store's own job files, says with
 `timer_not_unloaded` that the job was not unloaded, and exits 0: the job that
 is still loaded finds summaries off, does nothing, and ends at logout. Where
@@ -261,18 +261,20 @@ the job installed for this store is not the new binary's own, as above, and
 only while a provider's summaries are on.
 It installs no job where there is none and never fails init: a load that
 fails is one notice with its step, and `scribe status` then reports
-`timer_missing`. An update that replaced the binary and converged no project
-runs no init, so it says in one line that `scribe summaries on` writes the
-job again if `scribe status` reports `timer_missing`.
+`timer_missing`. With no project to initialize, the updater checks the installed job
+directly. It recognizes the previous `work` invocation and writes
+`summary run` under the same label for this store. Older updaters may leave
+the old job in place until another update or init. The hidden `work` command
+continues to run the same worker in the meantime.
 
-A worker may be in a run when the job is loaded again, by `scribe summaries
+A worker may be in a run when the job is loaded again, by `scribe summary
 on` run once more or by an update's init. On macOS launchd ends
 the old job with the stop signal, the one the worker's watchdog sends itself,
 so the provider's call is stopped first and the worker ends by the signal
 (above). The call was counted, nothing of it is stored, a later worker
 removes its working folder (§4), and the chat is taken again. On Linux the
 worker in its run finishes, and the new unit holds from the next start. This
-is why init never loads a job that is the same. `scribe summaries on` loads
+is why init never loads a job that is the same. `scribe summary on` loads
 the job whenever it is run: it is the user's own word, the service manager is
 never asked what it has, and on macOS a worker that is in a run then ends as
 above.
@@ -290,12 +292,12 @@ and a stand-in for the provider. It shows, and fails when it does not:
 - **A load right after an unloading.** launchd answers an unloading before
   the old job is gone, and until then refuses a job of the same name: with
   `5: Input/output error`, as one real load on hosted macOS saw when
-  `summaries on` ran again during a call. So on macOS a job that launchd
+  `summary on` ran again during a call. So on macOS a job that launchd
   refuses is offered again every quarter second, for at most 25 seconds.
   launchd gives a job 20 seconds to end before it kills it, which the job's
   file leaves so; the wait covers those and the removal. Nothing tells this
   refusal from another, and the old job may have been unloaded by another
-  command, as `scribe summaries off` right before: so every refusal is
+  command, as `scribe summary off` right before: so every refusal is
   offered again, whoever unloaded the job, and an unloading that launchd
   refuses does not end the load either. A load that launchd refuses for
   good therefore takes those 25 seconds once and then fails as above, with
@@ -305,7 +307,7 @@ and a stand-in for the provider. It shows, and fails when it does not:
 - **A load during a call.** On macOS launchd ends the worker within a second
   and no process of its provider is left. The call stays counted, no end is
   kept, and the working folder stays on record until a later worker or
-  `scribe summaries off` removes it. On Linux the worker and its provider go
+  `scribe summary off` removes it. On Linux the worker and its provider go
   on through the load, with the same call and the same working folder. On
   both the load succeeds and the job is loaded afterwards, for `summaries
   on` and for an init that finds another version's job. That is what one run
@@ -318,11 +320,11 @@ and a stand-in for the provider. It shows, and fails when it does not:
 - **Off during a call.** The worker and its provider end at once, the job is
   unloaded, its files and the working folder's record are gone, and the exit
   is 0.
-- **What systemd keeps.** After `scribe summaries off`, systemd keeps one
+- **What systemd keeps.** After `scribe summary off`, systemd keeps one
   file of its own, `~/.local/share/systemd/timers/stamp-scribe-work.timer`.
   It is empty; its date is the time the timer last ran out. Scribe leaves it
   and asks the service manager nothing about it. When a fifth minute has
-  passed with the job removed, the next `scribe summaries on` starts a
+  passed with the job removed, the next `scribe summary on` starts a
   worker at once, as `Persistent=true` does after a time the machine was
   off. With no fifth minute missed, or with no such file, the first worker
   starts at the next fifth minute. launchd keeps nothing of the kind.
@@ -354,8 +356,8 @@ read-only mode with an output schema.
 The one setting is the **daily limit: 200 calls** by default, `[summaries]
 daily_limit` in `config.toml`. A value that is not a whole number of at least 1
 is refused when the config is read, as any bad value there is. Every text that
-names the limit shows the one in force: the notice of `scribe summaries on`,
-`scribe status`, and the worker's end at the limit. The help of `scribe work`
+names the limit shows the one in force: the notice of `scribe summary on`,
+`scribe status`, and the worker's end at the limit. The help of `scribe summary run`
 names the default and the key. A worker reads the limit when it is about to
 count a call, so a config that is refused ends a worker that has a window to
 summarise as any failed step does, with the end on record, and leaves a worker
@@ -363,7 +365,7 @@ whose summaries are off to say so. `scribe status` and the brief read the limit
 once the worker's switch was set, and a refused config stops neither: no limit
 is in force then, so none is shown, and with summaries on the config is the
 problem they name (`config_invalid`), with its line and the step. `scribe
-summaries off` reads no config. Once the config is readable again, a recorded
+summary off` reads no config. Once the config is readable again, a recorded
 `config_invalid` worker end stops being a problem immediately; status does not
 wait for another worker run. A window takes one
 or two calls: the summary, then a correction or a shorter header when `apply`
@@ -375,7 +377,7 @@ the worker waits until midnight UTC, and `scribe status` says so.
 Supervision is `cw-supervise`: its own process group, a time limit, a stop
 signal then a kill, and a sweep. Scribe adds no process code of its own.
 
-**`scribe work`** is one worker. It prints what it did: the windows it wrote
+**`scribe summary run`** is one worker. It prints what it did: the windows it wrote
 and those that failed, the calls it counted and the day's count, the chats
 still waiting, what its hourly reading of typed messages came to (§2), and a
 code when it ended before it ran out of work. It exits 0 whatever it found, as
@@ -438,7 +440,7 @@ such as a `TMPDIR` inside the home folder. The worker sets a run up once
 without starting it before it counts the call. `windows` counts the windows a
 call was made for. With summaries not
 on, or another worker running, it says so and does nothing. It tells never
-set from off, as `scribe summaries on` does when the answer is no: where the
+set from off, as `scribe summary on` does when the answer is no: where the
 switch was never set, Orbit's plugin may still be summarising, and saying
 "off" there would tell the user that nobody is.
 
@@ -504,7 +506,7 @@ is, and removed after it. A worker that is stopped or killed may end before it
 removes its own, so each folder is on record under the store's root while it
 exists. A later worker removes a recorded folder once it is older than the 30-minute
 limit, and only when what lies at its path is still the folder that was made.
-`scribe summaries off` that leaves no provider's summaries on waits a few
+`scribe summary off` that leaves no provider's summaries on waits a few
 seconds for a worker that is ending and removes the recorded folders itself,
 whatever their age, because no later worker would. Where it cannot, it turns
 summaries off all the same and says that a folder is left.
@@ -558,12 +560,12 @@ user out of their own chats.
 | What a run may do with it | Receives it as one variable; nothing is writable | Reads and writes that folder only |
 | Who can read it | The user's own programs, as with any private file | The same |
 | Renewing | The brief says so 30 days before it ends | Nothing to do, once proven (below) |
-| Removing | `scribe summaries off --forget-sign-in` deletes Scribe's copy | The same, after `codex logout` for that folder |
+| Removing | `scribe summary off --forget-sign-in` deletes Scribe's copy | The same, after `codex logout` for that folder |
 
 Deleting Scribe's copy of the Claude token does not cancel the token. The
 documentation we read gives a token a year and does not say how to cancel one
 early; setup says that.
-Setup is `scribe summaries on` at a terminal, and its prompt carries the
+Setup is `scribe summary on` at a terminal, and its prompt carries the
 sentence; `--forget-sign-in` says it as well.
 The token needs a paid Claude plan. An API key is not supported at first, and
 setup says so instead of failing later: a sign-in file whose line begins as an
@@ -572,7 +574,7 @@ Anthropic API key does, with `sk-ant-api`, is refused by that form under
 check and `scribe status` name it with its step, and nothing of the line is
 printed or stored.
 
-**The prompt.** `scribe summaries on` asks for the token after the yes, where
+**The prompt.** `scribe summary on` asks for the token after the yes, where
 the store has no sign-in: no file, or a file that gives none by what it holds
 (empty, an API key, a line that is no token). Everything that can refuse the
 command by reading is checked first, the provider, the configuration and the
@@ -625,10 +627,10 @@ existing file is replaced in one case only: it gives no sign-in by what it
 holds. The save looks at that once more, right before it writes: a usable
 sign-in that appeared while the prompt waited stays, the pasted token is not
 saved, and the command ends with `signin_not_saved`. To replace a token, run
-`scribe summaries off --forget-sign-in`, then `scribe summaries on`; the step
+`scribe summary off --forget-sign-in`, then `scribe summary on`; the step
 of `signin_expired` names the two. A switch or a timer that fails after the
 save leaves the token saved, and the output says so. A switch that fails so has
-no audit line of its own for the save: the line is the failed `summaries on`
+no audit line of its own for the save: the line is the failed `summary on`
 with its code. A saved sign-in is a change: it is audited with the provider's
 name, as its removal is, also where the switch was on already.
 
@@ -640,7 +642,7 @@ or one that saves and one that forgets, leave one whole file or none, never a
 mix, and no token under another name: a save whose temporary file was removed
 under it fails with `signin_not_saved`.
 
-`scribe summaries off --forget-sign-in` sets the switch off first and then
+`scribe summary off --forget-sign-in` sets the switch off first and then
 deletes Scribe's own sign-in file and what an interrupted save left of one,
 and nothing else: the folder stays, with whatever else lies in it. It succeeds
 where there is no file, and says so. What a save left is never passed over:
@@ -692,7 +694,7 @@ place — the pause is not found, even though the file underneath is
 unchanged: the brief and `scribe status` do not show it, and a worker does
 not stop for it. The row is still there, because reads remove nothing: it
 is removed by the next worker that comes to start a window for the
-provider, or by `scribe summaries on` (below). Until one of those,
+provider, or by `scribe summary on` (below). Until one of those,
 putting the folder right again with the same file shows the pause again.
 That worker instead ends under the sign-in's own code (§7) —
 `signin_permissions` for a folder open to others, `signin_link` for a
@@ -700,15 +702,15 @@ link in the folder's place — and counts no call, as it does for any
 sign-in that gives none.
 
 1. **Replacing or rewriting the file.** That is the step the refused sign-in
-   already names: run `scribe summaries off --forget-sign-in`, then
-   `scribe summaries on` at a terminal, which asks for a new token of
+   already names: run `scribe summary off --forget-sign-in`, then
+   `scribe summary on` at a terminal, which asks for a new token of
    `claude setup-token`; or replace the file by hand. A file that is missing,
-   empty, malformed or holds an API key needs only `scribe summaries on`, which
+   empty, malformed or holds an API key needs only `scribe summary on`, which
    asks for the token and saves it. The brief and `scribe status` find a
    pause by comparing the row with the identity check above, so they still
    only read, and they stop showing it as soon as the file is another one.
    The next worker removes the row and calls.
-2. **`scribe summaries on`,** run while summaries are on or after an off. A
+2. **`scribe summary on`,** run while summaries are on or after an off. A
    refusal can be the provider's mistake: `scribe status --check` then finds
    every part in order while the worker stays paused, and without this the
    user would have to replace a good token. It is the user's own word to try
@@ -723,7 +725,7 @@ back.
   nothing about what it holds.
 - Anything that changes the file ends the pause, a `touch` or a `chmod` as
   well. That costs one refused call, and the pause is back.
-- `scribe summaries off` stops every run and leaves the row as it is. Only
+- `scribe summary off` stops every run and leaves the row as it is. Only
   turning summaries on ends a pause by command.
 - The file's identity is taken before the token is read. A file that replaced
   it while a call was out is therefore never the one paused: the row names the
@@ -786,8 +788,8 @@ waits for an answer:
 > text to Anthropic with a sign-in you create for Scribe, using a small model,
 > up to 200 times a day. It counts toward your plan. Once a week it also sends
 > your profile, saved preferences and recent summaries, with some of your
-> messages. A timer that Scribe installs for your account starts `scribe work`
-> every five minutes. Turn it off any time with `scribe summaries off`.
+> messages. A timer that Scribe installs for your account starts `scribe summary run`
+> every five minutes. Turn it off any time with `scribe summary off`.
 > Summarise recorded chats? [y/N]
 
 The names follow the provider, and the number of calls is the daily limit in
@@ -798,13 +800,13 @@ nothing anywhere and needs no answer.
 
 *Once.* Init asks once for each provider of a store. Enter, any other word and
 the end of input are answers that are not a yes: the switch stays as it was,
-the store keeps that init asked, and later inits name `scribe summaries on`
+the store keeps that init asked, and later inits name `scribe summary on`
 and ask nothing. Ctrl-C is no answer: init's own work is done and on record by
 then, and the next init asks. `--summaries` says yes whatever was answered
 before. Init also asks nothing where the switch was set before or where the
 store holds summaries already (§9).
 
-*After a yes* the switch is set as `scribe summaries on` sets it: the timer is
+*After a yes* the switch is set as `scribe summary on` sets it: the timer is
 installed, and a missing sign-in is asked for at the hidden prompt (§4). A
 timer that cannot be loaded is init's error, after its report.
 
@@ -812,23 +814,23 @@ timer that cannot be loaded is init's error, after its report.
 nothing, neither this nor the token, and says how summaries are turned on.
 With `--json` there is one report at the end, and it says what init did about
 summaries. `scribe update` starts init that way in every project, so an update
-asks nobody. Everything that would refuse `scribe summaries on` refuses
+asks nobody. Everything that would refuse `scribe summary on` refuses
 `--summaries` before anything is installed, also for a provider that has no
 run of Scribe's own. Without the flag it is no reason for init to fail.
 
-**`scribe summaries on`** asks the same question outside `scribe init`. On a
+**`scribe summary on`** asks the same question outside `scribe init`. On a
 terminal it prints the notice and waits, and only `y` or `yes` turns summaries
 on. With no terminal to ask on it changes nothing and exits 2, naming `--yes`:
 the flag by which a caller states that the user has read the notice and agreed.
 An agent passes it only when the user's own turn says to turn summaries on.
 Its notice is the one above, from one place in the code. After a yes it says
-where the timer stands and what it recorded for it (§2). `scribe summaries
+where the timer stands and what it recorded for it (§2). `scribe summary
 off` asks nothing; with `--forget-sign-in` it also deletes Scribe's copy of
 the sign-in (§4). Both take
 `--provider`; `on` refuses a provider that has no run of Scribe's own yet.
 
 Where the store holds a summary of one of the provider's chats, `scribe
-summaries on` adds, before the question and again among its notices, so also
+summary on` adds, before the question and again among its notices, so also
 with `--yes`:
 
 > Summaries that Orbit's plugin wrote earlier are sent on with their chat. If
@@ -898,7 +900,7 @@ profile it wrote then, which a request carries only while no profile has been
 written here. When the texts come from more than one provider, or from one
 that is not the worker's, the run pauses until the user has chosen. That can
 happen long after setup, so the brief says `profile_paused` and names `scribe
-summaries profile`, which asks, with none as the default:
+summary profile`, which asks, with none as the default:
 
 > Your profile is written from all your recorded chats. Whoever writes it sees
 > your current profile, saved preferences, and summaries and some messages from
@@ -915,7 +917,7 @@ for this command and does not choose the writer. `codex` is recorded although
 Codex has no run of Scribe's own yet: the answer says at once that nothing
 writes the profile until it has one, and the profile stays as it is. The same
 is said of a provider whose summaries are not on. The choice is one row of the
-store with a counter, and it is audited as `summaries profile` with the
+store with a counter, and it is audited as `summary profile` with the
 writer's name.
 
 *One read.* Whose words the store holds, the user's choice, the provider's
@@ -994,7 +996,7 @@ are on and the user has not chosen a writer, where the texts a profile request
 can hold are not all of one provider whose summaries are on. It is the last
 cause: it stops the profile and nothing else, so `scribe status` names it as
 the problem only where nothing else is wrong, and gives its step
-(`scribe summaries profile`) either way. A refused answer has no code of its own among them: it fails
+(`scribe summary profile`) either way. A refused answer has no code of its own among them: it fails
 its chat's pass under the pass's code, `session_answer_invalid`, and is told
 with `passes_failing`.
 
@@ -1014,7 +1016,7 @@ is found by reading:
   none is running. The last is all that reading can tell of
   a job the service manager never started. Where Scribe may manage no job,
   or the account's job is another store's, there is no `timer_missing`: the
-  step is to run `scribe work` by hand.
+  step is to run `scribe summary run` by hand.
 - **The last end.** An end whose code says that a later worker would meet
   the same is the problem, under its own code: `daily_limit` while the day's
   count is at the limit, a sign-in code of the check, `sandbox_unavailable`,
@@ -1028,10 +1030,10 @@ is found by reading:
   same file and tries the same confinement. For `provider_failing` it is the
   check as well, and the step says that it makes one call: the check shows
   what the provider says, which no worker prints or stores.
-  For `provider_missing` it is `scribe summaries on` from a
+  For `provider_missing` it is `scribe summary on` from a
   shell that finds `claude`: a worker runs the recorded launcher, and the
   check, which looks on the shell's `PATH`, would find every part in order.
-  For `call_not_started` and `worker_failed` it is `scribe work`, whose
+  For `call_not_started` and `worker_failed` it is `scribe summary run`, whose
   report says what happened. The brief names such an
   end once chats have waited through two hours of the user's activity.
 - **Waiting chats.** With summaries on, chats that wait through more than two
@@ -1042,7 +1044,7 @@ is found by reading:
 | Part of the check | Codes |
 |---|---|
 | Sign-in | `signin_missing`, `signin_empty`, `signin_malformed`, `signin_api_key`, `signin_permissions`, `signin_link`, `signin_owner`, `signin_not_regular`, `signin_unreadable` |
-| Saving the sign-in (`scribe summaries on`) | the codes above for what was pasted or for the place, and `signin_not_saved` |
+| Saving the sign-in (`scribe summary on`) | the codes above for what was pasted or for the place, and `signin_not_saved` |
 | Sandbox | `sandbox_unavailable` |
 | Provider | `provider_missing` |
 | Answer | `not_run`, `call_not_started`, `call_timed_out`, `answer_too_large`, `signin_expired`, `call_stopped`, `call_failed` |
@@ -1085,7 +1087,7 @@ ends at once, and every later one ends with `signin_expired` before it counts
 a call, whether a timer or a hand started it. `scribe status` then shows
 `signin_expired` as its problem, ahead of any other, with two steps: replace
 the sign-in, or, if `scribe status --check` finds every part in order, run
-`scribe summaries on`. The brief names the first in one line. Where the
+`scribe summary on`. The brief names the first in one line. Where the
 sign-in folder is unusable, the identity check (§4) gives no file, so
 neither status nor a later worker finds this pause: that worker removes
 the stale row when it comes to start a window and ends under the
@@ -1119,13 +1121,13 @@ Summaries have one switch for each provider, with three positions:
 |---|---|---|
 | Never set | Orbit's plugin, as today, until it is removed | An existing store after the upgrade |
 | On | Scribe only | The user says yes |
-| Off | Nobody | The user runs `scribe summaries off` |
+| Off | Nobody | The user runs `scribe summary off` |
 
 A no at the question leaves the switch as it was. An off names its provider and
 says what goes on: other providers, as their own switches say, and the weekly
 profile where the user chose another provider to write it and that one is on. It
 is written from all recorded chats, so it still sends some text of these, and the
-notice names `scribe summaries profile`, which stops it (§6).
+notice names `scribe summary profile`, which stops it (§6).
 
 **Off means off.** The plugin's `prepare` skips every provider that is on or
 off, so a routine still installed cannot start sending chats again. With nothing
@@ -1136,7 +1138,7 @@ When the switch changes:
 
 - **A request prepared but not sent** is not sent: the worker reads the switch
   again just before each call. Orbit's step cannot do that, so one request that
-  Orbit already holds may still go out. `scribe summaries off` says so.
+  Orbit already holds may still go out. `scribe summary off` says so.
 - **A call in progress** by Scribe is stopped: while it waits, the worker looks at
   the switch every two seconds. Text already sent cannot be recalled.
 - **A late answer from the plugin** is refused: `apply` accepts one only while the
@@ -1151,7 +1153,7 @@ When the switch changes:
   been set. After that only Scribe writes it: with the provider chosen for it,
   or without a choice where every text it can hold is that provider's own
   (§6). It stops when that provider is off. Otherwise it is paused until one
-  is chosen. The yes to `scribe summaries on` covers the profile from the
+  is chosen. The yes to `scribe summary on` covers the profile from the
   release that first holds the worker: its notice names the weekly profile.
   The plugin's profile `prepare` then answers "nothing to do" as above, and
   its `apply` refuses an answer it still holds, checked inside its write.
@@ -1163,10 +1165,10 @@ When the switch changes:
 - **Hand-offs** name whoever writes the windows of each chat, following the chat's provider even when the command names another provider. With the switch never set,
   `scribe session pass`, `scribe session catalog`, `/scribe catalog` in a chat
   and `scribe memory refresh` name Orbit's job, as before. With summaries on
-  they name `scribe work`; with summaries off they say that nothing writes
-  them and name `scribe summaries on`. For a provider that has no run of
+  they name `scribe summary run`; with summaries off they say that nothing writes
+  them and name `scribe summary on`. For a provider that has no run of
   Scribe's own yet, which is every provider but Claude Code, the off texts
-  name no command: `scribe summaries on` is refused for it, and without
+  name no command: `scribe summary on` is refused for it, and without
   `--provider` it would turn on Claude Code's summaries, which the user did
   not ask for. They say that Scribe cannot summarise that provider's chats
   yet. Once any provider's switch is set,
@@ -1180,9 +1182,9 @@ was switched. The check is made twice: when `apply` starts, and again inside
 its write, under the store lock.
 
 `scribe init` does not ask on a store where Orbit has summarised chats: pressing
-Enter there must not change what works. It names `scribe summaries on` instead.
+Enter there must not change what works. It names `scribe summary on` instead.
 Nor does it ask where the switch was set before: off, it names `scribe
-summaries on`; on, it says nothing of it.
+summary on`; on, it says nothing of it.
 
 The tests turn a provider on and then off with the old routine still installed,
 and check that nothing is prepared, sent or stored for it afterwards.
@@ -1237,7 +1239,7 @@ when it goes.
 - [ORB-28142] and [ORB-28144] moved the runs to Orbit, which this reverses.
 - [ORB-21778] and [ORB-24197] hold the earlier evidence that section 4 cites.
 - [ORB-40709] builds the confined call of sections 3 to 5 and `scribe status --check`, and counts its starts and real calls.
-- [ORB-40711] builds `scribe work`, the switch of section 9, and `scribe summaries on` and `off` with the `--yes` flag of section 6.
+- [ORB-40711] builds `scribe summary run`, the switch of section 9, and `scribe summary on` and `off` with the `--yes` flag of section 6.
 - [ORB-41070] builds the pause after a refused sign-in of section 4, and the rule that ends it.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

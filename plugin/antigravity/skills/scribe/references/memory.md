@@ -30,12 +30,12 @@ milestone, the hit's `cite` is the id for `scribe memory show`; settled
   Manual `scribe memory prepare --json` and `scribe memory apply` remain
   available.
 
-  While Claude Code summaries are on, `scribe work` can refresh the profile
+  While Claude Code summaries are on, `scribe summary run` can refresh the profile
   weekly. With no writer chosen, it refreshes only when all words the profile
   can hold come from Claude Code; mixed or unknown-provider words pause it
   with `profile_paused` until the human chooses.
 
-  `scribe summaries profile` lets the human choose `claude-code`, `codex`, or
+  `scribe summary profile` lets the human choose `claude-code`, `codex`, or
   `none`. Claude Code is the only provider with a Scribe worker today:
   choosing `codex` does not start one, so the profile stays as is. Turning
   Claude Code summaries off or choosing `none` stops automatic profile
