@@ -1110,6 +1110,20 @@ impl Record {
 }
 RS
 
+reject_r22 "an explicit &'a mut Self receiver after a self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn into_inner(self) {}
+
+    pub fn push<'a>(self: &'a mut Self) {}
+}
+RS
+if ! grep -Fq "&mut self method follows self method" "$work/out"; then
+  echo "check-gate: FAIL: explicit &'a mut Self after self fixture lacks its R22 ordering" >&2
+  fail=1
+fi
+
 reject_r22 "a private method before a visible one in the same group" <<'RS'
 struct Record;
 
@@ -1239,24 +1253,40 @@ reject_r13 "a URL after prose in a comment"
 printf '// %s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a long comment that is not a URL"
 
-# A Unicode line separator stays inside a Rust line comment; it must not
-# shift the physical line number reported for a later token.
-r13_unicode_separator=$'\u2028'
-printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
-  "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
-expect fail check-source-style.sh "$r13_root" \
-  "a 120-character comment containing U+2028 and a later wide token line"
-for line in 1 3; do
-  if ! grep -Fq "lib.rs:$line: source-style: STD-12 R13" "$work/out"; then
-    echo "check-gate: FAIL: U+2028 width fixture lacks the R13 diagnostic on physical line $line" \
-      >&2
+# Unicode line separators stay inside a Rust line comment; they must not
+# split a short comment or shift the physical line number of a later token.
+r13_unicode_labels=(U+2028 U+2029 U+0085 U+000B U+000C)
+for label in "${r13_unicode_labels[@]}"; do
+  case "$label" in
+    U+2028) r13_unicode_separator=$'\xe2\x80\xa8' ;;
+    U+2029) r13_unicode_separator=$'\xe2\x80\xa9' ;;
+    U+0085) r13_unicode_separator=$'\xc2\x85' ;;
+    U+000B) r13_unicode_separator=$'\x0b' ;;
+    U+000C) r13_unicode_separator=$'\x0c' ;;
+  esac
+  printf '// aaaaaaaaaaaaaaaaaaaa%sbbbbbbbbbbbbbbbbbbbb\nfn clean() {}\n' \
+    "$r13_unicode_separator" >"$r13_file"
+  expect pass check-source-style.sh "$r13_root" \
+    "a short comment containing $label"
+  printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
+    "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
+  expect fail check-source-style.sh "$r13_root" \
+    "a 120-character comment containing $label and a later wide token line"
+  if ! grep -Fq "lib.rs:1: source-style: STD-12 R13" "$work/out" ||
+    ! grep -Fq "found 120" "$work/out"; then
+    echo "check-gate: FAIL: $label fixture lacks R13 (found 120) on physical line 1" >&2
+    fail=1
+  fi
+  if ! grep -Fq "lib.rs:3: source-style: STD-12 R13" "$work/out" ||
+    ! grep -Fq "found 101" "$work/out"; then
+    echo "check-gate: FAIL: $label fixture lacks R13 (found 101) on physical line 3" >&2
+    fail=1
+  fi
+  if grep -Fq "lib.rs:4: source-style: STD-12 R13" "$work/out"; then
+    echo "check-gate: FAIL: $label shifted the later R13 diagnostic away from Rust token line 3" >&2
     fail=1
   fi
 done
-if grep -Fq "lib.rs:4: source-style: STD-12 R13" "$work/out"; then
-  echo "check-gate: FAIL: U+2028 shifted the later R13 diagnostic away from Rust token line 3" >&2
-  fail=1
-fi
 
 printf 'const TEXT: &str = "first\n%s\nlast";\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a line inside a multi-line string literal"
@@ -1269,13 +1299,28 @@ reject_r13 "a 61-character line under max_width 60"
 
 # A relative root spelling must read the same rustfmt.toml as the absolute one.
 # The gate changes into the root, so the lookup has to use the resolved root;
-# the 61-character line above fails under max_width 60 for either spelling.
+# the 61-character line above fails and an exact 60-character line passes under
+# max_width 60 for either spelling.
 gate_abs="$(cd "$GATES" && pwd)/check-source-style.sh"
 case_count=$((case_count + 1))
 got=pass
 (cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
 if [[ "$got" != fail ]] || ! grep -Fq "STD-12 R13" "$work/out"; then
   echo "check-gate: FAIL: a relative root under max_width 60: expected an R13 failure, got $got" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+printf 'fn ok() { let _ = "%s"; }\n' "$(r13_fill 37)" >"$r13_file"
+if [[ $(awk '{ print length($0) }' "$r13_file") -ne 60 ]]; then
+  echo "check-gate: FAIL: relative-root R13 boundary fixture is not 60 characters wide" >&2
+  fail=1
+fi
+case_count=$((case_count + 1))
+got=pass
+(cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
+if [[ "$got" != pass ]] || ! grep -Fq "source-style: ok" "$work/out"; then
+  echo "check-gate: FAIL: a relative root of exact max_width 60: expected pass, got $got" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
