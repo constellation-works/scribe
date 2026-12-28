@@ -201,15 +201,17 @@ impl Store {
     /// file otherwise, also for what a save left: the error names the
     /// file that is still there.
     pub fn forget_claude_sign_in(&self) -> Result<bool> {
-        let path = self.claude_sign_in_path();
-        // A link at the folder is refused by the removal itself, before
-        // anything is removed; this only says whether there is a file.
-        let found = file::symlink_metadata(&path)?.is_some();
-        file::remove(&self.root, &path)?;
-        let left = match file::resolve_root(&self.root)? {
-            Some(root) => file::remove_unfinished(&root.join(SIGN_IN_DIR))?,
-            None => false,
+        let Some(root) = file::resolve_root(&self.root)? else {
+            return Ok(false);
         };
+        let dir = root.join(SIGN_IN_DIR);
+        // Check the directory before inspecting the file. Report presence
+        // at this check even if another process removes the file first.
+        let found = file::inspect_private(&dir, CLAUDE_CODE)?.is_some();
+        if found {
+            file::remove(&root, &dir.join(CLAUDE_CODE))?;
+        }
+        let left = file::remove_unfinished(&dir)?;
         Ok(found || left)
     }
 
