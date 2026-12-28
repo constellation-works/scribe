@@ -105,7 +105,7 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `message` | `session`, `tag` |
 | `brief` | `entry`, `memory`, `session` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
-| `work` | `session` |
+| `work` | `memory`, `session` |
 
 Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` checks relative `super::` paths and grouped `use` imports against this order. It expands root facades and re-exports to catch imports of another app’s `rule` module or flow files.
 
