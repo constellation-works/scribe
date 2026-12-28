@@ -193,7 +193,7 @@ arch_scribe_tree() { # arch_scribe_tree <name>
   mkdir -p "$root/scripts" "$root/docs/architecture" "$root/docs/design/0-scribe/specs" \
     "$root/crates/scribe/src" "$root/crates/scribe-core/src/app/alpha" \
     "$root/crates/scribe-core/src/app/beta"
-  cp "$GATES/check-architecture-map.sh" "$root/scripts/"
+  cp "$GATES/check-architecture-map.sh" "$GATES/direction_lex.py" "$root/scripts/"
   printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\nresolver = "2"\n' \
     >"$root/Cargo.toml"
   for crate in scribe scribe-core; do
@@ -202,8 +202,22 @@ arch_scribe_tree() { # arch_scribe_tree <name>
     printf '//! Fixture.\n' >"$root/crates/$crate/src/lib.rs"
   done
   printf '//! Apps.\n' >"$root/crates/scribe-core/src/app/mod.rs"
-  printf 'pub fn audit() {}\n' >"$root/crates/scribe-core/src/app/alpha/mod.rs"
-  printf 'pub fn run() {}\n' >"$root/crates/scribe-core/src/app/beta/mod.rs"
+  cat >"$root/crates/scribe-core/src/app/alpha/mod.rs" <<'RS'
+pub enum Command {
+    One,
+}
+
+impl Command {
+    pub fn audit(&self) {}
+}
+RS
+  cat >"$root/crates/scribe-core/src/app/beta/mod.rs" <<'RS'
+pub enum Command {
+    Two,
+}
+
+pub fn run() {}
+RS
   printf '# Architecture\n%s\n%s\n' '[scribe](docs/architecture/scribe.md)' \
     '[core](docs/architecture/scribe-core.md)' \
     >"$root/ARCHITECTURE.md"
@@ -317,11 +331,155 @@ arch_scribe_case docs/architecture/scribe-core.md '2 subject apps' '3 subject ap
 arch_scribe_case docs/architecture/scribe-core.md 'methods (`beta`)' 'methods (`alpha`)' \
   'a misclassified audit list'
 
-# Verify the message command-row check and malformed-row diagnostic on a message fixture.
+# Source-level audit declaration distinctions on Command: comments, free
+# functions, unrelated types, trait impls, and test-only impls do not classify
+# a read-only app as audited; a real inherent Command::audit does.
+arch_scribe_source_expect() { # arch_scribe_source_expect <pass|fail> <file> <content> <what> [diag]
+  local file="$arch_scribe/$2"
+  cp "$file" "$work/arch-scribe-source-original"
+  printf '%s\n' "$3" >>"$file"
+  architecture_map_expect "$1" bash "$arch_scribe" "$4"
+  if [[ -n "${5:-}" ]] && ! grep -Fq -- "$5" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $4: missing diagnostic: $5" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-source-original" "$file"
+}
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  '// There is no fn audit() declaration on this read-only command.' \
+  'a read-only app mentioning fn audit() in a comment'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  'pub fn audit() {}' \
+  'a read-only app with an unrelated free fn audit()'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'struct Helper;\nimpl Helper {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app with an audit method on another type'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'trait Audit {\n    fn audit(&self);\n}\nimpl Audit for Command {\n    fn audit(&self) {}\n}' \
+  'a read-only app with a trait impl audit method on Command'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'#[cfg(test)]\nimpl Command {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app with a test-only Command::audit impl'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'mod inner {\n    struct Command;\n    impl Command {\n        pub fn audit(&self) {}\n    }\n}' \
+  'a read-only app with Command::audit inside a nested module'
+arch_scribe_source_expect fail crates/scribe-core/src/app/beta/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app declaring an inherent Command::audit method' \
+  "expected [], found ['beta']"
+
+# Verify an audited app without a real inherent Command::audit fails even when
+# a comment or free function mentions fn audit().
+arch_scribe_case crates/scribe-core/src/app/alpha/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  '// There is no fn audit() declaration here.' \
+  'an audited app whose Command::audit was replaced with a comment' \
+  "expected ['alpha', 'beta'], found ['beta']"
+arch_scribe_case crates/scribe-core/src/app/alpha/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  'pub fn audit() {}' \
+  'an audited app whose Command::audit was replaced with a free function' \
+  "expected ['alpha', 'beta'], found ['beta']"
+
+# Verify the documented hook exception is checked against Event::audit in
+# crates/scribe-core/src/app/hook/stdin.rs.
+arch_scribe_tree arch-scribe-hook
+arch_scribe_hook="$work/arch-scribe-hook"
+mkdir -p "$arch_scribe_hook/crates/scribe-core/src/app/hook"
+cat >"$arch_scribe_hook/crates/scribe-core/src/app/hook/mod.rs" <<'RS'
+pub enum Command {
+    Run,
+}
+
+pub fn run() {}
+RS
+cat >"$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs" <<'RS'
+pub enum Event<'a> {
+    Ping(&'a str),
+}
+
+impl Event<'_> {
+    pub fn audit(&self) {}
+}
+
+pub enum HookEvent {
+    Ping,
+}
+RS
+python3 - "$arch_scribe_hook" <<'PYHOOK'
+import pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+scribe = root / "docs/architecture/scribe.md"
+scribe.write_text(scribe.read_text() + "| `hook` | `hook` |\n")
+core = root / "docs/architecture/scribe-core.md"
+text = core.read_text()
+text = text.replace("2 subject apps", "3 subject apps", 1)
+text = text.replace(
+    "| Apps without command audit methods (`beta`) | No audit. |",
+    "| Apps without command audit methods (`beta`) | No audit. |\n"
+    "| `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |",
+    1,
+)
+text = text.replace("| `alpha`, `beta` | None |", "| `alpha`, `beta`, `hook` | None |", 1)
+core.write_text(text)
+PYHOOK
+architecture_map_expect pass bash "$arch_scribe_hook" "a clean hook Event::audit exception"
+
+arch_scribe_hook_case() { # arch_scribe_hook_case <old> <new> <description>
+  local file="$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+  cp "$file" "$work/arch-scribe-hook-original"
+  python3 - "$file" "$1" "$2" <<'PYHOOKCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYHOOKCASE
+  architecture_map_expect fail bash "$arch_scribe_hook" "$3"
+  local expected_diag="crates/scribe-core/src/app/hook/stdin.rs:"
+  expected_diag+=" documented hook exception is missing \`Event::audit\`"
+  if ! grep -Fq "$expected_diag" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $3: missing Event::audit diagnostic" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-hook-original" "$file"
+}
+arch_scribe_hook_case 'pub fn audit(&self) {}' 'pub fn audit_renamed(&self) {}' \
+  'a hook fixture with renamed Event::audit'
+arch_scribe_hook_case 'pub fn audit(&self) {}' '// pub fn audit(&self) {}' \
+  'a hook fixture with Event::audit only in a comment'
+arch_scribe_hook_case \
+  $'impl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  $'impl HookEvent {\n    pub fn audit(&self) {}\n}' \
+  'a hook fixture declaring audit on HookEvent instead of Event'
+arch_scribe_hook_case \
+  $'impl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  $'#[cfg(test)]\nimpl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  'a hook fixture declaring Event::audit only under cfg(test)'
+
+cp "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs" "$work/arch-scribe-hook-original"
+rm "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+architecture_map_expect fail bash "$arch_scribe_hook" "a hook fixture missing app/hook/stdin.rs"
+if ! grep -Fq 'crates/scribe-core/src/app/hook/stdin.rs: hook stdin module is missing' \
+  "$work/out"; then
+  echo "check-gate: FAIL: architecture-map on missing hook/stdin.rs: bad diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+cp "$work/arch-scribe-hook-original" "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+
+# Verify a comment mentioning fn audit() in message/mod.rs leaves the clean map passing.
 arch_scribe_tree arch-scribe-message
 arch_scribe_message="$work/arch-scribe-message"
 mkdir -p "$arch_scribe_message/crates/scribe-core/src/app/message"
-printf 'pub fn run() {}\n' >"$arch_scribe_message/crates/scribe-core/src/app/message/mod.rs"
+cat >"$arch_scribe_message/crates/scribe-core/src/app/message/mod.rs" <<'RS'
+// There is no fn audit() declaration on this read-only command.
+pub fn run() {}
+RS
 python3 - "$arch_scribe_message" <<'PYMSG'
 import pathlib, sys
 
