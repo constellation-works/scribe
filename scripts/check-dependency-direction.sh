@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # scripts/check-dependency-direction.sh [root] — STD-02 R1–R6, R16, R17, R39 for this workspace.
+# The companion check-architecture-map.sh checks app inventory and current spec paths.
 #
 # `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees.

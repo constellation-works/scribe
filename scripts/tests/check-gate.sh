@@ -187,6 +187,96 @@ sed -i.bak 's/core\.rs/other/' "$work/arch-split-missing-mod/docs/architecture/a
 architecture_map_expect fail bash "$work/arch-split-missing-mod" \
   "a component page omitting a top-level module"
 
+# Scribe app and current-spec contracts use isolated, minimal workspace fixtures.
+arch_scribe_tree() { # arch_scribe_tree <name>
+  local root="$work/$1"
+  mkdir -p "$root/scripts" "$root/docs/architecture" "$root/docs/design/0-scribe/specs" \
+    "$root/crates/scribe/src" "$root/crates/scribe-core/src/app/alpha" \
+    "$root/crates/scribe-core/src/app/beta"
+  cp "$GATES/check-architecture-map.sh" "$root/scripts/"
+  printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\nresolver = "2"\n' \
+    >"$root/Cargo.toml"
+  for crate in scribe scribe-core; do
+    printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2024"\n' "$crate" \
+      >"$root/crates/$crate/Cargo.toml"
+    printf '//! Fixture.\n' >"$root/crates/$crate/src/lib.rs"
+  done
+  printf '//! Apps.\n' >"$root/crates/scribe-core/src/app/mod.rs"
+  printf 'pub fn audit() {}\n' >"$root/crates/scribe-core/src/app/alpha/mod.rs"
+  printf 'pub fn run() {}\n' >"$root/crates/scribe-core/src/app/beta/mod.rs"
+  printf '# Architecture\n%s\n%s\n' '[scribe](docs/architecture/scribe.md)' \
+    '[core](docs/architecture/scribe-core.md)' \
+    >"$root/ARCHITECTURE.md"
+  printf '[scribe](scribe.md)\n[core](scribe-core.md)\n' >"$root/docs/architecture/README.md"
+  for crate in scribe scribe-core; do
+    printf '## What it owns\nFixture.\n## Main modules\n' >"$root/docs/architecture/$crate.md"
+    if [[ "$crate" == scribe-core ]]; then
+      printf '`app/`\n' >>"$root/docs/architecture/$crate.md"
+    fi
+    printf '## Dependencies\nNone.\n## Entry points\nNone.\n' >>"$root/docs/architecture/$crate.md"
+  done
+  cat >>"$root/docs/architecture/scribe.md" <<'MD'
+### Command-to-app mapping
+| Command | App |
+|---|---|
+| `one` | `alpha` |
+| `two` | `beta` |
+MD
+  cat >>"$root/docs/architecture/scribe-core.md" <<'MD'
+2 subject apps
+| Apps without command audit methods (`beta`) | No audit. |
+### App import order
+| App | Lower apps it calls |
+|---|---|
+| `alpha`, `beta` | None |
+MD
+  cat >"$root/docs/design/0-scribe/specs/architecture.md" <<'MD'
+## Crates
+`crates/scribe-core/src/app/alpha/mod.rs` and `scribe-core/src/app/beta/mod.rs`.
+`app/alpha/mod.rs::run` and `<root>/runtime/path`.
+There is no `app/common`, `app/shared` or `app/util`.
+## Where each current file goes
+`crates/scribe-core/src/app/historical.rs`
+MD
+}
+
+arch_scribe_tree arch-scribe
+arch_scribe="$work/arch-scribe"
+architecture_map_expect pass bash "$arch_scribe" "current paths and matching app inventory"
+
+# Mutate one contract at a time, restoring the fixture after each check.
+arch_scribe_case() { # arch_scribe_case <file> <old> <new> <description>
+  local file="$arch_scribe/$1"
+  cp "$file" "$work/arch-scribe-original"
+  python3 - "$file" "$2" "$3" <<'PYCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYCASE
+  architecture_map_expect fail bash "$arch_scribe" "$4"
+  cp "$work/arch-scribe-original" "$file"
+}
+arch_scribe_case docs/design/0-scribe/specs/architecture.md 'app/alpha/mod.rs' 'app/removed.rs' \
+  'a stale current spec path'
+arch_scribe_case docs/design/0-scribe/specs/architecture.md '## Crates' '## Former crates' \
+  'a missing spec boundary'
+arch_scribe_case docs/architecture/scribe.md '| `two` | `beta` |' '| `two` | `alpha` |' \
+  'an app missing from the binary mapping'
+arch_scribe_case docs/architecture/scribe-core.md '`alpha`, `beta` | None' '`alpha` | None' \
+  'an app missing from the core mapping'
+arch_scribe_case docs/architecture/scribe.md '| `two` | `beta` |' '| `two` | `removed` |' \
+  'a removed app in the binary mapping'
+arch_scribe_case docs/architecture/scribe-core.md '`alpha`, `beta` | None' \
+  '`alpha`, `beta`, `removed` | None' \
+  'a removed app in the core mapping'
+arch_scribe_case docs/architecture/scribe-core.md '2 subject apps' '3 subject apps' \
+  'a stale subject count'
+arch_scribe_case docs/architecture/scribe-core.md 'methods (`beta`)' 'methods (`alpha`)' \
+  'a misclassified audit list'
+
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
 mkdir -p "$style_one_level/crates/scribe-core/src/app/session"
