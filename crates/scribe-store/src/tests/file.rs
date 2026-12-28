@@ -179,9 +179,51 @@ mod private_state {
         assert!(file::list_root(&root).unwrap().is_empty());
     }
 
+    /// Static fixtures cannot change a name between validation and use.
+    /// The test hook schedules each rename during the public call (STD-04 §R23).
+    #[test]
+    fn sign_in_identity_survives_a_name_change_after_each_check() {
+        for entry in ["claude-code", "sign-in"] {
+            let dir = crate::testing::private_tempdir();
+            let root = dir.path().join("root");
+            symlink(dir.path(), &root).unwrap();
+            let folder = dir.path().join("sign-in");
+            cw_fs::create_private_dir(&folder).unwrap();
+            let path = folder.join("claude-code");
+            cw_fs::write_atomic(&path, b"original").unwrap();
+            let store = crate::Store::open(&root);
+            let original = store.claude_sign_in_file().unwrap();
+
+            let checked = if entry == "sign-in" { &folder } else { &path };
+            let replacement = checked.with_extension("replacement");
+            if entry == "sign-in" {
+                let other = dir.path().join("other");
+                cw_fs::create_private_dir(&other).unwrap();
+                cw_fs::write_atomic(&other.join("claude-code"), b"other").unwrap();
+                symlink(other, &replacement).unwrap();
+            } else {
+                fs::write(&replacement, b"other").unwrap();
+                fs::set_permissions(&replacement, Permissions::from_mode(0o644)).unwrap();
+            }
+            let restore = file::AFTER_CHECK.replace(|checked| {
+                let replacement = checked.with_extension("replacement");
+                if replacement.exists() {
+                    file::AFTER_CHECK.set(|_| {});
+                    fs::rename(checked, checked.with_extension("saved")).unwrap();
+                    fs::rename(replacement, checked).unwrap();
+                }
+            });
+            let observed = store.claude_sign_in_file();
+            file::AFTER_CHECK.set(restore);
+            assert!(checked.with_extension("saved").exists());
+            assert_eq!(observed, Some(original), "{entry}");
+            assert_eq!(store.claude_sign_in_file(), None, "{entry}");
+        }
+    }
+
     /// Security boundary invariant (STD-04 §R23, STD-05):
     /// `Store::claude_sign_in_file` validates `<root>/sign-in` and
-    /// `<root>/sign-in/claude-code` via `lstat` without opening the file or
+    /// `<root>/sign-in/claude-code` using metadata without opening the file or
     /// traversing an in-root symlink, returning `None` whenever any check fails.
     #[test]
     fn claude_sign_in_file_validates_folder_and_file_without_opening() {

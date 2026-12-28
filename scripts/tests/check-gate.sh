@@ -5127,6 +5127,9 @@ cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver
   printf \
     '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
   grep -E '^(cw-(fs|sqlite)|tempfile) = ' "$REPO_ROOT/Cargo.toml"
+  printf "\n[target.'cfg(unix)'.dependencies]\n"
+  printf \
+    'rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }\n'
   printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
 } >"$store_clippy/Cargo.toml"
 cp "$REPO_ROOT/Cargo.lock" "$store_clippy/Cargo.lock"
@@ -5135,7 +5138,12 @@ cat >"$store_clippy/src/lib.rs" <<'EOF'
 #![allow(dead_code)]
 mod error {
     use std::path::{Path, PathBuf};
-    pub enum Error { Symlink { path: PathBuf }, Other }
+    pub enum Error {
+        Symlink { path: PathBuf },
+        ForeignOwner { path: PathBuf, owner: u32, uid: u32 },
+        Permissions { path: PathBuf, mode: u32, fix: &'static str },
+        Other,
+    }
     pub type Result<T> = std::result::Result<T, Error>;
     impl Error {
         pub fn io(_: &str, _: &Path, _: std::io::Error) -> Self { Self::Other }
