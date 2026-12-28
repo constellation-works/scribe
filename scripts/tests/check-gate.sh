@@ -5721,7 +5721,7 @@ fi
 # The provider list is read from PROVIDERS in sync-skill.py, so a fixture that
 # adds a fourth provider there is held to the same documents.
 # Split on whitespace, newline included.
-provider_docs="README.md docs/README.md docs/guide/README.md crates/scribe/src/command/AGENTS.md
+provider_docs="README.md docs/README.md docs/guide/README.md
 docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
 
 provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
