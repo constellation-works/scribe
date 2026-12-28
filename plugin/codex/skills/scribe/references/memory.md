@@ -24,11 +24,22 @@ milestone, the hit's `cite` is the id for `scribe memory show`; settled
   `profile_refresh_crew` (default `haiku`) whether `session_provider_only` is
   true or false: provider binding does not apply to it.
 
-  Once any provider's summary switch is set (`scribe summaries on` or `off`),
-  the job has nothing to do: its prepare answers `nothing_new`, and its apply
-  refuses an answer it holds with `summaries_changed`. `scribe work` does not
-  write the profile, so no job refreshes it then; the manual steps below still
-  work.
+  Once any provider's summary switch is set (`on` or `off`), the Orbit
+  `scribe-memory-refresh` job has nothing to do: its prepare returns
+  `nothing_new`, and its apply refuses a held answer with `summaries_changed`.
+  Manual `scribe memory prepare --json` and `scribe memory apply` remain
+  available.
+
+  While Claude Code summaries are on, `scribe work` can refresh the profile
+  weekly. With no writer chosen, it refreshes only when all words the profile
+  can hold come from Claude Code; mixed or unknown-provider words pause it
+  with `profile_paused` until the human chooses.
+
+  `scribe summaries profile` lets the human choose `claude-code`, `codex`, or
+  `none`. Claude Code is the only provider with a Scribe worker today:
+  choosing `codex` does not start one, so the profile stays as is. Turning
+  Claude Code summaries off or choosing `none` stops automatic profile
+  refreshes.
 
   An interactive refresh can use
   `scribe memory prepare --json` and `scribe memory apply` with a supplied
