@@ -6,7 +6,7 @@
 //! A memory write commits one transaction ([`Writer::commit`]) holding its rows and
 //! one `memory_journal` row listing its file operations with their full
 //! content; the store then applies them and [`Writer::close`]s the journal. The next
-//! write replays a journal left open by a crash. Reads ([`memory_view`],
+//! write replays a journal left open by a crash. Reads ([`memory_view_with`],
 //! [`revision_at`]) open read-only and never replay.
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,7 @@ use crate::driver::sqlite::{
     stamp, truncate_wal, write_error,
 };
 use crate::error::{Error, Result};
+use crate::repository::ReadContext;
 use crate::repository::message::optimize_fts;
 use crate::session::SessionId;
 
@@ -461,9 +462,19 @@ fn read_view(conn: &Conn, version: u32, path: &Path) -> Result<MemoryDb> {
     })
 }
 
-/// The profile revisions and journal state, read-only.
+/// [`memory_view_with`] through the standard reader, for scribe-core's store
+/// tests.
+#[cfg(any(test, feature = "test-support"))]
 pub fn memory_view(root: &Path) -> Result<MemoryDb> {
     let (mut view, copy) = read(root, read_view)?;
+    view.read_only_copy = copy;
+    Ok(view)
+}
+
+/// The profile revisions and journal state, read-only, in the context's
+/// reader mode, so a snapshot store leaves no sidecar files behind.
+pub(crate) fn memory_view_with(read: ReadContext<'_>) -> Result<MemoryDb> {
+    let (mut view, copy) = read.read_with(read_view)?;
     view.read_only_copy = copy;
     Ok(view)
 }
