@@ -845,12 +845,27 @@ fn old_worker_invocation_still_runs_and_names_the_replacement() {
     assert_eq!(report(&old.stdout)["status"], "never_set");
 }
 
+/// Read the raw JSONL lines of `audit.jsonl` (preserving `phase` and `id`).
+fn raw_audit_lines(path: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
 /// Without a project there is no init child to move the old invocation.
 #[test]
 fn update_rewrites_the_previous_worker_even_without_a_project() {
     let setup = Setup::new();
     let home = setup.fx.home();
     let job = job_files(&home).remove(0);
+    let update_audit = || -> Vec<Value> {
+        support::audit_lines(&setup.fx.root())
+            .into_iter()
+            .filter(|line| line["command"] == "update")
+            .collect()
+    };
     let update = || {
         let out = switched(
             &setup,
@@ -867,6 +882,7 @@ fn update_rewrites_the_previous_worker_even_without_a_project() {
     };
     update();
     assert!(!job.exists());
+    assert!(update_audit().is_empty());
     assert_eq!(timer_switch(&setup, true).0, Some(0));
     let expected = std::fs::read_to_string(&job).unwrap();
     job_of_another_version(&home);
@@ -875,8 +891,148 @@ fn update_rewrites_the_previous_worker_even_without_a_project() {
     assert_eq!(std::fs::read_to_string(&job).unwrap(), expected);
     asked.extend(load_requests(&home, true));
     assert_eq!(setup.fx.asked(), asked);
+    let settled = update_audit();
+    assert_eq!(settled.len(), 1, "{settled:?}");
+    assert_eq!(settled[0]["status"], "success", "{settled:?}");
+    assert_eq!(
+        settled[0]["target"],
+        env!("CARGO_PKG_VERSION"),
+        "{settled:?}"
+    );
     update();
     assert_eq!(setup.fx.asked(), asked);
+    assert_eq!(update_audit().len(), 1);
+}
+
+/// Timer-only reconciliation in `scribe update` must commit its audit start
+/// before writing job files or calling the service manager, settle its outcome
+/// after finishing, refuse without touching the timer or manager when audit
+/// admission fails, and keep `--check` read-only.
+#[test]
+fn update_timer_refresh_requires_admitted_audit_before_writing_or_loading() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let job = job_files(&home).remove(0);
+    let root = setup.fx.root();
+    let audit_path = root.join("audit.jsonl");
+
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let expected = std::fs::read_to_string(&job).unwrap();
+    job_of_another_version(&home);
+    let stale = std::fs::read_to_string(&job).unwrap();
+    let asked = setup.fx.asked();
+
+    let watch_dir = setup.fx.elsewhere("update-audit-watch");
+    setup.fx.create_private_dir_all(&watch_dir);
+    let snapshot = watch_dir.join("audit-at-first-request");
+    let script = format!(
+        "#!/bin/sh\n\
+         if [ ! -f '{snapshot}' ]; then\n\
+           if [ -f '{audit}' ]; then cp '{audit}' '{snapshot}'; else : > '{snapshot}'; fi\n\
+         fi\n\
+         exec '{standin}' \"$@\"\n",
+        snapshot = snapshot.display(),
+        audit = audit_path.display(),
+        standin = setup.fx.service_manager().display(),
+    );
+    let manager = watch_dir.join("manager");
+    std::fs::write(&manager, script).unwrap();
+    std::fs::set_permissions(
+        &manager,
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
+    )
+    .unwrap();
+    let run_update = |extra: &[&str]| {
+        let mut args = vec![
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            home.to_str().unwrap(),
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        setup
+            .fx
+            .cmd(&args)
+            .env(support::SERVICE_MANAGER, &manager)
+            .env("PATH", &setup.path)
+            .output()
+            .unwrap()
+    };
+
+    // Save the audit log from `summary on` (preserving mode 0600), then block
+    // new audit writes by placing a directory at `audit.jsonl`.
+    let saved_audit_path = watch_dir.join("audit-saved.jsonl");
+    let saved_audit = std::fs::read(&audit_path).unwrap();
+    std::fs::rename(&audit_path, &saved_audit_path).unwrap();
+    setup.fx.create_private_dir_all(&audit_path);
+
+    let refused = run_update(&[]);
+    assert!(!refused.status.success(), "{}", text(&refused.stderr));
+    let told = text(&refused.stderr);
+    let error: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
+    assert_eq!(error["code"], "audit_start_failed", "{told}");
+    assert_eq!(std::fs::read_to_string(&job).unwrap(), stale);
+    assert_eq!(setup.fx.asked(), asked);
+    assert!(!snapshot.exists());
+
+    // Restore the audit log. `--check` remains read-only: no job rewrite,
+    // no service-manager request, and no new audit line.
+    std::fs::remove_dir(&audit_path).unwrap();
+    std::fs::rename(&saved_audit_path, &audit_path).unwrap();
+    let checked = run_update(&["--check"]);
+    assert!(checked.status.success(), "{}", text(&checked.stderr));
+    assert_eq!(std::fs::read_to_string(&job).unwrap(), stale);
+    assert_eq!(setup.fx.asked(), asked);
+    assert!(!snapshot.exists());
+    assert_eq!(std::fs::read(&audit_path).unwrap(), saved_audit);
+
+    // Retry succeeds: a `started` line for `update` is already committed when
+    // the service manager receives its first request, and the run settles a
+    // paired `outcome` line after finishing.
+    let retried = run_update(&[]);
+    assert!(retried.status.success(), "{}", text(&retried.stderr));
+    assert_eq!(std::fs::read_to_string(&job).unwrap(), expected);
+    let mut expected_asked = asked;
+    expected_asked.extend(load_requests(&home, true));
+    assert_eq!(setup.fx.asked(), expected_asked);
+
+    let at_first_request = raw_audit_lines(&snapshot);
+    let started: Vec<&Value> = at_first_request
+        .iter()
+        .filter(|line| line["command"] == "update")
+        .collect();
+    assert_eq!(started.len(), 1, "{at_first_request:?}");
+    assert_eq!(started[0]["phase"], "started", "{started:?}");
+    assert_eq!(
+        started[0]["target"],
+        env!("CARGO_PKG_VERSION"),
+        "{started:?}"
+    );
+    let id = started[0]["id"].as_str().unwrap().to_owned();
+
+    let after = raw_audit_lines(&audit_path);
+    let update_lines: Vec<&Value> = after
+        .iter()
+        .filter(|line| line["command"] == "update")
+        .collect();
+    assert_eq!(update_lines.len(), 2, "{update_lines:?}");
+    assert_eq!(update_lines[0]["phase"], "started", "{update_lines:?}");
+    assert_eq!(update_lines[0]["id"], id, "{update_lines:?}");
+    assert_eq!(update_lines[1]["phase"], "outcome", "{update_lines:?}");
+    assert_eq!(update_lines[1]["id"], id, "{update_lines:?}");
+    assert_eq!(update_lines[1]["status"], "success", "{update_lines:?}");
+    assert_eq!(
+        update_lines[1]["target"],
+        env!("CARGO_PKG_VERSION"),
+        "{update_lines:?}"
+    );
+    assert_eq!(
+        update_lines[1]["error_code"],
+        Value::Null,
+        "{update_lines:?}"
+    );
 }
 
 /// `scribe update` runs the new binary's `scribe init`, which is where the
