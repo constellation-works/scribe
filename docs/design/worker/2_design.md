@@ -1099,7 +1099,8 @@ it, `not_run` points at the part above it, and `call_not_started`,
 provider's or the machine's at that moment.
 
 Where the sign-in folder itself is a link, another owner's or no folder, the
-step names the folder: replacing the file would leave it so.
+step names the folder: replacing the file would leave it so. A sign-in folder
+path that is not a directory is reported under `signin_not_regular`.
 
 `signin_malformed` is a file that is not one line of printable ASCII without
 spaces, and also a line that Scribe could not mask everywhere: shorter than 8

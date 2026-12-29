@@ -657,7 +657,7 @@ fn a_run_leaves_no_process_behind() {
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 15] = [
+    let cases: [(&str, Stage, &str, &str); 16] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -765,6 +765,19 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "sign-in yourself",
         ),
         (
+            // The step names the folder: replacing the file would leave
+            // the non-directory entry in place.
+            "a regular file at the folder",
+            |setup| {
+                let dir = setup.sign_in_path().parent().unwrap().to_path_buf();
+                std::fs::remove_dir_all(&dir).unwrap();
+                std::fs::write(&dir, "not a directory\n").unwrap();
+                make_private(&dir);
+            },
+            "signin_not_regular",
+            "sign-in yourself",
+        ),
+        (
             "over the size that is read",
             |setup| setup.sign_in(&"a".repeat(17 * 1024)),
             "signin_unreadable",
@@ -780,6 +793,18 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert_eq!(found["sign_in"]["code"], code, "{case}: {found}");
         let step = found["sign_in"]["fix"].as_str().unwrap_or_default();
         assert!(step.contains(fix), "{case}: {found}");
+        if case.ends_with("at the folder") {
+            assert!(!step.contains("claude-code"), "{case}: {found}");
+            let out = setup.fx.check(
+                support::command::Input::Cli(&["status", "--json"]),
+                support::command::Exit::Capture,
+            );
+            let status: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(status["sign_in"]["code"], code, "{case}: {status}");
+            let status_fix = status["sign_in"]["fix"].as_str().unwrap_or_default();
+            assert!(status_fix.contains(fix), "{case}: {status}");
+            assert!(!status_fix.contains("claude-code"), "{case}: {status}");
+        }
         assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
         assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
         assert!(!found.to_string().contains(API_KEY), "{case}: {found}");
