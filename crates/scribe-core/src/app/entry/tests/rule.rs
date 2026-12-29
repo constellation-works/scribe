@@ -8,6 +8,7 @@ use time::Duration;
 use crate::action::{self, CANCEL_WINDOW, Pickup, STUCK_AFTER};
 use crate::entry::{Entry, EntryStatus, Speaker};
 use crate::record::{Author, AuthorName};
+use crate::tests::catcher;
 use crate::transcript::Message;
 
 fn agent(id: &str) -> Entry {
@@ -60,7 +61,7 @@ fn state_reports_its_own_pickups_oldest_first_and_any_rejection() {
 
 #[test]
 fn stuck_counts_active_unpicked_action_entries_past_the_age_per_tag() {
-    let tags = crate::tests::catcher::tags_with_idea();
+    let tags = catcher::tags_with_idea();
     let mut retired = entry("idea-3", T0);
     retired.status = EntryStatus::Retired;
     let picked = entry("idea-4", T0);

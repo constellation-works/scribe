@@ -22,7 +22,7 @@ use time::format_description::well_known::Rfc3339;
 
 use super::Store;
 use crate::driver::file;
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// The folder under the root that holds the store's lock files.
 const LOCKS_DIR: &str = "locks";
@@ -321,7 +321,7 @@ impl Store {
             made,
         };
         let line = serde_json::to_vec(&run)
-            .map_err(|error| crate::error::Error::io("record", &record, io::Error::other(error)))?;
+            .map_err(|error| Error::io("record", &record, io::Error::other(error)))?;
         cw_fs::create_new(&record, &line)?;
         Ok(record)
     }

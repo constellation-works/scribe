@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use super::Context;
-use crate::runtime::audit::{Admission, Audit, Audited, Mode};
+use crate::runtime::audit::{Admission, Audit, AuditMeta, AuditSubject, Audited, Mode};
 use crate::runtime::error::CommandError;
 
 struct Invocation<F> {
@@ -161,8 +161,8 @@ fn settle(pending: cw_app::Pending) {
 
 pub(crate) fn declare_audit(
     ctx: &Context,
-    meta: Option<crate::runtime::audit::AuditMeta>,
-    subject: impl FnOnce() -> crate::runtime::audit::AuditSubject,
+    meta: Option<AuditMeta>,
+    subject: impl FnOnce() -> AuditSubject,
 ) -> Result<Option<Audit>, CommandError> {
     if meta.is_some() {
         let root = ctx.store().audit_root()?;

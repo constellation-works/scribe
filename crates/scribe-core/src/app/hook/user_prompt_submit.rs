@@ -185,7 +185,7 @@ fn apply_deferred_ancestry<E: HookPortError>(
     if !group::has_deferred_ancestry(ctx.store, session)? {
         return Ok(());
     }
-    let listed = crate::app::session::list_sessions(
+    let listed = session::list_sessions(
         &ctx.store.read(),
         &crate::SessionFilter {
             include_inactive: true,

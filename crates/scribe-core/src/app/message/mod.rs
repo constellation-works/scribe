@@ -7,8 +7,10 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
+use crate::app::session;
 use crate::app::tag::ConfigReads;
 use crate::composition::Context;
+use crate::runtime::audit::{Audited, Line};
 use crate::runtime::{Ctx, PortError};
 use crate::{
     CommandError, EntryFilter, EntryStatus, Project, SessionFilter, SessionId, Snapshot, Speaker,
@@ -123,8 +125,8 @@ pub struct Outcome {
     pub headings: BTreeMap<SessionId, Heading>,
 }
 
-impl crate::runtime::audit::Audited for Outcome {
-    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+impl Audited for Outcome {
+    fn lines(&self) -> Vec<Line> {
         Vec::new()
     }
 }
@@ -242,8 +244,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
                 .extend(found.after.into_iter().map(|item| whole(item, "context")));
             result.total = result.messages.len();
             result.range = [0, result.total];
-            let sessions =
-                crate::app::session::list_sessions(&read, &SessionFilter::default(), None)?;
+            let sessions = session::list_sessions(&read, &SessionFilter::default(), None)?;
             result.headings = headings(&sessions.listing.items, &result.messages);
             return Ok(result);
         }
@@ -254,7 +255,7 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         return Ok(result);
     }
     let stamp = read.messages().catalog_stamp()?;
-    let sessions = crate::app::session::list_sessions(
+    let sessions = session::list_sessions(
         &read,
         &SessionFilter {
             project: filter.project.clone(),

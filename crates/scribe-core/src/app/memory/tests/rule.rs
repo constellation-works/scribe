@@ -11,6 +11,7 @@ use crate::memory::{
     ProfileView, Refusal, profile,
 };
 use crate::models::{MemoryAnswer, PassMessage};
+use crate::record::nullable_date;
 use crate::session::SessionId;
 
 const TURN: &str = "My sister's wedding is on december 12 and I'm still on the seating.";
@@ -164,7 +165,7 @@ fn draft(kind: ElementKind, title: &str, date: Option<Date>, turn: &str) -> Draf
             text: format!("{title}, as the user said."),
             quote: turn.to_owned(),
             message: String::from("u-1"),
-            date: date.map(crate::record::nullable_date::format),
+            date: date.map(nullable_date::format),
             now_kind: NowKind::Event,
             update: None,
             completes: None,
@@ -809,7 +810,7 @@ fn a_continuation_phrase_in_the_quote_is_a_continuation() {
 fn a_plan_for_the_turns_local_day_or_the_next_is_a_continuation() {
     let utc = Guard::default();
     let day = T0.date();
-    let format = crate::record::nullable_date::format;
+    let format = nullable_date::format;
     let run = |date: Date, kind: &str, at, guard: &Guard| {
         let date = format(date);
         let turn = format!("My event is on {date}.");
@@ -1141,9 +1142,7 @@ fn an_unrepresentable_relative_date_uses_the_date_unsaid_refusal() {
     let quote = "My event is in 106751991167301 days";
     let mut answer = element("now", "Event", quote);
     answer.now_kind = Some("event".to_owned());
-    answer.date = Some(crate::record::nullable_date::format(
-        T0.date().next_day().unwrap(),
-    ));
+    answer.date = Some(nullable_date::format(T0.date().next_day().unwrap()));
 
     assert_eq!(
         check_at(answer, quote, T0, &Guard::default()).0,
@@ -1156,7 +1155,7 @@ fn a_non_date_suffix_does_not_date_a_memory_answer() {
     for quote in ["I may 2x my training", "I may 2× my training"] {
         let mut answer = element("now", "Training", quote);
         answer.now_kind = Some("event".to_owned());
-        answer.date = Some(crate::record::nullable_date::format(date!(2027 - 05 - 02)));
+        answer.date = Some(nullable_date::format(date!(2027 - 05 - 02)));
 
         assert_eq!(
             check_at(answer, quote, T0, &Guard::default()).0,
@@ -1188,7 +1187,7 @@ fn a_date_refusal_beats_a_name_at_the_answer_stage() {
     for (quote, date, refusal) in date_failing_notes(tomorrow) {
         let mut answer = element("now", "Dana's venue", quote);
         answer.now_kind = Some("event".to_owned());
-        answer.date = Some(crate::record::nullable_date::format(date));
+        answer.date = Some(nullable_date::format(date));
         let (outcome, routed) = check_at(answer, quote, T0, &guard);
         assert_eq!(outcome, Err(refusal), "{quote}");
         assert!(routed.is_empty(), "{quote}");
@@ -1234,7 +1233,7 @@ fn an_agent_task_or_continuation_still_beats_the_dates_and_routes() {
     ] {
         let mut answer = element("now", "Dana's venue", quote);
         answer.now_kind = Some("event".to_owned());
-        answer.date = Some(crate::record::nullable_date::format(tomorrow));
+        answer.date = Some(nullable_date::format(tomorrow));
         let (outcome, routed) = check_at(answer, quote, T0, &guard);
         assert_eq!(outcome, Err(refusal), "{quote}");
         assert_eq!(routed, ["Dana's venue"], "{quote}");

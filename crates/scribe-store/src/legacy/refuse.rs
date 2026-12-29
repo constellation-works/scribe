@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::driver::{file, sqlite};
+use crate::driver::file;
+use crate::driver::sqlite::{self, db_error};
 use crate::error::{Error, Result};
 use crate::repository::{document, session};
 use crate::{
@@ -83,7 +84,7 @@ pub(crate) fn refuse_before_write(root: &Path, wait: Duration) -> Result<()> {
         return Ok(());
     }
     let (moved, _) = sqlite::read_snapshot(root, wait, |conn, version, path| {
-        let error = |source| crate::driver::sqlite::db_error("read", path, source);
+        let error = |source| db_error("read", path, source);
         Ok(session::moved(conn, version).map_err(error)?
             && document::moved(conn, version).map_err(error)?)
     })?;

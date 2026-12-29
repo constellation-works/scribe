@@ -327,7 +327,9 @@ pub mod repository {
 /// only.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use crate::app::tag::ConfigReads;
+    use crate::app::session;
+    use crate::app::tag::{self, ConfigReads};
+    use crate::store::SignInFile;
     use crate::{
         Config, Result, SessionFilter, SessionId, SessionList, SessionView, Store, TagDef, TagList,
     };
@@ -351,15 +353,15 @@ pub mod testing {
 
     impl ViewTestReads for Store {
         fn session(&self, id: &SessionId) -> Result<SessionView> {
-            crate::app::session::session_view(&self.read(), id)
+            session::session_view(&self.read(), id)
         }
 
         fn list_sessions(&self, filter: &SessionFilter) -> Result<SessionList> {
-            crate::app::session::list_sessions(&self.read(), filter, None)
+            session::list_sessions(&self.read(), filter, None)
         }
 
         fn list_tags(&self) -> Result<TagList> {
-            crate::app::tag::list_tags(&self.read())
+            tag::list_tags(&self.read())
         }
 
         fn config(&self) -> Result<Config> {
@@ -379,7 +381,7 @@ pub mod testing {
             .store()
             .claude_sign_in()
             .ok()
-            .and_then(crate::store::SignInFile::secret)
+            .and_then(SignInFile::secret)
         {
             ctx.mask_also(crate::composition::OWN_SIGN_IN, &secret);
         }

@@ -16,6 +16,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 use super::confine::{self, Cell};
+use crate::app::session;
 use crate::composition::{APP, Context, WORKER_RUN};
 use crate::store::{Redactor, SignIn};
 
@@ -212,9 +213,7 @@ impl Failed {
     pub(super) fn fix(&self, ctx: &Context) -> Option<String> {
         match self {
             Self::Unconfined(_, fix) => fix.clone(),
-            Self::SignIn => Some(crate::app::session::new_sign_in(
-                &ctx.store().claude_sign_in_path(),
-            )),
+            Self::SignIn => Some(session::new_sign_in(&ctx.store().claude_sign_in_path())),
             Self::NotReady { .. }
             | Self::NotStarted(_)
             | Self::TimedOut(_)

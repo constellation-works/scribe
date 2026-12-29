@@ -15,7 +15,7 @@ use crate::support;
 use crate::support::command::Exit::{Capture, Success};
 use crate::support::command::Input::Cli;
 use crate::support::command::{Expectation, Input};
-use crate::support::{Fixture, make_private, seed_records, text};
+use crate::support::{ChildGuard, Fixture, make_private, seed_records, text};
 
 pub(super) const SOURCE: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 
@@ -46,7 +46,7 @@ impl Expectation for Concurrent {
     #[track_caller]
     fn observe(self, command: &mut Command) -> Self::Output {
         use std::process::Stdio;
-        crate::support::ChildGuard::new(
+        ChildGuard::new(
             command
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

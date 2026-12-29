@@ -5,11 +5,16 @@
 
 use std::path::Path;
 
+#[cfg(not(unix))]
+use crate::app::entry;
+#[cfg(unix)]
 use crate::app::entry::ClaudeGroupTurns;
 use crate::app::tag::config_and_redactor;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError, Unreadable};
+#[cfg(unix)]
+use crate::store::ClaudeSeen;
 use crate::store::NewMessage;
 use crate::{Provider, Redactor, SessionId, Store};
 
@@ -183,7 +188,7 @@ pub(super) fn read_on<E: PortError>(
                     if window.resumed {
                         seen(id)
                     } else {
-                        Ok(crate::store::ClaudeSeen::default())
+                        Ok(ClaudeSeen::default())
                     }
                 })
             })?;
@@ -226,7 +231,7 @@ pub(super) fn read_on<E: PortError>(
             ctx,
             Provider::ClaudeCode,
             session,
-            crate::app::entry::claude_group_turns(&bytes, session),
+            entry::claude_group_turns(&bytes, session),
         )
         .map(ReadOutcome::Saved),
         Err(error) => Err(unreadable(session, path, error)),

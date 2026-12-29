@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use crate::support::command::{Expectation, Input};
+use crate::support::command::{Exit, Expectation, Input};
 
 impl crate::support::Fixture {
     #[track_caller]
@@ -53,5 +53,5 @@ pub(super) fn environment(
             cmd.env_remove(name);
         }
     }
-    fx.check(&mut cmd, crate::support::command::Exit::Capture)
+    fx.check(&mut cmd, Exit::Capture)
 }

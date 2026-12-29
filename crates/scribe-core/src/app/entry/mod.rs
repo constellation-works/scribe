@@ -26,7 +26,7 @@ mod verify;
 pub(crate) mod written;
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -142,31 +142,31 @@ impl Command<'_> {
             Self::List(_) | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "entry add",
-                mode: crate::runtime::audit::Mode::Single,
+                mode: Mode::Single,
             }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "entry update",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Retire { .. } => Some(AuditMeta {
                 command: "entry retire",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Forget { .. } => Some(AuditMeta {
                 command: "entry forget",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Pickup(_) => Some(AuditMeta {
                 command: "entry pickup",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Answer { .. } => Some(AuditMeta {
                 command: "entry answer",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Close { .. } => Some(AuditMeta {
                 command: "entry close",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
         }
     }
@@ -247,8 +247,8 @@ impl<E> From<crate::Error> for Error<E> {
 }
 
 /// `scribe entry`'s errors, each the variant it was before the app moved.
-impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
+impl From<Error<CommandError>> for CommandError {
+    fn from(err: Error<CommandError>) -> Self {
         match err {
             Error::Read(source) => source.into(),
             Error::Write(error) => error.into(),

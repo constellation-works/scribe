@@ -10,7 +10,7 @@ use crate::output::common::record::{
 use crate::output::entry::{ContentFromPayload, EntryPayload};
 use crate::output::proposal::ProposalPayload;
 use crate::output::session::{SessionPayload, TreeRow};
-use crate::output::tag::TagPayload;
+use crate::output::tag::{TagActionPayload, TagPayload};
 use crate::output::transcript::TranscriptPayload;
 use crate::output::{Record, Records, list, show};
 
@@ -468,7 +468,7 @@ pub(super) fn fits() -> Vec<Fit> {
     );
     superseded.newer = Some(String::from("decisions-2"));
     let mut admin = tag("decision", Some("A decision that outlives its task."));
-    admin.action = Some(crate::output::tag::TagActionPayload {
+    admin.action = Some(TagActionPayload {
         mode: "free",
         require_quote: true,
         retired: 1,

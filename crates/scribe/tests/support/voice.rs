@@ -1,3 +1,4 @@
+use crate::support::Fixture;
 use crate::support::command::{Expectation, Input};
 
 impl crate::support::Fixture {
@@ -13,7 +14,7 @@ impl crate::support::Fixture {
 
 pub(super) fn named_user(name: &str) -> crate::support::Fixture {
     use std::io::Write;
-    let fx = crate::support::Fixture::seeded();
+    let fx = Fixture::seeded();
     let mut file = std::fs::OpenOptions::new()
         .append(true)
         .open(fx.root().join("config.toml"))

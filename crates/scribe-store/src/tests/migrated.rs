@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::driver::sqlite;
+use crate::entry::Speaker;
 use crate::testing::{StoreTestInternals, private_tempdir};
 use crate::{ExportFormat, Store};
 
@@ -94,7 +95,7 @@ fn phase_seven_store_loads_and_exports_unchanged() {
                 &[crate::NewMessage {
                     session: "s-1".parse().unwrap(),
                     message: String::from("m-post-cw-sqlite"),
-                    role: crate::entry::Speaker::User,
+                    role: Speaker::User,
                     at: crate::fixture::T0,
                     source_order: None,
                     text: String::from("post-migration message"),

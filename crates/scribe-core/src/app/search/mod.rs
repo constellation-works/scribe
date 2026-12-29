@@ -9,6 +9,7 @@ pub(crate) mod rule;
 mod tests;
 
 use crate::composition::Context;
+use crate::runtime::audit::{Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::ReadError;
 use crate::runtime::{Ctx, PortError};
@@ -31,8 +32,8 @@ pub enum Outcome {
     Searched(Box<Searched>),
 }
 
-impl crate::runtime::audit::Audited for Outcome {
-    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+impl Audited for Outcome {
+    fn lines(&self) -> Vec<Line> {
         Vec::new()
     }
 }

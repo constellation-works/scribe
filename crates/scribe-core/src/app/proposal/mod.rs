@@ -15,9 +15,9 @@ mod supersede;
 mod tests;
 mod verb;
 
-use crate::app::entry::Settled;
+use crate::app::entry::{self, EntryWritten, Instruction, Settled};
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -58,7 +58,7 @@ pub enum Command<'i> {
         /// Acting agent.
         author: AuthorName,
         /// User instruction, if supplied.
-        instruction: crate::app::entry::Instruction<'i>,
+        instruction: Instruction<'i>,
     },
     /// `proposal settle`.
     Settle(ProposalSettleInput<'i>),
@@ -75,15 +75,15 @@ impl Command<'_> {
             Self::List(_) | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "proposal add",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Supersede { .. } => Some(AuditMeta {
                 command: "entry supersede",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Settle(_) => Some(AuditMeta {
                 command: "proposal settle",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
         }
     }
@@ -99,7 +99,7 @@ impl Command<'_> {
                 author: Some(input.author.as_str().to_owned()),
             },
             Self::Supersede { id, author, .. } => AuditSubject {
-                target: crate::app::entry::resolved_id(ctx, id),
+                target: entry::resolved_id(ctx, id),
                 author: Some(author.as_str().to_owned()),
             },
             Self::Settle(input) => AuditSubject {
@@ -113,7 +113,7 @@ impl Command<'_> {
 /// What a `proposal` command returns.
 pub enum Outcome {
     /// An entry changed directly by supersession.
-    EntryWritten(Box<crate::app::entry::EntryWritten>),
+    EntryWritten(Box<EntryWritten>),
     /// The filter as applied, and the proposals `list` found.
     Listed {
         /// The filter as applied.
@@ -172,8 +172,8 @@ impl<E> From<crate::Error> for Error<E> {
 }
 
 /// `scribe proposal`'s errors, each the variant it was before the app moved.
-impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
+impl From<Error<CommandError>> for CommandError {
+    fn from(err: Error<CommandError>) -> Self {
         match err {
             Error::Read(source) => source.into(),
             Error::Write(error) => error.into(),

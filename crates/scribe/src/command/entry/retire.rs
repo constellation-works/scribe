@@ -3,6 +3,7 @@ use scribe_core::app::entry::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::output;
+use crate::command::instruction::InstructionArgs;
 use crate::error::CliError;
 use crate::output::Output;
 
@@ -29,7 +30,7 @@ pub(crate) struct RetireArgs {
     #[arg(long)]
     reason: String,
     #[command(flatten)]
-    instruction: crate::command::instruction::InstructionArgs,
+    instruction: InstructionArgs,
 }
 
 pub(super) fn run(args: RetireArgs, ctx: &Context) -> Result<Output, CliError> {

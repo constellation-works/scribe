@@ -13,6 +13,7 @@ use time::Date;
 use super::rule::{self as brief, Brief, DEFAULT_SESSIONS};
 use super::subject::one_line;
 use crate::app::memory as memory_app;
+use crate::app::session;
 use crate::runtime::{Ctx, PortError};
 use crate::{
     EntryFilter, EntryStatus, MemoryView, Project, Provider, SessionFilter, SessionId, ShortIds,
@@ -79,7 +80,7 @@ fn build<E: PortError>(
     sessions: usize,
     today: Date,
 ) -> crate::Result<Brief> {
-    let listed = crate::app::session::list_sessions(
+    let listed = session::list_sessions(
         &ctx.store.read(),
         &SessionFilter {
             include_inactive: true,
@@ -116,7 +117,7 @@ fn build<E: PortError>(
     // The line is printed as Scribe's own words, outside the derived
     // blocks, and it can name a path: whatever that path holds, it stays
     // one line without control characters.
-    brief.warning = crate::app::session::health(ctx, &ctx.store.read(), false)?
+    brief.warning = session::health(ctx, &ctx.store.read(), false)?
         .warning()
         .map(|line| one_line(&line));
     if let Some(project) = project {

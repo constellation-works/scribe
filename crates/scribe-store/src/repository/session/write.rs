@@ -4,7 +4,7 @@ use std::num::NonZeroI64;
 use time::OffsetDateTime;
 
 use super::{Sessions, row};
-use crate::driver::sqlite::{Conn, db_error, scope, write_error};
+use crate::driver::sqlite::{self, Conn, db_error, scope, write_error};
 use crate::message::{MessageCoverage, NewMessage};
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, ReadWrite, message};
 use crate::session::SessionField;
@@ -143,7 +143,7 @@ impl Sessions<'_, ReadWrite> {
             tx.execute(
                 "INSERT INTO pass_failures (session, code, at) VALUES (?1, ?2, ?3)
                  ON CONFLICT (session) DO UPDATE SET code = excluded.code, at = excluded.at",
-                (id.as_str(), code, crate::driver::sqlite::stamp(at)),
+                (id.as_str(), code, sqlite::stamp(at)),
             )
             .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
             Ok(())
@@ -158,7 +158,7 @@ impl Sessions<'_, ReadWrite> {
     /// The store's write errors.
     pub fn set_unread(&self, id: &SessionId, unread: Option<crate::session::Unread>) -> Result<()> {
         self.sessions_tx(|tx, path| {
-            let stamp = crate::driver::sqlite::stamp;
+            let stamp = sqlite::stamp;
             let written = match unread {
                 Some(unread) => tx.execute(
                     "INSERT INTO session_unread (session, since, ended) VALUES (?1, ?2, ?3)

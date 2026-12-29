@@ -1,6 +1,9 @@
 //! `scribe entry list`. Read-only: no lock, no audit, no write.
 
 use crate::app::tag::ConfigReads;
+use crate::runtime::error::ReadError;
+use crate::runtime::resolve;
+use crate::store::Group;
 
 /// What `entry list` reads: the filter with its tag and `--related` still to
 /// resolve, and `--since`/`--until` still to check.
@@ -46,7 +49,7 @@ pub struct Listed {
 pub fn list<E: crate::runtime::PortError>(
     ctx: &crate::runtime::Ctx<'_, E>,
     input: ListInput,
-) -> std::result::Result<Listed, crate::runtime::error::ReadError<E>> {
+) -> std::result::Result<Listed, ReadError<E>> {
     use crate::runtime::error::ReadError;
     let mut filter = input.filter;
     if let Some(tag) = filter.tag.clone() {
@@ -55,15 +58,14 @@ pub fn list<E: crate::runtime::PortError>(
             filter.tag = Some(definition.name.clone());
         }
     }
-    filter.related =
-        crate::runtime::resolve::relateds_preserving_input(ctx, input.provider, &filter.related)?;
+    filter.related = resolve::relateds_preserving_input(ctx, input.provider, &filter.related)?;
     filter.dates = crate::DateRange::checked(input.since, input.until).map_err(ReadError::Usage)?;
     let group = input
         .group
         .as_deref()
         .map(|id| ctx.store.read().groups().get(id))
         .transpose()?;
-    let members = group.as_ref().map(crate::store::Group::members);
+    let members = group.as_ref().map(Group::members);
     let mut unlimited = filter.clone();
     unlimited.limit = None;
     let mut found = ctx

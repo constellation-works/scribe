@@ -20,8 +20,8 @@ use time::{Date, OffsetDateTime};
 
 use crate::Provider;
 use crate::record::{
-    Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, Related, Topic, Topics,
-    nullable, nullable_date,
+    Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, Related, RelatedKind,
+    Topic, Topics, nullable, nullable_date,
 };
 use crate::session::SessionId;
 
@@ -529,7 +529,7 @@ impl Entry {
     pub fn session_key(&self) -> Option<String> {
         self.related
             .iter()
-            .find(|related| related.kind() == crate::record::RelatedKind::Session)
+            .find(|related| related.kind() == RelatedKind::Session)
             .map(|related| related.target().to_owned())
             .or_else(|| self.cite.as_ref().map(|cite| cite.session.to_string()))
     }

@@ -1,6 +1,7 @@
 use scribe_store::fixture::T0;
 use time::Duration;
 
+use crate::record::Author;
 use crate::text::claim as pass;
 
 #[test]
@@ -209,7 +210,7 @@ fn a_stated_entry_covers_a_line_matching_its_quote() {
     stated.content =
         "Daniel requires the complete check suite to pass ahead of every upload.".to_owned();
     stated.quote = Some(quote.to_owned());
-    stated.stated_by = Some(crate::record::Author::session_pass());
+    stated.stated_by = Some(Author::session_pass());
     let found = pass::covering_entry(std::slice::from_ref(&stated), quote, &tag, &project);
     assert_eq!(
         found.map(|entry| entry.id.to_string()).as_deref(),

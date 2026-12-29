@@ -1,7 +1,7 @@
 //! Prompts name "the user" or `[user] name`, and `[instructions]` replaces
 //! only a use's instruction text (crate::voice).
 
-use crate::entry::Speaker;
+use crate::entry::{Speaker, TagName};
 use crate::models::{
     Budgets, FiringTurn, PassMessage, SESSION_HEADER_INSTRUCTIONS, SESSION_INSTRUCTIONS,
     SessionHeader, SessionHeaderRequest, TagCriteria,
@@ -229,7 +229,7 @@ fn session_with_shipped_rules(voice: Voice) -> String {
     let tags = TagTable::defaults();
     let rules = ["preferences", "standard"].map(|tag| {
         let def = tags
-            .get(&crate::entry::TagName::try_from(tag.to_owned()).unwrap())
+            .get(&TagName::try_from(tag.to_owned()).unwrap())
             .unwrap();
         TagCriteria {
             tag: tag.to_owned(),

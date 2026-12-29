@@ -13,7 +13,7 @@ use crate::ProposalVerbs;
 use crate::app::store::MigrateTestWrites;
 use crate::consistency::{Settle, Settled};
 use crate::control::{self, Switch};
-use crate::entry::{Cite, Entry};
+use crate::entry::{Cite, ContentFrom, Entry, Speaker};
 use crate::session::SessionId;
 use crate::store::{Store, codec, db};
 use crate::testing::StoreTestInternals;
@@ -347,8 +347,8 @@ fn idea(count: u32, words: &str, outcome: crate::Outcome) -> Entry {
     other_entry.author = crate::Author::session_pass();
     other_entry.stated_by = Some(crate::Author::session_pass());
     other_entry.said = String::new();
-    other_entry.content_from = crate::entry::ContentFrom::Message {
-        role: crate::entry::Speaker::User,
+    other_entry.content_from = ContentFrom::Message {
+        role: Speaker::User,
         message: String::from("m-1"),
         at: T0,
     };

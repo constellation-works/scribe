@@ -13,6 +13,8 @@ mod systemd;
 
 use std::path::{Path, PathBuf};
 
+use crate::app::session::timer::launchd as timer_launchd;
+use crate::app::session::timer::systemd as timer_systemd;
 use crate::app::session::timer::{
     Found, Job, Manager, Timer, TimerState, built_in_place, choose, lingers,
 };
@@ -45,14 +47,8 @@ fn a_recorded_name_that_is_not_a_plain_variable_writes_nothing() {
         let mut job = job("plain");
         job.paths[1].0 = String::from(name);
         assert!(job.environment().is_err(), "{name:?}");
-        assert!(
-            crate::app::session::timer::launchd::file(&job).is_err(),
-            "{name:?}"
-        );
-        assert!(
-            crate::app::session::timer::systemd::service(&job).is_err(),
-            "{name:?}"
-        );
+        assert!(timer_launchd::file(&job).is_err(), "{name:?}");
+        assert!(timer_systemd::service(&job).is_err(), "{name:?}");
     }
     let plain = job("plain");
     assert_eq!(

@@ -31,6 +31,7 @@ use time::OffsetDateTime;
 
 use crate::codec::log::check_log;
 use crate::driver::sqlite::schema::UNREAD_VERSION;
+use crate::driver::sqlite::scope::Scope;
 use crate::driver::sqlite::{
     Col, Conn, OptionalExtension, SqlResult, SqlRow, SqlValue as Sql, columns, db_error, from_sql,
     object, params_from_iter, quoted, stamp,
@@ -536,7 +537,7 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
             .map_err(err)?;
     let count = upsert_session(conn, "has_record", &names, values).map_err(err)?;
     if drop_indexed_text && let Some(root) = db.parent() {
-        crate::driver::sqlite::scope::Scope::truncate_later(root);
+        Scope::truncate_later(root);
     }
 
     for table in ["segments", "session_links", "session_terms"] {

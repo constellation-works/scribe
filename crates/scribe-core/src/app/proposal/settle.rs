@@ -42,7 +42,7 @@ pub fn settle<E: PortError>(
     entry::note_instruction(ctx, &input.instruction);
     check_agent_author(&input.author)?;
     if let Some(reason) = input.reason {
-        crate::app::entry::check_reason(reason)?;
+        entry::check_reason(reason)?;
     }
     let target = ctx.store.resolve_proposal(input.id)?;
     let instructed = entry::check_instruction(

@@ -37,6 +37,7 @@ use crate::error::{Error, Result};
 use crate::legacy::forget;
 use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
 use crate::legacy::refuse;
+use crate::repository::memory;
 use crate::repository::{
     Entries, Groups, InitTargets, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite,
     Sessions, Tags, WriteContext, stamp,
@@ -470,7 +471,7 @@ impl Store {
             stamp::stamp_format(&self.root, request_after_commit)?;
         }
         if after.journals {
-            crate::repository::memory::crash_after_commit(&self.root)?;
+            memory::crash_after_commit(&self.root)?;
             self.write(|tx| tx.memory().replay_open())?;
         }
         Ok(())

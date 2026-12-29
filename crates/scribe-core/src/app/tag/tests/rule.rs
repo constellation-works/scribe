@@ -6,6 +6,7 @@ use time::Duration;
 use crate::action::{self, Pickup};
 use crate::entry::{Entry, EntryStatus};
 use crate::record::{Author, AuthorName};
+use crate::tests::catcher;
 
 fn agent(id: &str) -> Entry {
     let mut other_entry = entry(id, T0);
@@ -26,7 +27,7 @@ fn pickup(entry: &Entry, rejected: bool, at_minutes: i64) -> Pickup {
 
 #[test]
 fn tag_counts_count_retired_and_rejected_agent_entries_per_action_tag() {
-    let tags = crate::tests::catcher::tags_with_idea();
+    let tags = catcher::tags_with_idea();
     let mut retired = agent("standard-1");
     retired.status = EntryStatus::Retired;
     let mut forgotten = agent("standard-2");

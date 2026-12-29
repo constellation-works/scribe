@@ -20,7 +20,7 @@ use crate::app::update::flow::{
     take_legacy_lock, update,
 };
 use crate::app::update::release::{self, Version};
-use crate::app::update::{BinaryStatus, Channel, ProjectStatus};
+use crate::app::update::{BinaryStatus, Channel, ProjectStatus, UpdateReport};
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
 
@@ -289,7 +289,7 @@ fn run(
     version: Option<&str>,
     check: bool,
     target: &Path,
-) -> Result<crate::app::update::UpdateReport, CommandError> {
+) -> Result<UpdateReport, CommandError> {
     let version = version.map(|version| {
         version
             .parse::<Version>()

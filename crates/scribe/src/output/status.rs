@@ -14,6 +14,7 @@ use super::common::console::Sink;
 use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
 use super::common::table::{Result, one_line};
+use crate::error::CliError;
 
 /// The step that tries every part of Scribe's own run, for a provider
 /// whose summaries are on.
@@ -738,7 +739,7 @@ pub(crate) fn timer_failure(
     } else {
         "summaries are off, but the timer's job was not unloaded"
     };
-    Some(crate::error::CliError::TimerFailed(
+    Some(CliError::TimerFailed(
         timer.code.unwrap_or("timer_failed"),
         format!(
             "{stands}: {}; {}",
@@ -754,9 +755,7 @@ pub(crate) fn timer_failure(
 /// The failure `summary off --forget-sign-in` ends with when the sign-in
 /// file could not be deleted: reported after where the switch stands,
 /// which the command did set (STD-01 R20).
-pub(crate) fn sign_in_left(
-    switched: &scribe_core::app::work::Switched,
-) -> Option<crate::error::CliError> {
+pub(crate) fn sign_in_left(switched: &scribe_core::app::work::Switched) -> Option<CliError> {
     let sign_in = switched.sign_in.as_ref()?;
     // An unusable sign-in that `summary on` found has a code too, and
     // is a notice: the switch was the command's whole task.
@@ -764,7 +763,7 @@ pub(crate) fn sign_in_left(
         return None;
     }
     let code = sign_in.code?;
-    Some(crate::error::CliError::SignInLeft(
+    Some(CliError::SignInLeft(
         code,
         format!(
             "summaries are {}, but Scribe's copy of the sign-in is not deleted: {}; {}",

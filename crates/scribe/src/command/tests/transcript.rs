@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use time::{Date, Month};
 
-use crate::command::transcript::{ListArgs, ShowArgs, TranscriptCommand};
+use crate::command::transcript::{self, ListArgs, ShowArgs, TranscriptCommand};
 use crate::output::{Output, Record, Records};
 
 const LONG: &str = "sess-long-0001";
@@ -68,7 +68,7 @@ impl Setup {
     }
 
     fn list(&self, args: ListArgs) -> Output {
-        crate::command::transcript::run(TranscriptCommand::List(args), &self.ctx).unwrap()
+        transcript::run(TranscriptCommand::List(args), &self.ctx).unwrap()
     }
 }
 
@@ -312,7 +312,7 @@ fn show_prints_the_first_five_turns_and_resolves_a_unique_prefix() {
 
     let Output::Show {
         record: Record::Transcript(row),
-    } = crate::command::transcript::run(
+    } = transcript::run(
         TranscriptCommand::Show(ShowArgs {
             id: "sess-long-000".parse().unwrap(),
         }),
@@ -328,7 +328,7 @@ fn show_prints_the_first_five_turns_and_resolves_a_unique_prefix() {
     assert!(turns.iter().all(|turn| turn.chars().count() == 300));
     assert!(turns[0].starts_with("turn 1 "));
 
-    let ambiguous = crate::command::transcript::run(
+    let ambiguous = transcript::run(
         TranscriptCommand::Show(ShowArgs {
             id: "sess-long-".parse().unwrap(),
         }),
@@ -338,7 +338,7 @@ fn show_prints_the_first_five_turns_and_resolves_a_unique_prefix() {
     assert_eq!(ambiguous.code(), "id_ambiguous");
     assert_eq!(ambiguous.exit_code(), 2);
 
-    let missing = crate::command::transcript::run(
+    let missing = transcript::run(
         TranscriptCommand::Show(ShowArgs {
             id: "zzzz-missing".parse().unwrap(),
         }),

@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use super::continuation;
 use super::reply::HookReply;
 use crate::app::brief;
+use crate::app::entry;
 use crate::app::group;
 use crate::app::group::SeatStart;
 use crate::app::session::{self, ClearedPredecessor};
@@ -404,7 +405,7 @@ pub(super) fn continuation_line<E: PortError>(
 ) -> Option<String> {
     let cwd = cwd.filter(|cwd| !cwd.trim().is_empty())?;
     let project = ctx.transcripts.project_of(Path::new(cwd));
-    let listed = match crate::app::session::list_sessions(
+    let listed = match session::list_sessions(
         &ctx.store.read(),
         &SessionFilter {
             include_inactive: true,
@@ -475,7 +476,7 @@ pub(super) fn continuation_line<E: PortError>(
             std::cmp::Reverse(choice.updated),
         )
     });
-    let (shorts, resolver) = crate::app::brief::shorts_with_resolver(
+    let (shorts, resolver) = brief::shorts_with_resolver(
         ctx,
         provider,
         choices.iter().map(|choice| choice.id.to_string()).collect(),
@@ -639,7 +640,7 @@ fn stuck_actions(
     }
     let config = read.tags().config()?;
     let (entries, _) = read.entries().all()?;
-    Ok(crate::app::entry::stuck(
+    Ok(entry::stuck(
         &entries,
         &config.tags,
         &read.pickups().all()?,
@@ -652,7 +653,7 @@ fn stuck_line(counts: &BTreeMap<TagName, usize>) -> Option<String> {
     if total == 0 {
         return None;
     }
-    let hours = crate::app::entry::STUCK_AFTER.whole_hours();
+    let hours = entry::STUCK_AFTER.whole_hours();
     let age = if hours == 1 {
         String::from("1 hour")
     } else {
