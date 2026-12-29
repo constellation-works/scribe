@@ -5180,6 +5180,7 @@ says so, and the end is written when that row goes. No old row is converted.
 **Recorded:** 2026-12-29 · [ORB-42772], part of [ORB-42669]
 **Supersedes in part:** "The current holder of the opener's seat may close a group": holding the seat no longer grants the close.
 **Code anchors:** `crates/scribe-core/src/app/group/verb/close.rs::link`; `crates/scribe-store/src/repository/group/close.rs::continues_opener`; `crates/scribe-store/src/contract/group.rs::FormationHandoff`
+**Principles:** CP-1, CP-3, CP-7: the end of capture, the reference and the audit record commit together, a recorded reference never changes, and a session no verified clear proves is refused; one rule decides who may close and who may supply a missing reference; Formation keeps the handoff and Scribe only its identifiers. CP-1 over CP-4: a session cleared under an older build needs the user's typed line, because its store cannot tell that clear from a replacement.
 
 ### Context
 
@@ -6687,6 +6688,7 @@ absence of a success.
 - [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
 - [ORB-42669] — approved building the session-label design under which this capture change lands.
 - [ORB-42771] — captured a group member until it leaves, moving capture on only on a verified clear, with the predecessor's end stored.
+- [ORB-42772] — closed a linked group with one reference to Formation's handoff, and passed the close on only over proved clears.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 

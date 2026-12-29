@@ -11,6 +11,16 @@ question: how do I put sessions in a group, and which session does scribe take a
 
 Type `/scribe group <slug>` in a session to join the open project group titled `<slug>`, which scribe creates first when it is absent.
 
+## Contents
+
+- [Join a group](#join-a-group)
+- [How long a session is saved](#how-long-a-session-is-saved)
+- [Add past sessions to a group](#add-past-sessions-to-a-group)
+- [Codex forms](#codex-forms)
+- [Automatic seats](#automatic-seats)
+- [Transcript checks and refusals](#transcript-checks-and-refusals)
+- [Who the caller is](#who-the-caller-is)
+
 ## Join a group
 
 A group links sessions working on the same task and keeps eligible typed turns while it is open. Type `/scribe group <slug>` in Claude Code or Antigravity (or `$scribe group <slug>` in Codex; see [Codex forms](#codex-forms)) to create an open `project` group titled `<slug>` in the working directory's project if absent and join the calling session on an automatic **seat** (the named slot a session holds in a group, with role `member`).
@@ -41,9 +51,19 @@ Opening and joining let Scribe save eligible typed messages, including earlier t
 
 To stop saving a chat without closing the group, run `scribe group leave` in it, or type `/scribe group remove <session-id>` in any session. When a new chat was cleared from more than one chat, or another chat already continued the same one, nothing is carried over and the start message asks for a join.
 
-On `group close` — and for `group evidence`, which authorizes the same callers — the opening session can close its group, and so can the chat that continued it after a clear, directly or through further clears, while it is still the newest member and its membership has not ended. A chat that an older scribe seated after the opening session needs `--quote`, even after a real clear, because that build recorded a clear and a replacement alike. A former holder whose membership has ended does not regain that seat route by becoming the last row left after its successor leaves; the opening session itself keeps its own route. Any other session may close it with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`).
+### Close a group
 
-Without `--quote`, scribe also applies a local transcript guard for evidence and close on an open group: the calling session's own transcript must verify on this host. On an already-closed group that guard applies only when you add a missing Formation handoff. With `--quote`, scribe instead verifies that span in the calling session's transcript.
+`group close` and `group evidence` accept the same callers:
+
+| Session | Authorized? |
+| --- | --- |
+| The opening session | Yes, by its own route, which is separate from the seat route. |
+| The chat that continued the opening session after a clear, directly or through further clears | Yes, while it is the newest member of the opener's seat chain and its membership has not ended. |
+| A chat that an older scribe seated in that chain | Only with `--quote`, even after a real clear, because that build recorded a clear and a replacement alike. |
+| A former holder whose membership has ended | Not by the seat route, even when it becomes the last row left after its successor leaves. It may still use `--quote`, as any other session may. |
+| Any other session | Only with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`). |
+
+### Close a linked group
 
 If the group belongs to a [Formation](https://github.com/constellation-works/formation) group, close that one first. Then record its handoff in place of a summary. Use the group ID and revision that the successful close returned, not the suspended revision you passed to it:
 
@@ -52,6 +72,16 @@ scribe group close g-12 --formation-handoff g-12@7
 ```
 
 Scribe keeps the two identifiers as you gave them. It does not call Formation or check that the close happened. You can add them to a group that is already closed, once: a different handoff is refused.
+
+### Transcript guard
+
+`group evidence` and `group close` check the calling session's transcript:
+
+| Case | What scribe checks |
+| --- | --- |
+| No `--quote`, on an open group | The calling session's own transcript must verify on this host. |
+| No `--quote`, on an already-closed group | The guard applies only when you add a missing Formation handoff. |
+| With `--quote` | Scribe verifies the quoted span in the calling session's transcript instead. |
 
 ## Add past sessions to a group
 

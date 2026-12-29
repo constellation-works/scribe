@@ -8563,11 +8563,12 @@ records it. For a rollout read this way, `transcript list` and
 not the tool output left out. Antigravity logs keep their 64 MiB bound:
 a log past it is refused as `Antigravity transcript exceeds 64 MiB`.
 One exception serves the Antigravity lifecycle hooks alone: when the
-`transcript_full.jsonl` a hook names is past the bound and the
-`transcript.jsonl` in the same checked folder is not, the hook reads
-that plain log instead, after the same path, owner and link checks on
-it, and the bound itself does not move. A plain log that fails a check
-is refused and is never read instead. Discovery chooses between the two
+`transcript_full.jsonl` a hook names is past the bound, at its size
+check or by growing during the read, and the `transcript.jsonl` in the
+same checked folder is not, the hook reads that plain log instead,
+after the same path, owner and link checks on it, and the bound itself
+does not move. A plain log that fails a check is refused and is never
+read instead. Discovery chooses between the two
 logs by the same bound (**Antigravity transcript provider**), and every
 checked read of a named Antigravity log past the bound stays refused.
 `archived_sessions` remains discoverable for post-archive final passes.

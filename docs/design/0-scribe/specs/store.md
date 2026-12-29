@@ -25,7 +25,10 @@ wrote the format stamps, including `control.json`, at 27. The builds of
 phases 6–7 moved every kind still in files at the first eligible store
 write transaction, sessions first. The current
 format-<!-- current-format -->35 build (phase 8) has no file decoder: it refuses a store whose
-records never moved, and stamps at <!-- current-stamp -->35 after its first write. The kit serializes audit appends under its separate lock. Format 25
+records never moved. It stamps `control.json` at <!-- current-stamp -->35
+on a new store's first write, after a legacy archive or leftover import, and
+on memory writes; an ordinary write to an already-migrated SQLite store does
+not by itself update that stamp. The kit serializes audit appends under its separate lock. Format 25
 changes no stored document: it adds the memory files of
 [2_design.md §15.5](../2_design.md#155-memory-one-fixed-shape) (`memory/profile.md`,
 `memory/now/<stem>.md`, `memory/milestones/<stem>.md`), and the first
@@ -763,9 +766,11 @@ steps (ORB-28143).
   format, and a torn line is counted and left in the moved file. After the
   commit the files went to `pre-sqlite-<yyyy-mm-dd>/`. `control.json`,
   `proposals.json`, `tags.json`, `marks.json` and `pickups.json` are
-  written as empty stamps, at format <!-- current-stamp -->35 by this build (after a new
-  store's first write and after an archive import), so older builds refuse the
-  store instead of writing files beside the database. The format-27 release
+  written as empty stamps, at format <!-- current-stamp -->35 by this build
+  on a new store's first write, after a legacy archive or leftover import, or
+  on a memory write. An ordinary write to an already-migrated SQLite store
+  does not by itself update these stamps, so older values can remain. Older
+  builds refuse the store instead of writing files beside the database. The format-27 release
   wrote these stamps at 27, the format-28 release at 28, and the format-29
   release at 29 and the format-30 release at 30. A
   standalone audit
@@ -818,8 +823,7 @@ steps (ORB-28143).
   The format-28 release kept that migration path and stamped `control.json`
   at 28 after the move. Format 29 adds groups and seats. The format-29 to
   format-30 builds kept the move. The current
-  format-<!-- current-format -->35 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->35. After the first write `control.json` holds only that stamp, with an
-  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->35.
+  format-<!-- current-format -->35 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->35 on a new store's first write, after a legacy archive or leftover import, and on memory writes. `control.json` holds only the format stamp, with empty `sessions` and `codex_cursors`; an ordinary write to an already-migrated SQLite store can leave an earlier stamp in place.
   Format 28 adds optional `handoff_mode`
   (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column.
   Phase 8 removes `store/format.rs`, its upgrade registry (`UPGRADES`) and
@@ -842,7 +846,7 @@ steps (ORB-28143).
   reported in `skipped` at its line, and a newer audit format is refused. Export does not alter
   the live log. JSONL writes
   one file per nonempty table, including groups, seats and membership chains. Neither format
-  writes the archive tables; reading them takes SQL against `scribe.db`. How to identify the format of an export: at format 35 a `groups.jsonl` row carries `formation_handoff` and a `group_members.jsonl` row carries `cleared` (schema 41); at format 34 a `group_members.jsonl` row carries `ended` (schema 40) but not `cleared`; a row without `ended` comes from a store below schema 40. The jsonl export has no format line of its own, so the format is the store's `control.json` stamp, which reads `"format": 35` after this build's first write.
+  writes the archive tables; reading them takes SQL against `scribe.db`. To identify the group shape in a JSONL export: at schema 41 (format 35) a `groups.jsonl` row carries `formation_handoff` and a `group_members.jsonl` row carries `cleared`; at schema 40 (format 34) a `group_members.jsonl` row carries `ended` but not `cleared`; a row without `ended` comes from a store below schema 40. JSONL has no format line of its own. The `control.json` stamp describes store compatibility separately and can remain at an earlier format after an ordinary write to an already-migrated SQLite store.
 
 ### The file store's archives in scribe.db (phase 8)
 

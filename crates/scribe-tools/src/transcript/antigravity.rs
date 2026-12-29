@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 
 use super::{
     ANTIGRAVITY_TOO_LARGE, DiscoverError, Discovered, MAX_CHECKED_BYTES, Message, Scope,
-    Unreadable, invalid, open_checked,
+    Unreadable, open_checked,
 };
 use crate::{SessionId, Speaker, fs};
 
@@ -160,18 +160,19 @@ fn is_shortened(fields: &Value) -> bool {
     }
 }
 
-/// Apply the bound even when the log grows after the initial metadata read.
-pub(super) fn bounded_bytes(file: fs::File) -> std::io::Result<Vec<u8>> {
+/// The bytes of `file`, or `None` when they pass the bound. The bound is
+/// applied to the read, so it holds even when the log grows after the initial
+/// metadata read.
+pub(super) fn bounded_bytes(file: fs::File) -> std::io::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     file.take(MAX_CHECKED_BYTES + 1).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
-        return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
-    }
-    Ok(bytes)
+    let within = u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= MAX_CHECKED_BYTES;
+    Ok(within.then_some(bytes))
 }
 
 /// Select the same checked file for startup, prompt and stop. Only the
-/// size of a verified full log can select the plain log beside it.
+/// size of a verified full log, at its metadata check or during its read, can
+/// select the plain log beside it.
 ///
 /// # Errors
 ///
@@ -182,22 +183,41 @@ pub fn read_hook(
     path: &Path,
     session: &SessionId,
 ) -> Result<Option<HookLog>, Unreadable> {
+    read_hook_after_check(roots, path, session, || {})
+}
+
+/// [`read_hook`], with `after_check` run between the named log's checks and
+/// its read.
+pub(super) fn read_hook_after_check(
+    roots: Vec<&Path>,
+    path: &Path,
+    session: &SessionId,
+    after_check: impl FnOnce(),
+) -> Result<Option<HookLog>, Unreadable> {
     let scope = Scope::new(roots, Provider::Antigravity);
     let too_large = || Unreadable::Refused(String::from(ANTIGRAVITY_TOO_LARGE));
     let Some((file, meta)) = open_checked(&scope, path, session)? else {
         return Ok(None);
     };
-    let (path, file) = if meta.len() > MAX_CHECKED_BYTES {
+    after_check();
+    let named = if meta.len() > MAX_CHECKED_BYTES {
+        None
+    } else {
+        bounded_bytes(file).map_err(Unreadable::Io)?
+    };
+    let (path, bytes) = if let Some(bytes) = named {
+        (path.to_owned(), bytes)
+    } else {
         if path.file_name().and_then(|name| name.to_str()) != Some("transcript_full.jsonl") {
             return Err(too_large());
         }
         let sibling = path.with_file_name("transcript.jsonl");
         let (plain, _) = open_checked(&scope, &sibling, session)?.ok_or_else(too_large)?;
-        (sibling, plain)
-    } else {
-        (path.to_owned(), file)
+        let bytes = bounded_bytes(plain)
+            .map_err(Unreadable::Io)?
+            .ok_or_else(too_large)?;
+        (sibling, bytes)
     };
-    let bytes = bounded_bytes(file).map_err(Unreadable::Io)?;
     Ok(Some(HookLog {
         path,
         log: read(&bytes).map_err(Unreadable::Refused)?,
