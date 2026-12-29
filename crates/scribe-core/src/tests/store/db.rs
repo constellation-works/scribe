@@ -13,7 +13,7 @@ use crate::GroupVerbs;
 use crate::ProposalVerbs;
 use crate::entry::Speaker;
 use crate::error::Error;
-use crate::group::GroupCloser;
+use crate::group::{GroupCloser, SeatStart};
 use crate::message::NewMessage;
 use crate::store::db::{self, DB_FILE};
 use crate::store::{Redactor, Store};
@@ -746,7 +746,7 @@ fn project_group_slug_joins_and_inherits() {
     assert!(store.group("other").is_err());
     assert!(matches!(
         store.inherit_seat(&child, Some(&first)).unwrap(),
-        crate::group::SeatStart::Inherited { .. }
+        SeatStart::Inherited { .. }
     ));
     assert!(
         store

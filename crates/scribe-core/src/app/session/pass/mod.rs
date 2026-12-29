@@ -13,7 +13,7 @@ use super::rule::{control, pass};
 use crate::app::memory::check_sensitive_drafts;
 use crate::app::memory::{WindowMemory, plan_window};
 use crate::app::proposal::{
-    checked_outcome, has_context_and_subject, open_under, pass_entry, written_from,
+    self, checked_outcome, has_context_and_subject, open_under, pass_entry, written_from,
 };
 use crate::app::tag::ConfigReads;
 use crate::session::{Summaries, SummarySwitch, Unread};
@@ -595,11 +595,8 @@ fn open_candidates(
     }
     let config = tx.tags().config()?;
     let mut proposals = tx.proposals().all()?;
-    let closed = crate::app::proposal::close_retired_tag_candidates(
-        &mut proposals,
-        &config.tags,
-        record.updated,
-    );
+    let closed =
+        proposal::close_retired_tag_candidates(&mut proposals, &config.tags, record.updated);
     if drafts.is_empty() {
         if !closed.is_empty() {
             tx.proposals().put_all(&proposals)?;

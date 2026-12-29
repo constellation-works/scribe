@@ -4,8 +4,8 @@ use serde_json::json;
 use crate::entry::Speaker;
 use crate::error::Error;
 use crate::instruction::{
-    Act, Request, Spoken, Target, check, claude_conversation, codex_conversation, names_act,
-    names_target,
+    Act, ClaudeGroupTurns, ClaudeSeen, Request, Spoken, Target, check, claude_conversation,
+    codex_conversation, names_act, names_target,
 };
 use crate::session::SessionId;
 use crate::transcript::Message;
@@ -568,8 +568,8 @@ fn group_turns_do_not_store_a_settings_command_args_on_either_path() {
     let texts: Vec<&str> = turns.iter().map(|turn| turn.text.as_str()).collect();
     assert_eq!(texts, ["duo scribe"]);
     // The Stop hook's live capture reads the same lines through the batch parse.
-    let resolved = crate::instruction::ClaudeGroupTurns::parse(bytes.as_bytes(), &session())
-        .resolve(|_| Ok::<_, std::convert::Infallible>(crate::instruction::ClaudeSeen::default()))
+    let resolved = ClaudeGroupTurns::parse(bytes.as_bytes(), &session())
+        .resolve(|_| Ok::<_, std::convert::Infallible>(ClaudeSeen::default()))
         .unwrap();
     let texts: Vec<&str> = resolved
         .turns

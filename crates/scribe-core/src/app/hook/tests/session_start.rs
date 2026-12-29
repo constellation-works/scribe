@@ -12,6 +12,7 @@ use crate::composition::Context;
 use crate::runtime::error::CommandError;
 use crate::runtime::{Clock, TranscriptState, Transcripts, Unreadable};
 use crate::testing::{Seed, private_tempdir, seed};
+use crate::transcript::antigravity::HookLog;
 use crate::{Project, Provider, SessionId};
 
 const NOW: OffsetDateTime = datetime!(2026-12-12 12:00 UTC);
@@ -46,11 +47,7 @@ impl Transcripts for Listing {
         Ok(self.files.clone())
     }
 
-    fn antigravity_hook(
-        &self,
-        _: &Path,
-        _: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
+    fn antigravity_hook(&self, _: &Path, _: &SessionId) -> Result<Option<HookLog>, Unreadable> {
         unreachable!("the reminder reads no transcript")
     }
 

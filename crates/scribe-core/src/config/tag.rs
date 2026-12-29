@@ -311,7 +311,7 @@ fn explicit_words(tag: &DeclaredTag) -> impl Iterator<Item = &str> {
             .aliases
             .iter()
             .filter(move |_| set)
-            .map(crate::entry::TagName::as_str),
+            .map(TagName::as_str),
     )
 }
 

@@ -14,12 +14,14 @@ use super::Context;
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
 use crate::runtime::error::CommandError;
+use crate::runtime::resolve;
 use crate::runtime::{
     AuditNotes, Clock, Ctx, Discovered, Locale, Machine, Redaction, TranscriptState, Transcripts,
     Unreadable,
 };
 #[cfg(unix)]
 use crate::runtime::{ClaudeRead, Touched};
+use crate::transcript::antigravity::{self, HookLog};
 use crate::{Config, Project, Provider, Redactor, SessionId};
 use transcript as payload;
 
@@ -59,7 +61,7 @@ impl Context {
     /// and openers the output names) ([`resolve::short_ids`](crate::runtime::resolve::short_ids)).
     #[must_use]
     pub fn short_ids(&self, extra: impl IntoIterator<Item = String>) -> crate::ShortIds {
-        crate::runtime::resolve::short_ids(&self.core(), self.provider(), extra)
+        resolve::short_ids(&self.core(), self.provider(), extra)
     }
 }
 
@@ -131,9 +133,9 @@ impl Transcripts for Context {
         &self,
         path: &Path,
         session: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
+    ) -> Result<Option<HookLog>, Unreadable> {
         let ctx = self.with_provider(Provider::Antigravity);
-        crate::transcript::antigravity::read_hook(ctx.transcript_roots(), path, session)
+        antigravity::read_hook(ctx.transcript_roots(), path, session)
     }
 
     fn check(

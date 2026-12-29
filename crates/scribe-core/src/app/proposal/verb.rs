@@ -9,8 +9,7 @@ use super::rule::proposal::{CandidateEntry, is_approved_candidate};
 use super::rule::{self, Settle};
 #[cfg(any(test, feature = "test-support"))]
 use super::rule::{CoveredCandidate, Draft, Reapplied, ReapplyReport};
-use crate::app::entry::Settled;
-use crate::app::entry::{check_reason, required_message};
+use crate::app::entry::{self, Instructed, Settled, check_reason, required_message};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::claim::covering_claim;
@@ -45,7 +44,7 @@ pub struct ProposalChangeInput<'i> {
     /// A replacement reason, when supplied.
     pub reason: Option<&'i str>,
     /// The user's checked instruction, when supplied.
-    pub instruction: Option<&'i crate::app::entry::Instructed>,
+    pub instruction: Option<&'i Instructed>,
     /// The acting agent.
     pub author: AuthorName,
 }
@@ -518,7 +517,7 @@ impl ProposalVerbs for Store {
 struct CandidateSettlement<'a> {
     approve: bool,
     reason: Option<&'a str>,
-    instructed: &'a crate::app::entry::Instructed,
+    instructed: &'a Instructed,
 }
 
 /// What [`write_candidate_entry`] did with a reserved candidate entry.
@@ -778,7 +777,7 @@ fn forget_session(
     };
     let number = tx.sessions().numbers()?.get(&id).copied();
     let erased = tx.erase_session(&id, number, now, || {
-        crate::app::entry::erase_session_documents(tx, &id, now)
+        entry::erase_session_documents(tx, &id, now)
     })?;
     let number = tx.sessions().numbers()?.get(&id).copied();
     Ok(if erased.already {

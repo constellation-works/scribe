@@ -4,6 +4,7 @@
 
 use super::rule::tag::MergeStore;
 use crate::config::Config;
+use crate::runtime::error::WriteError;
 use crate::store::refusal;
 use crate::store::repository::{Access, Tags};
 use crate::{Result, TagDef, TagTable, WriteRefusal};
@@ -106,6 +107,6 @@ pub(crate) fn config_and_redactor<P, E: From<crate::Error>>(
 /// The redactor for the stored config, as the record writes build it.
 pub(crate) fn redactor<E>(
     ctx: &crate::runtime::Ctx<'_, E>,
-) -> Result<crate::Redactor, crate::runtime::error::WriteError<E>> {
-    Ok(config_and_redactor(ctx, crate::runtime::error::WriteError::Port)?.1)
+) -> Result<crate::Redactor, WriteError<E>> {
+    Ok(config_and_redactor(ctx, WriteError::Port)?.1)
 }

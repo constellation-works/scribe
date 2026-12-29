@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use super::rule::instruction;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable, resolve};
+use crate::transcript::{Predecessors, antigravity};
 use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal};
 
 /// A user's typed turns in one session: each turn's time and words.
@@ -171,7 +172,7 @@ pub(crate) fn self_refresh<E: PortError>(
             let parents = if provider == Provider::ClaudeCode {
                 crate::transcript::predecessors(&bytes)
             } else {
-                crate::transcript::Predecessors::default()
+                Predecessors::default()
             };
             if parents.clear.len() > 1 {
                 return Err(failed("ambiguous: more than one clear predecessor"));
@@ -362,7 +363,7 @@ fn typed_turns(provider: Provider, session: &SessionId, bytes: &[u8]) -> TypedTu
             .filter(|turn| turn.interactive || turn.entrypoint.is_none())
             .filter_map(|turn| Some((turn.message.at, turn.typed?)))
             .collect(),
-        Provider::Antigravity => crate::transcript::antigravity::parse(bytes)
+        Provider::Antigravity => antigravity::parse(bytes)
             .unwrap_or_default()
             .iter()
             .filter_map(|message| Some((message.at, crate::transcript::user_turn(message)?.said)))

@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use super::rule::activity::{self, ActiveOutcome, SetActive};
 use super::rule::control;
 use super::rule::{check_active_author, check_session_field};
+use crate::app::entry;
 use crate::store::{forgotten_refusal, refusal};
 use crate::{
     Entry, EntryStatus, Error, LinkType, Provider, Redactor, Result, SessionId, SessionLink,
@@ -222,8 +223,8 @@ impl SessionVerbs for Store {
             let Some(entry) = continuation_entry(self, selection)? else {
                 return Ok(None);
             };
-            crate::app::entry::check_handoff(&entry.tag, &entry.content)?;
-            let parent = crate::app::entry::check_related(&entry.related)
+            entry::check_handoff(&entry.tag, &entry.content)?;
+            let parent = entry::check_related(&entry.related)
                 .map_err(|err| refusal(WriteRefusal::HandoffSession, err.to_string()))?;
             let link = SessionLink {
                 kind: LinkType::Continues,
@@ -348,13 +349,12 @@ fn apply_active(
 
 fn continuation_entry(store: &Store, selection: HandoffSelection<'_>) -> Result<Option<Entry>> {
     match selection {
-        HandoffSelection::Predecessor(parent) => Ok(crate::app::entry::handoffs_for_session(
-            &store.read(),
-            parent,
-        )?
-        .into_iter()
-        .next()
-        .filter(|entry| entry.handoff_mode == Some(scribe_store::handoff::Mode::Continue))),
+        HandoffSelection::Predecessor(parent) => {
+            Ok(entry::handoffs_for_session(&store.read(), parent)?
+                .into_iter()
+                .next()
+                .filter(|entry| entry.handoff_mode == Some(scribe_store::handoff::Mode::Continue)))
+        }
         HandoffSelection::Named(id) => {
             let entry = store.read().entries().resolve(id)?;
             if entry.status != EntryStatus::Active {

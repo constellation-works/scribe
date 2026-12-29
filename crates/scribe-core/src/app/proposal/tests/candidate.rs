@@ -1,6 +1,9 @@
 use crate::entry::Speaker;
 use crate::models::PassMessage;
 use crate::pass;
+use crate::tag::TagTable;
+use crate::tests::catcher;
+use crate::voice::UserName;
 
 fn said(uuid: &str, role: Speaker, text: &str) -> PassMessage {
     PassMessage {
@@ -13,7 +16,7 @@ fn said(uuid: &str, role: Speaker, text: &str) -> PassMessage {
 
 #[test]
 fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
-    let tags = crate::tests::catcher::tags_with_idea();
+    let tags = catcher::tags_with_idea();
     let messages = vec![
         said("m-1", Speaker::User, "Let's look at the build."),
         said("m-2", Speaker::Assistant, "I always run the tests first."),
@@ -68,7 +71,7 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
 #[test]
 fn admission_recomputes_the_trigger_for_the_claimed_tag_and_speaker() {
     use crate::entry::Speaker;
-    let tags = crate::tag::TagTable::defaults();
+    let tags = TagTable::defaults();
     let preferences: crate::entry::TagName = "preferences".parse().unwrap();
     let idea: crate::entry::TagName = "idea".parse().unwrap();
     let admitted =
@@ -83,7 +86,7 @@ fn admission_recomputes_the_trigger_for_the_claimed_tag_and_speaker() {
             .criteria
             .as_ref()
             // Stored and shown, so `{user}` reads "the user".
-            .map(|rule| crate::voice::UserName::default().fill(&rule.value))
+            .map(|rule| UserName::default().fill(&rule.value))
     );
     // `preferences` reads the user's turns only (`from = "user"`).
     assert!(

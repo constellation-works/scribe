@@ -20,8 +20,7 @@ use time::OffsetDateTime;
 
 use self::Error as GroupError;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::HookOutcome;
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{Admission, AuditMeta, AuditSubject, Audited, HookOutcome, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::store::NewMessage;
@@ -92,11 +91,9 @@ impl Command {
         Some(AuditMeta {
             command,
             mode: match self {
-                Self::Open(_) | Self::Leave { .. } => crate::runtime::audit::Mode::Single,
-                Self::Close(_) => crate::runtime::audit::Mode::Stepwise,
-                Self::Join(_) | Self::List | Self::Show(_) | Self::Evidence { .. } => {
-                    crate::runtime::audit::Mode::Items
-                }
+                Self::Open(_) | Self::Leave { .. } => Mode::Single,
+                Self::Close(_) => Mode::Stepwise,
+                Self::Join(_) | Self::List | Self::Show(_) | Self::Evidence { .. } => Mode::Items,
             },
         })
     }
@@ -202,8 +199,8 @@ impl<E> From<HookError<E>> for Error<E> {
 }
 
 /// `scribe group`'s errors, each the variant it was before the flow moved.
-impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
+impl From<Error<CommandError>> for CommandError {
+    fn from(err: Error<CommandError>) -> Self {
         match err {
             Error::Core(cause) => Self::Core(cause),
             Error::Port(error) => error,
@@ -249,8 +246,8 @@ impl<E> From<crate::Error> for HookError<E> {
 /// The hooks' errors (`hook stop`, the marker catalog, group turn capture,
 /// the prompt hook and `/scribe group add`), each the variant it was before
 /// the flow moved (ORB-27707 step 3b).
-impl From<HookError<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: HookError<crate::runtime::error::CommandError>) -> Self {
+impl From<HookError<CommandError>> for CommandError {
+    fn from(err: HookError<CommandError>) -> Self {
         match err {
             HookError::Core(cause) => Self::Core(cause),
             HookError::Port(error) => error,
@@ -314,7 +311,7 @@ pub(crate) fn calling<E>(
 pub(crate) fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
     command: Command,
-    handle: &crate::runtime::audit::Admission<'_>,
+    handle: &Admission<'_>,
 ) -> Result<Outcome, Error<E>> {
     let (id, changed, notices) = match command {
         Command::Open(input) => {

@@ -9,7 +9,7 @@ use std::fmt;
 use std::str::FromStr;
 use time::{Date, OffsetDateTime};
 
-use crate::record::nullable;
+use crate::record::{nullable, nullable_date};
 use crate::session::SessionId;
 
 /// The longest title, in characters.
@@ -91,10 +91,7 @@ impl Stem {
         if slug.is_empty() {
             slug.push_str("item");
         }
-        Self(format!(
-            "{}-{slug}",
-            crate::record::nullable_date::format(date)
-        ))
+        Self(format!("{}-{slug}", nullable_date::format(date)))
     }
 
     /// The stem text.

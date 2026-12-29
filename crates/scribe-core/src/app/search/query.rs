@@ -5,9 +5,12 @@
 
 use super::rule::{self as search, Found, SearchError, SearchQuery};
 use super::rule::{Corpus, RecordKind};
+use crate::app::entry;
+use crate::app::session;
 use crate::app::tag::ConfigReads;
 use crate::runtime::Ctx;
 use crate::runtime::error::ReadError;
+use crate::store::Group;
 use crate::{EntryFilter, SessionFilter, Skipped};
 
 /// What `search` found.
@@ -51,7 +54,7 @@ pub fn run<E>(
 ) -> Result<Searched, ReadError<E>> {
     let store = ctx.store;
     let group = group.map(|id| store.read().groups().get(id)).transpose()?;
-    let members = group.as_ref().map(crate::store::Group::members);
+    let members = group.as_ref().map(Group::members);
     let config = store.read().tags().config()?;
     let mut query = query.clone();
     if let Some(tag) = &query.tag
@@ -59,11 +62,11 @@ pub fn run<E>(
     {
         query.tag = Some(definition.name.clone());
     }
-    let entries = store.read().entries().list_where(
-        &EntryFilter::default(),
-        crate::app::entry::of_members(members.as_ref()),
-    )?;
-    let sessions = crate::app::session::list_sessions(
+    let entries = store
+        .read()
+        .entries()
+        .list_where(&EntryFilter::default(), entry::of_members(members.as_ref()))?;
+    let sessions = session::list_sessions(
         &store.read(),
         &SessionFilter {
             include_inactive: true,

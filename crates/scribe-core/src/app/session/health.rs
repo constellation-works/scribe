@@ -24,6 +24,7 @@ use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_
 use super::timer::{self, TimerState};
 use crate::app::memory::{NotNow, Words, refused, since};
 use crate::app::session::control;
+use crate::entry::Speaker;
 use crate::runtime::{Ctx, PortError};
 use crate::session::{ProfileWriter, Summaries};
 use crate::{Provider, SessionId};
@@ -1010,9 +1011,7 @@ fn typed_after<E: PortError>(
     messages
         .iter()
         .filter(|message| {
-            message.role == crate::entry::Speaker::User
-                && message.at > since
-                && typed.contains(&message.uuid)
+            message.role == Speaker::User && message.at > since && typed.contains(&message.uuid)
         })
         .map(|message| message.at)
         .collect()

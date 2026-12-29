@@ -22,6 +22,8 @@ use crate::app::session::pass::{PassWrite, SummaryGate};
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
 use crate::app::tag::{check_agent_author, config_and_redactor};
+use crate::config::voice::{ModelUse, Voice};
+use crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS;
 use crate::session::Summaries;
 use selection::ProbeMode;
 
@@ -1386,9 +1388,7 @@ fn prepare_one<E: PortError>(
     let settlement_redactor;
     if transcript_only {
         if matches!(&data, Ok(Some((data, offset))) if *offset < data.conversation.len()) {
-            return Err(PassRunError::Input(
-                crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS,
-            ));
+            return Err(PassRunError::Input(ANTIGRAVITY_ORBIT_JOBS));
         }
         settlement_redactor = ctx
             .redaction
@@ -1799,7 +1799,7 @@ fn apply_routed<E: PortError>(
         Err(err) => return recorded_reply(cursor, &mut job, &basis, previous, err),
     };
     let conversation = &data.conversation[..window.end];
-    let voice = || config.voice(crate::config::voice::ModelUse::SessionHeader);
+    let voice = || config.voice(ModelUse::SessionHeader);
     if let Some(status) = previous_status {
         check_status(
             status,
@@ -1952,7 +1952,7 @@ fn check_status<E>(
     first: Option<&SessionAnswer>,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::config::voice::Voice,
+    voice: Voice,
 ) -> Result<(), PassRunError<E>> {
     let Some(first) = first else {
         return Err(PassRunError::Input(
@@ -1978,7 +1978,7 @@ fn refused_reply(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::config::voice::Voice,
+    voice: Voice,
     refusal: String,
     redactor: &Redactor,
 ) -> ApplyOutput {
@@ -2141,7 +2141,7 @@ pub(crate) fn retry_decision(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::config::voice::Voice,
+    voice: Voice,
 ) -> RetryDecision {
     if pass::check(answer.clone(), conversation, request).is_ok() {
         RetryDecision::Written
@@ -2160,7 +2160,7 @@ pub(crate) fn retry_request(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::config::voice::Voice,
+    voice: Voice,
     refusal: &str,
     redactor: &Redactor,
 ) -> RetryRequest {
@@ -2250,7 +2250,9 @@ mod guard_tests {
     use time::{OffsetDateTime, UtcOffset};
 
     use super::*;
+    use crate::composition::Context;
     use crate::runtime::Locale;
+    use crate::runtime::error::CommandError;
 
     struct ChangingLocale(Cell<bool>);
 
@@ -2267,7 +2269,7 @@ mod guard_tests {
     #[test]
     fn continuation_preserves_guard_and_advance_refreshes_it() {
         let root = tempfile::tempdir().unwrap();
-        let host_context = crate::composition::Context::at(root.path().into(), None);
+        let host_context = Context::at(root.path().into(), None);
         let locale = ChangingLocale(Cell::new(false));
         let ctx = Ctx {
             locale: &locale,
@@ -2294,9 +2296,7 @@ mod guard_tests {
         cursor.tally = Tally::after(&first);
         let serialized = serde_json::to_string(&cursor).unwrap();
         let mut cursor: Cursor = serde_json::from_str(&serialized).unwrap();
-        cursor = cursor
-            .checked::<crate::runtime::error::CommandError>()
-            .unwrap();
+        cursor = cursor.checked::<CommandError>().unwrap();
         locale.0.set(true);
         let mut second = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
         let reused = second.guard("");

@@ -13,6 +13,7 @@ use super::verb::MemoryVerbs;
 use super::writer::{Caller, NotNow};
 use crate::WriteRefusal;
 use crate::app::tag::{ConfigReads, config_and_redactor};
+use crate::config::voice::ModelUse;
 use crate::runtime::{Ctx, PortError};
 use crate::store::Stem;
 
@@ -148,7 +149,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>, by: Caller) -> Result<Prepared, E
         user_noun: mask(config.user.noun()),
         instructions: config
             .instructions
-            .get(crate::config::voice::ModelUse::Profile)
+            .get(ModelUse::Profile)
             .map(|text| mask(&config.user.fill(text))),
     };
     Ok(Prepared::Request(Box::new(PreparedRefresh {

@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 use time::macros::date;
 
 use crate::entry::TagName;
-use crate::tag::{TagDef, TagError, TagTable};
+use crate::tag::{CaptureRules, TagDef, TagError, TagTable};
 
 fn name(text: &str) -> TagName {
     text.parse().unwrap()
@@ -40,7 +40,7 @@ fn the_defaults_include_the_agent_written_records() {
     ] {
         let def = table.get(&name(tag)).unwrap();
         assert!(def.action.is_none());
-        assert_eq!(def.capture, crate::tag::CaptureRules::default());
+        assert_eq!(def.capture, CaptureRules::default());
         for alias in aliases {
             assert_eq!(table.resolve(alias), Some(def));
         }
@@ -66,7 +66,7 @@ fn a_word_claimed_by_two_tags_is_refused() {
         action: None,
         require_quote: false,
         require_evidence: false,
-        capture: crate::tag::CaptureRules::default(),
+        capture: CaptureRules::default(),
     };
     let err =
         TagTable::new(vec![tag("decisions", &["dec"]), tag("declines", &["dec"])]).unwrap_err();
@@ -91,7 +91,7 @@ fn review_after_counts_the_stale_days_from_creation() {
         action: None,
         require_quote: false,
         require_evidence: false,
-        capture: crate::tag::CaptureRules::default(),
+        capture: CaptureRules::default(),
     };
     assert_eq!(
         def.review_after(date!(2026 - 11 - 02)),

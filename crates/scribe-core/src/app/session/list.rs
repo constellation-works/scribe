@@ -1,5 +1,9 @@
 //! `scribe session list`. Read-only: no lock, no audit, no write.
 
+use crate::runtime::error::ReadError;
+use crate::runtime::resolve;
+use crate::store::Group;
+
 /// What `session list` reads: the filter as typed, its `--related` and
 /// `--since`/`--until` still to resolve and check.
 pub struct ListInput {
@@ -35,22 +39,20 @@ pub struct Listed {
 pub fn list<E: crate::runtime::PortError>(
     ctx: &crate::runtime::Ctx<'_, E>,
     input: ListInput,
-) -> std::result::Result<Listed, crate::runtime::error::ReadError<E>> {
+) -> std::result::Result<Listed, ReadError<E>> {
     // Refuse a newer store before the first reader opens, then read through
     // `read_snapshot` so supported checkpointed stores create no `-wal`/`-shm`.
     ctx.store.preflight()?;
     let read = ctx.store.read_snapshot();
     let mut filter = input.filter;
-    filter.related =
-        crate::runtime::resolve::relateds_in(&read, ctx, input.provider, &filter.related)?;
-    filter.dates = crate::DateRange::checked(input.since, input.until)
-        .map_err(crate::runtime::error::ReadError::Usage)?;
+    filter.related = resolve::relateds_in(&read, ctx, input.provider, &filter.related)?;
+    filter.dates = crate::DateRange::checked(input.since, input.until).map_err(ReadError::Usage)?;
     let group = input
         .group
         .as_deref()
         .map(|id| read.groups().get(id))
         .transpose()?;
-    let members = group.as_ref().map(crate::store::Group::members);
+    let members = group.as_ref().map(Group::members);
     let found = super::list_sessions(&read, &filter, members.as_ref())?;
     Ok(Listed {
         found,

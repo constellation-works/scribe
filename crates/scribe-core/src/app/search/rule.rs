@@ -29,7 +29,7 @@ use crate::app::entry::{
     speaker_of, stated_quote, stated_whose_of, words_label,
 };
 use crate::config::voice::UserName;
-use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
+use crate::entry::{ContentFrom, Entry, EntryStatus, ItemState, Speaker, TagName};
 use crate::store::MessageSearch;
 use crate::{Author, DateRange, Project, Topic};
 use crate::{Segment, SessionRecord};
@@ -526,7 +526,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                     )
                 } else if entry.tag.as_str() == crate::entry::DECISION_TAG {
                     format!("{} (decision, decider unknown)", entry.id)
-                } else if let Some(state) = crate::entry::ItemState::of(entry) {
+                } else if let Some(state) = ItemState::of(entry) {
                     format!("{} (open-item, {})", entry.id, state.as_str())
                 } else {
                     format!("{} ({})", entry.id, entry.tag)

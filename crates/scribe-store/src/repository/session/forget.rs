@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use super::{Sessions, row};
 use crate::driver::sqlite::{Conn, OptionalExtension, db_error, quoted, stamp};
 use crate::repository::ReadWrite;
+use crate::repository::group;
 use crate::repository::message::optimize_fts;
 use crate::{Error, Result, SessionId};
 
@@ -95,7 +96,7 @@ impl Sessions<'_, ReadWrite> {
                 )
                 .map_err(err)?;
         }
-        changed += crate::repository::group::erase_session_rows(conn, db, id, now)?;
+        changed += group::erase_session_rows(conn, db, id, now)?;
         changed += conn
             .execute(
                 "DELETE FROM session_links WHERE type = 'continues' AND target = ?1",

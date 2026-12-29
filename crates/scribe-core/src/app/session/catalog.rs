@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use super::pass::{CatalogSelection, PassPayload, PassReport};
 use super::rule::control::{self, CatalogGate};
 use super::writer::Writer;
+use crate::app::session;
 use crate::app::tag::{ConfigReads, check_agent_author};
+use crate::runtime::error::{ANTIGRAVITY_ORBIT_JOBS, CommandError};
 use crate::runtime::resolve::{refuse_forgotten, transcript_path};
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Author, AuthorName, Project, Provider, SessionControl, SessionFilter, SessionId};
@@ -97,10 +99,8 @@ impl<E> From<crate::Error> for CatalogError<E> {
 }
 
 /// `session catalog`'s errors, each the variant it was before the flow moved.
-impl From<CatalogError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: CatalogError<crate::runtime::error::CommandError>) -> Self {
+impl From<CatalogError<CommandError>> for CommandError {
+    fn from(err: CatalogError<CommandError>) -> Self {
         match err {
             CatalogError::Core(cause) => Self::Core(cause),
             CatalogError::Port(error) => error,
@@ -174,9 +174,7 @@ pub fn run<E: PortError>(
         provider,
     } = input;
     if provider == Provider::Antigravity && Writer::of(ctx, provider)? == Writer::Orbit {
-        return Err(CatalogError::Usage(
-            crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
-        ));
+        return Err(CatalogError::Usage(ANTIGRAVITY_ORBIT_JOBS.to_owned()));
     }
     check_agent_author(author)?;
     let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
@@ -374,7 +372,7 @@ pub fn begin<E: PortError>(
 
 /// Whether `id` has a session record, readable or not.
 fn recorded<E>(ctx: &Ctx<'_, E>, id: &SessionId) -> Result<bool, crate::Error> {
-    let found = crate::app::session::list_sessions(
+    let found = session::list_sessions(
         &ctx.store.read(),
         &SessionFilter {
             include_inactive: true,

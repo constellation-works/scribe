@@ -293,6 +293,7 @@ pub(super) fn migrate_v29(
 mod tests {
     use std::num::NonZeroU32;
 
+    use crate::driver::file;
     use crate::driver::sqlite::schema::MIGRATIONS;
     use crate::driver::sqlite::{self, DB_FILE};
     use crate::fixture::{T0, entry, session};
@@ -374,9 +375,7 @@ mod tests {
         let writer = previous.open_writer().unwrap();
         // ATTACH refuses a link anywhere in the name it is given, and macOS temp dirs sit
         // under the `/var` link, so name the resolved source directory.
-        let source_root = crate::driver::file::resolve_root(source.path())
-            .unwrap()
-            .unwrap();
+        let source_root = file::resolve_root(source.path()).unwrap().unwrap();
         writer
             .execute_batch(&format!(
                 "ATTACH DATABASE '{}' AS source;

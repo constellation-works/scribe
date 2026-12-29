@@ -27,6 +27,7 @@ use time::OffsetDateTime;
 use super::{Access, ReadContext, ReadOnly, tombstone};
 use crate::codec;
 use crate::error::{Error, Result, refusal};
+use crate::record::nullable_date;
 use crate::{MEMORY_DIR, RECORD_EXT, SessionId, Skipped, WriteRefusal};
 use crate::{MemoryContext, PendingContext};
 use crate::{Milestone, NowItem, Pending, ProfileView, Refusal, Stem};
@@ -262,7 +263,7 @@ impl<'s, A: Access> Memory<'s, A> {
                 })
                 .map(|item| MemoryContext {
                     stem: item.stem.to_string(),
-                    date: crate::record::nullable_date::format(item.date),
+                    date: nullable_date::format(item.date),
                     title: item.title.clone(),
                 })
                 .collect(),

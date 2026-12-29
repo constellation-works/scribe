@@ -26,7 +26,8 @@ pub mod redact {
 
     use crate::fixture::{T0, entry, session};
     use crate::proposal::{Proposal, ProposalKind, ProposalState, Quote};
-    use crate::session::{SessionRecord, Term};
+    use crate::record::Author;
+    use crate::session::{ActiveRoute, SessionRecord, Term};
 
     pub use crate::redact::{entry_fields, proposal_fields, session_fields};
 
@@ -73,7 +74,7 @@ pub mod redact {
             opened_at: T0,
             settled_at: None,
             settled_by: None,
-            author: crate::record::Author::consistency(),
+            author: Author::consistency(),
             updated_by: None,
             settled_author: None,
             closed_reason: None,
@@ -91,8 +92,8 @@ pub mod redact {
         let mut record = session("s-1", T0);
         record.active_change = Some(crate::session::ActiveChange {
             at: T0,
-            by: crate::record::Author::user(),
-            route: crate::session::ActiveRoute::Manual,
+            by: Author::user(),
+            route: ActiveRoute::Manual,
             reason: String::new(),
             cite: None,
         });
@@ -208,8 +209,11 @@ pub mod memory {
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
+use crate::driver::file;
+use crate::driver::sqlite::{self, Conn};
 use crate::group::Group;
 use crate::message::{MessageSearch, NewMessage};
+use crate::repository::{document, session};
 use crate::{
     ControlState, Entry, EntryFilter, EntryId, EntryList, Proposal, Redactor, Result, SessionId,
     Store,
@@ -418,7 +422,7 @@ pub trait StoreTestInternals {
     /// A store write's connection (`Store::with_conn`).
     fn with_conn<T>(
         &self,
-        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T>;
 }
 
@@ -540,16 +544,14 @@ impl StoreTestInternals for Store {
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
         // Outside a write, a forget on a store with no database deletes nothing
         // and creates none; the write below would create the database.
-        if keys.is_empty()
-            || !crate::driver::sqlite::database_exists(self.root(), self.lock_wait())?
-        {
+        if keys.is_empty() || !sqlite::database_exists(self.root(), self.lock_wait())? {
             return Ok(0);
         }
         self.write(|tx| tx.messages().forget_messages(keys))
     }
 
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {
-        crate::driver::file::prepare_dir(dir)
+        file::prepare_dir(dir)
     }
 
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
@@ -614,7 +616,7 @@ impl StoreTestInternals for Store {
 
     fn with_conn<T>(
         &self,
-        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
         Store::with_conn(self, operation)
     }
@@ -672,17 +674,17 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
         .with_conn(|conn, path| {
             let fail = |error| sqlite::db_error("seed", path, error);
             for record in &seed.sessions {
-                crate::repository::session::put_record(conn, path, record)?;
+                session::put_record(conn, path, record)?;
             }
-            let before = crate::session::ControlState::default();
-            crate::repository::session::put_control(conn, path, &before, &seed.control)?;
+            let before = ControlState::default();
+            session::put_control(conn, path, &before, &seed.control)?;
             for entry in &seed.entries {
-                crate::repository::document::put_entry(conn, path, entry, true, fail)?;
+                document::put_entry(conn, path, entry, true, fail)?;
             }
-            crate::repository::document::put_claims(conn, path, &[], &seed.claims, fail)?;
-            crate::repository::document::put_tags(conn, path, &seed.tags, fail)?;
-            crate::repository::document::put_marks(conn, path, &seed.marks, fail)?;
-            crate::repository::document::put_pickups(conn, path, &seed.pickups, fail)?;
+            document::put_claims(conn, path, &[], &seed.claims, fail)?;
+            document::put_tags(conn, path, &seed.tags, fail)?;
+            document::put_marks(conn, path, &seed.marks, fail)?;
+            document::put_pickups(conn, path, &seed.pickups, fail)?;
             Ok(())
         })
         .unwrap();

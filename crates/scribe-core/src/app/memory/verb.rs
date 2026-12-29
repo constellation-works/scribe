@@ -14,7 +14,9 @@ use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
 use crate::store::refusal;
-use crate::store::repository::{ARCHIVED_KINDS, HINT_KINDS, HistoryRow, MemoryCommit};
+use crate::store::repository::{
+    ARCHIVED_KINDS, HINT_KINDS, HistoryRow, MemoryCommit, MemoryFiles, MemoryRows, Revision,
+};
 use crate::store::{CloseOutcome, Milestone, NowItem, Stem};
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
@@ -93,9 +95,9 @@ pub struct RefreshWritten {
 
 /// Current memory and the refresh scope verified under the store lock.
 struct RefreshCommitState<'a> {
-    files: &'a crate::store::repository::MemoryFiles,
-    latest: Option<&'a crate::store::repository::Revision>,
-    closed: Option<&'a crate::store::repository::Revision>,
+    files: &'a MemoryFiles,
+    latest: Option<&'a Revision>,
+    closed: Option<&'a Revision>,
     pinned: &'a str,
     tags: &'a [String],
     known: &'a BTreeSet<String>,
@@ -871,7 +873,7 @@ fn check_refresh_sessions(
 }
 
 fn plan_refresh_commit(
-    rows: &crate::store::repository::MemoryRows<'_>,
+    rows: &MemoryRows<'_>,
     state: RefreshCommitState<'_>,
     request: &ApplyRefreshRequest,
     mask: &dyn Fn(&str) -> String,

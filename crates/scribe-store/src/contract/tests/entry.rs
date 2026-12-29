@@ -3,6 +3,7 @@ use time::Duration;
 
 use crate::entry::{EntryError, EntryFilter, EntryId, EntryStatus, TagName};
 use crate::fixture::{T0, entry};
+use crate::record::{Author, AuthorKind};
 
 #[test]
 fn an_entry_id_is_tag_dash_number_and_round_trips() {
@@ -146,9 +147,9 @@ fn topics_must_all_match_related_any_and_dates_bound_created() {
 fn author_and_author_kind_select_the_writer() {
     let daniel = entry("preferences-1", T0);
     let mut agent = entry("preferences-2", T0);
-    agent.author = crate::record::Author::agent("opus".parse().unwrap());
+    agent.author = Author::agent("opus".parse().unwrap());
     let by_kind = EntryFilter {
-        author_kind: Some(crate::record::AuthorKind::Agent),
+        author_kind: Some(AuthorKind::Agent),
         ..EntryFilter::default()
     };
     assert!(by_kind.matches(&agent) && !by_kind.matches(&daniel));

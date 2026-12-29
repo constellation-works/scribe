@@ -14,7 +14,7 @@ pub(crate) mod rule;
 use std::path::{Path, PathBuf};
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::{ExportCounts, ExportFormat, Imported};
 
@@ -44,7 +44,7 @@ impl Command<'_> {
         match self {
             Self::Migrate => Some(AuditMeta {
                 command: "store migrate",
-                mode: crate::runtime::audit::Mode::Single,
+                mode: Mode::Single,
             }),
             // An export writes nothing to the store (STD-01 R31).
             Self::Export { .. } => None,

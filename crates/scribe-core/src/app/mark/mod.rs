@@ -9,6 +9,7 @@ mod verb;
 use time::OffsetDateTime;
 
 use crate::composition::Context;
+use crate::runtime::audit::{Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::store::MarkRecord;
@@ -42,8 +43,8 @@ pub enum Outcome {
     },
 }
 
-impl crate::runtime::audit::Audited for Outcome {
-    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+impl Audited for Outcome {
+    fn lines(&self) -> Vec<Line> {
         Vec::new()
     }
 }

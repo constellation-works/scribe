@@ -30,7 +30,7 @@ use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -135,7 +135,7 @@ impl Command<'_> {
             // The catalog job's windows are audited as the catalog.
             Self::PassPrepare(input, _) if input.selection.catalog.is_some() => Some(AuditMeta {
                 command: CATALOG_COMMAND,
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::PassApply(input, _)
                 if input
@@ -145,7 +145,7 @@ impl Command<'_> {
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
-                    mode: crate::runtime::audit::Mode::Items,
+                    mode: Mode::Items,
                 })
             }
             Self::PassFail(input, _)
@@ -156,30 +156,30 @@ impl Command<'_> {
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
-                    mode: crate::runtime::audit::Mode::Items,
+                    mode: Mode::Items,
                 })
             }
             Self::Pass(..) | Self::PassPrepare(..) | Self::PassApply(..) | Self::PassFail(..) => {
                 Some(AuditMeta {
                     command: PASS_COMMAND,
-                    mode: crate::runtime::audit::Mode::Items,
+                    mode: Mode::Items,
                 })
             }
             Self::Deactivate(_) => Some(AuditMeta {
                 command: DEACTIVATE_COMMAND,
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Activate(_) => Some(AuditMeta {
                 command: ACTIVATE_COMMAND,
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::CatchUp => Some(AuditMeta {
                 command: CATCH_UP_COMMAND,
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
             Self::Catalog(_) | Self::CatalogBegin(..) => Some(AuditMeta {
                 command: CATALOG_COMMAND,
-                mode: crate::runtime::audit::Mode::SessionStep,
+                mode: Mode::SessionStep,
             }),
         }
     }
@@ -357,8 +357,8 @@ impl<E> From<CatalogError<E>> for Error<E> {
 
 /// `scribe session` and `scribe transcript`'s errors, each the variant it was
 /// before the app moved.
-impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
+impl From<Error<CommandError>> for CommandError {
+    fn from(err: Error<CommandError>) -> Self {
         match err {
             Error::Read(inner_error) => inner_error.into(),
             Error::Write(other_error) => other_error.into(),

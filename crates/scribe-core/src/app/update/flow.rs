@@ -13,6 +13,7 @@ use std::time::Duration;
 use super::release::{self, INSTALL_RECEIPT, NPM_PACKAGE, Version};
 use super::{BinaryStatus, Channel, Project, ProjectStatus, Unrecorded, UpdateReport};
 use crate::Provider;
+use crate::app::session::{self, TimerState};
 use crate::composition::Context;
 use crate::runtime::error::CommandError;
 
@@ -360,13 +361,13 @@ pub(super) fn update(
                     report.next.extend(refreshed.timer);
                 }
                 Err(step) => {
-                    if crate::app::session::TimerState::read(ctx).state == "installed" {
+                    if TimerState::read(ctx).state == "installed" {
                         report.next.push(step);
                     }
                 }
             },
             Some(admit) => {
-                if let Some(plan) = crate::app::session::refresh_timer_plan(ctx) {
+                if let Some(plan) = session::refresh_timer_plan(ctx) {
                     // Migrate the old worker invocation. Refresh only touches an
                     // existing job for this store, after audit admission succeeds.
                     admit(release)?;

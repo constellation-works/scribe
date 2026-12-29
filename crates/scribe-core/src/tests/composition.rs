@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use crate::composition::{Env as AppEnv, codex_home_dir, resolve_root, transcripts_dir};
+use crate::composition::{Context, Env as AppEnv, codex_home_dir, resolve_root, transcripts_dir};
 use crate::runtime::error::CommandError as CliError;
+use crate::store::SignInFile;
 
 fn env(root: Option<&str>, home: Option<&str>) -> AppEnv {
     AppEnv {
@@ -148,8 +149,8 @@ fn a_context_that_masks_a_sign_in_never_shows_it() {
     }
     std::fs::write(&file, format!("{token}\n")).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let ctx = crate::composition::Context::at(root, None);
-    let Ok(crate::store::SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() else {
+    let ctx = Context::at(root, None);
+    let Ok(SignInFile::Ready(sign_in)) = ctx.store().claude_sign_in() else {
         panic!("the staged sign-in is not ready");
     };
     ctx.mask_also("CLAUDE_CODE_OAUTH_TOKEN", &sign_in);

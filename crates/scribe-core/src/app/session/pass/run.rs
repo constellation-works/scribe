@@ -10,9 +10,13 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::app::memory;
+use crate::app::memory::{self, WindowMemory};
+use crate::app::proposal;
+use crate::app::session::Writer;
 use crate::app::session::rule::control::UnreadLook;
-use crate::app::session::rule::{control, pass};
+use crate::app::session::rule::{control, message, pass};
+use crate::config::voice::ModelUse;
+use crate::runtime::error::CommandError;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
@@ -61,10 +65,8 @@ impl<E> From<crate::Error> for PassRunError<E> {
 
 /// `session pass`'s errors, each the variant it was before the flow moved to
 /// the session app (ORB-27707 step 3).
-impl From<PassRunError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
+impl From<PassRunError<CommandError>> for CommandError {
+    fn from(err: PassRunError<CommandError>) -> Self {
         match err {
             PassRunError::Core(cause) => Self::Core(cause),
             PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
@@ -195,7 +197,7 @@ pub struct PassReport {
     /// Who writes the provider's windows, for the hand-off a failure
     /// names.
     #[serde(skip)]
-    pub writer: crate::app::session::Writer,
+    pub writer: Writer,
 }
 
 /// The store's records: their topics and terms, offered to the model for
@@ -409,7 +411,7 @@ impl<E: PortError> Job<'_, E> {
             topics: topics.into_iter().take(MAX_LISTED).collect(),
             terms: terms.into_iter().take(MAX_LISTED).collect(),
             final_pass,
-            voice: self.config.voice(crate::config::voice::ModelUse::Session),
+            voice: self.config.voice(ModelUse::Session),
         });
         // The trigger gate (2_design.md §11.2): no Daniel turn in the
         // window fires a capture tag's trigger, no claim is requested.
@@ -427,7 +429,7 @@ impl<E: PortError> Job<'_, E> {
                             original.uuid == message.uuid && original.role == Speaker::User
                         })
                         .and_then(transcript::user_turn)
-                        .is_some_and(|turn| !crate::app::proposal::is_marked(&turn.said))
+                        .is_some_and(|turn| !proposal::is_marked(&turn.said))
             })
             .cloned()
             .collect();
@@ -933,7 +935,7 @@ impl<E: PortError> Job<'_, E> {
                 .collect(),
             Err(err) => return Err(PassError::new(err.code(), err.to_string())),
         };
-        let pass_memory = crate::app::memory::WindowMemory {
+        let pass_memory = WindowMemory {
             drafts: drafted.drafts,
             signal: signal
                 .zip(record.scribed_through.clone())
@@ -945,12 +947,7 @@ impl<E: PortError> Job<'_, E> {
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
         let processed = &conversation[offset..end];
-        let kept = crate::app::session::rule::message::window(
-            &record.id,
-            processed,
-            messages,
-            &candidates,
-        );
+        let kept = message::window(&record.id, processed, messages, &candidates);
         let position = |uuid: &str| {
             messages
                 .iter()

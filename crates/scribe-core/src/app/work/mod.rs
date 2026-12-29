@@ -37,6 +37,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 use crate::Provider;
+use crate::app::session::{self, TimerPlan, Writer};
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
@@ -429,7 +430,7 @@ pub enum Outcome {
 /// committed (§2).
 enum Follow {
     /// On: write the job's files and have them loaded.
-    Install(crate::app::session::TimerPlan),
+    Install(TimerPlan),
     /// Off, and no provider's summaries are on: remove the job.
     Remove,
     /// Off, while another provider's summaries are on: the job stays.
@@ -442,7 +443,7 @@ impl Follow {
     fn carry_out(self, ctx: &Context) -> TimerState {
         match self {
             Self::Install(plan) => plan.carry_out(ctx),
-            Self::Remove => crate::app::session::timer_remove(ctx),
+            Self::Remove => session::timer_remove(ctx),
             Self::Leave => TimerState::read(ctx),
         }
     }
@@ -459,7 +460,7 @@ enum Done {
     /// command wrote it.
     Asked(Provider, bool),
     /// What will write the timer's job again, or `None` to leave it.
-    Refresh(Option<crate::app::session::TimerPlan>),
+    Refresh(Option<TimerPlan>),
 }
 
 /// The check writes nothing, so it has no line. A switch names its provider
@@ -511,7 +512,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
         Ok(match command {
             Command::Check => Done::Checked(Box::new(check(ctx))),
             Command::Refresh => {
-                let plan = crate::app::session::refresh_timer_plan(ctx);
+                let plan = session::refresh_timer_plan(ctx);
                 if plan.is_some() {
                     handle.admit([cw_app::Item::wrote(None)])?;
                 }
@@ -527,7 +528,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
                 // changes nothing.
                 let saved = sign_in.is_some();
                 if let Some(typed) = sign_in {
-                    crate::app::session::save_typed(ctx.store(), typed).map_err(not_saved)?;
+                    session::save_typed(ctx.store(), typed).map_err(not_saved)?;
                 }
                 let (mut switched, follow) = switch(ctx, provider, on).map_err(|error| {
                     if saved {
@@ -568,7 +569,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
         Done::Set(mut switched, follow) => {
             switched.timer = follow.carry_out(ctx);
             switched.timer_stops_at_logout =
-                switched.timer.state == "loaded" && crate::app::session::timer_stops_at_logout();
+                switched.timer.state == "loaded" && session::timer_stops_at_logout();
             Outcome::Switched(*switched)
         }
         Done::Chosen(chosen) => Outcome::Chosen(chosen),
@@ -629,7 +630,7 @@ fn not_saved(fault: SignInFault) -> CommandError {
 /// What `summary on` says of a sign-in it did not ask for and that is
 /// not usable: its code and the step. `None` for a usable one.
 fn unusable_sign_in(ctx: &Context) -> Option<Box<OwnSignIn>> {
-    let fault = crate::app::session::usable_sign_in(ctx.store()).err()?;
+    let fault = session::usable_sign_in(ctx.store()).err()?;
     Some(Box::new(OwnSignIn {
         state: "unusable",
         code: Some(fault.code),
@@ -659,10 +660,10 @@ pub fn token_to_ask_for(
     }
     daily_limit(ctx)?;
     let (setup, _) = found(ctx, ctx.core().clock.now())?;
-    crate::app::session::timer_plan(ctx, &setup.paths)?;
-    Ok(crate::app::session::usable_sign_in(ctx.store())
+    session::timer_plan(ctx, &setup.paths)?;
+    Ok(session::usable_sign_in(ctx.store())
         .err()
-        .filter(crate::app::session::asks_for_token)
+        .filter(session::asks_for_token)
         .map(|fault| (fault, ctx.store().claude_sign_in_path())))
 }
 
@@ -777,7 +778,7 @@ pub(super) const fn shown(position: Summaries) -> &'static str {
 /// Whether Scribe can summarise `provider`'s chats with a run of its own.
 #[must_use]
 pub const fn available(provider: Provider) -> bool {
-    crate::app::session::Writer::has_own_run(provider)
+    Writer::has_own_run(provider)
 }
 
 /// Set `provider`'s summary switch. Only Claude Code can be turned on: no
@@ -798,7 +799,7 @@ fn switch(ctx: &Context, provider: Provider, on: bool) -> Result<(Switched, Foll
     // Off reads none of this: nothing may stand in its way.
     let found = if on {
         let (setup, lacks) = found(ctx, now)?;
-        let plan = crate::app::session::timer_plan(ctx, &setup.paths)?;
+        let plan = session::timer_plan(ctx, &setup.paths)?;
         Some((setup, lacks, plan))
     } else {
         None
@@ -1073,7 +1074,7 @@ fn check(ctx: &Context) -> Check {
 
 /// The state of the Claude Code sign-in, and the sign-in when it is usable.
 fn sign_in(ctx: &Context) -> (Part, Option<SignIn>) {
-    match crate::app::session::usable_sign_in(ctx.store()) {
+    match session::usable_sign_in(ctx.store()) {
         Ok(token) => (Part::default(), Some(token)),
         Err(fault) => (Part::wrong(fault.code, fault.detail, fault.fix), None),
     }

@@ -5,6 +5,7 @@ use super::rule::{GroupCloser, GroupConsent};
 use super::verb::close as flow;
 use super::{Error as GroupError, checked_transcript};
 use crate::app::tag::ConfigReads;
+use crate::runtime::audit::Admission;
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId, WriteRefusal};
 
@@ -49,7 +50,7 @@ pub struct GroupClosed {
 pub fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
     input: GroupCloseInput,
-    handle: &crate::runtime::audit::Admission<'_>,
+    handle: &Admission<'_>,
 ) -> Result<GroupClosed, GroupError<E>> {
     let GroupCloseInput {
         session,

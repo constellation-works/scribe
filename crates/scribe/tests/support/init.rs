@@ -1,4 +1,4 @@
-use crate::support::command::{Expectation, Input};
+use crate::support::command::{Exit, Expectation, Input};
 
 impl crate::support::Fixture {
     #[track_caller]
@@ -28,8 +28,5 @@ pub(super) fn install(
     if json {
         cmd.arg("--json");
     }
-    fx.check(
-        cmd.env("PATH", path),
-        crate::support::command::Exit::Capture,
-    )
+    fx.check(cmd.env("PATH", path), Exit::Capture)
 }
