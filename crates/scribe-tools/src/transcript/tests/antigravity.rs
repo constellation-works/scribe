@@ -372,6 +372,82 @@ fn discovery_refuses_invalid_preferred_logs_without_falling_back() {
     }
 }
 
+/// STD-04 R23, a TOCTOU swap: the log grows between its metadata check and
+/// its read, which only a seam can time.
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage transcript fixtures and grow them between check and read"
+)]
+fn a_log_that_grows_past_the_bound_after_its_check_gets_the_same_choice() {
+    #[derive(Clone, Copy)]
+    enum Plain {
+        Usable,
+        Missing,
+        TooLarge,
+        GroupWritable,
+    }
+    const FULL: &str = "transcript_full.jsonl";
+    const PLAIN: &str = "transcript.jsonl";
+    let temp = tempfile::tempdir().unwrap();
+    let id: SessionId = "conversation-1".parse().unwrap();
+    let grow = |path: &Path| {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    };
+    let read = |case: &str, named: &str, plain: Plain, grows: bool| {
+        let root = temp.path().join(case);
+        let plain_path = log(&root, id.as_str());
+        let named_path = plain_path.with_file_name(named);
+        std::fs::create_dir_all(plain_path.parent().unwrap()).unwrap();
+        for (path, text) in [(&plain_path, "plain"), (&named_path, "named")] {
+            std::fs::write(path, jsonl(&[typed(1, text)])).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        match plain {
+            Plain::Usable => {}
+            Plain::Missing => std::fs::remove_file(&plain_path).unwrap(),
+            Plain::TooLarge => grow(&plain_path),
+            Plain::GroupWritable => {
+                std::fs::set_permissions(&plain_path, std::fs::Permissions::from_mode(0o660))
+                    .unwrap();
+            }
+        }
+        if !grows {
+            std::fs::write(&named_path, "{").unwrap();
+        }
+        let result = antigravity::read_hook_after_check(vec![&root], &named_path, &id, || {
+            if grows {
+                grow(&named_path);
+            }
+        });
+        (result, plain_path)
+    };
+
+    let (result, plain_path) = read("usable", FULL, Plain::Usable, true);
+    let checked = result.unwrap().unwrap();
+    assert_eq!(checked.path, plain_path);
+    assert_eq!(checked.log.messages[0].text(), "plain");
+
+    for (case, named, plain, grows, why) in [
+        ("missing", FULL, Plain::Missing, true, "exceeds 64 MiB"),
+        ("too-large", FULL, Plain::TooLarge, true, "exceeds 64 MiB"),
+        ("mode", FULL, Plain::GroupWritable, true, "writable"),
+        // Only a full log has a sibling to stand in for it, and only its
+        // size selects that one.
+        ("plain-named", PLAIN, Plain::Usable, true, "exceeds 64 MiB"),
+        ("malformed", FULL, Plain::Usable, false, "line 1"),
+    ] {
+        match read(case, named, plain, grows).0 {
+            Err(Unreadable::Refused(reason)) => {
+                assert!(reason.contains(why), "{case}: {reason}");
+            }
+            Err(Unreadable::Io(error)) => panic!("{case}: {error}"),
+            Ok(_) => panic!("{case}: read a log"),
+        }
+    }
+}
+
 fn typed(step: u64, text: &str) -> Value {
     row(
         step,
