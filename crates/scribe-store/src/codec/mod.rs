@@ -44,7 +44,7 @@ pub(crate) use entry::decode_entry;
 
 /// The newest store format: the format this build writes in exports and
 /// stamps, and the newest it accepts.
-pub(crate) const FORMAT: u32 = 33;
+pub(crate) const FORMAT: u32 = 34;
 
 /// What the frontmatter's `kind` says a Markdown record is.
 const SESSION_KIND: &str = "session";
