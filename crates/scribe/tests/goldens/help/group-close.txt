@@ -10,7 +10,7 @@ Options:
       --summary <SUMMARY>          Summary text, or - to read stdin
       --no-summary                 Close without a summary
       --if-evidence <IF_EVIDENCE>  Refuse if the evidence has changed
-      --formation-handoff <REF>    Linked Formation group's handoff (<group>@<revision>), not a summary
+      --formation-handoff <REF>    Formation handoff, <group>@<revision>, instead of a summary
   -h, --help                       Print help
   -V, --version                    Print version
 

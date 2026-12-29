@@ -89,11 +89,10 @@ and read its transcript for quote checks.
 - **Close a linked group.** When Formation closed a group with the same id,
   run `scribe group close <id> --formation-handoff <id>@<revision>` with the
   revision its successful close returned, never the suspended one passed to it.
-  Scribe cannot tell whether that close happened. It takes no summary and needs
-  no evidence.
-  It also adds the reference to a group already closed without one. A
-  `group_handoff_conflict` means a wrong id or another recorded handoff: report
-  it and do not try other revisions.
+  Scribe cannot tell whether that close happened. It takes no summary.
+- **Add a missing reference.** The same command adds it to a group already
+  closed without one. A `group_handoff_conflict` means a wrong id or another
+  recorded handoff: report it and do not try other revisions.
 - **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not join it.
 - **Quote length.** The span may omit other words from that turn only when it
   still contains the complete id and has at least eight characters after the

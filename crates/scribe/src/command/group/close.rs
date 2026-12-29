@@ -32,7 +32,7 @@ pub(crate) struct CloseArgs {
     /// Refuse if the evidence has changed
     #[arg(long)]
     if_evidence: Option<String>,
-    /// Linked Formation group's handoff (<group>@<revision>), not a summary
+    /// Formation handoff, <group>@<revision>, instead of a summary
     #[arg(
         long,
         value_name = "REF",
