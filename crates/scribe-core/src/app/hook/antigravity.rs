@@ -48,8 +48,8 @@ use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
 use crate::app::group::{HookError, LostTurn};
 use crate::app::session::typed;
-use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
+use crate::runtime::{Ctx, Unreadable};
 use crate::store::NewMessage;
 use crate::transcript::Message;
 use crate::transcript::antigravity::{Input, Unproven};
@@ -232,10 +232,14 @@ pub fn run<E: HookPortError>(
             {
                 return Ok(silent(name, Vec::new()));
             }
-            let reason = unavailable.as_ref().err().map(String::as_str).unwrap_or(
-                "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
-            );
-            return Ok(refused(name, reason));
+            return Ok(match unavailable.err() {
+                Some(Unreadable::Refused(reason)) => refused(name, &reason),
+                Some(Unreadable::Io(error)) => refused(name, &error.to_string()),
+                None => refused(
+                    name,
+                    "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
+                ),
+            });
         }
     };
     let path = checked.path.as_path();
@@ -284,22 +288,27 @@ pub fn run<E: HookPortError>(
         .into_iter()
         .chain(typed::whole(ctx, provider, &id, saved()))
         .collect();
+    let unverified = |mut prior: Vec<HookOutcome>| {
+        if !needs_scribe(claimed) {
+            return silent(name, prior);
+        }
+        let reason = if stop {
+            "current input not yet verified in the Antigravity transcript; nothing replayed"
+        } else {
+            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe"
+        };
+        let mut out = refused(name, reason);
+        prior.append(&mut out.outcomes);
+        out.outcomes = prior;
+        out
+    };
     // The prompt counts only as the log's last typed input.
     if !stop
         && inputs
             .last()
             .is_none_or(|input| input.text().trim() != claimed.trim())
     {
-        if !needs_scribe(claimed) {
-            return Ok(silent(name, outcomes));
-        }
-        let mut out = refused(
-            name,
-            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe",
-        );
-        outcomes.append(&mut out.outcomes);
-        out.outcomes = outcomes;
-        return Ok(out);
+        return Ok(unverified(outcomes));
     }
     let cwd = payload.cwd().unwrap_or_default().to_owned();
     let mut replies = Vec::new();
@@ -325,6 +334,15 @@ pub fn run<E: HookPortError>(
                     return Ok(out);
                 }
             },
+            // A refused startup can leave an old turn at the end of a log
+            // that becomes readable before the current prompt is written.
+            // With no anchor, Stop needs the same match as PreInvocation.
+            None if stop
+                && matches!(inputs[last], Input::Typed(_))
+                && inputs[last].text().trim() != claimed.trim() =>
+            {
+                return Ok(unverified(outcomes));
+            }
             None => last,
         };
         for (index, input) in inputs.iter().enumerate().skip(start) {

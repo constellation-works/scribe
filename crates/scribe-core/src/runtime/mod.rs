@@ -143,7 +143,7 @@ pub trait Transcripts {
         &self,
         path: &Path,
         session: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String>;
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable>;
 
     /// The provenance check of `path` as `session`'s `provider` transcript.
     ///

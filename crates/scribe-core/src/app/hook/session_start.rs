@@ -245,7 +245,11 @@ fn antigravity_baseline<E: PortError>(
         {
             return Ok(false);
         }
-        let cursor = match ctx.transcripts.antigravity_hook(path, session)? {
+        let cursor = match ctx
+            .transcripts
+            .antigravity_hook(path, session)
+            .map_err(|err| format!("{err:?}"))?
+        {
             None => String::new(),
             // The last typed input, also one kept without standing: what
             // stands before this session start is never replayed.

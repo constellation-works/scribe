@@ -50,7 +50,7 @@ impl Transcripts for Listing {
         &self,
         _: &Path,
         _: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String> {
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
         unreachable!("the reminder reads no transcript")
     }
 

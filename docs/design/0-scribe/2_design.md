@@ -8651,8 +8651,10 @@ transcript is missing or has no typed turns. Startup uses the same checked
 log as both later hooks, including the plain log beside an oversized full
 log. A later `Stop` therefore skips commands already present at startup.
 The sentinel replays from the
-first typed turn; without a start or cursor only the last turn is processed,
-so pre-install history is not replayed. A missing non-empty cursor refuses a
+first typed turn. Without a cursor only the last turn is considered. Even
+at `Stop` its text must match the current prompt before a command can run,
+so a log that becomes readable after a refused start cannot supply a stale
+command for a different prompt. A missing non-empty cursor refuses a
 rewritten transcript.
 
 The cursor walks every typed input in file order, also a text kept

@@ -151,31 +151,26 @@ pub fn read_hook(
     roots: Vec<&Path>,
     path: &Path,
     session: &SessionId,
-) -> Result<Option<HookLog>, String> {
+) -> Result<Option<HookLog>, Unreadable> {
     let scope = Scope::new(roots, Provider::Antigravity);
-    let open = |path: &Path| {
-        open_checked(&scope, path, session).map_err(|err| match err {
-            Unreadable::Refused(reason) => reason,
-            Unreadable::Io(error) => error.to_string(),
-        })
-    };
-    let Some((file, meta)) = open(path)? else {
+    let too_large = || Unreadable::Refused(String::from(ANTIGRAVITY_TOO_LARGE));
+    let Some((file, meta)) = open_checked(&scope, path, session)? else {
         return Ok(None);
     };
     let (path, file) = if meta.len() > MAX_CHECKED_BYTES {
         if path.file_name().and_then(|name| name.to_str()) != Some("transcript_full.jsonl") {
-            return Err(String::from(ANTIGRAVITY_TOO_LARGE));
+            return Err(too_large());
         }
         let sibling = path.with_file_name("transcript.jsonl");
-        let (plain, _) = open(&sibling)?.ok_or_else(|| String::from(ANTIGRAVITY_TOO_LARGE))?;
+        let (plain, _) = open_checked(&scope, &sibling, session)?.ok_or_else(too_large)?;
         (sibling, plain)
     } else {
         (path.to_owned(), file)
     };
-    let bytes = bounded_bytes(file).map_err(|err| err.to_string())?;
+    let bytes = bounded_bytes(file).map_err(Unreadable::Io)?;
     Ok(Some(HookLog {
         path,
-        log: read(&bytes)?,
+        log: read(&bytes).map_err(Unreadable::Refused)?,
     }))
 }
 

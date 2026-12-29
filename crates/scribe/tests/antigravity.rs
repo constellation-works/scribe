@@ -1228,27 +1228,37 @@ fn session_start_anchors_missing_turns_and_replays_without_terminating_followup(
 
 #[test]
 fn startup_anchors_the_checked_plain_log_before_stop_can_replay_it() {
-    let fixture = support::Fixture::new();
-    let mut agy = Agy::new(&fixture);
-    agy.typed("/scribe on");
-    agy.write_plain();
-    agy.write_oversize_full();
-    Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
-    Agy::hook(
-        &fixture,
-        "stop",
-        &agy.stop("a new prompt not yet logged", false),
-    );
-    let state = support::control(&fixture.root());
-    assert_ne!(state["sessions"][ID]["on"], true);
-    assert_eq!(state["codex_cursors"][ID], "antigravity-1");
-    agy.typed("/scribe on");
-    agy.write_plain();
-    Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
-    assert_eq!(
-        support::control(&fixture.root())["sessions"][ID]["on"],
-        true
-    );
+    use std::os::unix::fs::PermissionsExt;
+    for refused_at_start in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.typed("/scribe on");
+        agy.write_plain();
+        agy.write_oversize_full();
+        if refused_at_start {
+            std::fs::set_permissions(agy.plain_path(), std::fs::Permissions::from_mode(0o660))
+                .unwrap();
+        }
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
+        support::make_private(&agy.plain_path());
+        Agy::hook(
+            &fixture,
+            "stop",
+            &agy.stop("a new prompt not yet logged", false),
+        );
+        let state = support::control(&fixture.root());
+        assert_ne!(state["sessions"][ID]["on"], true);
+        if !refused_at_start {
+            assert_eq!(state["codex_cursors"][ID], "antigravity-1");
+        }
+        agy.typed("/scribe on");
+        agy.write_plain();
+        Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
+        assert_eq!(
+            support::control(&fixture.root())["sessions"][ID]["on"],
+            true
+        );
+    }
 }
 
 #[test]

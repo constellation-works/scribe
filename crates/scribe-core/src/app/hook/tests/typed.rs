@@ -109,7 +109,7 @@ impl Transcripts for ChangingTranscripts<'_> {
         &self,
         _: &Path,
         _: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String> {
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
         unreachable!("the typed-message sweep runs no Antigravity hook")
     }
 

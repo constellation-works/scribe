@@ -131,7 +131,7 @@ impl Transcripts for Context {
         &self,
         path: &Path,
         session: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String> {
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
         let ctx = self.with_provider(Provider::Antigravity);
         crate::transcript::antigravity::read_hook(ctx.transcript_roots(), path, session)
     }
