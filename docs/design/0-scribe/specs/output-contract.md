@@ -1365,15 +1365,15 @@ the last worker run that finished, whichever is later. A refresh is expected
 from Orbit's job while no provider's summaries were ever set, and from Scribe's
 own worker while summaries are on and the profile is its to write: not paused,
 and not chosen away. The text has a `profile age:` line for it, and `next`
-names the step: `orbit run job scribe-memory-refresh` for Orbit's job, `scribe
-work` for Scribe's own worker. It changes neither `problem` nor `summaries`,
-and the brief does not show it. `failing` lists `{"session", "failures",
-"error_code", "at"}`, most failures first; `next` lists steps in order. Times
-are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
-Scribe's own sign-in, its summaries are on, and the refused file is still in
-place as the store names it — the identity check on the sign-in folder and
-file (`Store::claude_sign_in_file`) gives that file
-([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
+names the step: `orbit run job scribe-memory-refresh` for Orbit's job,
+`scribe summary run` for Scribe's own worker. It changes neither `problem`
+nor `summaries`, and the brief does not show it. `failing` lists
+`{"session", "failures", "error_code", "at"}`, most failures first; `next`
+lists steps in order. Times are RFC 3339 or `null`. `signin_expired` comes
+first: the provider refused Scribe's own sign-in, its summaries are on, and
+the refused file is still in place as the store names it — the identity
+check on the sign-in folder and file (`Store::claude_sign_in_file`) gives that
+file ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
 `next` is then two steps, replace the sign-in, or run `scribe summary on`
 if `scribe status --check` finds every part in order, and the text shows
 `paused (signin_expired)`. Where the `sign-in` folder is unusable — open to
@@ -1548,8 +1548,8 @@ when it was left in place, and otherwise what stands in the way with a code:
 is left, exit 1; on macOS only after launchd was offered the job again for
 25 seconds, which `detail` then says) and
 `not_unloaded` (`timer_not_unloaded`; summaries are off, and exit 1 only
-when the service manager was asked and failed). `recorded` is what `summaries
-on` recorded for the worker, `{"launcher", "paths": [{"name", "path"}]}`, and
+when the service manager was asked and failed). `recorded` is what `summary on`
+recorded for the worker, `{"launcher", "paths": [{"name", "path"}]}`, and
 `null` otherwise; a notice names each. `timer_lacks` lists the names in
 `[redact] env`, which the timer's worker does not have, and a notice names
 the three ways out. `timer_stops_at_logout` is true on Linux when the job was
