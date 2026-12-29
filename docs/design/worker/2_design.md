@@ -332,7 +332,7 @@ does not fail on it.
   and its provider go on through the load, with the same call and the same
   working folder. That no end is kept, and that the folder on Linux is the same
   one, is only printed. On both the load succeeds and the job is loaded
-  afterwards, for `summaries on` and for an init that finds another version's
+  afterwards, for `summary on` and for an init that finds another version's
   job. That is what one run saw, four loads on each platform. A later run on
   macOS lost the timer at such a load, before the wait above was built. The real
   load now repeats the load during a call ten times on macOS and three times on
@@ -1135,7 +1135,7 @@ for the folder instead, with no call counted.
 
 The next step follows the provider's switch (§9). With summaries on, a
 provider whose chats wait and are not summarised gets two steps, run `scribe
-work` and read what it reports, then `scribe status --check`; a provider
+summary run` and read what it reports, then `scribe status --check`; a provider
 whose passes fail gets `scribe status --check` first. Where chats of more than
 one provider fail, the steps are those of the one chat that failed most. Neither
 names Orbit, whose plugin has no work for that provider. With the switch never
