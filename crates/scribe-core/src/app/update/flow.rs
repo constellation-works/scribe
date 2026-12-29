@@ -200,7 +200,7 @@ struct Found {
 }
 
 /// Run `update` with `children`. `admit` is called with the release once,
-/// before the first change to the executable.
+/// before the first change to the executable or the timer's job.
 pub(super) fn update(
     ctx: &Context,
     children: &dyn Children,
@@ -287,7 +287,7 @@ pub(super) fn update(
             ),
         });
     }
-    if !current {
+    let timer_admit = if !current {
         report.binary = match &owner {
             Owner::Installer { receipt, digest } => {
                 let signing_pub = signing_pub()?;
@@ -343,19 +343,18 @@ pub(super) fn update(
         };
         report.changed = true;
         report.next.push(String::from(PLUGIN_STEP));
-    }
+        None
+    } else {
+        Some(admit)
+    };
     // The first `init` of the new binary brings the timer's job up to it
     // (worker design §2). With no project no `init` runs.
-    let replaced = matches!(
-        report.binary,
-        BinaryStatus::Replaced | BinaryStatus::Upgraded
-    );
     if projects.is_empty() {
         // Once the executable has been replaced, this process is the old
         // binary: its own path may name a deleted file and its job may be
         // the old one, so only the new binary writes the job (STD-03 R26).
-        if replaced {
-            match refresh_by_new_binary(children, &executable.invoked, &root) {
+        match timer_admit {
+            None => match refresh_by_new_binary(children, &executable.invoked, &root) {
                 Ok(refreshed) => {
                     report.changed |= refreshed.changed;
                     report.next.extend(refreshed.timer);
@@ -365,14 +364,19 @@ pub(super) fn update(
                         report.next.push(step);
                     }
                 }
+            },
+            Some(admit) => {
+                if let Some(plan) = crate::app::session::refresh_timer_plan(ctx) {
+                    // Migrate the old worker invocation. Refresh only touches an
+                    // existing job for this store, after audit admission succeeds.
+                    admit(release)?;
+                    let timer = plan.carry_out(ctx);
+                    report.changed = true;
+                    report
+                        .next
+                        .extend(timer_step(&serde_json::json!({"timer": timer})));
+                }
             }
-        } else if let Some(timer) = crate::app::session::refresh_timer(ctx) {
-            // Migrate the old worker invocation. Refresh only touches an
-            // existing job for this store.
-            report.changed = true;
-            report
-                .next
-                .extend(timer_step(&serde_json::json!({"timer": timer})));
         }
     }
     for project in &mut projects {
