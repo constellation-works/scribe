@@ -657,7 +657,7 @@ fn a_run_leaves_no_process_behind() {
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 16] = [
+    let cases: [(&str, Stage, &str, &str); 17] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -778,6 +778,23 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "sign-in yourself",
         ),
         (
+            // Same through a permitted store-root symlink: the resolved
+            // error still names `<real-root>/sign-in` and the fix still
+            // instructs removing `<root>/sign-in`.
+            "a regular file at the folder behind a root symlink",
+            |setup| {
+                let real = setup.fx.elsewhere("real-root");
+                std::fs::rename(setup.fx.root(), &real).unwrap();
+                std::os::unix::fs::symlink(&real, setup.fx.root()).unwrap();
+                let dir = real.join("sign-in");
+                std::fs::remove_dir_all(&dir).unwrap();
+                std::fs::write(&dir, "not a directory\n").unwrap();
+                make_private(&dir);
+            },
+            "signin_not_regular",
+            "sign-in yourself",
+        ),
+        (
             "over the size that is read",
             |setup| setup.sign_in(&"a".repeat(17 * 1024)),
             "signin_unreadable",
@@ -793,7 +810,7 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert_eq!(found["sign_in"]["code"], code, "{case}: {found}");
         let step = found["sign_in"]["fix"].as_str().unwrap_or_default();
         assert!(step.contains(fix), "{case}: {found}");
-        if case.ends_with("at the folder") {
+        if case.ends_with("at the folder") || case.contains("at the folder behind a root symlink") {
             assert!(!step.contains("claude-code"), "{case}: {found}");
             let out = setup.fx.check(
                 support::command::Input::Cli(&["status", "--json"]),
@@ -808,6 +825,66 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
         assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
         assert!(!found.to_string().contains(TOKEN), "{case}: {found}");
         assert!(!found.to_string().contains(API_KEY), "{case}: {found}");
+    }
+}
+
+/// An invalid store root (a regular file, a regular file named `sign-in`, or
+/// a symlink to a regular file) fails with `signin_unreadable` naming the root
+/// itself and without instructing removal of a nonexistent `sign-in` entry.
+/// No provider starts.
+#[test]
+fn an_invalid_store_root_is_not_reported_as_a_sign_in_folder() {
+    let fx = Fixture::new();
+    let marker = fx.elsewhere("provider-ran");
+    let path = fx.fake_program(
+        "claude",
+        &format!("#!/bin/sh\n: > '{}'\nexit 9\n", marker.display()),
+    );
+    let plain_file = fx.elsewhere("store-file");
+    std::fs::write(&plain_file, "not a directory\n").unwrap();
+    make_private(&plain_file);
+    let named_sign_in = fx.elsewhere("sign-in");
+    std::fs::write(&named_sign_in, "not a directory\n").unwrap();
+    make_private(&named_sign_in);
+    let link_to_file = fx.elsewhere("link-to-file");
+    std::os::unix::fs::symlink(&plain_file, &link_to_file).unwrap();
+
+    for (case, root, resolved) in [
+        ("a regular file", &plain_file, &plain_file),
+        (
+            "a regular file named sign-in",
+            &named_sign_in,
+            &named_sign_in,
+        ),
+        ("a link to a regular file", &link_to_file, &plain_file),
+    ] {
+        let out = fx
+            .cmd(&["--root"])
+            .arg(root)
+            .args(["status", "--check", "--json"])
+            .env("PATH", &path)
+            .env("TMPDIR", fx.elsewhere("tmp"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            found["sign_in"]["code"], "signin_unreadable",
+            "{case}: {found}"
+        );
+        let detail = found["sign_in"]["detail"].as_str().unwrap_or_default();
+        let canonical = resolved.canonicalize().unwrap();
+        assert!(
+            detail.contains(&canonical.display().to_string()),
+            "{case}: {found}"
+        );
+        assert!(
+            !detail.contains(&canonical.join("sign-in").display().to_string()),
+            "{case}: {found}"
+        );
+        assert_eq!(found["sign_in"]["fix"], Value::Null, "{case}: {found}");
+        assert_eq!(found["answer"]["code"], "not_run", "{case}: {found}");
+        assert!(!marker.exists(), "{case}: provider started");
     }
 }
 
