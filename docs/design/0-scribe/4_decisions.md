@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -5131,6 +5131,7 @@ seat chain is consent-checked. The check stays an accident guard. A typed
 **Recorded:** 2026-12-29 · [ORB-42771], part of [ORB-42669]
 **Refines:** "The current holder of the opener's seat may close a group": a chain grows only by a verified clear, so a new chat gains no right to close by joining.
 **Code anchors:** `crates/scribe-store/src/repository/group/membership.rs::active`; `crates/scribe-core/src/app/group/verb.rs::join_group`; `crates/scribe-core/src/app/group/verb.rs::inherit_seat`
+**Principles:** CP-1, CP-3, CP-7: only that single verified predecessor hands capture on, in one transaction with its audit record and with the predecessor's end stored, so a departure never revives a displaced member; every join adds the same member and `--as`, `--role` and `--replace` change nothing, so one group holds one capture rule and Scribe keeps no second roster beside Formation's. CP-1 over CP-4: a chat that handed its Formation seat over stays captured until it leaves or the group closes, and a takeover chat needs the user's typed close to close, because inferring or widening capture would risk storing turns no verified clear proved.
 
 ### Context
 
@@ -6631,6 +6632,8 @@ absence of a success.
 - [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
 - [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
 - [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
+- [ORB-42669] — approved building the session-label design under which this capture change lands.
+- [ORB-42771] — captured a group member until it leaves, moving capture on only on a verified clear, with the predecessor's end stored.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
