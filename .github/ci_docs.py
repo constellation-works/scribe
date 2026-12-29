@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 # Documents that a gate outside the documentation targets reads as input: the
-# store spec (check-store-format-claim.py), the provider-enumerating documents
+# store and architecture specs, the provider-enumerating documents
 # (sync-skill.py --check) and the entry template (a fixture in check-gate.sh).
 TESTED = frozenset(
     {
@@ -14,6 +14,7 @@ TESTED = frozenset(
         "docs/design/0-scribe/2_design.md",
         "docs/design/0-scribe/references/glossary.md",
         "docs/design/0-scribe/specs/catchers.md",
+        "docs/design/0-scribe/specs/architecture.md",
         "docs/design/0-scribe/specs/store.md",
         "docs/design/_templates/1_overview.md",
     }
