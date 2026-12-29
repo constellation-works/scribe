@@ -24,6 +24,11 @@
 //! tells the agent, once. A `Stop` that may not ask (`continuationActive`)
 //! stops before that text, so the next hook tells it.
 //!
+//! A typed input the log holds shortened is kept the same way: what was cut
+//! out is not known, so no line of it is run and it is not saved. The hook
+//! that passes it says so, once, where the chat is recorded or a scribe line
+//! was in it.
+//!
 //! A transcript that cannot be read is passed over in silence, with no
 //! audit failure, when the chat is not recorded and the prompt asks
 //! nothing of scribe: `PreInvocation` runs at every model step, so telling
@@ -173,11 +178,32 @@ fn repeated_step(step: u64) -> String {
     )
 }
 
+/// What the user and the agent are told when the cursor passes a typed input
+/// the log holds shortened. It names no text of the chat.
+fn shortened_step(step: u64) -> String {
+    format!(
+        "scribe: the message at step {step} of this chat is not recorded. Antigravity keeps it \
+         shortened in the log Scribe can read, so its text there is not all the user typed. No \
+         approval, instruction or /scribe line in it had an effect. If it mattered, send it \
+         again in shorter messages."
+    )
+}
+
+/// Whether the prompt the host claims is the input the log holds shortened
+/// as `kept`: longer, with the same start.
+fn shortens(kept: &Unproven, claimed: &str) -> bool {
+    let (kept_text, claimed) = (kept.text.trim(), claimed.trim());
+    let start: String = kept_text.chars().take(256).collect();
+    kept.shortened && claimed.len() > kept_text.len() && claimed.starts_with(&start)
+}
+
 /// What the hook saves of the texts kept without standing: the user's words
-/// under the save's own exclusions. A saved text proves nothing.
+/// under the save's own exclusions. A saved text proves nothing. A shortened
+/// one is not the user's whole words and is not saved.
 fn kept_messages(session: &SessionId, kept: &[Unproven]) -> Vec<NewMessage> {
     let texts: Vec<Message> = kept
         .iter()
+        .filter(|kept| !kept.shortened)
         .map(|kept| Message {
             uuid: kept.id.clone(),
             role: Speaker::User,
@@ -351,11 +377,13 @@ pub fn run<E: HookPortError>(
         .into_iter()
         .chain(typed::whole(ctx, provider, &id, saved()))
         .collect();
-    // The prompt counts only as the log's last typed input.
+    // The prompt counts only as the log's last typed input. One the log
+    // holds shortened never gets the same text, so waiting would not help.
     if !stop
-        && inputs
-            .last()
-            .is_none_or(|input| input.text().trim() != claimed.trim())
+        && inputs.last().is_none_or(|input| {
+            input.text().trim() != claimed.trim()
+                && !matches!(input, Input::Unproven(kept) if shortens(kept, claimed))
+        })
     {
         if !needs_scribe(claimed) {
             return Ok(silent(name, outcomes));
@@ -373,6 +401,7 @@ pub fn run<E: HookPortError>(
     let mut contexts = Vec::new();
     let mut block = None;
     let mut notices = Vec::new();
+    let mut told = Vec::new();
     if let Some(last) = inputs.len().checked_sub(1) {
         let _ingestion = ctx.store.lock_codex_ingestion(&id)?;
         let state = ctx.store.read().sessions().control()?;
@@ -399,12 +428,24 @@ pub fn run<E: HookPortError>(
                 Input::Typed(turn) => turn,
                 // No line of it is run or echoed; the cursor moves past it.
                 Input::Unproven(kept) => {
-                    if log.closes_step(kept) {
+                    let notice = if kept.repeated {
+                        log.closes_step(kept).then(|| repeated_step(kept.step))
+                    } else {
+                        (needs_scribe(&kept.text)
+                            || (index == last && needs_scribe(claimed))
+                            || recorded(ctx, provider, &id)?)
+                        .then(|| shortened_step(kept.step))
+                    };
+                    if let Some(notice) = notice {
                         // A Stop that may not ask leaves it to the next hook.
                         if stop && payload.continuation_active {
                             break;
                         }
-                        notices.push(repeated_step(kept.step));
+                        // The user can send a shortened message again.
+                        if !kept.repeated {
+                            told.push(notice.clone());
+                        }
+                        notices.push(notice);
                     }
                     pass(ctx, provider, &id, &kept.id, &mut outcomes)?;
                     continue;
@@ -467,8 +508,12 @@ pub fn run<E: HookPortError>(
     outcomes.extend(typed::whole(ctx, provider, &id, saved()));
     // A prompt that a Scribe line ends never reaches the agent, so the user
     // reads the notice there.
-    if let Some(reason) = block.as_mut().filter(|_| !notices.is_empty()) {
-        *reason = format!("{reason}\n{}", notices.join("\n"));
+    match block.as_mut() {
+        Some(reason) if !notices.is_empty() => {
+            *reason = format!("{reason}\n{}", notices.join("\n"));
+        }
+        Some(_) => {}
+        None => replies.extend(told),
     }
     contexts.extend(notices.iter().cloned());
     let mut context = (!contexts.is_empty()).then(|| contexts.join("\n"));
@@ -485,8 +530,8 @@ pub fn run<E: HookPortError>(
             },
         )?;
         replies.extend(reply.message);
-        // Only the hand-over and a step written twice ask the agent to
-        // continue.
+        // Only the hand-over and an input without standing that is told ask
+        // the agent to continue.
         let asked: Vec<String> = notices.into_iter().chain(reply.context).collect();
         context = (!asked.is_empty()).then(|| asked.join("\n"));
         outcomes.extend(reply.outcomes);

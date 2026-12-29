@@ -77,9 +77,19 @@ impl Agy {
         self.path.with_file_name("transcript.jsonl")
     }
 
-    /// Write the same rows as the plain log beside the full log.
+    /// Write the same rows as the plain log beside the full log, each long
+    /// text cut in its middle and named, as Antigravity does.
     pub(super) fn write_plain(&self) {
-        let body: String = self.rows.iter().map(|row| format!("{row}\n")).collect();
+        let mut rows = self.rows.clone();
+        for row in &mut rows {
+            let text = row["content"].as_str().unwrap_or_default();
+            if text.len() > 4096 {
+                let cut = format!("{} ... {}", &text[..1000], &text[text.len() - 1000..]);
+                row["content"] = json!(cut);
+                row["truncated_fields"] = json!(["content"]);
+            }
+        }
+        let body: String = rows.iter().map(|row| format!("{row}\n")).collect();
         let plain = self.plain_path();
         std::fs::write(&plain, body).unwrap();
         support::make_private(&plain);

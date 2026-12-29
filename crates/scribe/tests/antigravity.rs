@@ -39,6 +39,10 @@ const CONTINUE_BODY: &str = concat!(
 /// holds.
 const TWICE: &str = "was written more than once";
 
+/// The words of the notice about a shortened message that no other reply
+/// holds.
+const CUT: &str = "send it again in shorter messages";
+
 fn add_continue_handoff(fixture: &support::Fixture, parent: &str) {
     let related = format!("session:{parent}");
     let added = fixture.check(
@@ -1678,3 +1682,5 @@ fn a_recorded_antigravity_chat_outside_a_group_saves_its_typed_messages() {
 }
 
 include!("antigravity/step_twice.rs");
+
+include!("antigravity/shortened.rs");

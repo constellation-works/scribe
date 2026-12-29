@@ -208,7 +208,9 @@ fn checked_reads_require_the_exact_owned_log_under_an_explicit_root() {
     refused(&scope, &linked_path, &wrong_id);
     let refused_logs = transcript::discovered_for(&scope).unwrap().refused;
     assert!(refused_logs.contains(&(id.clone(), path)));
-    assert!(refused_logs.contains(&(wrong_id, linked_path)));
+    // Refused at the first name discovery looks for.
+    let first = linked_path.with_file_name("transcript_full.jsonl");
+    assert!(refused_logs.contains(&(wrong_id, first)));
 
     let linked_root = temp.path().join("linked-root");
     symlink(&outside, &linked_root).unwrap();
@@ -268,12 +270,29 @@ fn full_logs_are_accepted_and_discovery_keeps_one_path_per_conversation() {
     ));
 
     // Discovery names one canonical path per conversation, preferring
-    // `transcript.jsonl` and falling back to `transcript_full.jsonl`.
+    // `transcript_full.jsonl`, which shortens nothing, and falling back to
+    // `transcript.jsonl` where it is absent or past the 64 MiB bound.
+    let grow = |dir: &Path, name: &str| {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(dir.join(name))
+            .unwrap();
+        file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    };
+    let past = stage("full-past", &["transcript.jsonl", "transcript_full.jsonl"]);
+    grow(&past, "transcript_full.jsonl");
+    let alone = stage("past-alone", &["transcript_full.jsonl"]);
+    grow(&alone, "transcript_full.jsonl");
     let mut found = transcript::files_for(&scope).unwrap();
     found.sort();
     let mut expected = vec![
         (full_id, full_path),
-        (both_id, both.join("transcript.jsonl")),
+        (both_id, both.join("transcript_full.jsonl")),
+        ("full-past".parse().unwrap(), past.join("transcript.jsonl")),
+        (
+            "past-alone".parse().unwrap(),
+            alone.join("transcript_full.jsonl"),
+        ),
         (
             "plain-only".parse().unwrap(),
             plain.join("transcript.jsonl"),
@@ -295,20 +314,32 @@ fn discovery_refuses_invalid_preferred_logs_without_falling_back() {
     let stage = |base: &Path, id: &str| {
         let dir = base.join("brain").join(id).join(".system_generated/logs");
         std::fs::create_dir_all(&dir).unwrap();
-        let fallback = dir.join("transcript_full.jsonl");
+        let fallback = dir.join("transcript.jsonl");
         std::fs::write(&fallback, b"{}").unwrap();
         std::fs::set_permissions(&fallback, std::fs::Permissions::from_mode(0o600)).unwrap();
         dir
     };
     let bad_mode = stage(&root, "bad-mode");
-    let preferred = bad_mode.join("transcript.jsonl");
+    let preferred = bad_mode.join("transcript_full.jsonl");
     std::fs::write(&preferred, b"{}").unwrap();
     std::fs::set_permissions(&preferred, std::fs::Permissions::from_mode(0o660)).unwrap();
 
+    // Past the bound the plain log stands in, and fails its own check.
+    let bad_plain = stage(&root, "bad-plain");
+    let full = bad_plain.join("transcript_full.jsonl");
+    let file = std::fs::File::create(&full).unwrap();
+    file.set_len(64 * 1024 * 1024 + 1).unwrap();
+    std::fs::set_permissions(&full, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::set_permissions(
+        bad_plain.join("transcript.jsonl"),
+        std::fs::Permissions::from_mode(0o660),
+    )
+    .unwrap();
+
     let linked_file = stage(&root, "linked-file");
     symlink(
-        linked_file.join("transcript_full.jsonl"),
         linked_file.join("transcript.jsonl"),
+        linked_file.join("transcript_full.jsonl"),
     )
     .unwrap();
 
@@ -322,9 +353,15 @@ fn discovery_refuses_invalid_preferred_logs_without_falling_back() {
     let scope = Scope::new(vec![&root], Provider::Antigravity);
     let found = transcript::discovered_for(&scope).unwrap();
     assert!(found.files.is_empty());
-    for id in ["bad-mode", "linked-file", "linked-parent"] {
+    for (id, name) in [
+        ("bad-mode", "transcript_full.jsonl"),
+        ("bad-plain", "transcript.jsonl"),
+        ("linked-file", "transcript_full.jsonl"),
+        ("linked-parent", "transcript_full.jsonl"),
+    ] {
         let session: SessionId = id.parse().unwrap();
-        assert!(found.refused.contains(&(session, log(&root, id))), "{id}");
+        let path = log(&root, id).with_file_name(name);
+        assert!(found.refused.contains(&(session, path)), "{id}");
     }
 }
 
@@ -524,5 +561,51 @@ fn the_ids_of_a_step_written_twice_stay_as_the_log_grows() {
             .map(|kept| log.closes_step(kept))
             .collect::<Vec<_>>(),
         [true, false, true]
+    );
+}
+
+/// A row of the plain log whose long `fields` Antigravity cut.
+fn cut(row: Value, fields: &[&str]) -> Value {
+    with_fields(row, json!(fields))
+}
+
+fn with_fields(mut row: Value, fields: Value) -> Value {
+    row["truncated_fields"] = fields;
+    row
+}
+
+#[test]
+fn a_typed_input_the_log_holds_shortened_is_kept_and_is_no_message() {
+    let rows = [
+        typed(1, "whole"),
+        cut(typed(2, "start and end"), &["content"]),
+        // The agent's own text, and a field that is not the text, change
+        // nothing.
+        cut(planner(3, "reply"), &["thinking", "content"]),
+        cut(typed(4, "also whole"), &["tool_calls"]),
+        // A step written twice can hold a cut text too.
+        cut(typed(5, "one"), &["content"]),
+        typed(5, "two"),
+        // No field was cut, and a shape that is not known.
+        with_fields(typed(6, "whole again"), Value::Null),
+        with_fields(typed(7, "unknown"), json!("content")),
+    ];
+    let log = antigravity::read(jsonl(&rows).as_bytes()).unwrap();
+    let ids: Vec<&str> = log.messages.iter().map(|one| one.uuid.as_str()).collect();
+    let expected = [1, 3, 4, 6].map(|step| format!("antigravity-{step}"));
+    assert_eq!(ids, expected);
+    let kept: Vec<_> = log
+        .unproven
+        .iter()
+        .map(|kept| (kept.repeated, kept.shortened, kept.id.as_str(), kept.before))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (false, true, "antigravity-2", 1),
+            (true, true, "antigravity-5", 3),
+            (true, false, "antigravity-5-2", 3),
+            (false, true, "antigravity-7", 4),
+        ]
     );
 }

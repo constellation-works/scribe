@@ -8547,8 +8547,9 @@ One exception serves the Antigravity lifecycle hooks alone: when the
 `transcript.jsonl` in the same checked folder is not, the hook reads
 that plain log instead, after the same path, owner and link checks on
 it, and the bound itself does not move. A plain log that fails a check
-is refused and is never read instead, and every other checked read of
-an Antigravity log past the bound stays refused.
+is refused and is never read instead. Discovery chooses between the two
+logs by the same bound (**Antigravity transcript provider**), and every
+checked read of a named Antigravity log past the bound stays refused.
 `archived_sessions` remains discoverable for post-archive final passes.
 
 Provider-tagged controls route transcript reads for passes and catalogs.
@@ -8581,8 +8582,10 @@ that setting alone runs those jobs.
 The exact suffix `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
 or `.../transcript_full.jsonl` (the name Antigravity's hooks send in
 `transcriptPath`, with the same row schema) binds the checked file to its
-session. Discovery names one path per conversation: `transcript.jsonl`, else
-`transcript_full.jsonl`. Discovery enumerates only the
+session. Discovery names one path per conversation: `transcript_full.jsonl`,
+else `transcript.jsonl` where the full log is absent or past 64 MiB
+(ORB-42425). A log that fails a check is refused under its own name and the
+other is not read instead. Discovery enumerates only the
 `brain` directory. The configured root and the components beneath it are
 opened without following links, and the transcript's ownership and mode
 are verified on the open handle. Duplicate logs across roots are ambiguous.
@@ -8608,6 +8611,13 @@ agent's in every copy and stays a message under such an id. A session
 record whose last summarised message became a text without standing
 resumes after that text's row. Every other row counts as before, and the
 other refusals of a whole log stay.
+
+`transcript.jsonl` holds a long text with its middle cut out and names
+`content` in the row's `truncated_fields`; `transcript_full.jsonl` cuts
+nothing (ORB-42425). A typed input whose row says so is not the user's whole
+words, so it has no standing either, in the same places as above. Unlike a
+repeated step's text it is not saved. An agent's text that was cut stays the
+agent's message, and a cut in any other field changes nothing.
 
 Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
@@ -8675,6 +8685,16 @@ nobody is told, since nothing was refused. With the chat switched on, the
 hook saves every such text with the chat's messages, as it saves a typed
 turn; a saved text gives no standing. A group member whose capture last
 stored a text that then lost its standing goes on from that text's place.
+
+The cursor also walks a typed input the plain log holds shortened, runs no
+line of it and saves nothing of it. In a recorded chat, or where a scribe
+line is seen in what is left of it or in the prompt the host passes, the
+hook that passes it says once, to the user and the agent, that this step was
+not recorded and to send it again in shorter messages; `Stop`, which has no
+channel to the user, tells the agent. Elsewhere it is passed in silence.
+`PreInvocation` takes such an input for the prompt when `lastUserInput` is
+longer and starts the same, since the two can never be equal; that match
+only decides who is told, never what runs.
 
 Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
