@@ -21,8 +21,8 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
   related sessions;
 - `/scribe group <slug>` to create or join an open project group;
 - `/scribe group add <slug> <session-id>...` to add past sessions to one;
-- `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
-  on the next `scribe-session-pass` Orbit job run.
+- `/scribe catalog <id>` to catalog a past session as theirs. The reply
+  names who writes its windows according to the provider summary switch below.
 
 In Antigravity, the audited direct `session catalog` command first resolves
 the named id against the transcripts on disk, only to attribute its audit
@@ -65,8 +65,21 @@ off.
 
 For Claude Code or Codex transcripts, run
 `scribe --provider <provider> session catalog <id> --author <name>` under your
-own author. It writes the switch but runs no window; run the job command it
-prints, or let the next session pass pick it up.
+own author. It writes or resumes the catalog switch but runs no window.
+
+For a successful typed catalog on any provider, and a successful CLI catalog
+on Claude Code or Codex, the provider summary switch selects the handoff:
+
+- **Never set:** Orbit writes the windows at the next session pass, or run the
+  printed `scribe-session-catalog` job now. Typed replies leave `author=<name>`
+  for the agent. Claude Code omits `provider`; Codex and Antigravity include it.
+- **On:** Claude Code uses Scribe’s own worker; the reply names
+  `scribe summary run`, not an Orbit job. Scribe cannot turn summaries on for
+  Codex or Antigravity.
+- **Off:** no windows are written and no Orbit job is offered. For Claude Code,
+  the reply says `scribe summary on` can turn summaries on. For Codex and
+  Antigravity, Scribe has no summary run of its own and says it cannot
+  summarise those chats yet. The Antigravity CLI Off result is described above.
 
 A catalog switch is an on switch: its passes write memory the same way
 `/scribe on` passes do. A session that is off gets no pass and no memory. Its
