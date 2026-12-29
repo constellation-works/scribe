@@ -28,7 +28,7 @@ spec:
       when: "{{ steps.prepare.output.nothing_new }} == false"
       loop:
         max_iterations: 1
-        # Both 300-second model attempts and both apply steps at their limits.
+        # Both 360-second model attempts and both apply steps at their limits.
         timeout_seconds: "840"
         steps:
           - id: refresh
