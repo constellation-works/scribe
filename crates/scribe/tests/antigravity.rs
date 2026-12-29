@@ -765,6 +765,16 @@ fn a_replaced_group_member_no_longer_reports_a_refused_transcript() {
         json!({})
     );
     assert_eq!(provenance_failures(&fixture), before);
+
+    // Nor does it hear of an ordinary message the plain log holds shortened.
+    let whole = long("Look at this.", "Nothing here.");
+    agy.typed(&whole);
+    agy.write_plain();
+    assert_eq!(
+        Agy::hook(&fixture, "stop", &agy.stop(&whole, false)),
+        json!({})
+    );
+    assert_eq!(cursor(&fixture), "antigravity-2");
 }
 
 #[test]

@@ -8617,7 +8617,9 @@ other refusals of a whole log stay.
 nothing (ORB-42425). A typed input whose row says so is not the user's whole
 words, so it has no standing either, in the same places as above. Unlike a
 repeated step's text it is not saved. An agent's text that was cut stays the
-agent's message, and a cut in any other field changes nothing.
+agent's message, and a cut in any other field changes nothing. The row counts as
+whole only when the field is absent, or is a list whose every item is a name
+without `content` in it. Anything else is taken for a cut.
 
 Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model

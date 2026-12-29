@@ -30,7 +30,7 @@ const WRAPPERS: [&str; 4] = [
 /// long ones ([`SHORTENED`]).
 const LOG_NAMES: [&str; 2] = ["transcript_full.jsonl", "transcript.jsonl"];
 
-/// The field a row's `truncated_fields` names when its content was cut.
+/// What a name in a row's `truncated_fields` holds when its content was cut.
 const SHORTENED: &str = "content";
 
 /// A lifecycle hook's checked log and the file it came from.
@@ -141,12 +141,17 @@ struct Row {
     truncated_fields: Value,
 }
 
-/// Whether a row's `truncated_fields` says its content was cut. A shape
-/// Antigravity is not known to write is taken for a cut.
+/// Whether a row's `truncated_fields` may say its content was cut. Antigravity
+/// writes a list of field names. Only an absent field, or a list whose every
+/// item is a name that nowhere says `content`, leaves the row whole; anything
+/// else is taken for a cut.
 fn is_shortened(fields: &Value) -> bool {
     match fields {
         Value::Null => false,
-        Value::Array(names) => names.iter().any(|name| name == SHORTENED),
+        Value::Array(names) => names.iter().any(|name| {
+            name.as_str()
+                .is_none_or(|name| name.to_ascii_lowercase().contains(SHORTENED))
+        }),
         Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => true,
     }
 }
@@ -267,8 +272,8 @@ fn inspect(
     for name in LOG_NAMES {
         let path = path_named(root, &id, name);
         match open_checked(scope, &path, &id) {
-            Ok(Some((_, meta))) if oversize.is_none() && meta.len() > MAX_CHECKED_BYTES => {
-                oversize = Some(path);
+            Ok(Some((_, meta))) if meta.len() > MAX_CHECKED_BYTES => {
+                oversize.get_or_insert(path);
             }
             Ok(Some(_)) => {
                 found.files.push((id, path));

@@ -283,6 +283,9 @@ fn full_logs_are_accepted_and_discovery_keeps_one_path_per_conversation() {
     grow(&past, "transcript_full.jsonl");
     let alone = stage("past-alone", &["transcript_full.jsonl"]);
     grow(&alone, "transcript_full.jsonl");
+    let neither = stage("past-both", &["transcript.jsonl", "transcript_full.jsonl"]);
+    grow(&neither, "transcript_full.jsonl");
+    grow(&neither, "transcript.jsonl");
     let mut found = transcript::files_for(&scope).unwrap();
     found.sort();
     let mut expected = vec![
@@ -292,6 +295,10 @@ fn full_logs_are_accepted_and_discovery_keeps_one_path_per_conversation() {
         (
             "past-alone".parse().unwrap(),
             alone.join("transcript_full.jsonl"),
+        ),
+        (
+            "past-both".parse().unwrap(),
+            neither.join("transcript_full.jsonl"),
         ),
         (
             "plain-only".parse().unwrap(),
@@ -590,6 +597,27 @@ fn a_typed_input_the_log_holds_shortened_is_kept_and_is_no_message() {
         with_fields(typed(6, "whole again"), Value::Null),
         with_fields(typed(7, "unknown"), json!("content")),
     ];
+    // A list is read as whole only when every item names another field.
+    for (fields, whole) in [
+        (json!([]), true),
+        (json!(["thinking", "tool_calls"]), true),
+        (json!(["thinking", "content"]), false),
+        (json!(["CONTENT"]), false),
+        (json!(["content.text"]), false),
+        (json!(["$.content[0]"]), false),
+        (json!([{"field": "content"}]), false),
+        (json!([["content"]]), false),
+        (json!(["thinking", 1]), false),
+        (json!([true]), false),
+        (json!([null]), false),
+        (json!({"thinking": true}), false),
+        (json!(true), false),
+    ] {
+        let row = [with_fields(typed(1, "text"), fields.clone())];
+        let log = antigravity::read(jsonl(&row).as_bytes()).unwrap();
+        assert_eq!(log.messages.len(), usize::from(whole), "{fields}");
+        assert_eq!(log.unproven.len(), usize::from(!whole), "{fields}");
+    }
     let log = antigravity::read(jsonl(&rows).as_bytes()).unwrap();
     let ids: Vec<&str> = log.messages.iter().map(|one| one.uuid.as_str()).collect();
     let expected = [1, 3, 4, 6].map(|step| format!("antigravity-{step}"));
