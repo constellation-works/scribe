@@ -52,8 +52,12 @@ git -C "$date_tree" commit -qm base
 date_expect() { # date_expect <pass|fail> <description> [diagnostic]
   local got=pass
   case_count=$((case_count + 1))
+  local date_args=(--today "${date_today:-2026-01-03}")
+  if [[ -z "${DOC_UPDATED_DATE_BASE:-}" ]]; then
+    date_args+=(--base HEAD)
+  fi
   (cd "$date_tree" && python3 -I "$GATES/check-doc-updated-date.py" \
-    --base HEAD --today "${date_today:-2026-01-03}") >"$work/out" 2>&1 || got=fail
+    "${date_args[@]}") >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]] || { [[ -n "${3:-}" ]] && ! grep -Fq "$3" "$work/out"; }; then
     echo "check-gate: FAIL: doc date $2: expected $1 and ${3:-no diagnostic}, got $got" >&2
     sed 's/^/  | /' "$work/out" >&2
@@ -114,6 +118,23 @@ date_expect pass "vendored standards keep upstream dates"
 git -C "$date_tree" checkout -- docs/standards/example/STD.md
 printf '%s\n' '---' 'type: guide' '---' 'No dates.' >"$date_tree/docs/no-dates.md"
 date_expect pass "document without date frontmatter"
+
+# On a push the remote tracking ref already names HEAD. The first commit
+# in a two-commit push edits a dated document and the second adds another.
+push_base=$(git -C "$date_tree" rev-parse HEAD)
+printf 'Earlier edit.\n' >>"$date_tree/docs/example.md"
+git -C "$date_tree" commit -qm edit -- docs/example.md
+git -C "$date_tree" add .
+git -C "$date_tree" commit -qm second
+git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
+CI=true GITHUB_BASE_REF="" DOC_UPDATED_DATE_BASE="$push_base" date_today=2026-01-04 \
+  date_expect fail "push with stale first edit" "docs/example.md: stale updated_date"
+sed -i.bak 's/updated_date: 2026-01-03/updated_date: 2026-01-04/' "$date_tree/docs/example.md"
+git -C "$date_tree" add .
+git -C "$date_tree" commit -qm corrected
+git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
+CI=true GITHUB_BASE_REF="" DOC_UPDATED_DATE_BASE="$push_base" date_today=2026-01-04 \
+  date_expect pass "push with current date"
 
 # --- check-architecture-map.sh: STD-02 R43 survives a non-bash invocation --
 architecture_map_tree() { # architecture_map_tree <root>

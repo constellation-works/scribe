@@ -70,7 +70,9 @@ jobs:
         with: { fetch-depth: 0 }
       - name: Check documentation and policies (skip compilation and tests)
         if: env.DOCS_ONLY == 'true'
-        run: make readme-links docs-index-check feature-board-check standards-check
+        env:
+          DOC_UPDATED_DATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: make doc-updated-date readme-links docs-index-check feature-board-check standards-check
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         if: env.DOCS_ONLY != 'true'
         with: { toolchain: "1.96.0", components: "rustfmt, clippy" }
