@@ -241,6 +241,67 @@ if grep -Fq 'names `lib.rs`' "$work/out" || grep -Fq 'names `main.rs`' "$work/ou
   fail=1
 fi
 
+# Crate-root fences: a closing fence must match the opening character, be at
+# least as long, and carry no info string (STD-04 R13). Absent paths inside
+# backtick, tilde, and longer fenced examples stay unchecked.
+root_docs_fences_ok="$work/architecture-map-root-docs-fences-ok"
+architecture_map_tree "$root_docs_fences_ok"
+printf '## `fixture` — Fixture crate\n' >"$root_docs_fences_ok/ARCHITECTURE.md"
+cat >"$root_docs_fences_ok/crates/fixture/src/lib.rs" <<'RS'
+//! Fixture crate. See `lib.rs`.
+//! ~~~text
+//! `examples/missing.rs`
+//! ~~~
+//! ~~~~
+//! ```
+//! `examples/missing.rs`
+//! ~~~~
+//! ````text
+//! ```
+//! `examples/missing.rs`
+//! ````
+//! ```text
+//! ```text
+//! `examples/missing.rs`
+//! ```
+//! The root holds `lib.rs`.
+RS
+architecture_map_expect pass bash "$root_docs_fences_ok" \
+  "crate-root //! headers with tilde, longer, and info-string fence cases"
+if grep -Fq 'examples/missing.rs' "$work/out"; then
+  echo "check-gate: FAIL: crate-root fence check reported a path inside a fenced example" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+# A shorter delimiter inside a longer fence does not close it, so prose after
+# the real closing fence is checked again and names its file and line.
+root_docs_fences_bad="$work/architecture-map-root-docs-fences-bad"
+architecture_map_tree "$root_docs_fences_bad"
+printf '## `fixture` — Fixture crate\n' >"$root_docs_fences_bad/ARCHITECTURE.md"
+cat >"$root_docs_fences_bad/crates/fixture/src/lib.rs" <<'RS'
+//! Fixture crate. See `lib.rs`.
+//! ````text
+//! ```
+//! `examples/missing.rs`
+//! ````
+//! Rows live in `db/memory.rs`.
+RS
+architecture_map_expect fail bash "$root_docs_fences_bad" \
+  "crate-root //! prose after a longer fence naming db/memory.rs"
+root_docs_fences_diag='crates/fixture/src/lib.rs:6: crate root names `db/memory.rs`,'
+root_docs_fences_diag+=" which does not exist"
+if ! grep -Fq "$root_docs_fences_diag" "$work/out"; then
+  echo "check-gate: FAIL: crate-root fence check lacks the db/memory.rs diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+if grep -Fq 'examples/missing.rs' "$work/out"; then
+  echo "check-gate: FAIL: crate-root fence check reported a path inside the longer fence" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
 # Multi-crate split architecture map (STD-09 R21, R23): root ARCHITECTURE.md
 # defers to docs/architecture/README.md and docs/architecture/<crate>.md.
 arch_split_tree() { # arch_split_tree <name>

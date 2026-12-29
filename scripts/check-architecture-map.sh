@@ -252,7 +252,8 @@ def needs_doc(path, unit):
 
 def check_root_header(path, crate):
     """Backticked paths in the leading //! header must exist."""
-    in_fence = False
+    fence_char = None
+    fence_len = 0
     try:
         handle = open(path, encoding="utf-8")
     except OSError:
@@ -264,10 +265,21 @@ def check_root_header(path, crate):
             body = raw.lstrip()[3:]
             if body.startswith(" "):
                 body = body[1:]
-            if body.lstrip().startswith("```"):
-                in_fence = not in_fence
-                continue
-            if in_fence:
+            stripped = body.lstrip()
+            if stripped[:1] in ("`", "~"):
+                marker = stripped[0]
+                run = len(stripped) - len(stripped.lstrip(marker))
+                rest = stripped[run:]
+                if fence_char is None:
+                    if run >= 3 and not (marker == "`" and "`" in rest):
+                        fence_char = marker
+                        fence_len = run
+                        continue
+                elif marker == fence_char and run >= fence_len and not rest.strip():
+                    fence_char = None
+                    fence_len = 0
+                    continue
+            if fence_char is not None:
                 continue
             for text in SPAN.findall(body):
                 if PLACEHOLDER.search(text) or not looks_like_path(text):
