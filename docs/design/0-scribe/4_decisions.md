@@ -5223,7 +5223,8 @@ carries that mark. Rows from older builds carry none.
   only one handoff.
 - Cost: a session cleared from the opener under an older build needs the user's
   typed line to close, once per such group.
-- A build before schema version 41 refuses the store.
+- A build before schema version 41 refuses the store. The two columns appear in
+  the JSONL export, so `FORMAT` moves to 35.
 
 ## Claude transcripts writable by another user are refused
 

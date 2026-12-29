@@ -258,27 +258,33 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
 }
 
 #[test]
-fn an_export_holds_every_member_of_a_chain_and_when_its_capture_ended() {
+fn an_export_holds_every_member_of_a_chain_and_the_handoff_of_its_group() {
     let fixture = Fixture::new();
     transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
     open(&fixture);
     join(&fixture, SESSION_A, "g-1", &[], 0);
     cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
     join(&fixture, SESSION_B, "g-1", &[], 0);
+    assert_linked(&linked_close(&fixture, SESSION_B, "g-1@7", &[]), 7);
     let export = fixture.elsewhere("dump");
     fixture.check(
         Cli(&["export", export.to_str().unwrap(), "--as", "jsonl"]),
         Success,
     );
-    let members = std::fs::read_to_string(export.join("group_members.jsonl")).unwrap();
-    let members: Vec<Value> = members
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let rows = |table: &str| -> Vec<Value> {
+        std::fs::read_to_string(export.join(table))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+    let members = rows("group_members.jsonl");
     assert_eq!(members.len(), 2);
     assert_eq!(members[0]["ended"], members[1]["joined"]);
     assert!(members[0]["ended"].is_string() && members[1]["ended"].is_null());
-    assert!(export.join("groups.jsonl").is_file() && export.join("group_seats.jsonl").is_file());
+    assert_eq!([&members[0]["cleared"], &members[1]["cleared"]], [0, 1]);
+    assert_eq!(rows("groups.jsonl")[0]["formation_handoff"], "g-1@7");
+    assert!(export.join("group_seats.jsonl").is_file());
 }
 
 #[test]

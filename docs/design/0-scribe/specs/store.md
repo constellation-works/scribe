@@ -12,7 +12,7 @@ The store never exposes a torn file, never rewrites a file a newer build
 wrote, never trusts state another user could have written, and never serves
 a record under an id its file does not carry. The design is
 [2_design.md §3](../2_design.md#3-storage); this spec is what the code does.
-The code writes format <!-- current-format -->34 in exports and stamps, and refuses a stamp newer than <!-- current-format -->34. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 34 adds the nullable `ended` key to each `group_members` row of a `--as jsonl` export (schema 40, see the version 40 note below); a store stamped 34 is refused as too new by a build at format 33. Format 33 adds optional admission and closure fields to now frontmatter and a reason on exported audit records of the memory upgrade. Schema 22 adds the memory history reason. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
+The code writes format <!-- current-format -->35 in exports and stamps, and refuses a stamp newer than <!-- current-format -->35. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 35 adds the nullable `formation_handoff` key to each `groups` row and the `cleared` key (0 or 1) to each `group_members` row of a `--as jsonl` export (schema 41, see the version 41 note below). Format 34 adds the nullable `ended` key to each `group_members` row of a `--as jsonl` export (schema 40, see the version 40 note below); a store stamped 34 is refused as too new by a build at format 33. Format 33 adds optional admission and closure fields to now frontmatter and a reason on exported audit records of the memory upgrade. Schema 22 adds the memory history reason. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
 sessions into `scribe.db`
 ([2_design.md §15.7](../2_design.md#157-storage-one-sqlite-database), phase 6): records,
 switches, Codex cursors and rebuild checkpoints become rows (schema version
@@ -24,8 +24,8 @@ introduced moving the other kinds into `scribe.db`; the format-27 release
 wrote the format stamps, including `control.json`, at 27. The builds of
 phases 6–7 moved every kind still in files at the first eligible store
 write transaction, sessions first. The current
-format-<!-- current-format -->34 build (phase 8) has no file decoder: it refuses a store whose
-records never moved, and stamps at <!-- current-stamp -->34 after its first write. The kit serializes audit appends under its separate lock. Format 25
+format-<!-- current-format -->35 build (phase 8) has no file decoder: it refuses a store whose
+records never moved, and stamps at <!-- current-stamp -->35 after its first write. The kit serializes audit appends under its separate lock. Format 25
 changes no stored document: it adds the memory files of
 [2_design.md §15.5](../2_design.md#155-memory-one-fixed-shape) (`memory/profile.md`,
 `memory/now/<stem>.md`, `memory/milestones/<stem>.md`), and the first
@@ -384,6 +384,12 @@ Version 40 adds the nullable `group_members.ended`: when another session
 continued this member after a verified clear, so its capture ended. No row is
 converted. Reads of an older database take the newest row of a chain as the
 active one, as before. The column appears in `--as jsonl` exports of the table; format 34 versions that export change.
+
+Version 41 adds the nullable `groups.formation_handoff`, the Formation handoff
+a linked close records, and `group_members.cleared`, `1` when a verified clear
+added the row. No row is converted: an old group has no handoff and every old
+member reads `0`. Both columns appear in `--as jsonl` exports; format 35
+versions that export change.
 
 ### Tables
 
@@ -757,7 +763,7 @@ steps (ORB-28143).
   format, and a torn line is counted and left in the moved file. After the
   commit the files went to `pre-sqlite-<yyyy-mm-dd>/`. `control.json`,
   `proposals.json`, `tags.json`, `marks.json` and `pickups.json` are
-  written as empty stamps, at format <!-- current-stamp -->34 by this build (after a new
+  written as empty stamps, at format <!-- current-stamp -->35 by this build (after a new
   store's first write and after an archive import), so older builds refuse the
   store instead of writing files beside the database. The format-27 release
   wrote these stamps at 27, the format-28 release at 28, and the format-29
@@ -812,8 +818,8 @@ steps (ORB-28143).
   The format-28 release kept that migration path and stamped `control.json`
   at 28 after the move. Format 29 adds groups and seats. The format-29 to
   format-30 builds kept the move. The current
-  format-<!-- current-format -->34 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->34. After the first write `control.json` holds only that stamp, with an
-  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->34.
+  format-<!-- current-format -->35 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->35. After the first write `control.json` holds only that stamp, with an
+  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->35.
   Format 28 adds optional `handoff_mode`
   (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column.
   Phase 8 removes `store/format.rs`, its upgrade registry (`UPGRADES`) and
@@ -822,7 +828,7 @@ steps (ORB-28143).
   decoder for a rebuild checkpoint row, the stamp check and the memory
   files' codec. A persisted-shape change is a database migration.
 - **`scribe export <dir>`** writes records into a separate directory. `--as markdown` writes the
-  file store's files at format <!-- current-format -->34 (`sessions/`, `entries/<tag>/<id>.md`,
+  file store's files at format <!-- current-format -->35 (`sessions/`, `entries/<tag>/<id>.md`,
   `control.json`, `proposals.json`, `tags.json`, `marks.json`,
   `pickups.json`, `audit.jsonl`). Since phase 8 no build reads them back as
   a store. Both exports read logical records from the kit log. Paired
@@ -836,7 +842,7 @@ steps (ORB-28143).
   reported in `skipped` at its line, and a newer audit format is refused. Export does not alter
   the live log. JSONL writes
   one file per nonempty table, including groups, seats and membership chains. Neither format
-  writes the archive tables; reading them takes SQL against `scribe.db`. How to identify format 34 in an export: a `group_members.jsonl` row carries `ended` (schema 40), and a row without that key comes from a store below schema 40. The jsonl export has no format line of its own, so the format is the store's `control.json` stamp, which reads `"format": 34` after this build's first write.
+  writes the archive tables; reading them takes SQL against `scribe.db`. How to identify the format of an export: at format 35 a `groups.jsonl` row carries `formation_handoff` and a `group_members.jsonl` row carries `cleared` (schema 41); at format 34 a `group_members.jsonl` row carries `ended` (schema 40) but not `cleared`; a row without `ended` comes from a store below schema 40. The jsonl export has no format line of its own, so the format is the store's `control.json` stamp, which reads `"format": 35` after this build's first write.
 
 ### The file store's archives in scribe.db (phase 8)
 
@@ -1364,9 +1370,9 @@ editing it outside Pinned.
   integer or `null`, `author` of kind `agent`; `updated_by` is the last updating agent or
   `null`. Absent is no store tags.
 - `marks.json` (introduced at format 22; no older form):
-  `{"format": 34, "marks": [{"session", "message", "prompt_sha256", "marker",
+  `{"format": 35, "marks": [{"session", "message", "prompt_sha256", "marker",
   "outcome", "entry", "code", "attempts", "at"}]}`, in stored record-position
-  order. The shared encoder writes the current format (<!-- current-format -->34)
+  order. The shared encoder writes the current format (<!-- current-format -->35)
   in both Markdown exports and the live compatibility stamp. After the phase-8
   move, that live stamp is empty because the marks live in `scribe.db`.
   Markdown export preserves this order and does not sort by `at`: one per
@@ -1647,7 +1653,7 @@ exits 0.
   other refusal (a link, loose modes, a newer format, an I/O error) fails
   the whole command rather than skipping the file
   ([4_decisions.md](../4_decisions.md#one-malformed-record-makes-its-file-corrupt)).
-- **Format.** One `FORMAT` (<!-- current-format -->34, in `scribe-store`'s `codec/mod.rs`) versions every
+- **Format.** One `FORMAT` (<!-- current-format -->35, in `scribe-store`'s `codec/mod.rs`) versions every
   exported document and the stamps. A change to an exported document's
   shape bumps it; a persisted-shape change appends a database migration in
   `scribe-store`'s `driver/sqlite/schema/`. A newer stamp is refused (`store_too_new`) and left

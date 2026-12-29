@@ -1452,7 +1452,7 @@ fn session_start_fences_derived_memory_group_and_session_titles_in_system_messag
         &fixture.root(),
         &[&format!(
             "---\n\
-             format: 34\n\
+             format: 35\n\
              kind: session\n\
              id: {prior}\n\
              status: open\n\
