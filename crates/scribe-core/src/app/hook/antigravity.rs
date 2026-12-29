@@ -43,6 +43,7 @@ use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use super::ReadPast;
@@ -160,6 +161,20 @@ fn shortened_step(step: u64) -> String {
          shortened in the log Scribe can read, so its text there is not all the user typed. No \
          approval, instruction or /scribe line in it had an effect. If it mattered, send it \
          again in shorter messages."
+    )
+}
+
+/// What the user and the agent are told when the cursor passes the last text
+/// of a step that was written more than once and holds a qualifying shortened
+/// input. It names no text of the chat.
+fn repeated_and_shortened_step(step: u64) -> String {
+    format!(
+        "scribe: step {step} of this chat was written more than once and holds a message \
+         Antigravity keeps shortened in the log Scribe can read, so no text of that step counts \
+         as typed by the user from now on and the shortened text is not recorded. What Scribe \
+         did for a text of that step before stays done. A text it had not handled by then did \
+         nothing: no approval, instruction or /scribe line in it had an effect. If it mattered, \
+         send it again in shorter messages."
     )
 }
 
@@ -351,6 +366,7 @@ pub fn run<E: HookPortError>(
     let mut block = None;
     let mut notices = Vec::new();
     let mut told = Vec::new();
+    let mut shortened_steps = BTreeSet::new();
     if let Some(last) = inputs.len().checked_sub(1) {
         let _ingestion = ctx.store.lock_codex_ingestion(&id)?;
         let state = ctx.store.read().sessions().control()?;
@@ -386,21 +402,38 @@ pub fn run<E: HookPortError>(
                 Input::Typed(turn) => turn,
                 // No line of it is run or echoed; the cursor moves past it.
                 Input::Unproven(kept) => {
-                    let notice = if kept.repeated {
-                        log.closes_step(kept).then(|| repeated_step(kept.step))
-                    } else {
-                        (needs_scribe(&kept.text)
+                    let qualifies_shortened = kept.shortened
+                        && (needs_scribe(&kept.text)
                             || (index == last && needs_scribe(claimed))
-                            || recorded(ctx, provider, &id)?)
-                        .then(|| shortened_step(kept.step))
+                            || recorded(ctx, provider, &id)?);
+                    let notice = if kept.repeated {
+                        if qualifies_shortened {
+                            shortened_steps.insert(kept.step);
+                        }
+                        if !log.closes_step(kept) {
+                            // A Stop that may not ask leaves a qualifying
+                            // shortened text of an open repeated step to the
+                            // next hook so it is reported when the step closes.
+                            if qualifies_shortened && stop && payload.continuation_active {
+                                break;
+                            }
+                            None
+                        } else if shortened_steps.remove(&kept.step) {
+                            Some((true, repeated_and_shortened_step(kept.step)))
+                        } else {
+                            Some((false, repeated_step(kept.step)))
+                        }
+                    } else {
+                        qualifies_shortened.then(|| (true, shortened_step(kept.step)))
                     };
-                    if let Some(notice) = notice {
+                    if let Some((tell_user, notice)) = notice {
                         // A Stop that may not ask leaves it to the next hook.
                         if stop && payload.continuation_active {
                             break;
                         }
-                        // The user can send a shortened message again.
-                        if !kept.repeated {
+                        // The user can send a shortened message again; Stop has
+                        // no user channel.
+                        if tell_user && !stop {
                             told.push(notice.clone());
                         }
                         notices.push(notice);
