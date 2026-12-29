@@ -82,14 +82,28 @@ fn clear_the_place(path: &Path) -> String {
     )
 }
 
+/// Whether `error` refuses `<root>/sign-in` itself because what lies at its
+/// path is not a directory. `cw_fs::inspect_dir` reports
+/// [`std::io::ErrorKind::NotADirectory`] as [`StoreError::Io`], whereas
+/// [`StoreError::NotRegular`] is only produced for `<root>/sign-in/claude-code`.
+fn dir_not_a_directory(error: &StoreError) -> bool {
+    matches!(
+        error,
+        StoreError::Io { path, source, .. }
+            if source.kind() == std::io::ErrorKind::NotADirectory
+                && path.ends_with(SIGN_IN_DIR)
+    )
+}
+
 /// What the user has to remove for `error` at the sign-in file `file`: the
 /// sign-in's folder where the error is the folder's own, since removing the
-/// file and saving again would leave a link or another user's folder as it
-/// is.
+/// file and saving again would leave a link, another user's folder, or a
+/// non-directory entry as it is.
 fn refused_place<'a>(error: &StoreError, file: &'a Path) -> &'a Path {
-    if let StoreError::Symlink { path }
-    | StoreError::ForeignOwner { path, .. }
-    | StoreError::NotRegular { path, .. } = error
+    if dir_not_a_directory(error) {
+        return file.parent().unwrap_or(file);
+    }
+    if let StoreError::Symlink { path } | StoreError::ForeignOwner { path, .. } = error
         && path.ends_with(SIGN_IN_DIR)
     {
         return file.parent().unwrap_or(file);
@@ -203,6 +217,9 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
 /// The code of a place that is not the user's own private file or folder,
 /// and the step where the error itself names one.
 fn place_code(error: &StoreError) -> Option<(&'static str, Option<String>)> {
+    if dir_not_a_directory(error) {
+        return Some(("signin_not_regular", None));
+    }
     Some(match error.code() {
         "store_permissions" => ("signin_permissions", loosened(error)),
         "store_symlink" => ("signin_link", None),
@@ -297,6 +314,10 @@ fn found_text(error: &StoreError) -> String {
             "refusing {}: it is a symbolic link, and the store uses only regular files",
             path.display()
         )
+    } else if let StoreError::Io { path, .. } = error
+        && dir_not_a_directory(error)
+    {
+        format!("refusing {}: it is not a directory", path.display())
     } else {
         error.to_string()
     }
