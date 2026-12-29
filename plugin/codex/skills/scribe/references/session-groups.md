@@ -88,7 +88,9 @@ and read its transcript for quote checks.
 - **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or the session that continued it after a clear. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. Use `--no-summary` to close explicitly without one. Handle the mixed-session evidence only in an authorized context.
 - **Close a linked group.** When Formation closed a group with the same id,
   run `scribe group close <id> --formation-handoff <id>@<revision>` with the
-  final revision that close printed. It takes no summary and needs no evidence.
+  revision its successful close returned, never the suspended one passed to it.
+  Scribe cannot tell whether that close happened. It takes no summary and needs
+  no evidence.
   It also adds the reference to a group already closed without one. A
   `group_handoff_conflict` means a wrong id or another recorded handoff: report
   it and do not try other revisions.

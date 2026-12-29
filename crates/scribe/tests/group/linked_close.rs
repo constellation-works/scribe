@@ -60,7 +60,9 @@ fn a_linked_close_ends_capture_and_records_the_handoff_once() {
         "an open group records no link"
     );
 
-    // A `formation` on the path would leave a mark if anything ran it.
+    // No Formation group exists here, and the close still succeeds: the
+    // reference is stored as stated and attests nothing. A `formation` on the
+    // path would leave a mark if anything ran it.
     let bin = fixture.elsewhere("bin");
     fixture.create_private_dir_all(&bin);
     let called = fixture.elsewhere("called");

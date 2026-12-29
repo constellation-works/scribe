@@ -67,8 +67,8 @@ impl Group {
 
 /// The closing handoff a Formation group froze: the group's id and its final
 /// revision, written `<group>@<revision>`. Formation keeps one per closed
-/// group and changes neither identifier. Scribe stores the pair, and neither
-/// reads what it names nor runs it.
+/// group and changes neither identifier. Scribe stores the pair as stated: a
+/// well-formed one is no proof that Formation closed the group.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FormationHandoff {
     group: String,

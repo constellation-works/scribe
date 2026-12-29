@@ -76,8 +76,10 @@ scribe group close g-12 --formation-handoff g-12@7
 
 Scribe checks two things and calls nothing: the reference is well formed, and
 its group is this one, since a linked Formation group is opened under the
-Scribe group's own ID. It does not check that Formation holds the handoff. The
-linked close takes no summary option and writes no summary. A group that was
+Scribe group's own ID. Neither check shows that Formation closed anything: the
+stored pair is the closer's statement. Take the revision from the result of a
+successful `formation group close`, never the suspended or draft revision passed
+to it. The linked close takes no summary option and writes no summary. A group that was
 never given a reference shows none, and nothing marks it as pending. The
 standalone close keeps its summary options until they are retired.
 
@@ -172,7 +174,7 @@ Both tools must remain independently usable.
 | --- | --- | --- |
 | Open | The colonel manually runs `scribe group open` once on a verified typed instruction, then passes the returned ID to Formation with `--scribe-id`. | If the result is lost, the colonel checks the existing group before another open. Without a verified link, Formation makes no Scribe call. |
 | Join | After a successful binding and only with an explicit link, Formation invokes `scribe --provider <provider> group join <scribe-id> --author <model> --json` as the caller, once. | Report one line and keep the seat even on refusal, a missing tool, uncertain identity or timeout. No automatic retry. A later explicit join of the same session and group leaves cutoffs and cursors intact. |
-| Close | The colonel closes Formation first and takes the final revision it prints. The colonel then manually runs one `scribe group close <id> --formation-handoff <id>@<revision>`, which ends capture and stores that reference in one transaction. A colonel in a new chat that no verified clear connects to the opener adds `--quote` with the operator's typed line naming the group. | If unconfirmed, warn that capture may continue. The colonel checks Scribe before repeating the same close with the same IDs and Scribe authorization. Never reopen either group. |
+| Close | The colonel closes Formation first and takes the final revision a successful close returns. The colonel then manually runs one `scribe group close <id> --formation-handoff <id>@<revision>`, which ends capture and stores that reference in one transaction. A colonel in a new chat that no verified clear connects to the opener adds `--quote` with the operator's typed line naming the group. | If unconfirmed, warn that capture may continue. The colonel checks Scribe before repeating the same close with the same IDs and Scribe authorization. Never reopen either group. |
 
 During transition Formation uses today's supported arguments, including the
 explicit provider, seat, author and role. This is the join contract agreed

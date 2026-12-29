@@ -7753,8 +7753,8 @@ The closing time, the reference and the success audit commit together, or none
 does. The reference takes the place of a summary: the summary options are
 refused beside it, and no text is written. Its shape is checked before the
 command runs and its group must be this group's `g-<n>` id. Scribe never calls
-Formation, so it neither needs it installed nor confirms that the handoff
-exists. A closed group without a reference takes one from the same callers, and
+Formation, so it does not need it installed. The stored reference is what the
+closer stated, not evidence that Formation closed the group. A closed group without a reference takes one from the same callers, and
 its closing time and summary stay. The same reference again changes nothing. A
 reference to another group, or one that differs from the recorded one, is
 refused with `group_handoff_conflict`. Leave and forget do not erase it: it
