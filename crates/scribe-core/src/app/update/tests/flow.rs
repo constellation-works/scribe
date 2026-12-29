@@ -183,6 +183,13 @@ impl Children for Fake {
             Err(message) => Err(ChildError::Failed(message)),
         }
     }
+
+    fn refresh_timer(&self, executable: &Path) -> Result<Vec<u8>, ChildError> {
+        self.calls
+            .borrow_mut()
+            .push(format!("refresh {}", executable.display()));
+        Ok(br#"{"changed":false}"#.to_vec())
+    }
 }
 
 /// A temporary directory with a data root, a project and an executable.

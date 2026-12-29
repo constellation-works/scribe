@@ -261,11 +261,17 @@ the job installed for this store is not the new binary's own, as above, and
 only while a provider's summaries are on.
 It installs no job where there is none and never fails init: a load that
 fails is one notice with its step, and `scribe status` then reports
-`timer_missing`. With no project to initialize, the updater checks the installed job
-directly. It recognizes the previous `work` invocation and writes
-`summary run` under the same label for this store. Older updaters may leave
-the old job in place until another update or init. The hidden `work` command
-continues to run the same worker in the meantime.
+`timer_missing`. With no project to initialize, the updater that replaced the
+binary runs the new binary's hidden `scribe summary refresh`, which applies the
+same rule and the same conditions. The old process writes no job then: on Linux
+its own path names a deleted file, and its invocation is the old version's
+(STD-03@3 §R26). A release named with `--version` that has no `summary refresh`
+leaves the job as it is, and where this store has one, `update` says to run that
+release's `scribe status`. At the version already installed, `update` applies the
+rule itself. A previous `work` invocation is another job by that rule and is
+written as `summary run` under the same label for this store. Older updaters may
+leave the old job in place until another update or init. The hidden `work`
+command continues to run the same worker in the meantime.
 
 A worker may be in a run when the job is loaded again, by `scribe summary
 on` run once more or by an update's init. On macOS launchd ends

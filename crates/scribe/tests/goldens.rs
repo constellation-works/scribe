@@ -112,6 +112,7 @@ fn every_help_page_has_a_golden() {
         "summaries-on",
         "summaries-off",
         "summaries-profile",
+        "summary-refresh",
         "mark",
         "mark-list",
     ];

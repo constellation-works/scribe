@@ -270,6 +270,13 @@ pub(crate) enum SummaryCommand {
     /// Summarise the recorded chats that are due, then stop
     #[command(after_help = work::EXAMPLES)]
     Run(work::WorkArgs),
+    /// Write the timer's job again if it is not this scribe's
+    ///
+    /// scribe update runs this with the binary it has just installed. It loads the job again only
+    /// where the one installed for this store differs while summaries are on. It never installs a
+    /// job where there is none, or takes over another store's.
+    #[command(hide = true, after_help = work::REFRESH_EXAMPLES)]
+    Refresh,
 }
 
 /// What follows a command once its output is out and its audit line is
@@ -329,6 +336,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         Output::Init { .. }
         | Output::InitSummaries(_)
         | Output::Update(_)
+        | Output::TimerRefresh(_)
         | Output::Hook(_)
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
@@ -407,6 +415,7 @@ pub(crate) fn run(command: Command, ctx: &Context, json: bool) -> Result<Output,
         Command::Status(args) => status::run(&args, ctx),
         Command::Summary(SummaryCommand::Settings(command)) => summaries::run(&command, ctx),
         Command::Summary(SummaryCommand::Run(args)) => work::run(&args, ctx),
+        Command::Summary(SummaryCommand::Refresh) => work::refresh(ctx),
         Command::Summaries(command) => {
             crate::output::warn("Use `scribe summary` in place of `scribe summaries`.");
             summaries::run(&command, ctx)

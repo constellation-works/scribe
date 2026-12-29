@@ -1,8 +1,9 @@
 //! The adapter behind the update flow's [`Children`] port: the one place
 //! scribe runs a child process (docs/design/0-scribe/4_decisions.md,
-//! "`scribe update` runs supervised children"). It runs exactly three fixed
+//! "`scribe update` runs supervised children"). It runs exactly four fixed
 //! command shapes, never through a shell: `curl` for one HTTPS download,
-//! `npm install -g` for one package, and the new binary's `init` for one
+//! `npm install -g` for one package, the new binary's `init` for one
+//! project, and the new binary's `summary refresh` where there is no
 //! project. Each runs under `cw-supervise`: its own process group, a
 //! wall-clock deadline, `SIGTERM` then `SIGKILL`, a reap and sweep on every
 //! exit path, and drained, byte-capped output (STD-03 R11-R15, R22). Each
@@ -26,9 +27,15 @@ const BASE_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
 ];
 
-/// The variables `init` may have in addition: where systemd's user manager is
-/// reached on Linux when `init` refreshes an installed timer job.
-const INIT_ENV: &[&str] = &["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+/// The variables the new binary (`init`, `summary refresh`) may have in
+/// addition, for the timer's job it may refresh: where systemd's user manager
+/// is reached on Linux, and `SCRIBE_SERVICE_MANAGER`, which stops an
+/// installed scribe from managing any job and so must stop the child too.
+const NEW_BINARY_ENV: &[&str] = &[
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "SCRIBE_SERVICE_MANAGER",
+];
 
 /// The variables a networked child (`curl`, `npm`) may have in addition:
 /// the proxy and the trust store the host configured.
@@ -87,10 +94,11 @@ const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(30 * 60);
 /// The wall-clock ceiling on `npm install -g`.
 const NPM_DEADLINE: Duration = Duration::from_secs(15 * 60);
 
-/// The wall-clock ceiling on one project's `init`.
-const INIT_DEADLINE: Duration = Duration::from_secs(180);
+/// The wall-clock ceiling on one run of the new binary: a project's `init`,
+/// or the timer's refresh.
+const NEW_BINARY_DEADLINE: Duration = Duration::from_secs(180);
 
-/// The most bytes `npm` or `init` may write to stdout.
+/// The most bytes `npm` or the new binary may write to stdout.
 const STDOUT_CAP: usize = 4 * 1024 * 1024;
 
 /// How much of a child's stderr is kept for its error message.
@@ -112,6 +120,25 @@ impl<'c> Supervised<'c> {
 
     fn program(&self, name: &'static str) -> Result<PathBuf, ChildError> {
         self.ctx.find_program(name).ok_or(ChildError::Missing(name))
+    }
+
+    /// The new binary at `executable`, pointed at this run's scribe root.
+    fn new_binary(&self, executable: &Path) -> Result<Command, ChildError> {
+        if release::is_test_harness(executable) {
+            return Err(ChildError::Failed(format!(
+                "{} is a test harness; tests pass a substitute for the new binary (STD-03 R19)",
+                executable.display()
+            )));
+        }
+        let mut command = Command::new(executable);
+        command.arg("--root").arg(self.ctx.root());
+        Ok(command)
+    }
+
+    /// Run a [`Self::new_binary`] command and return what it printed.
+    fn run_new_binary(&self, mut command: Command) -> Result<Vec<u8>, ChildError> {
+        self.environment(&mut command, &[BASE_ENV, NEW_BINARY_ENV]);
+        supervise(command, NEW_BINARY_DEADLINE, STDOUT_CAP).map(|out| out.stdout.bytes)
     }
 
     /// Clear `command`'s environment and give it the allowlisted variables
@@ -154,16 +181,8 @@ impl Children for Supervised<'_> {
         provider: Provider,
         target: &Path,
     ) -> Result<Vec<u8>, ChildError> {
-        if release::is_test_harness(executable) {
-            return Err(ChildError::Failed(format!(
-                "{} is a test harness; tests pass a substitute for the new binary (STD-03 R19)",
-                executable.display()
-            )));
-        }
-        let mut command = Command::new(executable);
+        let mut command = self.new_binary(executable)?;
         command
-            .arg("--root")
-            .arg(self.ctx.root())
             .args([
                 "--provider",
                 provider.as_str(),
@@ -172,8 +191,13 @@ impl Children for Supervised<'_> {
                 "--target",
             ])
             .arg(target);
-        self.environment(&mut command, &[BASE_ENV, INIT_ENV]);
-        supervise(command, INIT_DEADLINE, STDOUT_CAP).map(|out| out.stdout.bytes)
+        self.run_new_binary(command)
+    }
+
+    fn refresh_timer(&self, executable: &Path) -> Result<Vec<u8>, ChildError> {
+        let mut command = self.new_binary(executable)?;
+        command.args(["--json", "summary", "refresh"]);
+        self.run_new_binary(command)
     }
 }
 
