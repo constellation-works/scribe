@@ -1,6 +1,6 @@
 Settle due or named sessions when no new window needs distillation
 
-Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation. Orbit runs the configured session distill and header crews.
+Settles eligible sessions deterministically and, when new windows need distillation, names who writes them: the Orbit job while the provider's summaries were never turned on or off, `scribe summary run` once they are on, and nobody while they are off.
 
 Usage: scribe session pass [OPTIONS]
 
@@ -15,10 +15,12 @@ Global options:
       --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
       --json             Same as --format json
 
-The scribe-session-pass Orbit routine ships disabled. Once enabled on a
-configured host it runs every five minutes. Run the job by hand to distill
-new windows. It takes up to five due sessions per run and checkpoints each
-window before reading the next. Named sessions bypass retry backoff.
+While a provider's summaries were never turned on or off, Orbit's plugin
+writes its windows. The scribe-session-pass Orbit routine ships disabled; once
+enabled on a configured host it runs every five minutes, and the job can be
+run by hand. It takes up to five due sessions per run and checkpoints each
+window before reading the next. Once summaries are on, `scribe summary run`
+writes them instead. Named sessions bypass retry backoff.
 
 Examples:
   scribe session pass

@@ -43,7 +43,7 @@ direction to run them as Orbit jobs.
 - **Recorded chat:** a chat the user switched on with `/scribe on`. Nothing
   here reads any other chat.
 - **Typed message:** the user's own words, with pasted blocks and code left
-  out, as today.
+  out, as today. A message with a finance or sensitive word is left out whole.
 - **Worker:** `scribe summary run`, a short command that does whatever is due and exits.
 - **Timer:** the operating system's own scheduler (launchd or systemd), which
   starts the worker.
@@ -59,7 +59,7 @@ direction to run them as Orbit jobs.
 | The user types in a recorded chat | The hook saves the message at once. No model, no background job |
 | Up to five minutes later | The worker summarises what is due |
 | Once a week | The worker refreshes the profile |
-| Something fails | The next chat's brief says so, with the next step |
+| Something keeps failing | The next chat's brief says so, with the next step |
 | Any time | `scribe status` shows the state; `scribe summary off` stops all runs for one provider's chats, Orbit's too; other providers go on as their own switches say |
 
 ## 4. At a glance

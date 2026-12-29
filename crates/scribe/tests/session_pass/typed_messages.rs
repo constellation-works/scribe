@@ -412,11 +412,15 @@ fn a_store_from_before_saved_places_is_upgraded_by_the_first_save() {
 
 /// Make the chat's transcript look `hours` old.
 fn age(setup: &Setup, session: &str, hours: u64) {
+    age_minutes(setup, session, hours * 60);
+}
+
+fn age_minutes(setup: &Setup, session: &str, minutes: u64) {
     let file = std::fs::File::options()
         .append(true)
         .open(setup.transcript(session))
         .unwrap();
-    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600))
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(minutes * 60))
         .unwrap();
 }
 
@@ -450,6 +454,11 @@ fn catch_up_finishes_a_chat_that_gets_no_more_hooks() {
     );
     setup.append(ON, &awkward()[5..]);
     assert_eq!(status(&setup)["unfinished"], 0, "still in use");
+    // A chat is in use for an hour after its last write.
+    age_minutes(&setup, ON, 59);
+    assert_eq!(status(&setup)["unfinished"], 0, "written within the hour");
+    age_minutes(&setup, ON, 61);
+    assert_eq!(status(&setup)["unfinished"], 1, "not written for an hour");
     age(&setup, ON, 2);
     let before = support::snapshot(&root);
     let shown = status(&setup);

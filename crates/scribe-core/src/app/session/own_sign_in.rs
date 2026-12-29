@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, Store};
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SIGN_IN_DIR, SignIn, SignInFile, Store};
 
 /// The code of a sign-in file that does not exist. Nothing is wrong with a
 /// store that has none until something needs the sign-in.
@@ -82,6 +82,21 @@ fn clear_the_place(path: &Path) -> String {
     )
 }
 
+/// What the user has to remove for `error` at the sign-in file `file`: the
+/// sign-in's folder where the error is the folder's own, since removing the
+/// file and saving again would leave a link or another user's folder as it
+/// is.
+fn refused_place<'a>(error: &StoreError, file: &'a Path) -> &'a Path {
+    if let StoreError::Symlink { path }
+    | StoreError::ForeignOwner { path, .. }
+    | StoreError::NotRegular { path, .. } = error
+        && path.ends_with(SIGN_IN_DIR)
+    {
+        return file.parent().unwrap_or(file);
+    }
+    file
+}
+
 /// Whether `summary on` may ask for the token at its prompt: the place
 /// is empty or holds the user's own file without a token in it. A usable
 /// sign-in is not asked for, and where the place is not the user's own
@@ -128,7 +143,7 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
         SignInFile::NotOneLine => {
             return Err(refused(
                 "signin_malformed",
-                "what was pasted is not one line of text",
+                "what was pasted is not one line of printable ASCII without spaces",
             ));
         }
         SignInFile::NotAToken => {
@@ -155,7 +170,7 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
             Some((code, fix)) => SignInFault {
                 code,
                 detail: format!("{}; nothing was saved", found_text(&error)),
-                fix: fix.or_else(|| Some(clear_the_place(&path))),
+                fix: fix.or_else(|| Some(clear_the_place(refused_place(&error, &path)))),
             },
             None => SignInFault {
                 code: SIGN_IN_NOT_SAVED,
@@ -236,7 +251,10 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
         ),
         Ok(SignInFile::NotOneLine) => fault(
             "signin_malformed",
-            format!("{} is not one line of text", path.display()),
+            format!(
+                "{} is not one line of printable ASCII without spaces",
+                path.display()
+            ),
             Some(again),
         ),
         Ok(SignInFile::NotAToken) => fault(
@@ -249,8 +267,14 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
             Some(again),
         ),
         Err(error) => {
+            let clear = || Some(clear_the_place(refused_place(&error, &path)));
             let (code, fix) = match place_code(&error) {
-                Some((code, fix)) => (code, fix.or_else(|| Some(clear_the_place(&path)))),
+                Some((code, fix)) => (code, fix.or_else(clear)),
+                // A file over the store's cap is no token, and the prompt
+                // asks only once it is gone.
+                None if matches!(error, StoreError::TooLarge { .. }) => {
+                    ("signin_unreadable", clear())
+                }
                 None => ("signin_unreadable", None),
             };
             fault(code, found_text(&error), fix)

@@ -1,7 +1,9 @@
-//! The time limit of one call. At the public boundary the limit is five
-//! minutes, so the test of it is here, where a request names its own
-//! (STD-04 R23): the rest of a call is tested through `scribe status
-//! --check` (`crates/scribe/tests/work.rs`).
+//! The time limit of one call, and the refusal of a path that is not
+//! physical. At the public boundary the limit is five minutes, so the test
+//! of it is here, where a request names its own, and no command gives the
+//! sandbox such a path: the worker resolves its links first (STD-04 R23).
+//! The rest of a call is tested through `scribe status --check`
+//! (`crates/scribe/tests/work.rs`).
 #![expect(
     clippy::disallowed_methods,
     reason = "the test stages a substitute provider and a sign-in in a temporary directory"
@@ -12,6 +14,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::app::work::call::{Failed, Request, call};
+use crate::app::work::confine::{Cell, command};
 use crate::composition::Context;
 use crate::store::SignInFile;
 
@@ -74,5 +77,40 @@ fn a_provider_that_does_not_answer_is_stopped_at_the_time_limit() {
             );
         }
         Ok(answer) => panic!("answered: {answer}"),
+    }
+}
+
+/// A confinement names paths as they are written, so one through a link
+/// would confine a run to another place than it starts in.
+#[test]
+fn a_path_through_a_link_is_refused_before_anything_is_confined() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(dir.path()).unwrap();
+    let (program, work) = (dir.join("claude"), dir.join("work"));
+    write(&program, "#!/bin/sh\n", 0o700);
+    std::fs::create_dir(&work).unwrap();
+    let (program_link, work_link) = (dir.join("launcher"), dir.join("work-link"));
+    std::os::unix::fs::symlink(&program, &program_link).unwrap();
+    std::os::unix::fs::symlink(&work, &work_link).unwrap();
+    let ctx = Context::at(dir.join("root"), None);
+
+    for (program, work, named) in [
+        (&program_link, &work, &program_link),
+        (&program, &work_link, &work_link),
+    ] {
+        let cell = Cell {
+            program,
+            work,
+            hidden: &[],
+        };
+        let refused = command(&ctx, &cell, &[]).expect_err("confined through a link");
+        assert_eq!(
+            refused.found,
+            format!(
+                "{} is not a physical path, so a run cannot be confined to it",
+                named.display()
+            )
+        );
+        assert_eq!(refused.fix, None);
     }
 }

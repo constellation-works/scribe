@@ -45,7 +45,7 @@ pub enum SignInFile {
     Missing,
     /// A private file with nothing in it.
     Empty,
-    /// A private file that is not one line of printable text.
+    /// A private file that is not one line of printable ASCII without spaces.
     NotOneLine,
     /// One line that cannot be a token: shorter than the shortest value the
     /// redactor masks, or with a quote or a backslash, which a JSON text

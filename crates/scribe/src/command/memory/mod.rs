@@ -33,10 +33,11 @@ use rule::RulesArgs;
 use show::ShowArgs;
 
 pub(super) const MEMORY_EXAMPLES: &str = "\
-Memory is one fixed shape: memory/profile.md, rebuilt weekly by the
-scribe-memory-refresh Orbit job; memory/now/, dated things the user plans,
-attends or must meet, written by the session pass of a session switched on
-with /scribe on; and memory/milestones/. Memory describes, it never binds:
+Memory is one fixed shape: memory/profile.md, rebuilt weekly by Scribe's
+worker where summaries are on, or by the scribe-memory-refresh Orbit job
+where they were never turned on or off; memory/now/, dated things the user
+plans, attends or must meet, written by the session pass of a session
+switched on with /scribe on; and memory/milestones/. Memory describes, it never binds:
 rules are their preferences entries.
 
 Examples:
@@ -73,10 +74,11 @@ pub(crate) enum MemoryCommand {
     /// Write a stored profile revision back as the profile
     #[command(display_order = 4, after_help = restore::RESTORE_EXAMPLES)]
     Restore(RestoreArgs),
-    /// Run deterministic refresh checks or point to the Orbit refresh job
+    /// Run deterministic refresh checks and name how to rebuild
     ///
-    /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to
-    /// the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
+    /// Replays any open memory journal and succeeds when nothing is new. Otherwise it names the
+    /// scribe-memory-refresh Orbit job while no provider's summaries were turned on or off, and
+    /// `memory prepare` with `memory apply` after that.
     #[command(display_order = 5, after_help = refresh::REFRESH_EXAMPLES)]
     Refresh(RefreshArgs),
     /// Prepare bounded profile refresh inputs and optimistic basis

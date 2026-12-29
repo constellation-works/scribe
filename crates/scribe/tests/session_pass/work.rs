@@ -1997,7 +1997,11 @@ fn a_problem_before_the_provider_starts_uses_none_of_the_days_calls() {
         ("home", "sandbox_unavailable", "TMPDIR"),
         ("gone", "call_not_started", "no working folder"),
         ("no sign-in", "signin_missing", "does not exist"),
-        ("two lines", "signin_malformed", "is not one line of text"),
+        (
+            "two lines",
+            "signin_malformed",
+            "is not one line of printable ASCII without spaces",
+        ),
         ("an API key", "signin_api_key", "holds an API key"),
     ];
     if cfg!(target_os = "macos") {

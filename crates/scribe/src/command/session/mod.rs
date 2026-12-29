@@ -81,8 +81,9 @@ pub(crate) enum SessionCommand {
     Show(ShowArgs),
     /// Settle due or named sessions when no new window needs distillation
     ///
-    /// Settles eligible sessions deterministically and prints the Orbit job command when new
-    /// windows need distillation. Orbit runs the configured session distill and header crews.
+    /// Settles eligible sessions deterministically and, when new windows need distillation, names
+    /// who writes them: the Orbit job while the provider's summaries were never turned on or off,
+    /// `scribe summary run` once they are on, and nobody while they are off.
     #[command(display_order = 7, after_help = pass::PASS_EXAMPLES)]
     Pass(pass::PassArgs),
     /// Prepare one session window or settle a session without a model
@@ -110,8 +111,9 @@ pub(crate) enum SessionCommand {
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging
     ///
-    /// Switches a past session on by name and prints the Orbit job command that catalogs every
-    /// window of its transcript.
+    /// Switches a past session on by name and names who catalogs every window of its transcript:
+    /// the Orbit job while the provider's summaries were never turned on or off, `scribe summary
+    /// run` once they are on, and nobody while they are off.
     #[command(display_order = 4, after_help = catalog::EXAMPLES)]
     Catalog(catalog::CatalogArgs),
     /// Save the typed messages of recorded chats that no hook saved
