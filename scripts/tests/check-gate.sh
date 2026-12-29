@@ -95,6 +95,20 @@ rm "$date_tree/legacy.md"
 sed -i.bak 's/^updated_date:/updated:/' "$date_tree/docs/example.md"
 date_expect fail "renamed date" "docs/example.md: legacy frontmatter key updated"
 git -C "$date_tree" checkout -- docs/example.md
+sed -i.bak '/^created_date:/d' "$date_tree/docs/example.md"
+date_expect fail "removed created_date" \
+  "docs/example.md: missing frontmatter key created_date"
+git -C "$date_tree" checkout -- docs/example.md
+sed -i.bak '/^updated_date:/d' "$date_tree/docs/example.md"
+date_expect fail "removed updated_date" \
+  "docs/example.md: missing frontmatter key updated_date"
+git -C "$date_tree" checkout -- docs/example.md
+printf 'Original.\n' >"$date_tree/docs/example.md"
+date_expect fail "removed frontmatter" \
+  "docs/example.md: missing frontmatter key created_date"
+date_expect fail "removed frontmatter names updated_date" \
+  "docs/example.md: missing frontmatter key updated_date"
+git -C "$date_tree" checkout -- docs/example.md
 printf 'Vendor edit.\n' >>"$date_tree/docs/standards/example/STD.md"
 date_expect pass "vendored standards keep upstream dates"
 git -C "$date_tree" checkout -- docs/standards/example/STD.md

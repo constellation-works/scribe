@@ -77,13 +77,9 @@ def main():
             if not covered(path) or not Path(path).is_file():
                 continue
             current = frontmatter(Path(path).read_text(encoding="utf-8"))
-            if current is None:
-                continue
-            fields, content = current
+            fields, content = current if current is not None else ({}, "")
             for key in sorted(LEGACY & fields.keys()):
                 errors.append(f"{path}: legacy frontmatter key {key}")
-            if not {"created_date", "updated_date"} <= fields.keys():
-                continue
             old_blob = git("show", f"{base}:{path}", check=False)
             if old_blob.returncode:
                 continue
@@ -91,6 +87,11 @@ def main():
             if previous is None or not {"created_date", "updated_date"} <= previous[0].keys():
                 continue
             old_fields, old_content = previous
+            missing = {"created_date", "updated_date"} - fields.keys()
+            if missing:
+                for key in sorted(missing):
+                    errors.append(f"{path}: missing frontmatter key {key}")
+                continue
             if fields["created_date"] != old_fields["created_date"]:
                 errors.append(f"{path}: created_date changed")
             old_date = old_fields["updated_date"]
