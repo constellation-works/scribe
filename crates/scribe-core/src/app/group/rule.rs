@@ -230,8 +230,9 @@ pub struct GroupAdded {
 pub struct JoinGroup<'a> {
     /// Group id or prefix.
     pub group: &'a str,
-    /// Named seat within the group.
-    pub seat: &'a crate::Label,
+    /// Named seat within the group. `None` keeps the seat the session holds
+    /// there, or takes a free automatic name ([`automatic_seat`]).
+    pub seat: Option<&'a crate::Label>,
     /// Role for a new seat, otherwise the existing role.
     pub role: Option<&'a crate::Role>,
     /// Provider id of the calling session.

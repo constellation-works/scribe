@@ -4,8 +4,8 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-25
-last_validated: 2026-12-25
+updated_date: 2026-12-28
+last_validated: 2026-12-28
 ---
 
 # `scribe-store`
@@ -57,7 +57,7 @@ testing.rs           test support
 
 Apps compose repositories through a `Snapshot` (`ReadOnly` handles with a `NoDatabase` callback when `scribe.db` is absent) or a `Tx` (`ReadWrite` handles carrying the active connection and database path).
 
-Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. An `AfterCommit` callback queues memory journal updates, format stamps, and archive file removals until commit succeeds, and `Store::transaction` admits kit audit starts before commit.
+Each write step runs inside a SQLite savepoint, so a refusal rolls back cleanly. While the transaction is open, the `request_after_commit` callback queues memory journal updates, format stamps, and archive file removals (`Later` work) on the pending write. Only after `commit_outer` succeeds does `Store::after_commit` consume and execute that queued work; a cleanup failure there does not roll the commit back — `Store::transaction_and_cleanup` returns it separately from the committed result, so the caller's audit outcome for the committed effects stands. Kit audit starts are not admitted by `Store::transaction` itself: the itemized app wrapper in `crates/scribe-core/src/composition/execute.rs` admits them (`handle.admit`) inside its `transaction_and_cleanup` closure, before that transaction commits.
 
 ### Layer and module orders
 
@@ -115,7 +115,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 |---|---|
 | Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, `init_target.rs`, `place.rs`, and `summary.rs`. Writers apply pending steps on open; readers refuse newer versions. |
 | Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`) checks for unmigrated file stores before a writer is opened (`refuse_before_write`, via `Store::preflight_write` and `Store::begin`) and at write start (`import_at_write`), and via `Snapshot`'s `NoDatabase` port. |
-| Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes files via `after_commit`. |
+| Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables, queues their removal via `request_after_commit`, and `Store::after_commit` removes the files after commit. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |
 
 ### Public API
@@ -159,7 +159,7 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 | `crates/scribe-store/src/store/snapshot.rs` | `Store::read`, `Store::read_snapshot` |
 | `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::write_with_cleanup`, `Store::transaction`, `Store::transaction_and_cleanup`, `Store::migration_pending`, `Store::import_file_store` |
 | `crates/scribe-store/src/store/export.rs` | `Store::export`, `Store::hook_runs` |
-| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in` |
+| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in`, `Store::save_claude_sign_in`, `Store::forget_claude_sign_in` |
 | `crates/scribe-store/src/store/worker.rs` | `Store::with_recorded_workdir`, `Store::lock_worker`, `Store::lock_worker_within`, `Store::workdirs_recorded`, `Store::worker_running` |
 | `crates/scribe-store/src/store/seed.rs` | `Store::seed_records` (`test-support` only) |
 

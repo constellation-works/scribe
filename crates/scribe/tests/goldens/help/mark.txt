@@ -1,6 +1,4 @@
-#scribe lines typed in a chat that have no entry yet
-
-Lists the #scribe markers with no entry from scribe: the ones Stop handed to the agent to record, and older ones an earlier scribe left pending or gave up. It reads only; the agent records a handed-over marker with scribe entry add.
+Moved to `scribe entry mark`
 
 Usage: scribe mark [OPTIONS] <COMMAND>
 
@@ -9,25 +7,15 @@ Commands:
   help  Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+  -h, --help     Print help
+  -V, --version  Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
-  scribe mark list
-  scribe mark list --session <id> --json
+  scribe entry mark
+  scribe entry mark --session <id> --json

@@ -8,35 +8,26 @@ Commands:
   show     Show the memory block, one memory file, or a profile revision
   rules    Show memory's fixed rules
   ack      Mark a now item as raised in this session
-  forget   Forget a now item or milestone for good
   restore  Write a stored profile revision back as the profile
-  refresh  Run deterministic refresh checks or point to the Orbit refresh job
+  refresh  Run deterministic refresh checks and name how to rebuild
+  forget   Forget a now item or milestone for good
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+  -h, --help     Print help
+  -V, --version  Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
-
-Memory is one fixed shape: memory/profile.md, rebuilt weekly by the
-scribe-memory-refresh Orbit job; memory/now/, dated things the user plans,
-attends or must meet, written by the session pass of a session switched on
-with /scribe on; and memory/milestones/. Memory describes, it never binds:
+Memory is one fixed shape: memory/profile.md, rebuilt weekly by Scribe's
+worker where summaries are on, or by the scribe-memory-refresh Orbit job
+where they were never turned on or off; memory/now/, dated things the user
+plans, attends or must meet, written by the session pass of a session
+switched on with /scribe on; and memory/milestones/. Memory describes, it never binds:
 rules are their preferences entries.
 
 Examples:

@@ -43,6 +43,25 @@ fn help_matches_goldens() {
 }
 
 #[test]
+fn help_options_fit_one_line_of_100_columns() {
+    // STD-01 R22: each option and positional argument shares one line of at
+    // most 100 columns with its help text, with allowed values and default
+    // each stated once.
+    let fx = updating().then(Fixture::new);
+    let mut violations = Vec::new();
+    for (name, args) in HELP {
+        let page = match &fx {
+            Some(fx) => fx.check(args, Text),
+            None => read_golden(&format!("help/{name}.txt")),
+        };
+        for fault in cw_cli::help::option_faults(&page) {
+            violations.push(format!("help/{name}.txt: {fault}"));
+        }
+    }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
 fn no_help_page_names_a_person() {
     // Help speaks of "the user"; scribe ships to anyone (`[user] name`
     // names them in prompts, never in help).
@@ -63,7 +82,7 @@ fn root_and_mark_help_promise_no_retry_or_model_call() {
     // command makes "no model call", so only the mark page bans "model".
     let fx = Fixture::new();
     let root = fx.check(&["--help"], Text);
-    let mark = fx.check(&["mark", "--help"], Text);
+    let mark = fx.check(&["entry", "mark", "--help"], Text);
     assert!(
         !root.contains("retry"),
         "root help promises a retry:\n{root}"
@@ -88,6 +107,14 @@ fn every_help_page_has_a_golden() {
         "session-pass-apply",
         "session-pass-prepare",
         "tag",
+        "work",
+        "summaries",
+        "summaries-on",
+        "summaries-off",
+        "summaries-profile",
+        "summary-refresh",
+        "mark",
+        "mark-list",
     ];
     let mut pages: Vec<String> = hidden.map(String::from).into();
     pages.push(String::from("root"));
@@ -213,7 +240,7 @@ fn mark_list_matches_goldens() {
     );
     let mut failures = Vec::new();
     for (suffix, mode) in MODES {
-        let out = fx.check(&[&["mark", "list"][..], *mode].concat(), Success);
+        let out = fx.check(&[&["entry", "mark"][..], *mode].concat(), Success);
         failures.extend(compare_golden(
             &format!("output/mark-list.{suffix}"),
             &text(&out.stdout),

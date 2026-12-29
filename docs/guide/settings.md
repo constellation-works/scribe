@@ -2,7 +2,7 @@
 type: guide
 summary: List the environment variables scribe reads, and how output format, color, exit status and activity instructions behave.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-28
 reader: someone who configures how scribe runs and prints
 question: what can I set, and what does each setting do?
 ---
@@ -86,7 +86,7 @@ Color output follows four rules, with pipes and `NO_COLOR` taking precedence:
 
 ### JSON output
 
-`--json` follows the contract in the [output spec](../design/0-scribe/specs/output-contract.md). List envelopes carry `total`, `truncated`, and `warnings` alongside a record array keyed by `entries`, `sessions`, `proposals`, `tags`, `hits`, `transcripts`, `marks`, or `items` (`mark list` uses `marks`; `group list` uses `items`). `truncated` is `true` when fewer records are returned than `total`, and `false` otherwise.
+`--json` follows the contract in the [output spec](../design/0-scribe/specs/output-contract.md). List envelopes carry `total`, `truncated`, and `warnings` alongside a record array keyed by `entries`, `sessions`, `proposals`, `tags`, `hits`, `transcripts`, `marks`, or `items` (`entry mark` uses `marks`; `group list` uses `items`). `truncated` is `true` when fewer records are returned than `total`, and `false` otherwise.
 
 A default `search` adds `message_matches` only when stored messages match the filters but no visible entry or session does; see the [search message-hint condition in the output spec](../design/0-scribe/specs/output-contract.md#json-list-envelope). One record is returned as one JSON object, and an error in JSON mode is one `{"error", "code"}` object on stderr.
 

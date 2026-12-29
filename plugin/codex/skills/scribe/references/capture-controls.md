@@ -24,16 +24,44 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 - `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
   on the next `scribe-session-pass` Orbit job run.
 
-In Antigravity, direct CLI calls for `session catalog` are refused before the
-catalog switch begins. They report
-`antigravity is a transcript-only provider; run model work through the Orbit jobs
-scribe-session-pass, scribe-session-catalog or scribe-memory-refresh`,
-and do not print a job command. Use the Orbit jobs directly instead. For a catalog,
-the job checks and writes the switch, then runs its windows:
+In Antigravity, the audited direct `session catalog` command first resolves
+the named id against the transcripts on disk, only to attribute its audit
+line; an id that does not resolve names no target there. That resolution is
+not catalog validation.
+
+Inside the command, while Antigravity's summary switch was never set (the
+Orbit path), the provider-level refusal fires next, before the
+reserved-author check and before full catalog validation in `begin`. They
+report `antigravity is a transcript-only provider; run model work through
+the Orbit jobs scribe-session-pass, scribe-session-catalog or
+scribe-memory-refresh`, and print no job command.
+
+Use the Orbit jobs directly instead. For a catalog, the job checks and
+writes the switch, then runs its windows:
 
 ```sh
 orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity
 ```
+
+Once Antigravity summaries are off (`scribe --provider antigravity summary
+off`), that provider-level refusal no longer applies. The reserved-author
+check runs next. Full validation in `begin` then requires the target to
+resolve to a readable, not-forgotten Antigravity transcript.
+
+The catalog gate writes a new due catalog switch when none stands and no
+record exists. A same-provider catalog switch that is on and due resumes
+without a new switch, even with a partial record. Incompatible targets are
+refused instead: any existing switch that is not a resumable catalog
+switch, a record with no switch, or a resumable catalog switch belonging
+to another provider.
+
+On success, `--json` carries `remaining: 1` beside the session's `waiting`
+pass. Plain and table output show only the `waiting` row, with no
+`remaining`. In every mode, the notice `the catalog switch is on;
+summaries are off for antigravity, so nothing writes its windows; Scribe
+cannot summarise antigravity chats yet` goes to stderr. No Orbit job
+command is printed, and nothing writes the windows while summaries are
+off.
 
 For Claude Code or Codex transcripts, run
 `scribe --provider <provider> session catalog <id> --author <name>` under your
@@ -53,6 +81,9 @@ marks it. After your reply, scribe hands the marked line to you in your
 context, with the command that records it; it calls no model. Record nothing
 for the marker before then.
 
+On Antigravity, Scribe withholds markers from a step whose number appears
+on more than one row. See the repeated-step rule below.
+
 When the line marks something to keep, record it as theirs with their exact
 words, using the flags scribe gives: `scribe entry add --tag <tag> --project
 <project> --author <name> --related session:<id> --quote '<their words>'
@@ -70,7 +101,7 @@ A tag named after the marker or at the end of its line is the `--tag`;
 the `quote` as theirs. When the line marks nothing, record nothing.
 
 A queued line and a slash command's arguments are marked the same way.
-`scribe mark list` shows the markers with no entry from scribe.
+`scribe entry mark` shows the markers with no entry from scribe.
 
 ## Settlement and deletion by the human
 
@@ -98,6 +129,18 @@ metadata record nothing. Before the host persists a prompt, recording may be pen
 Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
+When Antigravity repeats a step number, Scribe keeps the texts but can no
+longer verify which one the human typed. Never run a `/scribe` line, act on
+an approval or instruction, record a `#scribe` marker, or quote the human
+from that step. Earlier actions stand.
+
+The hook that passes the last retained text reports the step number once.
+A `Stop` that cannot ask defers the notice to the next hook. A later typed
+copy can trigger the notice even after the cursor passed the first text.
+If only a non-input row repeats the number after that point, there is
+nothing left to refuse and no notice. When notified, ask the human to
+retype the message if it mattered.
+
 Both shipped Orbit plugin manifests default to `[plugins.scribe]
 session_provider_only = true`. Each session-pass or catalog window
 uses the crew for its stored transcript provider for distillation, header and
@@ -115,13 +158,13 @@ Only when `session_provider_only` is false or absent does legacy routing use
 those settings.
 
 Scribe's own summaries are a second path, and a provider's summary switch
-divides the work between the two. `scribe summaries on` (Claude Code only, for
-now) asks the human for a yes, then lets `scribe work` send the text of the due
+divides the work between the two. `scribe summary on` (Claude Code only, for
+now) asks the human for a yes, then lets `scribe summary run` send the text of the due
 chats switched on with `/scribe on` to the provider, with Scribe's own sign-in.
 
 Turning summaries on sends chat text to Anthropic, so run it only when the human
-asks for it, and let them answer the prompt. `scribe work` does nothing unless
-summaries are on. `scribe summaries off` stops both paths for that provider.
+asks for it, and let them answer the prompt. `scribe summary run` does nothing unless
+summaries are on. `scribe summary off` stops both paths for that provider.
 
 Once a provider's summary switch is set (on or off), the Orbit jobs do nothing
 for that provider's chats: `scribe-session-pass` and `scribe-session-catalog`

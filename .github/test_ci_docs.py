@@ -65,6 +65,7 @@ def exercise():
         ("docs/design/0-scribe/2_design.md", b"contract"),
         ("docs/README.md", b"provider names"),
         ("docs/design/0-scribe/references/glossary.md", b"provider names"),
+        ("docs/design/0-scribe/specs/architecture.md", b"architecture map inputs"),
         ("docs/design/0-scribe/specs/store.md", b"current format"),
         ("docs/design/_templates/1_overview.md", b"fixture"),
         ("docs/guide.md", b"test input"),

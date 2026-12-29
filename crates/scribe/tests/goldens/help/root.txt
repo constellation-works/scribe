@@ -17,17 +17,13 @@ Find:
 Records:
   entry        Preferences, decisions, notes and open items
   session      What happened in each chat recorded with /scribe on
-  memory       What Scribe has noticed about you
-
-Shared:
   group        The chats that worked together on one piece of work
+  memory       What Scribe has noticed about you
   proposal     Suggested entries and changes waiting for a decision
 
 Upkeep:
   status       Whether chats are still being summarised, and what to do if not
-  summaries    Turn Scribe's own summaries of recorded chats on or off
-  work         Summarise the recorded chats that are due, then stop
-  mark         #scribe lines typed in a chat that have no entry yet
+  summary      Manage summaries of recorded chats and run the worker
   export       Save a copy of every session as Markdown or JSONL
   store        Import archives left by versions that kept records in files
 
@@ -54,6 +50,7 @@ Examples:
   scribe search "merge policy" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 
-Orbit jobs run the activities for session distillation and profile refresh.
+Orbit's jobs distill sessions and refresh the profile until summaries are turned on or off.
+Once on, `scribe summary run` does both for Claude Code.
 
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.

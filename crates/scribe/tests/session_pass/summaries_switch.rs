@@ -11,9 +11,9 @@ fn switched(setup: &Setup, args: &[&str]) -> Output {
 fn set_summaries(setup: &Setup, steps: &[&str]) {
     for step in steps {
         let args: &[&str] = if *step == "on" {
-            &["summaries", "on", "--yes"]
+            &["summary", "on", "--yes"]
         } else {
-            &["summaries", "off"]
+            &["summary", "off"]
         };
         let out = switched(setup, args);
         assert!(out.status.success(), "{step}: {}", text(&out.stderr));
@@ -43,7 +43,7 @@ fn only_a_yes_turns_summaries_on() {
     setup.scribe("/scribe on");
 
     // No terminal and no --yes: nothing is asked and nothing changes.
-    let refused = switched(&setup, &["summaries", "on"]);
+    let refused = switched(&setup, &["summary", "on"]);
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
     assert!(
         text(&refused.stderr).contains("--yes"),
@@ -56,7 +56,7 @@ fn only_a_yes_turns_summaries_on() {
     // and not the missing terminal.
     for provider in ["codex", "antigravity"] {
         for yes in [&["--yes"][..], &[]] {
-            let args = [&["--provider", provider, "summaries", "on"], yes].concat();
+            let args = [&["--provider", provider, "summary", "on"], yes].concat();
             let refused = switched(&setup, &args);
             assert_eq!(refused.status.code(), Some(2), "{provider}");
             let said = text(&refused.stderr);
@@ -81,20 +81,20 @@ fn only_a_yes_turns_summaries_on() {
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true, "{prepared}");
 
-    let on = switched(&setup, &["summaries", "on", "--yes"]);
+    let on = switched(&setup, &["summary", "on", "--yes"]);
     assert!(on.status.success(), "{}", text(&on.stderr));
     assert_eq!(text(&on.stdout), "claude-code\ton\n");
     assert!(
-        text(&on.stderr).contains("`scribe work`"),
+        text(&on.stderr).contains("`scribe summary run`"),
         "{}",
         text(&on.stderr)
     );
-    let again = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let again = switched(&setup, &["summary", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&again.stdout).unwrap();
     assert_eq!(shown, support::switched_on(&setup.fx, false, false));
     assert!(text(&again.stderr).contains("nothing changed"));
 
-    let off = switched(&setup, &["summaries", "off"]);
+    let off = switched(&setup, &["summary", "off"]);
     assert!(off.status.success(), "{}", text(&off.stderr));
     assert_eq!(text(&off.stdout), "claude-code\toff\n");
     let said = text(&off.stderr);
@@ -154,11 +154,20 @@ fn the_plugin_is_given_no_work_once_the_switch_is_set() {
             control,
             "{steps:?}: the chat's switch changed"
         );
+
+        // Orbit's catalog job, still installed, gets no window either.
+        let job = setup.run_catalog(&["session", "catalog", NEVER, "--author", "opus"]);
+        assert!(job.status.success(), "{steps:?}: {}", text(&job.stderr));
+        assert_eq!(setup.prompts().len(), 0, "{steps:?}: a request was made");
+        assert!(
+            setup.record(NEVER).is_none(),
+            "{steps:?}: a summary was stored"
+        );
     }
 
     let setup = Setup::new();
     setup.scribe("/scribe on");
-    let off = switched(&setup, &["--provider", "codex", "summaries", "off"]);
+    let off = switched(&setup, &["--provider", "codex", "summary", "off"]);
     assert!(off.status.success(), "{}", text(&off.stderr));
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true, "{prepared}");
@@ -342,6 +351,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         "DROP TABLE summary_switches; DROP TABLE summary_calls; DROP TABLE summary_refusals;
          DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 33;",
     );
     let before = rows_outside_the_summary_family(&setup);
@@ -354,10 +364,10 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     );
 
     // Reads: never set, and the store stays as it was.
-    let worker = switched(&setup, &["work", "--json"]);
+    let worker = switched(&setup, &["summary", "run", "--json"]);
     let report: Value = serde_json::from_slice(&worker.stdout).unwrap();
     assert_eq!(report["status"], "never_set", "{report}");
-    let asked = switched(&setup, &["summaries", "on"]);
+    let asked = switched(&setup, &["summary", "on"]);
     assert_eq!(asked.status.code(), Some(2), "{}", text(&asked.stderr));
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["done"], true, "{prepared}");
@@ -368,12 +378,13 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
     assert_eq!(
         version_and_summary_tables(&setup),
         (
-            38,
+            39,
             vec![
                 String::from("summary_calls"),
                 String::from("summary_ends"),
                 String::from("summary_looks"),
                 String::from("summary_profile"),
+                String::from("summary_questions"),
                 String::from("summary_refusals"),
                 String::from("summary_setup_paths"),
                 String::from("summary_setups"),
@@ -382,7 +393,7 @@ fn a_store_from_before_the_switch_keeps_its_rows_through_the_upgrade() {
         )
     );
     assert_eq!(rows_outside_the_summary_family(&setup), before);
-    let shown = switched(&setup, &["summaries", "on", "--yes", "--json"]);
+    let shown = switched(&setup, &["summary", "on", "--yes", "--json"]);
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown, support::switched_on(&setup.fx, true, false));
     assert_eq!(said(&setup)["title"], "Defining crew levels");
@@ -404,6 +415,7 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
          DROP TABLE summary_refusals; DROP TABLE summary_setups;
          DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 34;",
     );
     let family = |setup: &Setup| -> Vec<String> {
@@ -441,7 +453,7 @@ fn a_store_from_before_the_pause_keeps_its_switch_through_the_upgrade() {
     set_summaries(&setup, &["off"]);
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert!(
         tables.contains(&String::from("summary_refusals")),
         "{tables:?}"
@@ -461,17 +473,17 @@ fn a_hand_off_names_whoever_writes_the_windows() {
         (
             &[][..],
             "orbit run job scribe-",
-            ["scribe work", "scribe summaries on"],
+            ["scribe summary run", "scribe summary on"],
         ),
         (
             &["on"][..],
-            "scribe work",
-            ["orbit run", "scribe summaries on"],
+            "scribe summary run",
+            ["orbit run", "scribe summary on"],
         ),
         (
             &["on", "off"][..],
-            "scribe summaries on",
-            ["orbit run", "scribe work"],
+            "scribe summary on",
+            ["orbit run", "scribe summary run"],
         ),
     ] {
         let setup = memory_setup();
@@ -555,7 +567,7 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
                 words of other providers' chats.";
     let setup = Setup::new();
     setup.scribe("/scribe on");
-    let none = switched(&setup, &["summaries", "on", "--yes"]);
+    let none = switched(&setup, &["summary", "on", "--yes"]);
     assert!(none.status.success(), "{}", text(&none.stderr));
     assert!(!text(&none.stderr).contains("Orbit's plugin"));
     set_summaries(&setup, &["off"]);
@@ -567,7 +579,7 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
     setup.answer(&answer());
     setup.pass_session(ON);
     support::sql(&setup.fx.root(), "UPDATE sessions SET provider = 'codex'");
-    let other = switched(&setup, &["summaries", "on", "--yes"]);
+    let other = switched(&setup, &["summary", "on", "--yes"]);
     assert!(!text(&other.stderr).contains("Orbit's plugin"));
     set_summaries(&setup, &["off"]);
     support::sql(
@@ -575,12 +587,12 @@ fn summaries_on_says_that_earlier_summaries_are_sent_on_with_their_chat() {
         "UPDATE sessions SET provider = 'claude-code'",
     );
 
-    let on = switched(&setup, &["summaries", "on", "--yes"]);
+    let on = switched(&setup, &["summary", "on", "--yes"]);
 
     assert!(on.status.success(), "{}", text(&on.stderr));
     assert!(text(&on.stderr).contains(said), "{}", text(&on.stderr));
     // Off says nothing of it.
-    let off = switched(&setup, &["summaries", "off"]);
+    let off = switched(&setup, &["summary", "off"]);
     assert!(!text(&off.stderr).contains("Orbit's plugin"));
 }
 
@@ -601,7 +613,7 @@ fn pass_names_the_writer_of_the_ready_codex_chat() {
                 said.contains("orbit run job scribe-session-pass"),
                 "{steps:?}: {said}"
             );
-            assert!(!said.contains("scribe work"), "{steps:?}: {said}");
+            assert!(!said.contains("scribe summary run"), "{steps:?}: {said}");
         }
     }
 }
@@ -614,7 +626,7 @@ fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
         let setup = memory_setup();
         setup.scribe("/scribe on");
         pass_on(&setup);
-        let off = switched(&setup, &["--provider", provider, "summaries", "off"]);
+        let off = switched(&setup, &["--provider", provider, "summary", "off"]);
         assert!(off.status.success(), "{}", text(&off.stderr));
         let said = text(&off.stderr);
         assert!(
@@ -648,16 +660,16 @@ fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
         let case = format!("{writer} writes, claude-code {claude}, {off} is turned off");
         let setup = Setup::new();
         set_summaries(&setup, &[claude]);
-        let chosen = switched(&setup, &["summaries", "profile", "--writer", writer]);
+        let chosen = switched(&setup, &["summary", "profile", "--writer", writer]);
         assert!(chosen.status.success(), "{case}: {}", text(&chosen.stderr));
 
-        let out = switched(&setup, &["--provider", off, "summaries", "off"]);
+        let out = switched(&setup, &["--provider", off, "summary", "off"]);
 
         assert!(out.status.success(), "{case}: {}", text(&out.stderr));
         let said = text(&out.stderr);
         assert_eq!(
             said.contains("claude-code still reads some of their text")
-                && said.contains("scribe summaries profile --writer none"),
+                && said.contains("scribe summary profile --writer none"),
             reads,
             "{case}: {said}"
         );
@@ -666,6 +678,109 @@ fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
             !reads,
             "{case}: {said}"
         );
+    }
+}
+
+/// A `memory apply` conflict names `prepare`/`apply` once any provider's
+/// summary switch is set, and Orbit's job while none is set
+/// (docs/design/worker/2_design.md §9): basis mismatch, forgotten session,
+/// stale `passed_stems` and mismatched derived fields all name the same
+/// rebuild.
+#[test]
+fn memory_apply_conflicts_name_prepare_and_apply_once_a_switch_is_set() {
+    let apply_req = |prepared: &Value, mutate: &dyn Fn(&mut Value)| {
+        let mut request = json!({
+            "basis": prepared["basis"],
+            "cursor_to": prepared["cursor_to"],
+            "session_ids": prepared["session_ids"],
+            "backlog": prepared["backlog"],
+            "passed_stems": prepared["passed_stems"],
+            "answer": profile_answer("scribe, a memory store."),
+            "allow_retry": false,
+        });
+        mutate(&mut request);
+        request.to_string().into_bytes()
+    };
+    let failed_said = |setup: &Setup, body: Vec<u8>| {
+        let out = setup.run_any(&["memory", "apply", "--json"], &body);
+        assert_ne!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        text(&out.stdout) + &text(&out.stderr)
+    };
+    let check = |steps: &[&str], said: &str, what: &str| {
+        assert!(said.contains("memory_changed"), "{steps:?} {what}: {said}");
+        if steps.is_empty() {
+            assert!(
+                said.contains("orbit run job scribe-memory-refresh"),
+                "{steps:?} {what}: {said}"
+            );
+        } else {
+            assert!(
+                !said.contains("orbit run job scribe-memory-refresh"),
+                "{steps:?} {what}: {said}"
+            );
+            assert!(
+                said.contains("scribe memory prepare --json"),
+                "{steps:?} {what}: {said}"
+            );
+            assert!(
+                said.contains("scribe memory apply"),
+                "{steps:?} {what}: {said}"
+            );
+        }
+    };
+
+    for steps in [&[][..], &["on"][..], &["off"][..]] {
+        // Forged derived fields and a stale stem: the store does not move,
+        // so each refusal names the rebuild from the same prepared basis.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        set_summaries(&setup, steps);
+        let forged_ids = apply_req(&prepared, &|request| {
+            request["session_ids"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("does-not-exist"));
+        });
+        check(steps, &failed_said(&setup, forged_ids), "session_ids");
+        let stale_stem = apply_req(&prepared, &|request| {
+            request["passed_stems"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("2099-01-01-no-such-item"));
+        });
+        check(steps, &failed_said(&setup, stale_stem), "passed_stems");
+
+        // A session forgotten after `prepare` was read.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        set_summaries(&setup, steps);
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE sessions SET forgotten = '2026-12-28T00:00:00Z' WHERE provider_session = '{ON}'"
+            ),
+        );
+        let forgotten = apply_req(&prepared, &|_| {});
+        check(steps, &failed_said(&setup, forgotten), "forgotten session");
+
+        // A concurrent write: the first apply commits, the stale retry
+        // meets the changed basis. `prepare` and `apply` by hand go on
+        // working once a switch is set.
+        let setup = memory_setup();
+        setup.scribe("/scribe on");
+        pass_on(&setup);
+        set_summaries(&setup, steps);
+        let prepared = memory_json(&setup, &["prepare"]);
+        assert_eq!(prepared["nothing_new"], false, "{steps:?}: {prepared}");
+        let body = apply_req(&prepared, &|_| {});
+        setup.run(&["memory", "apply", "--json"], &body);
+        check(steps, &failed_said(&setup, body), "basis mismatch");
     }
 }
 

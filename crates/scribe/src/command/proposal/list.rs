@@ -18,7 +18,7 @@ Examples:
 /// Arguments to `proposal list`.
 #[derive(Debug, Args)]
 pub(crate) struct ListArgs {
-    /// Only proposals in this state [default: any]
+    /// State [default: any]
     #[arg(long, value_name = "STATE", value_enum)]
     pub(crate) state: Option<StateArg>,
 
@@ -26,13 +26,11 @@ pub(crate) struct ListArgs {
     #[command(flatten)]
     pub(crate) dates: DateArgs,
 
-    /// Only proposals about this entry, as the older or the newer one: its id or a unique prefix
-    /// (at least four characters) [default: any]
+    /// Only proposals naming this entry id or prefix [default: any]
     #[arg(long, value_name = "ID")]
     pub(crate) entry: Option<String>,
 
-    /// Only proposals opened through this channel: user, agent (proposal add) or scribe (the
-    /// session pass, or the consistency routine before 0.8.0) [default: any]
+    /// Channel [default: any]
     #[arg(long, value_name = "KIND", value_enum)]
     pub(in crate::command) author_kind: Option<AuthorKindArg>,
 }

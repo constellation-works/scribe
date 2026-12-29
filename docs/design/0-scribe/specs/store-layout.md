@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built; all ten slices complete): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 created_date: 2026-12-05
-updated_date: 2026-12-24
+updated_date: 2026-12-28
 last_validated: 2026-12-05
 ---
 
@@ -214,17 +214,16 @@ at once, so the files are per family, not per table.
 |---|---|
 | `schema/meta.rs` | `V1` (it also creates `messages` and the first memory tables), `migrate_v1`, `store_id`, `now` |
 | `schema/memory.rs` | `V2` |
-| `schema/session.rs` | `V3`, `V4`, `V8`, `V10`, `V38` (`session_unread`) |
+| `schema/session.rs` | `V3`, `V4`, `V8`, `V10` |
 | `schema/document.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
 | `schema/group.rs` | `V9`, `V11`, `V12`, `V13`, `V15`, `V18`, `V19`, `REMOVE_GROUP_CAPTURE_SCHEMA` |
 | `schema/archive.rs` | `V6`, `V16`, `V20` |
 
-The later message catalog step lives in
-`schema/message.rs` (`migrate_v26`); the anchor generation step appends
-`schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`, and `V33`, which drops it), and the saved
-places `schema/place.rs` (`V32`), and the summary switches and refused
-sign-ins `schema/summary.rs` (`V34`, `V35`, `V36`).
-The [store schema](./store.md#tables-version-38) lists the current tables
+Steps after this slice are not listed here:
+`crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`) is the
+one ordered list and their source. A persisted-shape change appends its step
+there and updates its companions in `docs/footprint-companions.md` in the
+same PR. The [store schema](./store.md#tables) lists the current tables
 and their owners.
 
 ## Slices

@@ -5,35 +5,18 @@ Writes every session to a directory you name, as Markdown in the old record file
 Usage: scribe export [OPTIONS] <DIR>
 
 Arguments:
-  <DIR>
-          Directory to write to: created owner-only; an existing one must be empty, yours, owner-only
+  <DIR>  Output directory (created owner-only; existing must be empty)
 
 Options:
-      --as <FORMAT>
-          markdown or jsonl [default: markdown]
-
-          Possible values:
-          - markdown: The old store's files: sessions/, entries/, control.json, proposals.json, tags.json, marks.json, pickups.json, audit.jsonl
-          - jsonl:    One line per row, <table>.jsonl per table
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --as <FORMAT>  Export format [default: markdown] [possible values: markdown, jsonl]
+  -h, --help         Print help
+  -V, --version      Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe export ~/scribe-export

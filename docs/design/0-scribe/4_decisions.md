@@ -2,17 +2,17 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-24
+updated_date: 2026-12-28
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers, why scribe records its format-2 Canon profile, declines STD-07@20, adopts STD-08@4 and STD-09@6, and reconciles its Canon deviations, and why the Python and shell scripts meet STD-12 through ruff, shfmt and a script-style check.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers, why scribe records its format-2 Canon profile, declines STD-07@20, adopts STD-08@4 and STD-09@6, and reconciles its Canon deviations, and why the Python and shell scripts meet STD-12 through ruff, shfmt and a script-style check, and where Scribe stands against STD-02@21 R58 to R61.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33326, ORB-33350, ORB-33396, ORB-34213, ORB-34214, ORB-34410]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33326, ORB-33350, ORB-33396, ORB-34213, ORB-34214, ORB-34410, ORB-41738]
 ---
 
 # scribe — Decisions
@@ -3717,7 +3717,7 @@ Alternatives considered:
 ## scribe keeps a descriptive memory the pass writes without approval
 
 **Recorded:** 2026-11-21 · [ORB-26219] · **Overridable by Daniel** · steps (a) built (ORB-26258, store format 19), (b) built (ORB-26259, store format 20) and (c) built (ORB-26260, store format 21)
-**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
+**Reverses:** [1_overview.md, Out of scope](./1_overview.md#out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
 **Code anchors:** `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-core/src/app/consistency/scan.rs`; `crates/scribe-core/src/app/hook/session_start.rs`
 
 **Superseded by:** [Memory has a personal base from every typed session and a work layer from on sessions](#memory-has-a-personal-base-from-every-typed-session-and-a-work-layer-from-on-sessions) (in part, points 2 and 9)
@@ -3896,7 +3896,7 @@ since items are scribe-authored; personal life is kept only with
 
 **Recorded:** 2026-11-21 · [ORB-26240] · **Overridable by Daniel** · proposed, not built · **points 1–7 parked 2026-11-21** ([ORB-26256], below)
 **Supersedes in part:** [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval), points 2 (on sessions as the only source) and 9 (`personal = false` by default, and the presets)
-**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
+**Reverses:** [1_overview.md, Out of scope](./1_overview.md#out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
 **Code anchors:** `crates/scribe-core/src/memory.rs::MemoryConfig` at `1d102b175130` (`personal`, the surviving default at the time; the personal base was parked).
 
 > **Parked 2026-11-21 ([ORB-26256]).** Daniel: "park 2-5, keep 1, 6, 7".
@@ -5938,9 +5938,8 @@ What stays in scribe, per the cw-kit design:
   copies a writable checkpointed main file into memory under an exclusive
   SQLite lock when sidecars are absent and `-wal` is empty (creating neither
   `-wal` nor `-shm` and never assuming a writable database is immutable),
-  refuses an ambiguous non-empty `-wal` without `-shm`, and falls back to
-  `Db::read_strict` on read-only files/filesystems where read-write/exclusive
-  acquisition cannot run. File checks (`cw-fs`) and newer-schema refusal remain
+  refuses an ambiguous non-empty `-wal` without `-shm`, and refuses a
+  read-only main file when an exclusive open is needed. File checks (`cw-fs`) and newer-schema refusal remain
   enforced on every path.
   When the directory itself denies writes, use the kit's ordinary `Db::read`
   from the start. It rechecks directory access and can read a checkpointed
@@ -6778,17 +6777,19 @@ exception; the socket ban and the `std::net` lints stay as they are.
 
 `scribe update` is the one command that runs children.
 
-- **One boundary.** The update app owns a port, `flow::Children`, with three
+- **One boundary.** The update app owns a port, `flow::Children`, with four
   operations. Its one production adapter, `apps/update/child.rs` in
-  scribe-core, runs exactly three fixed argument shapes and never a shell:
+  scribe-core, runs exactly four fixed argument shapes and never a shell:
   `curl <fixed flags> <url>`, `npm install -g --offline --no-audit <verified-archive.tgz>`,
-  and `<new binary> --root <root> --provider <p> --json init --target <dir>`.
+  `<new binary> --root <root> --provider <p> --json init --target <dir>`, and,
+  where the binary was replaced and there is no project,
+  `<new binary> --root <root> --json summary refresh` (ORB-43138).
   The CLI crate runs nothing (STD-02@11 §§R7, R42). `clippy.toml` bans
   `cw_supervise`'s `Run::run`, and one statement-scoped `#[expect]` in
   `child.rs` allows it, as in the ORB-28889 precedent.
 - **Supervision.** Every child runs under the kit's `cw-supervise`: its own
   process group, a wall-clock deadline (30 minutes a download, 15 for npm, 180
-  seconds an `init`), `SIGTERM` then `SIGKILL`, a reap and sweep on every exit
+  seconds an `init` or a refresh), `SIGTERM` then `SIGKILL`, a reap and sweep on every exit
   path, and drained, byte-capped stdout and stderr (STD-03@2 §§R11–R15).
   `curl` also gets a connect timeout and an idle deadline (`--speed-limit 1
   --speed-time 60`), so a stalled transfer ends while a slow live one
@@ -6797,10 +6798,21 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **Environment.** Every child starts from a cleared environment plus an
   allowlist (STD-05@1 §§R10–R12): `PATH`, `HOME`, `USER`, `LOGNAME`, the
   locale and `TMPDIR`; `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` for
-  `init` (so Linux `init` can reach systemd's user manager when refreshing an
+  the new binary (so Linux can reach systemd's user manager when refreshing an
   installed timer, ORB-41506); the proxy and trust-store variables for `curl`
   and `npm`; the npm prefix, registry and user-config variables for `npm`. No
-  credential and no `SCRIBE_` variable reaches a child.
+  credential reaches a child. The one `SCRIBE_` variable is
+  `SCRIBE_SERVICE_MANAGER`, for the new binary only: it stops an installed
+  scribe from managing any job, so a child without it would change a job its
+  parent may not (ORB-43138).
+- **The new binary writes its own job** (ORB-43138). After a replacement this
+  process is the old version: its path may name a deleted file and its job may
+  use an invocation the new version does not have. `summary refresh` is hidden
+  because only `update` needs it. It writes no store, and its audit line is
+  admitted only where it writes the job. A release without it (an older one
+  named with `--version`) leaves the job, and `update` names that release's
+  `status` as the next step. Running the new binary's `init` in a scratch
+  directory instead would record a project the user never set up.
 - **One release.** Without `--version`, the newest release is resolved once
   to an exact tag, and every download, npm spec and reported command uses
   that tag (STD-03@2 §R27).
@@ -7796,6 +7808,14 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - Cost: across providers the model no longer sees what is already recorded,
   so it may propose a reworded duplicate the lexical check does not catch; and
   an uncrewed provider's sessions wait silently, visible only as `remaining`.
+- Amended 2026-12-27 ([ORB-42003]): `scribe entry add` now keeps the
+  provider whose transcript it found the quote in as the entry's `provider`,
+  and stamps `cli` only without a quote. A quoted entry is its own provider's
+  whatever sessions it names; the `cli` rule above covers the rest. The
+  existing field takes the value, with no new field or format step, because
+  `provider` already means the tool an entry was recorded through. The weekly
+  profile reads the same value, so a quote counts for its provider also where
+  the chat has no switch or an `entry update` renamed it.
 - Amended 2026-12-19 ([ORB-39042]): the binding was meant to gate session
   distillation only, and refusing memory refresh misread that scope; this is
   the admiral's decision. `scribe.memory-refresh-prepare` is no longer refused
@@ -7890,3 +7910,69 @@ root as if it were a record of its own.
 
 - A caller that reads stderr as one JSON error document must move to the new
   spelling, because the warning prints above the error.
+
+## Where Scribe stands against STD-02 R58 to R61
+
+**Recorded:** 2026-12 · [ORB-41738] · **Overridable by Daniel**
+**Code anchors:** `crates/scribe-store/src/lib.rs`; `crates/scribe-store/src/store/tx.rs::Store::transaction`; `crates/scribe-tools/src/transcript/mod.rs`; `scripts/check-dependency-direction.sh`; `canon.toml` (`[[adopt.deviation]]`)
+**Principles:** CP-4 over CP-3: restructuring both domain crates for these four
+rules alone now would touch most files and change no behaviour, so the honest
+record comes first and each restructure carries its unit to the rules.
+
+### Context
+
+STD-02 since version 19, at version 21 in the vendored canon, has four Rust
+subgroup rules: R58 (a parent forwards none of its descendants' contents),
+R59 (a visible domain operation belongs to a type that owns it), R60 (narrow
+capabilities, inputs as arguments) and R61 (declared direct imports per
+subdomain). "Adopting v19" in [STD-02.md](../../standards/STD-02-architecture-and-errors/STD-02.md)
+asks a repository that adopted earlier to record where it stands against
+them as a deviation until it restructures a unit; it does not require a
+restructure to re-pin. Scribe was found to have recorded nothing
+([ORB-41126] synced the vendored standards); scribe-lt prepared this text
+for Daniel, who approved the task proposal on 2026-12-27. The counts below
+were retaken at the base this entry lands on: visible free functions are
+those starting a line with `pub`, `pub(crate)` or `pub(super)` followed by
+`fn`, in files outside `tests/` and the test support (`testing.rs`,
+`fixture.rs`). A count is a size, not a list of faults.
+
+The domain units are `scribe-store` and `scribe-tools`. The folders under
+`scribe-core/src/app/` are application units (STD-02@21 §R45); R60 excepts
+them by name, and R58/R59/R61 bind the domain units.
+
+### Decision
+
+Scribe records four deviations under `STD-02@21 §R58`, `§R59`, `§R60` and
+`§R61`, each a waiver in `canon.toml` pointing at this entry, and restructures
+nothing for them. Whoever restructures a unit of `scribe-store` or
+`scribe-tools` brings that unit to the four rules in the same change and
+narrows or closes the scope below.
+
+| Rule | Stands | Where not |
+|---|---|---|
+| R58, a parent forwards none of its descendants' contents | not met | `scribe-store/src/lib.rs` keeps `contract`, `codec`, `driver`, `legacy` and `store` private and re-exports their types, constants and functions at the root (`bare`, `not_found`, `group_number`, `with_private_workdir`, `with_package_archive`). `repository/mod.rs` and `repository/{group,memory,session}/mod.rs` forward from their leaves. In `scribe-tools`: `transcript/mod.rs` (`parse::*`, `attribution`) and `session_distill.rs` (`check::{check, repair, …}`). |
+| R59, a visible domain operation belongs to a type | not met | 185 free functions visible beyond their module in `scribe-store` (72 in `repository`, 57 in `driver`) and 124 in `scribe-tools` (43 in `transcript`, 23 in `text`, 20 in `fs.rs`), counted without tests. Many are pure decisions or stateless helpers, which the rule allows; they were not sorted one by one. |
+| R60, narrow capabilities, inputs as arguments | met except the clock | `Store` holds its root and its lock wait and nothing else, and `scribe-store` reads no environment. The time is an input the store reads for itself at `store/tx.rs` (`transaction`, `transaction_and_cleanup`, `write_step_with_cleanup`), `repository/memory/write.rs` (`replace_portrait`, test support) and `driver/sqlite/schema/meta.rs` (`store_id`, `now`). |
+| R61, declared direct imports per subdomain | not met | `scripts/check-dependency-direction.sh` refuses cycles and any import against a declared order (`STORE_ORDER`, `CONTRACTS_ORDER`, `REPOSITORY_ORDER`, `TOOLS_ORDER`). An order lets a module import everything below it; the rule asks for the list of siblings each subdomain may import directly, at every level. |
+
+### Alternatives
+
+- **Restructure both crates to the four rules now.** Rejected for now: the
+  store's surface is used by every app, the order check already stops upward
+  imports and cycles (the larger part of what R61 protects), and no behaviour
+  would change.
+- **Record nothing and let the rules bind silently.** Rejected: STD-02's
+  "Adopting v19" asks an earlier adopter for exactly this record, and an
+  unrecorded gap reads as compliance.
+
+### Consequences
+
+- New or restructured units in `scribe-store` and `scribe-tools` must meet
+  R58–R61 in the change that restructures them; untouched units keep the
+  scopes above.
+- `canon status` and reviewers can see the four gaps by rule and place
+  instead of rediscovering them per change.
+- Cost: the root re-exports and the visible free functions stay, so a caller
+  can still reach a sibling's leaf through a forwarding name and combine
+  helpers no type orders for it; the `Store` still reads the clock itself, so
+  a caller cannot supply the time a transaction stamps.

@@ -74,6 +74,7 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("transcript", &["transcript", "--help"]),
     ("transcript-list", &["transcript", "list", "--help"]),
     ("transcript-show", &["transcript", "show", "--help"]),
+    ("entry-mark", &["entry", "mark", "--help"]),
     ("mark", &["mark", "--help"]),
     ("mark-list", &["mark", "list", "--help"]),
     ("store", &["store", "--help"]),
@@ -83,6 +84,12 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("summaries-on", &["summaries", "on", "--help"]),
     ("summaries-profile", &["summaries", "profile", "--help"]),
     ("summaries-off", &["summaries", "off", "--help"]),
+    ("summary", &["summary", "--help"]),
+    ("summary-on", &["summary", "on", "--help"]),
+    ("summary-off", &["summary", "off", "--help"]),
+    ("summary-profile", &["summary", "profile", "--help"]),
+    ("summary-refresh", &["summary", "refresh", "--help"]),
+    ("summary-run", &["summary", "run", "--help"]),
     ("work", &["work", "--help"]),
     ("export", &["export", "--help"]),
     ("hook", &["hook", "--help"]),
@@ -649,6 +656,12 @@ pub(super) fn every_session_shown(fx: &Fixture) -> Value {
         })
         .collect();
     json!({"list": list, "shown": shown})
+}
+
+/// Read a checked-in golden fixture relative to `tests/goldens/`.
+pub(super) fn read_golden(rel: &str) -> String {
+    let path = golden_dir().join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 
 /// Compare `actual` to the golden at `rel`, or rewrite it when updating.

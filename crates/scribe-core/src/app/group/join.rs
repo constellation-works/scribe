@@ -1,7 +1,7 @@
 //! `scribe group join` (ORB-27707 step 3c): seat the calling session in a
 //! group under its own author name.
 
-use super::rule::{JoinGroup, automatic_seat};
+use super::rule::JoinGroup;
 use super::verb::GroupVerbs;
 use super::{Error as GroupError, earlier_turns, ended};
 use crate::app::session::{self, ClearedPredecessor};
@@ -17,7 +17,7 @@ pub struct GroupJoinInput {
     pub session: Option<SessionId>,
     /// Group id, unique prefix, or project group slug.
     pub id: String,
-    /// Seat name; `None` takes the automatic seat of a project group.
+    /// An omitted seat reuses the caller's membership or allocates a free name.
     pub seat: Option<Label>,
     /// The caller's agent author name.
     pub author: AuthorName,
@@ -63,41 +63,30 @@ pub fn run<E: PortError>(
     let store = ctx.store;
     let mut notices = Vec::new();
     let group = store.read().groups().get(&id)?;
-    let seat = match seat {
-        Some(seat) => seat,
-        None if group.slug.is_some() => {
-            // A retry keeps the seat this session already holds, even
-            // when the short name it first missed has since been freed.
-            match group
-                .seats
-                .iter()
-                .find(|seat| seat.transcripts.contains(&caller))
-            {
-                Some(held) => Label::sanitized(&held.name, "member"),
-                None => automatic_seat(&caller, |name| {
-                    Ok::<_, std::convert::Infallible>(
-                        group.seats.iter().any(|seat| seat.name == name),
-                    )
-                })
-                .unwrap_or_else(|infallible| match infallible {}),
-            }
-        }
-        None => return Err(GroupError::Usage("pass --as for a named seat".into())),
-    };
-    let seat_exists = group
-        .seats
-        .iter()
-        .any(|other_seat| other_seat.name == seat.as_str());
+    let automatic = seat.is_none();
+    let legacy_flags = !automatic || role.is_some();
+    if automatic && replace {
+        return Err(GroupError::Usage("pass --as with --replace".into()));
+    }
+    if automatic && group.slug.is_none() && group.id != id {
+        return Err(GroupError::Usage(
+            "use the full group id to join without --as".into(),
+        ));
+    }
+    // Only a named seat is looked up in the roster read above. The write
+    // chooses an automatic one, from the membership it sees under its lock.
+    let named = seat.as_ref().and_then(|seat| {
+        group
+            .seats
+            .iter()
+            .find(|other_seat| other_seat.name == seat.as_str())
+    });
     let role = role.or_else(|| {
-        (group.slug.is_some() && !seat_exists)
+        (group.slug.is_some() && seat.is_some() && named.is_none())
             .then(|| "member".parse::<Role>().ok())
             .flatten()
     });
-    let latest = group
-        .seats
-        .iter()
-        .find(|other_seat| other_seat.name == seat.as_str())
-        .and_then(|seat| seat.transcripts.last());
+    let latest = named.and_then(|seat| seat.transcripts.last());
     let (ended, predecessor) = match latest {
         Some(previous) if !replace && previous != &caller => {
             let predecessor = if provider == Provider::ClaudeCode {
@@ -129,7 +118,7 @@ pub fn run<E: PortError>(
     let earlier = earlier_turns(ctx, provider, &caller)?;
     let join = JoinGroup {
         group: &group.id,
-        seat: &seat,
+        seat: seat.as_ref(),
         role: role.as_ref(),
         session: &caller,
         author: &author,
@@ -140,6 +129,18 @@ pub fn run<E: PortError>(
         snapshot_at,
     };
     let changed = store.join_group(join, &config_and_redactor(ctx, GroupError::Port)?.1)?;
+    notices.push(
+        "Scribe saves eligible typed messages from this session, including earlier turns. \
+         Ongoing capture follows the current seat holder while the group is open."
+            .into(),
+    );
+    if legacy_flags {
+        notices.push(
+            "Named seats are being retired. Use the full group id without --as or --role \
+             for new joins."
+                .into(),
+        );
+    }
     if !changed {
         notices.push("session already holds this seat".into());
     }

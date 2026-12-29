@@ -5,31 +5,18 @@ Shows the memory block (Profile, Now, Milestones), one file by id, or one stored
 Usage: scribe memory show [OPTIONS] [ID]
 
 Arguments:
-  [ID]
-          Show this file: profile, or a now or milestone stem [default: the memory block]
+  [ID]  Show this file: profile, or a now or milestone stem [default: the memory block]
 
 Options:
-      --revision <N>
-          Show this stored profile revision instead
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --revision <N>  Show this stored profile revision instead
+  -h, --help          Print help
+  -V, --version       Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 With no id, prints the memory block the session-start brief embeds:
 Profile, Now (every item, nearest date first) and Milestones (the last

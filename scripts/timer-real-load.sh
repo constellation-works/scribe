@@ -10,18 +10,18 @@
 #
 # The cases. What each one saw is printed as a SEEN line and appended to
 # $GITHUB_STEP_SUMMARY, because the design quotes it:
-#   A  `summaries on` has the job loaded, and the service manager starts the
+#   A  `summary on` has the job loaded, and the service manager starts the
 #      worker at the next fifth minute with HOME, the recorded paths and the
 #      stop signal not ignored.
-#   B  `summaries on` again while a worker is in a call: ten times with
+#   B  `summary on` again while a worker is in a call: ten times with
 #      launchd, which once refused the job right after it had answered the
 #      unloading, and three times with systemd.
 #   C  `scribe init` that finds another version's job while a worker is in a
-#      call, and then `summaries off` and at once `summaries on` while a
+#      call, and then `summary off` and at once `summary on` while a
 #      worker is in a call.
-#   D  `summaries off` while a worker is in a call.
-#   E  `summaries on` once more: a worker that the job starts writes the
-#      summaries, and `summaries off` leaves nothing.
+#   D  `summary off` while a worker is in a call.
+#   E  `summary on` once more: a worker that the job starts writes the
+#      summaries, and `summary off` leaves nothing.
 #   F  Nothing of Scribe's is loaded or left, also when a step failed.
 # B, C and D each say what became of the worker, its counted call, its
 # provider and its working folder.
@@ -427,7 +427,7 @@ systemd_keeps() {
 }
 
 # Whatever happened: nothing of Scribe's stays loaded or written. The
-# program's own `summaries off` first, then by hand, so that a fault in
+# program's own `summary off` first, then by hand, so that a fault in
 # either leaves nothing behind.
 cleanup() {
   local status=$? left=0
@@ -435,7 +435,7 @@ cleanup() {
   trap - EXIT
   heading "F: nothing is loaded or left"
   if [[ -x "$SCRIBE" && -d "$ROOT" ]]; then
-    scribe summaries off >/dev/null 2>&1
+    scribe summary off >/dev/null 2>&1
     for record in "$ROOT"/runs/*; do
       if [[ -e "$record" ]]; then
         folder="$(field path <"$record")"
@@ -623,8 +623,8 @@ done
 mkdir -m 700 "$ROOT/sign-in"
 (umask 077 && printf '%s\n' "$TOKEN" >"$ROOT/sign-in/claude-code")
 
-heading "A: summaries on, and the worker the service manager starts"
-switched="$(scribe summaries on --yes --json)" || fail "summaries on failed: $switched"
+heading "A: summary on, and the worker the service manager starts"
+switched="$(scribe summary on --yes --json)" || fail "summary on failed: $switched"
 echo "$switched"
 [[ "$(field timer.state <<<"$switched")" == loaded ]] || fail "the job was not loaded"
 [[ "$(field recorded.launcher <<<"$switched")" == "$PROVIDER" ]] ||
@@ -645,7 +645,7 @@ else
   systemctl --user is-enabled --quiet scribe-work.timer || fail "the timer is not enabled"
   systemctl --user list-timers scribe-work.timer --no-pager
 fi
-seen "summaries on exits 0 and the job is loaded, at $(date -u +%H:%M:%S)"
+seen "summary on exits 0 and the job is loaded, at $(date -u +%H:%M:%S)"
 # A job that started its worker at the load would not wait for a fifth
 # minute. In a fifth minute itself the two cannot be told apart.
 sleep 3
@@ -665,7 +665,7 @@ fi
 at_a_fifth_minute "$started" || fail "the worker did not start at a fifth minute"
 
 line="$(ps -ww -o args= -p "$first")"
-[[ "$line" == "$SCRIBE --root $ROOT work"* ]] || fail "the worker runs as: $line"
+[[ "$line" == "$SCRIBE --root $ROOT summary run"* ]] || fail "the worker runs as: $line"
 home="$(variable "$first" HOME)"
 [[ "$home" == "$HOME" ]] || fail "the worker's HOME is '$home', not $HOME"
 [[ "$(variable "$first" SSL_CERT_FILE)" == "$TRUSTED" ]] ||
@@ -693,20 +693,20 @@ else
   ROUNDS=3
 fi
 for ((round = 1; round <= ROUNDS; round++)); do
-  heading "B$round: summaries on again while a worker is in a call"
+  heading "B$round: summary on again while a worker is in a call"
   worker_in_a_call
   was="$(worker)"
   running="$(providers)"
   counted="$(scribe status --json | field worker.calls_today)"
   code=0
-  again="$(scribe summaries on --yes --json 2>"$TOP/told")" || code=$?
+  again="$(scribe summary on --yes --json 2>"$TOP/told")" || code=$?
   echo "$again"
   cat "$TOP/told"
-  seen "summaries on exits $code, timer: $(field timer <<<"$again")"
+  seen "summary on exits $code, timer: $(field timer <<<"$again")"
   what_became_of "$was" "$running" 15
-  ((code == 0)) || fail "summaries on again failed while a worker was in a call"
+  ((code == 0)) || fail "summary on again failed while a worker was in a call"
   [[ "$(field timer.state <<<"$again")" == loaded ]] || fail "the job was not loaded again"
-  loaded || fail "the job is not loaded after summaries on again"
+  loaded || fail "the job is not loaded after summary on again"
   seen "the job is loaded afterwards"
   after_a_load "$was" "$running" "$counted"
 done
@@ -737,57 +737,57 @@ loaded || fail "the job is not loaded after init"
 seen "the job's file is this scribe's again and the job is loaded"
 after_a_load "$was" "$running" "$counted"
 
-heading "C2: summaries off and at once on again while a worker is in a call"
+heading "C2: summary off and at once on again while a worker is in a call"
 worker_in_a_call
 was="$(worker)"
 running="$(providers)"
 code=0
-scribe summaries off --json >"$TOP/off" 2>"$TOP/told" || code=$?
+scribe summary off --json >"$TOP/off" 2>"$TOP/told" || code=$?
 # No command and no wait between the two: the job that off unloaded may
 # still be ending when on offers the new one.
 again_code=0
-again="$(scribe summaries on --yes --json 2>>"$TOP/told")" || again_code=$?
+again="$(scribe summary on --yes --json 2>>"$TOP/told")" || again_code=$?
 cat "$TOP/off"
 echo "$again"
 cat "$TOP/told"
-seen "summaries off exits $code, and summaries on right behind it exits $again_code," \
+seen "summary off exits $code, and summary on right behind it exits $again_code," \
   "timer: $(field timer <<<"$again")"
 what_became_of "$was" "$running" 30
-((code == 0)) || fail "summaries off failed before the on"
-((again_code == 0)) || fail "summaries on failed right after summaries off"
+((code == 0)) || fail "summary off failed before the on"
+((again_code == 0)) || fail "summary on failed right after summary off"
 [[ "$(field timer.state <<<"$again")" == loaded ]] ||
-  fail "the job was not loaded right after summaries off"
-loaded || fail "the job is not loaded after summaries off and on"
+  fail "the job was not loaded right after summary off"
+loaded || fail "the job is not loaded after summary off and on"
 seen "the job is loaded afterwards"
 
-heading "D: summaries off while a worker is in a call"
+heading "D: summary off while a worker is in a call"
 worker_in_a_call
 was="$(worker)"
 running="$(providers)"
 code=0
-off="$(scribe summaries off --json 2>"$TOP/told")" || code=$?
+off="$(scribe summary off --json 2>"$TOP/told")" || code=$?
 echo "$off"
 cat "$TOP/told"
-seen "summaries off exits $code, timer: $(field timer <<<"$off")"
+seen "summary off exits $code, timer: $(field timer <<<"$off")"
 what_became_of "$was" "$running" 30
-((code == 0)) || fail "summaries off failed"
-wait_for 20 no_provider || fail "the provider still runs after summaries off"
-gone "$was" || fail "the worker still runs after summaries off"
+((code == 0)) || fail "summary off failed"
+wait_for 20 no_provider || fail "the provider still runs after summary off"
+gone "$was" || fail "the worker still runs after summary off"
 if loaded; then
-  fail "the job is still loaded after summaries off"
+  fail "the job is still loaded after summary off"
 fi
 for path in "${JOB_FILES[@]}"; do
-  [[ ! -e "$path" ]] || fail "$path is left after summaries off"
+  [[ ! -e "$path" ]] || fail "$path is left after summary off"
 done
 if compgen -G "$ROOT/runs/*" >/dev/null; then
-  fail "a working folder is still on record after summaries off"
+  fail "a working folder is still on record after summary off"
 fi
 seen "no job, no job file, no provider, no worker and no working folder on record is left"
 if [[ "$KIND" == systemd ]]; then
   systemd_keeps
 fi
 
-heading "E: summaries on once more, and the summaries a worker of the job writes"
+heading "E: summary on once more, and the summaries a worker of the job writes"
 provider_answers_after 1
 if [[ "$KIND" == systemd && -e "$STAMP" ]]; then
   # systemd kept the timer's stamp through the off: the time the timer last
@@ -799,7 +799,7 @@ if [[ "$KIND" == systemd && -e "$STAMP" ]]; then
   seen "a fifth minute passed with the job removed and the stamp kept," \
     "at $(date -u +%H:%M:%S)"
 fi
-switched="$(scribe summaries on --yes --json)" || fail "summaries on failed: $switched"
+switched="$(scribe summary on --yes --json)" || fail "summary on failed: $switched"
 [[ "$(field timer.state <<<"$switched")" == loaded ]] || fail "the job was not loaded"
 counted="$(scribe status --json | field worker.calls_today)"
 if wait_for 20 called_since "$counted"; then
@@ -825,14 +825,14 @@ seen "the job's worker wrote every chat's summary;" \
   "calls counted today: $(field worker.calls_today <<<"$status")"
 folders
 code=0
-off="$(scribe summaries off --json 2>"$TOP/told")" || code=$?
+off="$(scribe summary off --json 2>"$TOP/told")" || code=$?
 echo "$off"
 cat "$TOP/told"
-((code == 0)) || fail "the last summaries off failed"
+((code == 0)) || fail "the last summary off failed"
 if loaded; then
-  fail "the job is still loaded after the last summaries off"
+  fail "the job is still loaded after the last summary off"
 fi
-seen "summaries off exits 0 and the job is unloaded and removed"
+seen "summary off exits 0 and the job is unloaded and removed"
 if [[ "$KIND" == systemd ]]; then
   systemd_keeps
 fi

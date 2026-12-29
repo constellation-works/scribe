@@ -4,8 +4,8 @@ use cw_cli::Format;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 
-use crate::cli::{Cli, one_of};
-use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS};
+use crate::cli::Cli;
+use crate::help::{self, ENTRY_GROUPS, Group, ROOT_GROUPS, one_of};
 
 /// Every declared root command is in one group, and every grouped name is a
 /// command. Clap adds its `help` subcommand only while building. The shipped
@@ -15,7 +15,6 @@ fn grouped_commands_belong_to_exactly_one_group() {
     let mut root = Cli::root_command(None);
     root.build();
     assert_grouped_once(&root, ROOT_GROUPS);
-    let root = Cli::root_command(None);
     assert_grouped_once(root.find_subcommand("entry").unwrap(), ENTRY_GROUPS);
 }
 
@@ -30,8 +29,14 @@ fn assert_grouped_once(cmd: &clap::Command, groups: &[Group]) {
     for group in groups {
         assert!(!group.heading.is_empty(), "a group needs a heading");
         assert!(
-            !group.commands.is_empty(),
-            "{} lists no commands",
+            (2..=10).contains(
+                &group
+                    .commands
+                    .iter()
+                    .filter(|&&name| name != "help")
+                    .count()
+            ),
+            "{} must have two to ten commands before generated help",
             group.heading
         );
         for name in group.commands {

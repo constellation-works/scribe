@@ -71,19 +71,20 @@ pub(crate) enum SessionCommand {
     ///
     /// Lists session records, newest first by when each was last updated, with whether a pass is
     /// due; inactive sessions are included only with --include-inactive.
-    #[command(after_help = LIST_EXAMPLES)]
+    #[command(display_order = 1, after_help = LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one session record
     ///
     /// Shows one session record: its metadata, links, children, header and the log's table of
     /// contents.
-    #[command(after_help = SHOW_EXAMPLES)]
+    #[command(display_order = 2, after_help = SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// Settle due or named sessions when no new window needs distillation
     ///
-    /// Settles eligible sessions deterministically and prints the Orbit job command when new
-    /// windows need distillation. Orbit runs the configured session distill and header crews.
-    #[command(after_help = pass::PASS_EXAMPLES)]
+    /// Settles eligible sessions deterministically and, when new windows need distillation, names
+    /// who writes them: the Orbit job while the provider's summaries were never turned on or off,
+    /// `scribe summary run` once they are on, and nobody while they are off.
+    #[command(display_order = 7, after_help = pass::PASS_EXAMPLES)]
     Pass(pass::PassArgs),
     /// Prepare one session window or settle a session without a model
     ///
@@ -100,26 +101,27 @@ pub(crate) enum SessionCommand {
     /// Hide an outdated session with a reason
     ///
     /// Hides a session whose content no longer describes something current, with a reason.
-    #[command(after_help = activity::DEACTIVATE_EXAMPLES)]
+    #[command(display_order = 6, after_help = activity::DEACTIVATE_EXAMPLES)]
     Deactivate(activity::DeactivateArgs),
     /// Show an inactive session again, or set or clear its pin
     ///
     /// Shows an inactive session again, or sets or clears keep_active, which marks a session to
     /// keep.
-    #[command(after_help = activity::ACTIVATE_EXAMPLES)]
+    #[command(display_order = 3, after_help = activity::ACTIVATE_EXAMPLES)]
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging
     ///
-    /// Switches a past session on by name and prints the Orbit job command that catalogs every
-    /// window of its transcript.
-    #[command(after_help = catalog::EXAMPLES)]
+    /// Switches a past session on by name and names who catalogs every window of its transcript:
+    /// the Orbit job while the provider's summaries were never turned on or off, `scribe summary
+    /// run` once they are on, and nobody while they are off.
+    #[command(display_order = 4, after_help = catalog::EXAMPLES)]
     Catalog(catalog::CatalogArgs),
     /// Save the typed messages of recorded chats that no hook saved
     ///
     /// Reads every recorded Claude Code chat to the end of its transcript and saves the messages
     /// you typed that are not stored yet, without a model. Hooks do this while a chat is in use;
     /// `scribe status` says when a chat that is no longer in use needs it.
-    #[command(name = "catch-up", after_help = CATCH_UP_EXAMPLES)]
+    #[command(display_order = 5, name = "catch-up", after_help = CATCH_UP_EXAMPLES)]
     CatchUp,
 }
 
@@ -130,21 +132,19 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 
-    /// Only session records of this group's members (id, unique prefix, or project group slug)
+    /// Only member sessions of this group (id, prefix or slug)
     #[arg(long, value_name = "ID")]
     pub(crate) group: Option<String>,
 
-    /// Only sessions carrying this topic; repeat it to require every one [default: any]
+    /// Require topic; repeatable (all must match) [default: any]
     #[arg(long, value_name = "TOPIC")]
     pub(crate) topic: Vec<Topic>,
 
-    /// Only sessions mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or
-    /// session:<id>, whose id may be a unique prefix); repeat it to accept any of them [default:
-    /// any]
+    /// Match related ref; repeatable (any matches) [default: any]
     #[arg(long, value_name = "REF")]
     pub(crate) related: Vec<Related>,
 
-    /// Only sessions with this status: open (more passes may update it) or final [default: any]
+    /// Session status [default: any]
     #[arg(long, value_name = "STATUS", value_enum)]
     pub(crate) status: Option<StatusArg>,
 
@@ -152,13 +152,11 @@ pub(crate) struct ListArgs {
     #[command(flatten)]
     pub(crate) dates: DateArgs,
 
-    /// Show at most this many of the matching sessions, the most recently updated, 1 or more;
-    /// --json reports the total and whether the list was cut [default: all]
+    /// Max matching sessions, 1 or more [default: all]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
 
-    /// Order the sessions as a tree: each one under the session it was spawned from (else the one
-    /// it continues), with a PARENT column; --json keeps the envelope, in tree order
+    /// Order sessions as a spawn/continues tree, with PARENT column
     #[arg(long)]
     pub(crate) tree: bool,
 
@@ -188,8 +186,7 @@ impl From<StatusArg> for SessionStatus {
 /// Arguments to `session show`.
 #[derive(Debug, Args)]
 pub(crate) struct ShowArgs {
-    /// The session's id, as printed by `session list`, or a unique prefix of it (at least four
-    /// characters), or a cite: session:<id>, or session:<id>#<n> for one segment
+    /// Session id, unique prefix (4+ chars), session:<id>, or session:<id>#<n>
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 

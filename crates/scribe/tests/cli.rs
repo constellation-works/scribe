@@ -1054,6 +1054,20 @@ fn a_closed_stdout_ends_the_process_quietly_with_exit_zero() {
 }
 
 #[test]
+fn hidden_command_paths_name_the_replacement_and_keep_json_readable() {
+    let fx = Fixture::new();
+    for (args, replacement) in [
+        (["mark", "list"], "scribe entry mark"),
+        (["summaries", "off"], "scribe summary"),
+    ] {
+        let out = fx.cmd(&[args[0], args[1], "--json"]).output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(text(&out.stderr).contains(replacement));
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap();
+    }
+}
+
+#[test]
 fn completions_prints_a_script_for_each_shell_without_a_store() {
     // `scribe completions <shell>` prints a script from scribe's own clap
     // tree, needs no store or root, and is not audited. The scripts are
@@ -1064,6 +1078,9 @@ fn completions_prints_a_script_for_each_shell_without_a_store() {
         let script = text(&out.stdout);
         assert!(!script.is_empty(), "{shell}: empty script");
         assert!(script.contains("scribe"), "{shell}: names scribe");
+        for name in ["summary", "run", "mark"] {
+            assert!(script.contains(name), "{shell}: missing {name}");
+        }
         assert!(
             out.stderr.is_empty(),
             "{shell}: stderr: {}",

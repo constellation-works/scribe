@@ -49,7 +49,8 @@ pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_clear
 pub(crate) use health::read as health;
 pub use health::{
     Cause, ConfigFault, ENDED_SHOWN, Ended, FAILURE_LIMIT, FailingChat, Health, PROFILE_COMMAND,
-    Paused, ProfileState, Running, Stall, WAIT_LIMIT, WORKER_DEADLINE, Worker, sign_in_paused,
+    Paused, ProfileState, Renewer, Running, StaleProfile, Stall, WAIT_LIMIT, WORKER_DEADLINE,
+    Worker, sign_in_paused,
 };
 pub use list::{ListInput, Listed};
 pub use own_sign_in::{
@@ -471,6 +472,12 @@ pub(crate) fn run<E: PortError>(
 /// done its own work already.
 #[must_use]
 pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
+    Some(refresh_timer_plan(ctx)?.carry_out(ctx))
+}
+
+/// What [`refresh_timer`] will do, found by reading alone, for a command
+/// that admits its audit line before anything is written.
+pub(crate) fn refresh_timer_plan(ctx: &Context) -> Option<TimerPlan> {
     let store = ctx.store();
     let sessions = store.read();
     let sessions = sessions.sessions();
@@ -482,7 +489,7 @@ pub fn refresh_timer(ctx: &Context) -> Option<TimerState> {
     if !on {
         return None;
     }
-    timer::refresh(ctx, &sessions.worker_paths().ok()?)
+    timer::refresh_plan(ctx, &sessions.worker_paths().ok()?)
 }
 
 /// The session `id` (an id or unique prefix) resolves to, or `None` when it

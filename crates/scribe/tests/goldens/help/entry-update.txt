@@ -5,58 +5,27 @@ Updates content or metadata; user entries and approved claims allow metadata onl
 Usage: scribe entry update [OPTIONS] --author <AUTHOR> <ID>
 
 Arguments:
-  <ID>
-          Entry id or unique prefix (at least four characters)
+  <ID>  Entry id or unique prefix (at least four characters)
 
 Options:
-      --author <AUTHOR>
-          Agent name
-
-      --content <CONTENT>
-          Replacement content
-
-      --option <OPTIONS>
-          Replace a decision's options in full, repeatable
-
-      --clear-options
-          Clear a decision's options and recommendation
-
-      --recommended <RECOMMENDED>
-          Set the 1-based recommendation for a decision
-
-      --rationale <RATIONALE>
-          Replace an agent decision's rationale
-
-      --add-topic <ADD_TOPIC>
-          Topic to add, repeatable
-
-      --remove-topic <REMOVE_TOPIC>
-          Topic to remove, repeatable
-
-      --add-related <ADD_RELATED>
-          Reference to add, repeatable (including proposal:p-<n>)
-
-      --remove-related <REMOVE_RELATED>
-          Reference to remove, repeatable (including proposal:p-<n>)
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <AUTHOR>                  Agent name
+      --content <CONTENT>                Replacement content
+      --option <OPTIONS>                 Replace a decision's options in full, repeatable
+      --clear-options                    Clear a decision's options and recommendation
+      --recommended <RECOMMENDED>        Set the 1-based recommendation for a decision
+      --rationale <RATIONALE>            Replace an agent decision's rationale
+      --add-topic <ADD_TOPIC>            Topic to add, repeatable
+      --remove-topic <REMOVE_TOPIC>      Topic to remove, repeatable
+      --add-related <ADD_RELATED>        Reference to add, repeatable (including proposal:p-<n>)
+      --remove-related <REMOVE_RELATED>  Reference to remove, repeatable (including proposal:p-<n>)
+  -h, --help                             Print help
+  -V, --version                          Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Examples:
   scribe entry update <id> --author opus --add-topic api

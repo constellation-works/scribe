@@ -291,12 +291,26 @@ impl Drop for ChildGuard {
     }
 }
 
+/// The files of the timer's job under `home`, first the one that names the
+/// store.
+pub fn job_files(home: &Path) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        vec![home.join("Library/LaunchAgents/works.constellation.scribe.work.plist")]
+    } else {
+        let units = home.join(".config/systemd/user");
+        vec![
+            units.join("scribe-work.service"),
+            units.join("scribe-work.timer"),
+        ]
+    }
+}
+
 /// The timer's job in a command's JSON once the service manager loaded it.
 pub fn timer_loaded() -> serde_json::Value {
     serde_json::json!({"state": "loaded", "code": null, "detail": null, "fix": null})
 }
 
-/// The whole JSON of `summaries on` in `fx` once the service manager loaded
+/// The whole JSON of `summary on` in `fx` once the service manager loaded
 /// the job: what it recorded is the fixture's home folder and the stand-in
 /// for the provider in the fixture's `bin`, where there is one. Without a
 /// terminal nothing asks for the token, so a store with no sign-in file
@@ -312,7 +326,7 @@ pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json
             "state": "unusable", "code": "signin_missing",
             "detail": format!("{file} does not exist"),
             "fix": format!(
-                "run `scribe summaries on` at a terminal: it asks for the token of \
+                "run `scribe summary on` at a terminal: it asks for the token of \
                  `claude setup-token` and saves it in {file}; or save it there by hand, mode \
                  600, in a folder of mode 700. Deleting Scribe's copy does not cancel the token: \
                  it stays valid until it ends, and we know of no documented way to cancel it early"

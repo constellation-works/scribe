@@ -1,4 +1,4 @@
-//! The answer to `summaries on`'s question. The question is asked only on a
+//! The answer to `summary on`'s question. The question is asked only on a
 //! terminal, which the built binary under test does not have, so the
 //! question, the reading of the answer and what a yes and a no do are
 //! tested here, through the command's own function with the answer handed
@@ -15,7 +15,7 @@ use crate::command::summaries::{
 use crate::command::tests::fixture::private_tempdir;
 use crate::output::{Hidden, Output, Record};
 
-/// Everything `summaries on` puts before a user who has never been asked,
+/// Everything `summary on` puts before a user who has never been asked,
 /// word for word: what is sent, where, how often at most, who pays, what
 /// starts it, and how to stop it.
 const ASKED: &str = "\
@@ -23,11 +23,11 @@ Scribe can summarise the chats you record with /scribe on. It sends their
 text to Anthropic with a sign-in you create for Scribe, using a small model,
 up to 200 times a day. It counts toward your plan. Once a week it also sends
 your profile, saved preferences and recent summaries, with some of your
-messages. A timer that Scribe installs for your account starts `scribe work`
-every five minutes. Turn it off any time with `scribe summaries off`.
+messages. A timer that Scribe installs for your account starts `scribe summary run`
+every five minutes. Turn it off any time with `scribe summary off`.
 Summarise recorded chats? [y/N] ";
 
-/// What `summaries profile` asks, word for word as the design gives it
+/// What `summary profile` asks, word for word as the design gives it
 /// (docs/design/worker/2_design.md §6).
 const WRITER_ASKED: &str = "\
 Your profile is written from all your recorded chats. Whoever writes it sees
@@ -136,7 +136,8 @@ fn an_off_that_left_a_working_folder_says_so() {
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(said[0].starts_with("summaries are off"), "{said:?}");
     assert!(
-        said[1].contains("working folder of a run is left") && said[1].contains("`scribe work`"),
+        said[1].contains("working folder of a run is left")
+            && said[1].contains("`scribe summary run`"),
         "{said:?}"
     );
     assert!(!said[1].contains('\n'));
@@ -151,7 +152,7 @@ fn an_off_that_left_a_working_folder_says_so() {
 #[test]
 fn the_question_comes_after_what_holds_for_earlier_summaries() {
     let plain = question(false, work::DAILY_LIMIT);
-    assert!(plain.ends_with("`scribe summaries off`.\nSummarise recorded chats? [y/N] "));
+    assert!(plain.ends_with("`scribe summary off`.\nSummarise recorded chats? [y/N] "));
     assert!(!plain.contains("Orbit's plugin"), "{plain}");
 
     let earlier = question(true, work::DAILY_LIMIT);
@@ -319,7 +320,7 @@ fn the_writer_question_is_asked_whole_and_only_its_words_are_an_answer() {
     assert_eq!(asked.borrow().len(), 10);
 }
 
-/// Everything `summaries on` puts before a user who is asked for the
+/// Everything `summary on` puts before a user who is asked for the
 /// token, word for word (docs/design/worker/2_design.md §4): the command
 /// that makes it, that the paste is not shown, how long the token lasts
 /// and that it cannot be cancelled, what it needs, what is not accepted,
@@ -414,4 +415,61 @@ fn the_token_is_asked_for_after_the_yes_and_saved_before_the_switch() {
     // A usable sign-in is not asked for again.
     assert!(run("y\n", token).is_ok());
     assert_eq!(asked.get(), 2);
+}
+
+/// An unusable sign-in with no step says only the code and what was found:
+/// no dangling `; `. With a step, the notice keeps `; <fix>` as before.
+#[test]
+fn an_unusable_sign_in_without_a_fix_has_no_trailing_separator() {
+    let notices_with_fix = |fix: Option<String>| {
+        notices(
+            true,
+            false,
+            false,
+            None,
+            &work::Switched {
+                provider: "claude-code",
+                summaries: "on",
+                changed: true,
+                pause_ended: false,
+                timer: work::TimerState {
+                    state: "loaded",
+                    code: None,
+                    detail: None,
+                    fix: None,
+                    failed: false,
+                },
+                recorded: None,
+                timer_lacks: Vec::new(),
+                timer_stops_at_logout: false,
+                sign_in: Some(Box::new(work::OwnSignIn {
+                    state: "unusable",
+                    code: Some("signin_unreadable"),
+                    detail: Some(String::from("/data/sign-in/claude-code is unreadable")),
+                    fix,
+                })),
+            },
+        )
+    };
+
+    let said = notices_with_fix(None);
+    let notice = said.last().expect("an unusable sign-in is noticed");
+    assert_eq!(
+        notice,
+        "Scribe has no usable sign-in, so no worker summarises \
+         (signin_unreadable): /data/sign-in/claude-code is unreadable",
+        "{said:?}"
+    );
+    assert!(!notice.ends_with("; "), "{notice:?}");
+    assert!(!notice.ends_with(';'), "{notice:?}");
+
+    let said = notices_with_fix(Some(String::from("paste a token with `scribe summary on`")));
+    let notice = said.last().expect("an unusable sign-in is noticed");
+    assert_eq!(
+        notice,
+        "Scribe has no usable sign-in, so no worker summarises \
+         (signin_unreadable): /data/sign-in/claude-code is unreadable; \
+         paste a token with `scribe summary on`",
+        "{said:?}"
+    );
 }

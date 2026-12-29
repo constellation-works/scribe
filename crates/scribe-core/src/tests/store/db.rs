@@ -114,7 +114,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -144,7 +144,7 @@ fn a_capped_pass_scan_can_start_on_schema_22_and_keeps_a_newer_position() {
     store
         .write(|tx| tx.sessions().advance_pass_scan(None, through))
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
     assert_eq!(scan_after(), Some(through));
 
     let stale = NonZeroI64::new(63).unwrap();
@@ -395,7 +395,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
 }
 
 #[test]
@@ -861,7 +861,7 @@ fn project_group_automatic_seat_avoids_every_taken_name() {
         .join_group(
             JoinGroup {
                 group: "seat-taking",
-                seat: &seat,
+                seat: Some(&seat),
                 role: None,
                 session: &two,
                 author: &author,
@@ -1189,7 +1189,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
             .join_group(
                 JoinGroup {
                     group: "restored",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &replacement,
                     author: &author,
@@ -1402,7 +1402,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
             .join_group(
                 JoinGroup {
                     group: "forget-restored",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &replacement,
                     author: &author,
@@ -1614,7 +1614,7 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
             .join_group(
                 JoinGroup {
                     group: "keep-holder",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: active,
                     author: &author,
@@ -1954,7 +1954,7 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
             .join_group(
                 JoinGroup {
                     group: "empty-snapshot",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &session,
                     author: &author,
@@ -2024,7 +2024,7 @@ fn a_join_backfill_takes_only_the_joining_sessions_own_user_turns() {
             .join_group(
                 JoinGroup {
                     group: "backfill",
-                    seat: &seat,
+                    seat: Some(&seat),
                     role: None,
                     session: &session,
                     author: &author,
@@ -2276,7 +2276,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 38);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 39);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -2325,7 +2325,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 38);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")

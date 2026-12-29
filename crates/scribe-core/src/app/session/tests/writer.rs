@@ -25,23 +25,23 @@ fn texts(writer: Writer, provider: Provider) -> [String; 7] {
 fn a_set_switch_names_no_orbit_job_and_no_command_that_would_be_refused() {
     for provider in Provider::ALL {
         for text in texts(Writer::Worker, provider) {
-            assert!(text.contains("scribe work"), "{text}");
+            assert!(text.contains("scribe summary run"), "{text}");
             assert!(!text.contains("orbit "), "{text}");
         }
         for text in texts(Writer::Nobody, provider) {
-            assert!(text.contains("scribe summaries on"), "{text}");
+            assert!(text.contains("scribe summary on"), "{text}");
             assert!(
-                !text.contains("orbit ") && !text.contains("scribe work"),
+                !text.contains("orbit ") && !text.contains("scribe summary run"),
                 "{text}"
             );
         }
         // Summaries off for a provider Scribe has no run of its own for:
-        // `scribe summaries on` is refused for it, so no text names it, nor
+        // `scribe summary on` is refused for it, so no text names it, nor
         // any other command.
         for text in texts(Writer::NoRun(provider), provider) {
             let said = format!("Scribe cannot summarise {provider} chats yet");
             assert!(text.ends_with(&said), "{text}");
-            for command in ["scribe summaries", "scribe work", "orbit "] {
+            for command in ["scribe summary", "scribe summary run", "orbit "] {
                 assert!(!text.contains(command), "{text}");
             }
         }

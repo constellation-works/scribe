@@ -18,7 +18,7 @@ use scribe_store::HookRun;
 use scribe_tools::window;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use super::own_sign_in::{SIGN_IN_MISSING, SignInFault, new_sign_in, usable_sign_in};
 use super::timer::{self, TimerState};
@@ -58,6 +58,7 @@ const ORDINARY_ENDS: &[&str] = &[
 /// is `worker_failed`.
 const BLOCKING_ENDS: &[&str] = &[
     "daily_limit",
+    "config_invalid",
     "signin_missing",
     "signin_empty",
     "signin_malformed",
@@ -87,7 +88,12 @@ const IDLE_GAP: Duration = Duration::minutes(30);
 const MAX_READ: usize = 8;
 
 /// The command that answers who writes the profile.
-pub const PROFILE_COMMAND: &str = "scribe summaries profile";
+pub const PROFILE_COMMAND: &str = "scribe summary profile";
+
+/// A profile renewed longer ago than this is reported by `scribe status`
+/// where a refresh is expected ([`StaleProfile`]): two weeks, the weekly
+/// refresh's cadence and one more.
+pub const PROFILE_STALE: Duration = Duration::days(14);
 
 /// The provider Scribe's own worker calls, with a sign-in of Scribe's own.
 const WORKER: Provider = Provider::ClaudeCode;
@@ -242,7 +248,7 @@ pub struct Stall {
 
 /// A provider that refused Scribe's sign-in. No worker calls it again until
 /// the sign-in file is replaced or rewritten, or the user runs `scribe
-/// summaries on`.
+/// summary on`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paused {
     /// The provider.
@@ -269,7 +275,7 @@ impl Paused {
 /// Who writes the profile, while a provider's summaries are on (§6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileState {
-    /// The user's answer to `scribe summaries profile`, or `None` while
+    /// The user's answer to `scribe summary profile`, or `None` while
     /// the question was never answered.
     pub choice: Option<ProfileWriter>,
     /// Whether the profile waits for that answer: there is none, and the
@@ -284,6 +290,28 @@ pub struct ProfileState {
     /// The last profile run that failed since one finished: when, and the
     /// failure's code.
     pub failed: Option<(OffsetDateTime, String)>,
+}
+
+/// Who renews the profile, where a refresh is expected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Renewer {
+    /// Orbit's weekly job, which writes the profile while no provider's
+    /// summaries were ever set.
+    Orbit,
+    /// Scribe's own worker, which writes it once a week while summaries are
+    /// on and the profile is its to write.
+    Worker,
+}
+
+/// A profile not renewed for longer than [`PROFILE_STALE`], where a refresh
+/// is expected. `scribe status` says so; the brief does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaleProfile {
+    /// The day it was last renewed: its last revision, or the last worker
+    /// run that finished, whichever is later.
+    pub since: Date,
+    /// Who renews it.
+    pub renewer: Renewer,
 }
 
 /// What the store says about session summaries.
@@ -326,6 +354,10 @@ pub struct Health {
     pub sign_in: Option<SignInFault>,
     /// Who writes the profile, while a provider's summaries are on.
     pub profile: Option<ProfileState>,
+    /// The profile, where it is older than [`PROFILE_STALE`] since its
+    /// renewal and a refresh is expected. Read for `scribe status` only; it
+    /// is no cause and no warning.
+    pub stale_profile: Option<StaleProfile>,
 }
 
 impl Health {
@@ -606,6 +638,12 @@ pub(crate) fn read<E: PortError>(
         })
         .min_by_key(|stall| stall.since);
     let profile = profile(store, &loaded, &own)?;
+    let stale_profile = if for_status {
+        let never_set = own.is_empty() && off.is_empty();
+        stale_profile(store, now, profile.as_ref(), &own, never_set)?
+    } else {
+        None
+    };
     Ok(Health {
         waiting: waiting.iter().map(|chat| chat.id.clone()).collect(),
         last_success: successes.iter().map(|(_, at)| *at).max(),
@@ -636,7 +674,52 @@ pub(crate) fn read<E: PortError>(
             None
         },
         profile,
+        stale_profile,
     })
+}
+
+/// When the profile was last renewed, where it is older than
+/// [`PROFILE_STALE`] and a refresh is expected, and who renews it. Orbit's
+/// job is expected while no provider's summaries were ever set (the
+/// routine does nothing once one was). Scribe's own worker is expected
+/// while it is the profile's writer: summaries are on, and the user chose
+/// it or never answered, and nothing is paused or chosen away. Otherwise
+/// nothing is expected, and nothing is said.
+fn stale_profile(
+    store: &scribe_store::Snapshot<'_>,
+    now: OffsetDateTime,
+    profile: Option<&ProfileState>,
+    own: &[Provider],
+    never_set: bool,
+) -> crate::Result<Option<StaleProfile>> {
+    let Some(file) = store.memory().view()?.profile else {
+        return Ok(None);
+    };
+    let renewer = match profile {
+        Some(state)
+            if own.contains(&WORKER)
+                && !state.paused
+                && state.waits_for.is_none()
+                && matches!(state.choice, None | Some(ProfileWriter::Provider(WORKER))) =>
+        {
+            Renewer::Worker
+        }
+        None if never_set => Renewer::Orbit,
+        Some(_) | None => return Ok(None),
+    };
+    let ran = store.sessions().profile_turn()?.ran;
+    let renewed = [
+        file.as_of,
+        ran.map(|at| at.to_offset(UtcOffset::UTC).date()),
+    ]
+    .into_iter()
+    .flatten()
+    .max();
+    let Some(since) = renewed else {
+        return Ok(None);
+    };
+    let today = now.to_offset(UtcOffset::UTC).date();
+    Ok((today - since > PROFILE_STALE).then_some(StaleProfile { since, renewer }))
 }
 
 /// Who writes the profile, while one of the providers in `own` has its
@@ -777,11 +860,16 @@ fn with_sources(error: &dyn std::error::Error) -> String {
 
 /// The code an end with `code` is a problem under, or `None` for an end
 /// that says nothing is wrong. A day's limit that the worker met is over
-/// once the day's count is below it again.
+/// once the day's count is below it again; a refused config is over once
+/// the current config can be read again.
 fn blocks(code: Option<&str>, calls_today: u32, daily_limit: Option<u32>) -> Option<&'static str> {
     let code = code?;
     let below = daily_limit.is_some_and(|limit| calls_today < limit);
-    if ORDINARY_ENDS.contains(&code) || (code == "daily_limit" && below) {
+    let config_readable = daily_limit.is_some();
+    if ORDINARY_ENDS.contains(&code)
+        || (code == "daily_limit" && below)
+        || (code == "config_invalid" && config_readable)
+    {
         return None;
     }
     Some(
@@ -822,7 +910,7 @@ fn paused<E: PortError>(
 pub fn sign_in_paused(at: OffsetDateTime, path: &Path) -> String {
     format!(
         "the sign-in was refused on {}, and no call is made until it is replaced or `scribe \
-         summaries on` is run: {}",
+         summary on` is run: {}",
         short(at),
         new_sign_in(path)
     )

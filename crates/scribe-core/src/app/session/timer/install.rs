@@ -260,7 +260,7 @@ enum Named {
     Other(PathBuf),
 }
 
-/// What `summaries on` will do about the job of `ctx`'s store, found by
+/// What `summary on` will do about the job of `ctx`'s store, found by
 /// reading alone. The job is written from `paths`, which the command is
 /// about to record, and this scribe's own path.
 ///
@@ -301,22 +301,23 @@ fn planned(ctx: &Context, job: &Job) -> Result<Planned, CommandError> {
     })
 }
 
-/// Write and load the job again when the one installed for the store of
-/// `ctx` is not, byte for byte, what this scribe writes from `paths`, and
-/// say what became of it. `None` when nothing was done: the job is as this
-/// scribe writes it, there is none, it is another store's, or this scribe
-/// may manage none here. A job is never installed where there is none.
+/// What will write and load the job again, where the one installed for the
+/// store of `ctx` is not, byte for byte, what this scribe writes from
+/// `paths`. Found by reading alone. `None` when there is nothing to do: the
+/// job is as this scribe writes it, there is none, it is another store's, or
+/// this scribe may manage none here. A job is never installed where there is
+/// none.
 ///
-/// The load replaces the job that runs, so a worker in a run is ended by
-/// it (§2): this is done only for a job that differs.
-pub(crate) fn refresh(ctx: &Context, paths: &[(String, String)]) -> Option<TimerState> {
+/// Carrying the plan out replaces the job that runs, so a worker in a run is
+/// ended by it (§2): there is a plan only for a job that differs.
+pub(crate) fn refresh_plan(ctx: &Context, paths: &[(String, String)]) -> Option<Plan> {
     let root = ctx.store().root();
     if stands(ctx, root, paths) != Stands::Differs || !ours(ctx, root) {
         return None;
     }
     let job = Job::of(root, paths).ok()?;
     match planned(ctx, &job) {
-        Ok(planned @ Planned::Install { .. }) => Some(planned.carry_out(ctx).into()),
+        Ok(planned @ Planned::Install { .. }) => Some(Plan(planned)),
         Ok(Planned::Leave(_)) | Err(_) => None,
     }
 }

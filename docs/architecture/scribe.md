@@ -4,8 +4,8 @@ summary: Component architecture for the scribe binary crate, covering CLI parsin
 reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-23
-last_validated: 2026-12-25
+updated_date: 2026-12-27
+last_validated: 2026-12-28
 ---
 
 # `scribe` (binary)
@@ -43,7 +43,9 @@ tests/               the binary's own tests (cfg(test))
 
 ### Command-to-app mapping
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summaries` and `work` to `work`).
+`scripts/check-architecture-map.sh` checks the app column against the core app directories and requires the `message` command row to map to `message`.
+
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summary` to `work`). `init` is the one command that calls two: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
 
 | Command | App |
 |---|---|
@@ -51,10 +53,9 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session` (`status --check` -> `work`) |
-| `summaries` | `work` |
-| `work` | `work` (`work::run`) |
+| `summary` (old `summaries` and `work` hidden) | `work` (including `work::run`) |
 | `transcript` | `transcript` |
-| `mark` | `mark` |
+| `entry mark` (old `mark list` hidden) | `mark` |
 | `proposal` | `proposal` |
 | `memory` | `memory` |
 | `tag` (deprecated) | `tag` |
@@ -62,7 +63,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `message` | `message` |
 | `brief` | `brief` |
 | `hook` | `hook` |
-| `init` | `init` |
+| `init` | `init`, then `work` for summaries |
 | `update` | `update` |
 | `store`, `export` | `store` |
 
@@ -83,7 +84,7 @@ Both `command/` and `output/` declare a strict one-way import order so sibling m
 `command/` (20 modules):
 
 ```text
-instruction < store < brief < entry < export < group < hook < init < update < mark < memory < proposal < search < message < session < status < summaries < work < transcript < plugin
+instruction < store < brief < mark < entry < export < group < hook < init < update < memory < proposal < search < message < session < status < summaries < work < transcript < plugin
 ```
 
 `output/` (20 modules: `common/` plus one file per top-level command, STD-02 R48):
@@ -95,7 +96,7 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 ## Dependencies
 
 - **Internal:** `scribe-core` only. `scribe-core` re-exports the `scribe-store` record shapes the binary names at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and keeps root facades for the concerns the binary renders (`scribe_core::handoff`, `scribe_core::memory`, `scribe_core::brief`, …) so rendering needs no dependency on `scribe-store` or `scribe-tools`. `scribe_core::repository` is a shim that exposes only `HistoryRow`, for archived memory items. The binary's tests also name `scribe_core::capture`, `control`, `models`, `text` and root shapes such as `Store` and `Redactor`, which are public only under `test-support` ([the full list](scribe-core.md#crate-root-re-exports)).
-- **Normal external:** `cw-app`, `cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing-subscriber`. `scribe` is the only crate that declares `clap` or `tracing-subscriber`.
+- **Normal external:** `cw-app`, `cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing-subscriber`, and `nix` (Unix only). `scribe` is the only crate that declares `clap` or `tracing-subscriber`.
 - **Banned:** `rusqlite`, `cw-sqlite`, `scribe-store`, and `scribe-tools` in normal and build dependencies. Dev-dependencies are exempt: integration tests stage database states with `rusqlite`, use `tempfile`, and measure display widths with `unicode-width`.
 
 ### Guards

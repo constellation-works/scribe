@@ -5,40 +5,21 @@ Blanks the entry's text and keeps its id.
 Usage: scribe entry forget [OPTIONS] --author <AUTHOR> <ID>
 
 Arguments:
-  <ID>
-          Entry id or unique prefix (at least four characters)
+  <ID>  Entry id or unique prefix (at least four characters)
 
 Options:
-      --author <AUTHOR>
-          Agent name
-
-      --confirm
-          Confirm blanking the entry's text for good; it cannot be undone
-
-      --session <ID>
-          The session you run in, whose transcript holds the user's instruction (an id or a unique prefix of it); requires --instruction
-
-      --instruction <WORDS>
-          The user's instruction, word for word from one of their last three typed turns of --session within 30 minutes, naming the id (or answering your reply that names it) and the act; requires --session
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <AUTHOR>      Agent name
+      --confirm              Confirm blanking the entry's text for good; it cannot be undone
+      --session <ID>         Session holding the user's instruction (requires --instruction)
+      --instruction <WORDS>  User's verbatim instruction from --session (requires --session)
+  -h, --help                 Print help
+  -V, --version              Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Blanks the entry's text, evidence and reason for good, with every proposal
 quote of it and every reason about it; the id, tag, dates and author stay,

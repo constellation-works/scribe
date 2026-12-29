@@ -4,7 +4,7 @@ type: design
 summary: How feature design folders, frontmatter, decision entries, and task links are laid out under docs/design/.
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-28
 last_validated: 2026-12-13
 status: Accepted
 ---
@@ -40,7 +40,8 @@ cp -r docs/design/_templates docs/design/<feature>
 mv docs/design/<feature>/specs/_mechanism.md docs/design/<feature>/specs/<mechanism>.md
 ```
 
-Folder names are lowercase, hyphenated and singular. The four numbered files are the
+Set the copied entry doc's `id` to the next free `DS-nn` and its `stage`. Folder names are
+lowercase, hyphenated and singular. The four numbered files are the
 only top-level files; no `README.md`, roadmap, changelog or tutorial sits inside a
 feature folder. Delete `3_vision.md`, `specs/` or `references/` when the feature has no
 use for them. `scripts/generate-feature-board.py` refuses any other top-level
@@ -53,8 +54,8 @@ prefix sorts it first, and its entry doc carries `id: DS-00`. It follows the sca
 above with these differences:
 
 - `3_vision.md` is required. It gives the high-level picture scribe is striving towards,
-  then open questions and references. It does not say how, for whom or by what measure;
-  those belong in the overview and the design.
+  then open questions and references. It does not say how, for whom, by what measure or
+  what it leaves out; those belong in the overview and the design (STD-06 R2).
 - It holds every mechanism designed before the first feature folder. `1_overview.md`
   maps every feature folder once and links to the design that owns a mechanism
   without restating it.
@@ -62,14 +63,18 @@ above with these differences:
 A feature design adds `3_vision.md` when its shape is not settled, in the same form. No
 vision carries a Prior Work or What May Be Distinctive section.
 
-Feature designs are to carry ids `DS-01` onward in the order they began. Those ids are
-not assigned yet.
+Feature designs carry ids `DS-01` onward, in the order they began. An id is permanent: it
+is never reused or changed, and it stays out of the folder name (STD-06 R18).
 
 ## 2. Frontmatter and sections
 
 Every numbered doc keeps the frontmatter from `_templates/` and fills its
 placeholders:
 
+- `id` is the design's permanent number (STD-06 R18): `DS-00` for the project design and
+  `DS-01` onward for a feature, written with at least two digits and no zero padding beyond
+  them (`DS-1` and `DS-001` are malformed). The board refuses a missing, malformed or
+  duplicate `id`.
 - `title` equals the H1.
 - `owner` is the accountable agent family.
 - `created_date` and `updated_date` are `YYYY-MM-DD`; `updated_date` changes with every
@@ -87,8 +92,10 @@ placeholders:
 
 `docs/design/FEATURES.md` is generated from the entry docs by `make feature-board`;
 `make feature-board-check` (part of `make ci-fast`) fails when it is stale, or when an
-entry doc lacks `title`, `owner`, `stage` or `next`, or has an unknown `stage`. Never
-hand-edit the board. The other fields are reviewed, not checked.
+entry doc lacks `id`, `title`, `owner`, `stage` or `next`, has a malformed or duplicate `id`
+or an unknown `stage`, or when the project folder `0-<repository>` is misnamed or lacks
+`3_vision.md` (STD-06 R18). The board lists every design by id in a view after the stage
+tables. Never hand-edit the board. The other fields are reviewed, not checked.
 
 Every numbered doc ends with a **Task References** section listing only the task ids
 cited in that doc, each with a verb phrase, then the line the templates carry

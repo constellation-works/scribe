@@ -483,7 +483,7 @@ by fields before any ranking. Every record carries:
 | `related` | references the record mentions: `task:ORB-123`, `pr:<owner>/<repo>#7`, `repo:<slug>`, `session:<id>` (model-extracted for a session) |
 | `links` | sessions only: `[{type, session}]`, `type` `spawned_from` or `continues`; the session structure set by a typed command or a continue handoff ([§5.4](#54-session-links)), stored on the child only |
 | `terms` | sessions only: phrases Daniel coins or defines, each `{term, said, message}` where `said` is a verbatim span of Daniel's own turn that defines or first uses it |
-| `provider`, `host` | where it was recorded |
+| `provider`, `host` | where it was recorded. An entry written with `entry add` has the provider whose transcript its quote was found in (`claude-code`, `codex`, `antigravity`), or `cli` without a quote; no update changes it. Quoted entries stored before this say `cli` and stay so |
 | `author` | entries and proposals, from S8: `{kind, name}`; `kind` is `daniel` (a typed `#scribe` turn), `agent` (a CLI write verb, `name` from `--author`) or `scribe` (scribe's own routine, proposals only) |
 | `active` | sessions only, from S8: `true` while the record still describes something current ([§5.7](#57-active-and-inactive-sessions)); distinct from `status` |
 | `created`, `updated` | RFC 3339 UTC |
@@ -2259,7 +2259,8 @@ window apart. While it is on:
   provider and never falls back to Orbit's run crew;
 - the window's capture exclusions (the already-recorded statements and the
   `write` tags' recorded entries the model is asked to leave out) keep only
-  entries and candidates recorded through the window's own provider, and
+  entries and candidates recorded through the window's own provider (for an
+  `entry add` quote, the provider whose transcript it was found in), and
   `cli` entries whose `session:` references all name that provider's
   sessions; the store's lexical duplicate check still sees every entry, so
   the cost is an occasional reworded duplicate across providers;
@@ -3995,7 +3996,7 @@ earlier (§5.3's "A pass writes no tag entries" and its bounds, §7's
 steps, the `SessionStart` hook of §1, which today tells only Daniel and
 never the agent), the earlier text describes what is built today and
 carries a pointer here. It reverses
-[3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope) for descriptive
+[1_overview.md, Out of scope](./1_overview.md#out-of-scope) for descriptive
 memory only. The reasons and the alternatives are in
 [4_decisions.md](./4_decisions.md#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval).
 
@@ -7502,6 +7503,8 @@ its reason. Both routes audit the write or refusal against the child id.
 
 ## 17. Session groups and seats
 
+The [session label proposal](specs/session-labels.md) is under review. This section describes the shipped behavior.
+
 A group names a piece of work shared by sessions on this host. Its kind and its
 seats’ roles are labels chosen by the caller. The public id is `g-<n>`.
 
@@ -7614,7 +7617,13 @@ that project on stderr.
 A role is one line of 1-128 characters whose only whitespace is the space
 between words; a blank role, a longer one, or one holding a tab, line break or
 other control character is refused as a usage error before the store is read.
-A project-group seat defaults to `member`. When `--role` is omitted for an
+A full group ID also accepts a join without `--as`. Scribe reuses this
+session's existing membership or picks a free automatic name by the project
+group rule, inside the write that adds the membership, so joins that run at
+once each get their own. It refuses `--replace` without an explicit seat. The
+generated name stays visible during the transition and grants no Formation authority.
+Scribe stores no Formation link at join. A new automatic or project-group
+seat defaults to `member`. When `--role` is omitted for an
 existing seat, its role is preserved on retries and replacements. A
 replacement inherits that role. A transcript can occur in only one
 seat across the store, including earlier positions in a chain. Repeating
@@ -8350,7 +8359,7 @@ overrides still reach Orbit activities.
 
 - **No OS lock held across Orbit steps.** Unlike the retired in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness for session pass and memory refresh relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes, `Basis` for memory refresh), which may reject and retry a window if a concurrent writer modifies the same record mid-call. Group close is a CLI command; when supplied, `--if-evidence` checks the group's evidence digest inside the write transaction.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** `scribe` starts a model only in `scribe work` and `scribe status --check` ([architecture spec, model calls](specs/architecture.md#model-calls)). So `scribe memory refresh` still requires either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs, and automated `scribe session pass` requires Orbit too, except for Claude Code chats that `scribe work` summarises once summaries are on.
+- **Standalone hosts without Orbit.** `scribe` starts a model only in `scribe summary run` and `scribe status --check` ([architecture spec, model calls](specs/architecture.md#model-calls)). So `scribe memory refresh` still requires either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs, and automated `scribe session pass` requires Orbit too, except for Claude Code chats that `scribe summary run` summarises once summaries are on.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions

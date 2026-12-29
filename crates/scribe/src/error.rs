@@ -49,12 +49,12 @@ pub(crate) enum CliError {
     /// cause.
     #[error("{0}")]
     PassFailed(String),
-    /// The service manager refused what `summaries on` or `off` asked of it
+    /// The service manager refused what `summary on` or `off` asked of it
     /// for the timer's job; where the switch stands is printed first. Its
     /// code is the first field.
     #[error("{1}")]
     TimerFailed(&'static str, String),
-    /// `summaries off --forget-sign-in` could not delete Scribe's own
+    /// `summary off --forget-sign-in` could not delete Scribe's own
     /// sign-in file; where the switch stands is printed first. Its code is
     /// the first field.
     #[error("{1}")]

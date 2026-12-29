@@ -1,8 +1,9 @@
 ---
 title: Worker — Overview
+id: DS-01
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-23
+updated_date: 2026-12-28
 last_validated: 2026-12-22
 status: Accepted
 stage: building
@@ -42,8 +43,8 @@ direction to run them as Orbit jobs.
 - **Recorded chat:** a chat the user switched on with `/scribe on`. Nothing
   here reads any other chat.
 - **Typed message:** the user's own words, with pasted blocks and code left
-  out, as today.
-- **Worker:** `scribe work`, a short command that does whatever is due and exits.
+  out, as today. A message with a finance or sensitive word is left out whole.
+- **Worker:** `scribe summary run`, a short command that does whatever is due and exits.
 - **Timer:** the operating system's own scheduler (launchd or systemd), which
   starts the worker.
 - **Scribe's sign-in:** a separate one the user creates for Scribe, so runs never
@@ -58,8 +59,8 @@ direction to run them as Orbit jobs.
 | The user types in a recorded chat | The hook saves the message at once. No model, no background job |
 | Up to five minutes later | The worker summarises what is due |
 | Once a week | The worker refreshes the profile |
-| Something fails | The next chat's brief says so, with the next step |
-| Any time | `scribe status` shows the state; `scribe summaries off` stops all runs for one provider's chats, Orbit's too; other providers go on as their own switches say |
+| Something keeps failing | The next chat's brief says so, with the next step |
+| Any time | `scribe status` shows the state; `scribe summary off` stops all runs for one provider's chats, Orbit's too; other providers go on as their own switches say |
 
 ## 4. At a glance
 
@@ -104,7 +105,7 @@ Steps 3 to 5 also wait for the first public release of `cw-sandbox`.
 - [ORB-40381] is the epic: decouple Scribe from Orbit.
 - [ORB-40393] writes this design.
 - [ORB-40708] saves typed messages from the hooks; [ORB-40710] finishes catch-up.
-- [ORB-40709] makes one confined run; [ORB-40711] adds `scribe work` by hand.
+- [ORB-40709] makes one confined run; [ORB-40711] adds `scribe summary run` by hand.
 - [ORB-40379] lets a pass resume after a parser change, which catch-up relies on.
 - [ORB-40380] reports the version mismatch of 2026-12-20.
 

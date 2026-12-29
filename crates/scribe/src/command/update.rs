@@ -17,17 +17,15 @@ Examples:
 
 #[derive(Debug, Args)]
 pub(crate) struct UpdateArgs {
-    /// Install this exact release (for example 0.3.0) instead of the newest published one
+    /// Install this exact release, e.g. 0.3.0 [default: newest]
     #[arg(long, value_name = "VERSION", value_parser = version_parser)]
     version: Option<Version>,
 
-    /// Report the available release and the projects found without downloading, installing or
-    /// converging anything
+    /// Report available release and projects without changing anything
     #[arg(long)]
     check: bool,
 
-    /// Project directory whose recorded scribe init receipts are converged [default: the working
-    /// directory]
+    /// Project directory to converge [default: working directory]
     #[arg(long, value_name = "DIR")]
     target: Option<PathBuf>,
 }

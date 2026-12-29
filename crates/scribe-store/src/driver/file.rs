@@ -1,7 +1,8 @@
 //! How the store uses `cw-fs`, the kit's file layer (durable writes, private
 //! modes, capped reads, the advisory lock; STD-03 R4–R7, STD-05 R7–R9).
 //!
-//! The mechanisms are the kit's; the store calls them by their own names.
+//! The kit supplies the mechanisms except for descriptor-relative sign-in
+//! inspection, which needs the metadata from the check itself.
 //! This module holds only what is scribe's own: the caps it states for a
 //! read, and the one place its data directory differs from the kit's rule,
 //! the root, which the operator may name through a symbolic link (the
@@ -72,6 +73,13 @@ const UNFINISHED_START: &str = ".cw-fs-tmp-";
 /// How many random letters or digits follow [`UNFINISHED_START`].
 const UNFINISHED_RANDOM: usize = 6;
 
+/// A single metadata snapshot, including the fields used for privacy checks.
+#[cfg(unix)]
+pub(crate) type PrivateMetadata = rustix::fs::Stat;
+
+#[cfg(not(unix))]
+pub(crate) type PrivateMetadata = std::fs::Metadata;
+
 /// A working directory, as it was when it was made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Workdir {
@@ -116,6 +124,13 @@ pub(crate) enum Left {
     NotOurs,
     /// It is the directory, and it could not be removed.
     Kept,
+}
+
+#[cfg(all(test, unix))]
+thread_local! {
+    /// Interleave a rename at a private entry check on this test thread only.
+    pub(crate) static AFTER_CHECK: std::cell::Cell<fn(&Path)> =
+        const { std::cell::Cell::new(|_| {}) };
 }
 
 /// Read a store file that `cw_fs::inspect_file` found, within [`RECORD_CAP`].
@@ -165,19 +180,114 @@ pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Inspect the private file `name` in the private directory `dir` without
-/// opening it, returning its metadata or `None` when either is missing. A
-/// link, another user's entry or one open to a group or others is refused at
-/// both, and a link at `dir` is never traversed.
-pub(crate) fn inspect_private(dir: &Path, name: &str) -> Result<Option<std::fs::Metadata>> {
+/// Pin the sign-in directory before checking it. The kit's path checks
+/// cannot return the checked metadata, so apply its rules to the two
+/// snapshots here. Never open the child, even for a mode-000 file.
+#[cfg(unix)]
+pub(crate) fn inspect_private(dir: &Path, name: &str) -> Result<Option<PrivateMetadata>> {
+    use rustix::fs::{AtFlags, Mode, OFlags, fstat, open, statat};
+    use rustix::io::Errno;
+
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+    let folder = match open(dir, flags, Mode::empty()) {
+        Ok(folder) => folder,
+        Err(Errno::NOENT) => return Ok(None),
+        Err(error) => {
+            // Preserve the kit's specific refusal (including a directory
+            // symlink). This diagnostic lookup can never admit a child.
+            cw_fs::inspect_dir(dir)?;
+            return Err(Error::io("inspect", dir, error.into()));
+        }
+    };
+    let parent = fstat(&folder).map_err(|error| Error::io("inspect", dir, error.into()))?;
+    check_private_mode(dir, parent.st_uid, parent.st_mode, "700")?;
+    #[cfg(test)]
+    AFTER_CHECK.get()(dir);
+    let path = dir.join(name);
+    let child = match statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(child) => child,
+        Err(Errno::NOENT) => return Ok(None),
+        Err(error) => return Err(Error::io("inspect", &path, error.into())),
+    };
+    check_regular(&path, &child)?;
+    check_private_mode(&path, child.st_uid, child.st_mode, "600")?;
+    #[cfg(test)]
+    AFTER_CHECK.get()(&path);
+    Ok(Some(child))
+}
+
+#[cfg(unix)]
+fn check_regular(path: &Path, meta: &PrivateMetadata) -> Result<()> {
+    use cw_fs::EntryKind;
+    use rustix::fs::FileType;
+
+    let found = match FileType::from_raw_mode(meta.st_mode) {
+        FileType::RegularFile => return Ok(()),
+        FileType::Symlink => {
+            return Err(Error::Symlink {
+                path: path.to_owned(),
+            });
+        }
+        FileType::Directory => EntryKind::Directory,
+        FileType::Fifo => EntryKind::Fifo,
+        FileType::Socket => EntryKind::Socket,
+        FileType::BlockDevice | FileType::CharacterDevice => EntryKind::Device,
+        FileType::Unknown => EntryKind::Other,
+    };
+    Err(cw_fs::Error::NotRegular {
+        path: path.to_owned(),
+        found,
+    }
+    .into())
+}
+
+#[cfg(unix)]
+fn check_private_mode(
+    path: &Path,
+    owner: u32,
+    mode: impl Into<u32>,
+    fix: &'static str,
+) -> Result<()> {
+    let uid = rustix::process::geteuid().as_raw();
+    if owner != uid {
+        return Err(Error::ForeignOwner {
+            path: path.to_owned(),
+            owner,
+            uid,
+        });
+    }
+    let mode = mode.into() & 0o7777;
+    if mode & 0o077 != 0 {
+        return Err(Error::Permissions {
+            path: path.to_owned(),
+            mode,
+            fix,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn inspect_private(dir: &Path, name: &str) -> Result<Option<PrivateMetadata>> {
     if !cw_fs::inspect_dir(dir)? {
         return Ok(None);
     }
     let path = dir.join(name);
-    if !cw_fs::inspect_file(&path)? {
+    let Some(meta) = symlink_metadata(&path)? else {
         return Ok(None);
+    };
+    if meta.is_symlink() {
+        return Err(Error::Symlink { path });
     }
-    symlink_metadata(&path)
+    if !meta.is_file() {
+        let found = if meta.is_dir() {
+            cw_fs::EntryKind::Directory
+        } else {
+            cw_fs::EntryKind::Other
+        };
+        return Err(cw_fs::Error::NotRegular { path, found }.into());
+    }
+    Ok(Some(meta))
 }
 
 /// Read the private file `name` in the private directory `dir`, or `None`

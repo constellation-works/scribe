@@ -5,33 +5,21 @@ Also stops Orbit's plugin from summarising this provider's chats. A request Orbi
 Usage: scribe summaries off [OPTIONS]
 
 Options:
-      --forget-sign-in
-          Also delete Scribe's copy of the provider sign-in; the token itself is not cancelled
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --forget-sign-in  Also delete Scribe's sign-in copy (does not cancel the token)
+  -h, --help            Print help
+  -V, --version         Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 Each provider has its own switch; --provider names it (claude-code by default).
 Summaries are available for Claude Code only.
 
 Examples:
-  scribe summaries on
-  scribe summaries off
-  scribe summaries off --forget-sign-in
-  scribe summaries off --provider codex
+  scribe summary on
+  scribe summary off
+  scribe summary off --forget-sign-in
+  scribe summary off --provider codex

@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-26
+updated_date: 2026-12-28
 last_validated: 2026-11-29
 ---
 
@@ -70,7 +70,7 @@ day and `MM-DD HH:MM` for any other day (`09:05`, `11-22 23:59`), both read in
 UTC. That covers the timestamp cells of a list table (`entry list` `created`,
 `session list` `updated` (flat, `--tree` or `--include-inactive`),
 `proposal list` `opened_at`, `scribe search` `updated`, `transcript list`
-`started` and `ended`, `group list` `opened` and `closed`, and `mark list`
+`started` and `ended`, `group list` `opened` and `closed`, and `entry mark`
 `at`) and every time in a `show` or write detail view (`session show`,
 `group show` and the other records, including the times inside a field's
 text such as an entry's `from` and `cite`). A time outside the supported
@@ -195,7 +195,11 @@ are RFC 3339 with offset.
 
 **Entry** (`entries[]`, `entry show`): `id`, `tag`, `status` (`active`,
 `superseded`, `retired`, `forgotten`), `project`, `topics` (strings),
-`related` (strings `kind:target`), `provider`, `host`, `created`,
+`related` (strings `kind:target`), `provider` (`claude-code`, `codex` or
+`antigravity`: the tool a typed line was recorded through, or the provider
+whose transcript an `entry add` quote was found in, which no update changes;
+`cli` for an `entry add` without a quote, and for every `entry add` entry
+stored before the quote's provider was kept), `host`, `created`,
 `updated`, `said`, `content`, `content_from` (`{kind, role, message, at}`;
 `kind` is `instruction` or `message`, the other three `null` for an
 instruction), `cite` (`{session, message, at, prompt_sha256, line, cwd}`;
@@ -730,8 +734,9 @@ marker.
 
 Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `store_corrupt`, `config_invalid`, `store_too_new`, `store_locked`,
-(phase 4) `store_database`,
-`store_symlink`, `store_foreign_owner`, `store_permissions`, `no_data_dir`,
+(phase 4) `store_database`, `store_read_only`, `store_rollback_journal`,
+`store_transaction_ended`, `store_symlink`, `store_foreign_owner`,
+`store_permissions`, `no_data_dir`,
 `output_error`, `usage_error`, `hook_payload_invalid`,
 `segment_not_found`, `sealed_segment_changed`, `summaries_changed` (a pass
 or profile answer that came back after a summary switch was set; nothing
@@ -990,7 +995,7 @@ hook echoes a marker once the typed turn is in the rollout (before that it
 refuses with `provenance_failed`, `typed input not yet verified …; Stop will
 retry`), and Stop hands markers over from the rollout.
 
-`scribe mark list [--session <id>]` lists the `#scribe` markers with no
+`scribe entry mark [--session <id>]` lists the `#scribe` markers with no
 entry from scribe newest first by `at` across table, piped and
 JSON output: `pending` ones, those handed to the agent (`refused`,
 `agent_handoff`) and those given up before ORB-27911 step 2a (`refused`,
@@ -1333,17 +1338,18 @@ prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 
 `status` reads and writes nothing. JSON: `{"problem", "last_success",
 "waiting", "failing", "last_hook", "unfinished", "ended_unread", "summaries",
-"worker", "sign_in", "profile", "next"}`. `problem` is `signin_expired`,
+"worker", "sign_in", "profile", "profile_not_renewed_since", "next"}`.
+`problem` is `signin_expired`,
 `worker_stuck`,
 `config_invalid`, `timer_missing`,
 `passes_failing`, a code of the worker's last end, `no_pass_ran`,
 `profile_paused` or `null`,
 in that order of rank. `profile_paused` stops only the profile, so `summaries`
-is what it would be without it, and `next` names `scribe summaries profile`
+is what it would be without it, and `next` names `scribe summary profile`
 whenever the profile is paused, whatever `problem` is. `profile` is `null`
 while no provider's summaries are on, and otherwise `{"writer", "paused",
 "waits_for", "last_run", "last_failure"}`: `writer` is the user's answer to
-`scribe summaries profile` (`claude-code`, `codex` or `none`) or `null` while
+`scribe summary profile` (`claude-code`, `codex` or `none`) or `null` while
 it was never answered; `paused` is whether the profile waits for that answer
 ([worker design §6](../../worker/2_design.md#6-what-the-user-is-told));
 `waits_for` is the chosen provider where nothing writes the profile for it
@@ -1351,14 +1357,33 @@ now, because it has no run of Scribe's own yet or its summaries are not on,
 and `null` otherwise; `last_run` is when a worker's profile run last finished;
 `last_failure` is `{"code", "at"}` for the last run that failed since, or
 `null`. The text has a `profile:` line for it and a `profile run:` line for
-the failure. `failing` lists `{"session", "failures",
+the failure. `profile_not_renewed_since` is the day, `YYYY-MM-DD`, since which
+the profile has not been renewed, where it is older than 14 days and a refresh
+is expected, and absent otherwise, so a profile renewed in time, or none,
+leaves the output as it was. A profile is renewed by its last revision or by
+the last worker run that finished, whichever is later. A refresh is expected
+from Orbit's job while no provider's summaries were ever set, and from Scribe's
+own worker while summaries are on and the profile is its to write: not paused,
+and not chosen away. The text has a `profile age:` line for it, and `next`
+names the step: `orbit run job scribe-memory-refresh` for Orbit's job, `scribe
+work` for Scribe's own worker. It changes neither `problem` nor `summaries`,
+and the brief does not show it. `failing` lists `{"session", "failures",
 "error_code", "at"}`, most failures first; `next` lists steps in order. Times
 are RFC 3339 or `null`. `signin_expired` comes first: the provider refused
 Scribe's own sign-in, its summaries are on, and the refused file is still in
-place ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in));
-`next` is then two steps, replace the sign-in, or run `scribe summaries on`
+place as the store names it — the identity check on the sign-in folder and
+file (`Store::claude_sign_in_file`) gives that file
+([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)).
+`next` is then two steps, replace the sign-in, or run `scribe summary on`
 if `scribe status --check` finds every part in order, and the text shows
-`paused (signin_expired)`. `summaries` is one word for the whole: `working`,
+`paused (signin_expired)`. Where the `sign-in` folder is unusable — open to
+others, or a link in its place — that check gives no identity even though
+the file itself is unchanged, so the pause is not shown (the brief either):
+the problem is not `signin_expired`, and `sign_in` below carries the
+folder's own code instead. Status removes no refusal row; it stays until
+the next worker that comes to start a window, or `scribe summary on`,
+removes it, so restoring a usable folder with the same file shows the
+pause again until then. `summaries` is one word for the whole: `working`,
 `off`, `on` (on, and nothing summarised yet), `never_ran`, `paused`, `stuck`,
 `no_timer`, `failing` or `stopped`; with summaries off it is `off` whatever
 worked before. `worker` is `null` while nobody has set the worker's switch,
@@ -1394,10 +1419,10 @@ the sign-in's value
 store without the file has `null`. The first step names the sign-in's path. In
 the text each step is one line whatever that path holds, and so are the
 brief's warning, which also drops control and direction characters, and the
-reason `scribe work` gives. Only chats of a provider whose passes succeeded before,
+reason `scribe summary run` gives. Only chats of a provider whose passes succeeded before,
 or whose summaries are on, count as waiting, and Antigravity's never do, nor
 those of a provider whose summaries are off. For a provider whose summaries are on, `next` names Scribe's
-own run and never Orbit: for `no_pass_ran`, `scribe work` and then `scribe
+own run and never Orbit: for `no_pass_ran`, `scribe summary run` and then `scribe
 status --check`; for `passes_failing`, `scribe status --check` in place of
 `orbit run history`. With the switch never set the steps are Orbit's, as
 before. There is a problem when one chat
@@ -1460,20 +1485,35 @@ place changed, or a store or port code). When a chat failed, the report is
 printed and the run exits 1 with `session_catch_up_failed`. Each chat saved or
 failed is one audit line with the target `messages:<id>`.
 
-`summaries profile` records who writes the profile and prints it. JSON:
+`summary profile` records who writes the profile and prints it. JSON:
 `{"profile", "changed", "detail"}`: `profile` is `claude-code`, `codex` or
 `none`; `detail` is `null`, or says that nothing writes the profile yet
 because the chosen provider has no run of Scribe's own or its summaries are
 not on. It asks at a terminal and takes `--writer` otherwise; an answer that
 is none of the three words, and no terminal without `--writer`, change
 nothing and exit 2. A change is audited as `summaries profile` with the
-writer's name as its target.
+writer's name as its target. `summaries profile` is the stable command
+identifier stored in audit records, distinct from the
+`scribe summary profile` CLI spelling.
 
-`summaries on` and `summaries off` print where the provider's switch stands.
+`init --json` carries, beside its own fields, `summaries`: `{"asked",
+"state", "changed", "switch"}`. `asked` is `false`: with `--json` nobody is
+asked. `state` is where the provider's switch stands after init (`"on"`,
+`"off"` or `"never_set"`), and `changed` is whether init changed anything
+about summaries. `switch` is present only where `--summaries` set the switch,
+and is the object `summary on` prints, below. What init says about summaries
+goes to stderr. A timer that cannot be loaded is init's error after this
+report, with the timer's code
+([worker design §6](../../worker/2_design.md#6-what-the-user-is-told)).
+Without `--json` init's report comes first, and after a yes the text that
+`summary on` prints follows it. An answer at init that is not a yes is
+audited once as `summaries asked`, with the provider as its target.
+
+`summary on` and `summary off` print where the provider's switch stands.
 JSON: `{"provider", "summaries", "changed", "pause_ended", "timer",
 "recorded", "timer_lacks", "timer_stops_at_logout", "sign_in"}`, with
 `summaries` `"on"`, `"off"` or `"never_set"`. `sign_in` is `null`, or
-`{"state", "code", "detail", "fix"}`. After `summaries on` for Claude Code it
+`{"state", "code", "detail", "fix"}`. After `summary on` for Claude Code it
 is `saved`, with where, when the token was asked for at a terminal and saved;
 `unusable`, with the sign-in's code, what was found and the step, when the
 store has no usable sign-in and none was saved, as without a terminal; and
@@ -1483,7 +1523,7 @@ with its code (`signin_empty`, `signin_malformed`, `signin_api_key`, a place
 code, or `signin_not_saved`) before anything is saved or switched. A saved
 sign-in is a change and is audited, also where the switch was on already; a
 switch or timer that fails after it leaves the token saved, and the error says
-so. After `summaries off --forget-sign-in`, which asks for Scribe's own
+so. After `summary off --forget-sign-in`, which asks for Scribe's own
 sign-in file to be deleted, it is `removed`; `none`
 where there was no file, as for a provider Scribe keeps no sign-in for,
 which the notice then says of the provider; or
@@ -1510,23 +1550,42 @@ on` recorded for the worker, `{"launcher", "paths": [{"name", "path"}]}`, and
 `[redact] env`, which the timer's worker does not have, and a notice names
 the three ways out. `timer_stops_at_logout` is true on Linux when the job was
 loaded for an account that does not linger, and a notice says so
-([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)). Never set is what a no to `summaries on` reports on
+([worker design §2](../../worker/2_design.md#2-the-timer-starts-the-worker)). Never set is what a no to `summary on` reports on
 a store where nobody has set the switch: it is not off, because Orbit's
 plugin, where it is installed, still summarises there, and the notice says
-so. The text shows `never set`. `pause_ended` is true when `summaries on`
+so. The text shows `never set`. `pause_ended` is true when `summary on`
 ended the pause after a refused sign-in
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)); that
 is a change even where the switch was on already, so it is audited and a
-notice says it. A refused sign-in whose file was replaced or removed since
-ended no pause: `pause_ended` is false, no notice says it, and nothing is
-audited for it, though the stale record is removed. A store that cannot be read
+notice says it. A refused sign-in whose file was replaced or removed since,
+or whose path gives no identity because the `sign-in` folder is unusable
+(open to others, or a link in its place) even though the file itself is
+unchanged, ended no pause: `pause_ended` is false, no notice says it, and
+nothing is audited for it, though this command removes the stale record.
+A store that cannot be read
 gives its error. Where the store holds a summary of one of the provider's
-chats, `summaries on` says, in what it prints before the question and as a
+chats, `summary on` says, in what it prints before the question and as a
 notice after the switch, so also with `--yes`: `Summaries that Orbit's plugin
 wrote earlier are sent on with their chat. If the plugin was ever set to
 another provider's crew for these chats, they may hold words of other
 providers' chats.` Without such a summary it does not ([worker design
 §6](../../worker/2_design.md#6-what-the-user-is-told)).
+
+`summary off` notices name the provider switched off in their prefix: each
+begins `summaries are off for <provider>: `, followed by what stops for its
+chats, then `Other providers go on as their own switches say.`, then that a
+request Orbit already holds may still go out and text already sent cannot be
+recalled. What stops is `nothing more is prepared or sent for its chats`,
+unless the notice names one other provider as well. It does so only when all
+three hold: the user chose that provider to write the weekly profile with
+`scribe summary profile --writer <provider>`, it is not the provider switched
+off, and its summary switch is on. The profile is written from all recorded
+chats, so the notice then warns that that provider still reads some of their
+text, and names `scribe summary profile --writer none` as what stops that.
+With no choice, with `--writer none`, with a chosen provider whose switch is
+off or was never set, or with the switched-off provider itself as the chosen
+writer, no other provider is named and the notice says `nothing more is
+prepared or sent for its chats`.
 
 ### Who is named
 
@@ -1535,21 +1594,29 @@ its summary switch decides
 ([worker design §9](../../worker/2_design.md#9-moving-over)). With the switch
 never set every text is Orbit's, as before the switch existed. Otherwise:
 
+`session pass` with windows ready is the one text here that can name
+several writers at once. Once any provider's summary switch is set, it
+emits one notice per provider with ready chats rather than a single
+notice: each is prefixed `<provider>: ` and follows that provider's own
+switch, as the tables below show for that provider. Only while every
+provider's switch is never set does it emit the single unprefixed
+`session windows are ready; ...` notice.
+
 | Text | Summaries on | Summaries off |
 |---|---|---|
-| `session catalog`, after `the catalog switch is on; ` | `summaries are on for <provider>, so Scribe's own worker writes its windows; run scribe work` | `summaries are off for <provider>, so nothing writes its windows; scribe summaries on turns them on` |
-| `/scribe catalog` in a chat, after `… as yours — ` or `nothing changed; ` | ``its windows run when Scribe's own worker next runs, or now with `scribe work` `` | ``summaries are off for <provider>, so its windows wait until `scribe summaries on` `` |
-| `session pass` with windows ready, after `session windows are ready; ` | `summaries are on for <provider>, so Scribe's own worker writes them in its own order; run scribe work` | `summaries are off for <provider>, so nothing writes them; scribe summaries on turns them on` |
-| `session pass` with nothing taken | `no session pass is due here; summaries are on for <provider>, so Scribe's own worker passes its sessions; run scribe work` | `no session pass is due here; summaries are off for <provider>, so nothing passes its sessions; scribe summaries on turns them on` |
-| `session_pass_failed`, after the failed passes | `summaries are on, so Scribe's own worker ('scribe work') retries them, with backoff` | `summaries are off, so nothing retries them until 'scribe summaries on'` |
-| A failed catalog, after `the switch stays due; ` | `summaries are on, so Scribe's own worker ('scribe work') resumes it` | `summaries are off, so nothing resumes it until 'scribe summaries on'` |
-| `session_cataloged`, after `already has a record or was switched on; ` | `summaries are on, so Scribe's own worker ('scribe work') passes it when it is due` | `summaries are off, so nothing passes it until 'scribe summaries on'` |
+| `session catalog`, after `the catalog switch is on; ` | `summaries are on for <provider>, so Scribe's own worker writes its windows; run scribe summary run` | `summaries are off for <provider>, so nothing writes its windows; scribe summary on turns them on` |
+| `/scribe catalog` in a chat, after `… as yours — ` or `nothing changed; ` | ``its windows run when Scribe's own worker next runs, or now with `scribe summary run` `` | ``summaries are off for <provider>, so its windows wait until `scribe summary on` `` |
+| `session pass` with windows ready, after `session windows are ready; ` | `summaries are on for <provider>, so Scribe's own worker writes them in its own order; run scribe summary run` | `summaries are off for <provider>, so nothing writes them; scribe summary on turns them on` |
+| `session pass` with nothing taken | `no session pass is due here; summaries are on for <provider>, so Scribe's own worker passes its sessions; run scribe summary run` | `no session pass is due here; summaries are off for <provider>, so nothing passes its sessions; scribe summary on turns them on` |
+| `session_pass_failed`, after the failed passes | `summaries are on, so Scribe's own worker ('scribe summary run') retries them, with backoff` | `summaries are off, so nothing retries them until 'scribe summary on'` |
+| A failed catalog, after `the switch stays due; ` | `summaries are on, so Scribe's own worker ('scribe summary run') resumes it` | `summaries are off, so nothing resumes it until 'scribe summary on'` |
+| `session_cataloged`, after `already has a record or was switched on; ` | `summaries are on, so Scribe's own worker ('scribe summary run') passes it when it is due` | `summaries are off, so nothing passes it until 'scribe summary on'` |
 
 A pass by hand that names no session leaves out a provider whose switch is
 set, which is why "nothing taken" says where the work went.
 
 Scribe has a run of its own for Claude Code only, so far. For any other
-provider `summaries on` is refused, and without `--provider` it would turn on
+provider `summary on` is refused, and without `--provider` it would turn on
 Claude Code's summaries. With summaries off for such a provider no text names
 that command, or any other: each says what does not happen and ends `; Scribe
 cannot summarise <provider> chats yet`.
@@ -1585,8 +1652,14 @@ worker holds the lock; `detail` names it). `code` is null when it ran out of wor
 backed off, the second did not), or a code of
 `status --check`. `signin_expired` is also how a worker ends, with no window
 and no call, while the provider is paused for a sign-in it refused before;
-`detail` then names what ends the pause. `windows` counts those a call was made for, `written` and
-`failed` how they ended, `calls` this worker's calls and `calls_today` every
+`detail` then names what ends the pause. Where the `sign-in` folder is
+unusable, the identity check gives no file, so the provider is not paused
+for this worker: when it comes to start a window it removes the stale
+refusal row and ends under the sign-in's own code instead
+(`signin_permissions` for a folder open to others, `signin_link` for a
+link in its place), likewise with no call counted. `windows` counts those a
+call was made for, `written` and `failed` how they ended, `calls` this
+worker's calls and `calls_today` every
 worker's in the UTC day, `waiting` the chats left: those it did not reach,
 those that back off, and those with no transcript or message to read. A
 problem found before the provider starts counts no call. `detail` is Scribe's own
@@ -1994,7 +2067,12 @@ their CLI commands do, in the store `root` names.
 Its JSON fields are `id`, optional `slug` (present on project groups, omitted when
 absent), `title`, `kind`, `project`, `opened`, `closed` (null while open),
 `opener`, `related`, `seats` and optional `summary` (closing summary, omitted
-when absent). Each seat has a `name`, a `role`, its `transcripts` in join order
+when absent). The additional boolean `seatless_join` reports CLI support for
+joining with a full group ID and author without a seat name. It confers no
+permission to join. A client reads `group show --json -- <id>` and checks the
+exact ID and open state. Only literal true selects the shorter call. An absent
+or false flag keeps the existing named form. Refuse malformed responses.
+Never probe with a write or retry an uncertain result. Each seat has a `name`, a `role`, its `transcripts` in join order
 and `newest_handoff` (an active entry id or null). Seats sort by name.
 `group list --json` returns the same objects newest first in `items`, alongside
 `total`, `truncated` and `warnings`.
@@ -2080,8 +2158,9 @@ true:
   when one crew is named for two providers or the switch is not a boolean.
 - The pass basis carries `provider_bound: true` (sealed); the window's
   `candidate_exclusions` and `write_exclusions` hold only entries and
-  candidates recorded through the window's provider, plus `cli` entries whose
-  `session:` references all name sessions of that provider. Its `topics` and
+  candidates recorded through the window's provider (for an `entry add`
+  quote, the provider whose transcript it was found in), plus `cli` entries
+  whose `session:` references all name sessions of that provider. Its `topics` and
   `terms` come only from that provider's session records, and `memory_now`
   lists only open items whose every source session is that provider's (an
   item whose sources span providers is in neither provider's list).

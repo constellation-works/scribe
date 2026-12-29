@@ -77,7 +77,7 @@ fn a_second_worker_gets_no_lock_until_the_first_ends() {
     });
     let holder = holder.expect("the holder is recorded");
     assert!(
-        holder.contains(&std::process::id().to_string()) && holder.contains("scribe work"),
+        holder.contains(&std::process::id().to_string()) && holder.contains("scribe summary run"),
         "{holder}"
     );
     assert!(!second_gets_it(dir.path()));
@@ -120,11 +120,13 @@ fn the_running_worker_is_read_from_the_lock_file_without_locking() {
         store.worker_running().unwrap()
     };
     // No process has this id: the worker that wrote the record is gone.
-    assert_eq!(left(i32::MAX.cast_unsigned(), "scribe work"), None);
-    assert_eq!(
-        left(std::process::id(), "scribe work").map(|running| running.since),
-        Some(time::macros::datetime!(2026-12-24 03:00 UTC))
-    );
+    for label in ["scribe work", "scribe summary run"] {
+        assert_eq!(left(i32::MAX.cast_unsigned(), label), None);
+        assert_eq!(
+            left(std::process::id(), label).map(|running| running.since),
+            Some(time::macros::datetime!(2026-12-24 03:00 UTC))
+        );
+    }
     assert_eq!(left(std::process::id(), "another program"), None);
     std::fs::write(&lock_file, "{\"pid\":").unwrap();
     assert_eq!(store.worker_running().unwrap(), None, "a torn record");

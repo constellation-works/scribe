@@ -55,7 +55,9 @@ pub(crate) enum Command {
     /// Set up Scribe: install its skill and provider hooks
     ///
     /// Requires --provider, preserves existing edits, and never trusts hooks. Records the project
-    /// in the data directory, so scribe update converges it.
+    /// in the data directory, so scribe update converges it. At a terminal it then asks once
+    /// whether Scribe may summarise recorded chats; only a yes, or --summaries, turns summaries on.
+    #[command(after_help = init::EXAMPLES)]
     Init(init::InitArgs),
     /// Install a Scribe release and bring its files up to date
     ///
@@ -87,12 +89,8 @@ pub(crate) enum Command {
     /// Chats Scribe has not recorded, from the provider's own files
     #[command(subcommand, after_help = transcript::EXAMPLES)]
     Transcript(transcript::TranscriptCommand),
-    /// #scribe lines typed in a chat that have no entry yet
-    ///
-    /// Lists the #scribe markers with no entry from scribe: the ones Stop handed to the agent to
-    /// record, and older ones an earlier scribe left pending or gave up. It reads only; the agent
-    /// records a handed-over marker with scribe entry add.
-    #[command(subcommand, after_help = mark::EXAMPLES)]
+    /// Moved to `scribe entry mark`
+    #[command(subcommand, hide = true, after_help = mark::EXAMPLES)]
     Mark(mark::MarkCommand),
     /// Suggested entries and changes waiting for a decision
     #[command(subcommand, after_help = proposal::PROPOSAL_EXAMPLES)]
@@ -147,17 +145,17 @@ pub(crate) enum Command {
     /// one small confined run with Scribe's own sign-in instead and reports that.
     #[command(after_help = status::EXAMPLES)]
     Status(status::StatusArgs),
-    /// Turn Scribe's own summaries of recorded chats on or off
+    /// Manage summaries of recorded chats and run the worker
     ///
-    /// Each provider has its own switch. On sends chat text to the provider and needs a yes; off
-    /// stops it, and stops Orbit's plugin from summarising that provider's chats too.
+    /// Each provider has its own switch. Turning it on sends chat text to the provider and needs
+    /// your consent. Turning it off also stops Orbit's plugin from summarising those chats.
     #[command(subcommand)]
+    Summary(SummaryCommand),
+    /// Moved to `scribe summary`
+    #[command(subcommand, hide = true)]
     Summaries(summaries::SummariesCommand),
-    /// Summarise the recorded chats that are due, then stop
-    ///
-    /// One worker: it sends each due window of a Claude Code chat to Anthropic with Scribe's own
-    /// sign-in, from a sandbox, and stores the summary. It does nothing unless summaries are on.
-    #[command(after_help = work::EXAMPLES)]
+    /// Moved to `scribe summary run`
+    #[command(hide = true, after_help = work::EXAMPLES)]
     Work(work::WorkArgs),
     /// Called by Claude Code, Codex and Antigravity as you chat
     ///
@@ -207,11 +205,11 @@ impl ListNotice<'_> {
 /// `--since` and `--until`, shared by every list and the search.
 #[derive(Debug, Args)]
 pub(crate) struct DateArgs {
-    /// Only records on or after this day, YYYY-MM-DD [default: no lower bound]
+    /// Records on or after YYYY-MM-DD [default: no lower bound]
     #[arg(long, value_name = "DATE", value_parser = day_parser)]
     pub(crate) since: Option<Date>,
 
-    /// Only records on or before this day, YYYY-MM-DD [default: no upper bound]
+    /// Records on or before YYYY-MM-DD [default: no upper bound]
     #[arg(long, value_name = "DATE", value_parser = day_parser)]
     pub(crate) until: Option<Date>,
 }
@@ -264,6 +262,48 @@ enum StdinError {
     Read(io::Error),
 }
 
+/// The old switch verbs and the worker now share one command page.
+#[derive(Debug, Subcommand)]
+pub(crate) enum SummaryCommand {
+    #[command(flatten)]
+    Settings(summaries::SummariesCommand),
+    /// Summarise the recorded chats that are due, then stop
+    #[command(after_help = work::EXAMPLES)]
+    Run(work::WorkArgs),
+    /// Write the timer's job again if it is not this scribe's
+    ///
+    /// scribe update runs this with the binary it has just installed. It loads the job again only
+    /// where the one installed for this store differs while summaries are on. It never installs a
+    /// job where there is none, or takes over another store's.
+    #[command(hide = true, after_help = work::REFRESH_EXAMPLES)]
+    Refresh,
+}
+
+/// What follows a command once its output is out and its audit line is
+/// settled: only `init` has something, its question about summaries.
+pub(crate) struct After {
+    /// Whether `--summaries` said yes, so that nobody is asked.
+    summaries: bool,
+}
+
+impl After {
+    /// What follows `command`. Nothing does where the reply is one JSON
+    /// document, which then says it all.
+    pub(crate) fn of(command: &Command, json: bool) -> Option<Self> {
+        let Command::Init(args) = command else {
+            return None;
+        };
+        (!json).then_some(Self {
+            summaries: args.summaries,
+        })
+    }
+
+    /// Do it.
+    pub(crate) fn run(&self, ctx: &Context) -> Result<Output, CliError> {
+        summaries::after_init(self.summaries, ctx)
+    }
+}
+
 /// Display names for session ids in non-JSON output, unique across stored
 /// sessions, group members and local transcripts. Cataloged sessions use their
 /// stable aliases; others use prefixes. Failed reads leave full ids available.
@@ -293,8 +333,10 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
                     | Record::Transcript(_)
             )
         }
-        Output::Init(_)
+        Output::Init { .. }
+        | Output::InitSummaries(_)
         | Output::Update(_)
+        | Output::TimerRefresh(_)
         | Output::Hook(_)
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
@@ -341,15 +383,20 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
 
 /// Run one command: its arguments mapped to its app's command, whose `exec`
 /// declares whether it is audited and runs it inside the audit guard.
-pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
+/// `json` is whether the reply is one JSON document: `init` then says in it
+/// what [`After`] would do.
+pub(crate) fn run(command: Command, ctx: &Context, json: bool) -> Result<Output, CliError> {
     match command {
-        Command::Init(args) => init::run(args, ctx),
+        Command::Init(args) => summaries::init(&args, ctx, json),
         Command::Update(args) => update::run(args, ctx),
         Command::Group(command) => group::run(command, ctx),
         Command::Entry(command) => entry::run(command, ctx),
         Command::Session(command) => session::run(command, ctx),
         Command::Transcript(command) => transcript::run(command, ctx),
-        Command::Mark(command) => mark::run(command, ctx),
+        Command::Mark(command) => {
+            crate::output::warn("Use `scribe entry mark` in place of `scribe mark list`.");
+            mark::run(command, ctx)
+        }
         Command::Proposal(command) => proposal::run(command, ctx),
         Command::Memory(command) => memory::run(command, ctx),
         Command::Message(args) => message::run(args, ctx),
@@ -366,8 +413,17 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         }
         Command::Hook(command) => hook::run(command, ctx),
         Command::Status(args) => status::run(&args, ctx),
-        Command::Summaries(command) => summaries::run(&command, ctx),
-        Command::Work(args) => work::run(&args, ctx),
+        Command::Summary(SummaryCommand::Settings(command)) => summaries::run(&command, ctx),
+        Command::Summary(SummaryCommand::Run(args)) => work::run(&args, ctx),
+        Command::Summary(SummaryCommand::Refresh) => work::refresh(ctx),
+        Command::Summaries(command) => {
+            crate::output::warn("Use `scribe summary` in place of `scribe summaries`.");
+            summaries::run(&command, ctx)
+        }
+        Command::Work(args) => {
+            crate::output::warn("Use `scribe summary run` in place of `scribe work`.");
+            work::run(&args, ctx)
+        }
         Command::Brief(args) => brief::run(&args, ctx),
         Command::Plugin(command) => plugin::run(command),
     }

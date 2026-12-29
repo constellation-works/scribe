@@ -159,7 +159,9 @@ def main():
         except ValueError as error:
             print(f"docs-index: {error}", file=sys.stderr)
             return 1
-        if current is None or current[0] != expected:
+        if not generated_document.is_current(
+            index_path, expected, current, INDEX_TYPE, INDEX_SUMMARY
+        ):
             print("docs-index: docs/INDEX.md is stale: run make docs-index", file=sys.stderr)
             return 1
         print(f"docs-index: ok ({len(collect_documents(root))} document(s))")

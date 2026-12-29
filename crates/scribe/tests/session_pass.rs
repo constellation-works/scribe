@@ -28,7 +28,7 @@ use crate::support::command::with_env;
 use crate::support::command::{Json, Text};
 use subject::*;
 use support::command::Exit::{Capture, Success};
-use support::{Fixture, context_of, make_private, pass, schema, text};
+use support::{Fixture, context_of, job_files, make_private, pass, schema, text};
 
 #[test]
 fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
@@ -406,6 +406,8 @@ include!("session_pass/worker_health.rs");
 include!("session_pass/own_sign_in.rs");
 
 include!("session_pass/work_profile.rs");
+
+include!("session_pass/init_question.rs");
 
 include!("session_pass/links_and_rebuild.rs");
 

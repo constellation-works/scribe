@@ -5,7 +5,7 @@ reader: a contributor adding or changing a transcript, marker, payload, activity
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
 updated_date: 2026-12-25
-last_validated: 2026-12-25
+last_validated: 2026-12-28
 ---
 
 # `scribe-tools`
@@ -68,7 +68,7 @@ activity_output < fs < host < origin < text < voice < marker < project < payload
 
 ### Test support
 
-The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and supply the model prompt via Orbit activity YAML or `scribe-core`'s `crates/scribe-core/src/app/work/prompt.rs` (which embeds the session and header prompt text). The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
+The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and supply the model prompt via Orbit activity YAML or `scribe-core`'s `crates/scribe-core/src/app/work/prompt.rs` (which embeds the session, header, and profile prompt text). The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
 The schema constants (`MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`) and `session_schema_with_memory` are not gated: `scribe-core`'s work app sends them in production (`crates/scribe-core/src/app/work/run.rs`).
 

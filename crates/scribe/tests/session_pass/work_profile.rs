@@ -1,6 +1,6 @@
 // The weekly profile run of Scribe's own worker
-// (docs/design/worker/2_design.md §6), through `scribe work`, `scribe
-// summaries profile` and a substitute `claude` on PATH. The sign-in and
+// (docs/design/worker/2_design.md §6), through `scribe summary run`, `scribe
+// summary profile` and a substitute `claude` on PATH. The sign-in and
 // every text are invented, and no test reaches a real provider.
 
 /// Put a substitute `claude` on PATH that runs `profile` for a profile
@@ -36,6 +36,12 @@ fn profile_setup() -> Option<Setup> {
         eprintln!("SKIPPED: this machine cannot confine a run (sandbox_unavailable)");
         return None;
     }
+    Some(profile_store())
+}
+
+/// The store of [`profile_setup`], on any machine: enough to ask whether
+/// the profile is paused, which takes no confined run.
+fn profile_store() -> Setup {
     let setup = memory_setup();
     setup.scribe("/scribe on");
     pass_on(&setup);
@@ -45,7 +51,7 @@ fn profile_setup() -> Option<Setup> {
     make_private(&sign_in);
     support::private_dir_all(&setup.fx.elsewhere("tmp"));
     set_summaries(&setup, &["on"]);
-    Some(setup)
+    setup
 }
 
 /// Set every time kept in `column` of `table` to `days` days ago: the
@@ -148,13 +154,53 @@ fn codex_preference(setup: &Setup) -> (&'static str, String) {
     (codex, related)
 }
 
-/// The same preference with the chat's name taken off again: its quote
-/// stays, and nothing says whose chat it is of.
-fn unnamed_codex_preference(setup: &Setup) {
-    let (_, related) = codex_preference(setup);
+/// The same preference for Claude Code: stated in a chat that has no
+/// record and whose summaries nobody switched.
+fn claude_preference(setup: &Setup) -> String {
+    let said = "We prefer compact widgets.";
+    setup.write(UNKNOWN, &[line("user", "q-1", said)]);
+    let related = format!("session:{UNKNOWN}");
+    let added = setup.run_any(
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--related",
+            &related,
+            "--quote",
+            said,
+            "--spoken",
+            said,
+        ],
+        b"",
+    );
+    assert!(added.status.success(), "{}", text(&added.stderr));
+    assert!(setup.record(UNKNOWN).is_none());
+    related
+}
+
+/// Change which chats the one preference names.
+fn rename_chats(setup: &Setup, change: &[&str]) {
     let args = ["entry", "update", "preferences-1", "--author", "gpt"];
-    let updated = setup.run_any(&[&args[..], &["--remove-related", &related]].concat(), b"");
+    let updated = setup.run_any(&[&args[..], change].concat(), b"");
     assert!(updated.status.success(), "{}", text(&updated.stderr));
+}
+
+/// Leave the one entry as `entry add` stored it before a checked quote
+/// kept its provider.
+fn stored_as_cli(setup: &Setup) {
+    support::sql(&setup.fx.root(), "UPDATE entries SET provider = 'cli';");
+}
+
+/// A preference stored as `cli` whose chat's name was taken off: its quote
+/// stays, and nothing says whose chat it is of.
+fn unnamed_stored_preference(setup: &Setup) {
+    let (_, related) = codex_preference(setup);
+    stored_as_cli(setup);
+    rename_chats(setup, &["--remove-related", &related]);
     assert_eq!(the_entry(setup), (json!("cli"), json!([])));
 }
 
@@ -185,11 +231,11 @@ fn assert_paused(setup: &Setup, case: &str) {
     assert_eq!(shown["profile"]["paused"], true, "{case}: {shown}");
     assert_eq!(shown["profile"]["writer"], Value::Null, "{case}: {shown}");
     let next = shown["next"].to_string();
-    assert!(next.contains("scribe summaries profile"), "{case}: {shown}");
+    assert!(next.contains("scribe summary profile"), "{case}: {shown}");
     let before = support::snapshot(&setup.fx.root());
     let told = brief(setup);
     assert!(
-        told.contains("profile_paused") && told.contains("scribe summaries profile"),
+        told.contains("profile_paused") && told.contains("scribe summary profile"),
         "{case}: {told}"
     );
     status(setup);
@@ -264,7 +310,7 @@ fn a_worker_writes_the_profile_once_a_week() {
 /// preference forgotten then, which still names its chat, or names none
 /// and no longer says whether it quoted one; and so does a line an old
 /// store kept of the profile it wrote, which the first request carries
-/// and which says nobody's name. The answer to `scribe summaries
+/// and which says nobody's name. The answer to `scribe summary
 /// profile` ends the pause.
 #[test]
 fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
@@ -273,6 +319,10 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
         "a Codex preference",
         "a Codex preference whose chat was forgotten",
         "a Codex preference that no longer names its chat",
+        "a Codex preference that now names a Claude Code chat",
+        "a Codex preference stored as cli",
+        "a preference stored as cli whose chat was forgotten",
+        "a preference stored as cli that no longer names its chat",
         "a forgotten Codex chat and a profile",
         "a Codex preference forgotten since a profile",
         "a preference that names no chat, forgotten since a profile",
@@ -287,10 +337,9 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
                 codex_record(&setup);
             }
             "a Codex preference" => {
-                // The entry itself says `cli`: it is the chat it names
-                // that is Codex's, and that chat has no record.
+                // The chat has no record; the entry says whose it is.
                 let (_, related) = codex_preference(&setup);
-                assert_eq!(the_entry(&setup), (json!("cli"), json!([related])));
+                assert_eq!(the_entry(&setup), (json!("codex"), json!([related])));
             }
             "a Codex preference whose chat was forgotten" => {
                 // The preference stays, and no longer names the chat.
@@ -298,12 +347,42 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
                 forget_chat(&setup, codex);
                 assert_eq!(
                     the_entry(&setup),
-                    (json!("cli"), json!(["session:deleted"]))
+                    (json!("codex"), json!(["session:deleted"]))
                 );
             }
             "a Codex preference that no longer names its chat" => {
+                let (_, related) = codex_preference(&setup);
+                rename_chats(&setup, &["--remove-related", &related]);
+                assert_eq!(the_entry(&setup), (json!("codex"), json!([])));
+            }
+            "a Codex preference that now names a Claude Code chat" => {
+                // The name is another's now; the quote is still Codex's.
+                let (_, related) = codex_preference(&setup);
+                let claude = format!("session:{ON}");
+                rename_chats(
+                    &setup,
+                    &["--remove-related", &related, "--add-related", &claude],
+                );
+                assert_eq!(the_entry(&setup), (json!("codex"), json!([claude])));
+            }
+            "a Codex preference stored as cli" => {
+                // It goes by the switch of the chat it names.
+                codex_preference(&setup);
+                stored_as_cli(&setup);
+            }
+            "a preference stored as cli whose chat was forgotten" => {
+                // The preference stays, and no longer names the chat.
+                let (codex, _) = codex_preference(&setup);
+                stored_as_cli(&setup);
+                forget_chat(&setup, codex);
+                assert_eq!(
+                    the_entry(&setup),
+                    (json!("cli"), json!(["session:deleted"]))
+                );
+            }
+            "a preference stored as cli that no longer names its chat" => {
                 // The quote stays, and nothing says whose chat it is of.
-                unnamed_codex_preference(&setup);
+                unnamed_stored_preference(&setup);
                 let shown = setup.run(&["entry", "show", "preferences-1", "--json"], b"");
                 let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
                 assert_eq!(shown["quote"], "We prefer compact widgets.", "{shown}");
@@ -334,9 +413,10 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
             }
             "a preference that names no chat, forgotten since a profile" => {
                 // Forgetting erases the quote as well, which alone told it
-                // from one typed at the command line.
+                // from one typed at the command line, where the entry kept
+                // no provider.
                 assert_eq!(profile_run(&setup), (json!("written"), json!(1)), "{case}");
-                unnamed_codex_preference(&setup);
+                unnamed_stored_preference(&setup);
                 type_settlement(&setup, "#scribe forget preferences-1");
                 let shown = setup.run(&["entry", "show", "preferences-1", "--json"], b"");
                 let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
@@ -369,6 +449,75 @@ fn the_profile_waits_for_a_choice_where_its_words_are_not_one_providers() {
         assert_eq!(shown["profile"]["paused"], false, "{case}: {shown}");
         assert_eq!(shown["profile"]["writer"], "claude-code", "{case}: {shown}");
         assert!(!brief(&setup).contains("profile_paused"), "{case}");
+    }
+}
+
+/// A preference counts for the provider whose chat its quote was checked
+/// in, whether that chat was ever recorded and whatever the entry names
+/// afterwards: Claude Code's leaves Claude Code writing the profile
+/// unasked, and Codex's pauses it. One stored as `cli` goes by the switch
+/// of the chat it names, as before. Only the worker's own call needs a
+/// confined run, so the pause is asked on every machine.
+#[test]
+fn a_checked_quote_counts_for_the_provider_of_its_chat() {
+    let confines = support::confines();
+    for (case, paused) in [
+        ("a Claude Code chat with no record", false),
+        ("a Claude Code chat whose name was taken off", false),
+        ("stored as cli, naming a Claude Code chat", false),
+        ("a Codex chat with no record", true),
+        (
+            "a Codex chat whose name gave way to a Claude Code one",
+            true,
+        ),
+    ] {
+        let setup = profile_store();
+        let switched_on = format!("session:{ON}");
+        match case {
+            "a Claude Code chat with no record" => {
+                let related = claude_preference(&setup);
+                assert_eq!(the_entry(&setup), (json!("claude-code"), json!([related])));
+            }
+            "a Claude Code chat whose name was taken off" => {
+                let related = claude_preference(&setup);
+                rename_chats(&setup, &["--remove-related", &related]);
+                assert_eq!(the_entry(&setup), (json!("claude-code"), json!([])));
+            }
+            "stored as cli, naming a Claude Code chat" => {
+                let related = claude_preference(&setup);
+                stored_as_cli(&setup);
+                rename_chats(
+                    &setup,
+                    &["--remove-related", &related, "--add-related", &switched_on],
+                );
+                assert_eq!(the_entry(&setup), (json!("cli"), json!([switched_on])));
+            }
+            "a Codex chat with no record" => {
+                let (_, related) = codex_preference(&setup);
+                assert_eq!(the_entry(&setup), (json!("codex"), json!([related])));
+            }
+            "a Codex chat whose name gave way to a Claude Code one" => {
+                let (_, related) = codex_preference(&setup);
+                rename_chats(
+                    &setup,
+                    &["--remove-related", &related, "--add-related", &switched_on],
+                );
+                assert_eq!(the_entry(&setup), (json!("codex"), json!([switched_on])));
+            }
+            other => panic!("no such case: {other}"),
+        }
+
+        assert_eq!(status(&setup)["profile"]["paused"], paused, "{case}");
+        assert_eq!(brief(&setup).contains("profile_paused"), paused, "{case}");
+        if confines {
+            profile_provider(&setup, "scribe, a memory store.");
+            let expected = if paused {
+                (Value::Null, json!(0))
+            } else {
+                (json!("written"), json!(1))
+            };
+            assert_eq!(profile_run(&setup), expected, "{case}");
+        }
     }
 }
 
@@ -460,7 +609,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
 
         let out = switched(
             &setup,
-            &["summaries", "profile", "--writer", writer, "--json"],
+            &["summary", "profile", "--writer", writer, "--json"],
         );
 
         assert!(out.status.success(), "{writer}: {}", text(&out.stderr));
@@ -482,7 +631,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
         );
         let again = switched(
             &setup,
-            &["summaries", "profile", "--writer", writer, "--json"],
+            &["summary", "profile", "--writer", writer, "--json"],
         );
         let same: Value = serde_json::from_slice(&again.stdout).unwrap();
         assert_eq!(same["changed"], false, "{same}");
@@ -519,7 +668,7 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
     }
 }
 
-/// `scribe summaries profile` changes nothing without the user's answer:
+/// `scribe summary profile` changes nothing without the user's answer:
 /// with no terminal to ask on it exits 2 and names `--writer`, and a
 /// writer that is none of the three is refused. `--provider` does not
 /// choose the writer, and `claude` is taken as the question says it.
@@ -527,10 +676,10 @@ fn the_chosen_writer_writes_the_profile_and_nobody_else() {
 fn only_an_answer_chooses_the_profiles_writer() {
     let setup = Setup::new();
     let chosen = || status_writer(&setup);
-    let refused = switched(&setup, &["summaries", "profile"]);
+    let refused = switched(&setup, &["summary", "profile"]);
     assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
     assert!(text(&refused.stderr).contains("--writer"));
-    let unknown = switched(&setup, &["summaries", "profile", "--writer", "gemini"]);
+    let unknown = switched(&setup, &["summary", "profile", "--writer", "gemini"]);
     assert_eq!(unknown.status.code(), Some(2), "{}", text(&unknown.stderr));
     assert_eq!(chosen(), None);
 
@@ -539,7 +688,7 @@ fn only_an_answer_chooses_the_profiles_writer() {
         &[
             "--provider",
             "codex",
-            "summaries",
+            "summary",
             "profile",
             "--writer",
             "claude",
@@ -791,7 +940,7 @@ fn a_store_from_before_the_choice_reads_as_never_chosen() {
     profile_writer(&setup, "none");
     support::sql(
         &setup.fx.root(),
-        "DROP TABLE summary_profile; PRAGMA user_version = 36;",
+        "DROP TABLE summary_profile; DROP TABLE summary_questions; PRAGMA user_version = 36;",
     );
     let rows = |setup: &Setup| {
         let worker = status(setup)["worker"].clone();
@@ -825,7 +974,7 @@ fn a_store_from_before_the_choice_reads_as_never_chosen() {
     profile_writer(&setup, "none");
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 38);
+    assert_eq!(version, 39);
     assert!(
         tables.contains(&String::from("summary_profile")),
         "{tables:?}"

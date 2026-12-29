@@ -21,7 +21,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use support::{BIN, Fixture, make_private, private_dir_all, text};
+use support::{BIN, Fixture, job_files, make_private, private_dir_all, text};
 
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
@@ -510,6 +510,7 @@ fn update_env(command: &mut Command, fx: &Fixture, path: &OsString) {
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
         .env("PATH", path)
+        .env(support::SERVICE_MANAGER, fx.service_manager())
         .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child");
     let signing_pub = fx.elsewhere("signing-public.pem");
     if signing_pub.exists() {
@@ -631,6 +632,100 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
         [".scribe-install.lock", ".scribe-installed.sha256", "scribe"],
         "nothing staged is left; the persistent install lock stays so every writer locks one inode"
     );
+}
+
+/// The process that replaced the binary is the old one: its own path then
+/// names a deleted file. It writes no job; the new binary does, as
+/// `summary refresh` (worker design §2). The release is a substitute script
+/// (STD-03 R19), so the test itself then puts the built binary where the
+/// installer renamed the release to and runs it with exactly the arguments
+/// and environment the substitute got: once over the job the update left,
+/// which an older release wrote, and once over each job it must leave alone.
+#[test]
+fn update_without_a_project_leaves_the_timer_to_the_new_binary() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let empty = fx.elsewhere("empty");
+    private_dir_all(&empty);
+    let on = run(&fx, &exe, &["summary", "on", "--yes"], &path);
+    assert!(on.status.success(), "{}", text(&on.stderr));
+    let files = job_files(&fx.home());
+    let current = std::fs::read_to_string(&files[0]).unwrap();
+    assert!(current.contains(exe.to_str().unwrap()), "{current}");
+    let older = if cfg!(target_os = "macos") {
+        current.replace(
+            "<string>summary</string>\n        <string>run</string>",
+            "<string>work</string>",
+        )
+    } else {
+        current.replace(" summary run\n", " work\n")
+    };
+    assert_ne!(older, current);
+    std::fs::write(&files[0], &older).unwrap();
+    let mut asked = fx.asked();
+    let (argv, env) = (fx.elsewhere("new.argv"), fx.elsewhere("new.env"));
+    let release = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nenv > '{}'\necho '{{\"changed\":false}}'\n",
+        argv.display(),
+        env.display()
+    );
+    publish(&fx, release.as_bytes(), None);
+
+    let report = json(&run(
+        &fx,
+        &exe,
+        &["--json", "update", "--target", empty.to_str().unwrap()],
+        &path,
+    ));
+
+    assert_eq!(report["binary"], "replaced", "{report}");
+    assert_eq!(
+        std::fs::read_to_string(&files[0]).unwrap(),
+        older,
+        "the old process wrote the job"
+    );
+    assert_eq!(fx.asked(), asked);
+
+    support::copy_executable(Path::new(BIN), &exe, 0o755);
+    let argv = std::fs::read_to_string(&argv).unwrap();
+    let env = std::fs::read_to_string(&env).unwrap();
+    let refresh = || {
+        json(
+            &Command::new(&exe)
+                .args(argv.lines())
+                .env_clear()
+                .envs(env.lines().filter_map(|line| line.split_once('=')))
+                .output()
+                .unwrap(),
+        )
+    };
+
+    // The older release's job: written again, to run the installed path by
+    // the installed version's own worker invocation.
+    let refreshed = refresh();
+    assert_eq!(refreshed["changed"], true, "{refreshed}");
+    assert_eq!(refreshed["timer"]["state"], "loaded", "{refreshed}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), current);
+    assert!(fx.asked().len() > asked.len());
+    asked = fx.asked();
+
+    // A job that is the same, another store's and none at all are left so.
+    let other = fx.elsewhere("other-root");
+    private_dir_all(&other);
+    let foreign = current.replace(fx.root().to_str().unwrap(), other.to_str().unwrap());
+    for job in [Some(current), Some(foreign), None] {
+        match &job {
+            Some(job) => std::fs::write(&files[0], job).unwrap(),
+            None => files
+                .iter()
+                .for_each(|file| std::fs::remove_file(file).unwrap()),
+        }
+        let refreshed = refresh();
+        assert_eq!(refreshed["changed"], false, "{job:?}: {refreshed}");
+        assert_eq!(std::fs::read_to_string(&files[0]).ok(), job);
+        assert_eq!(fx.asked(), asked, "{job:?}");
+    }
 }
 
 #[test]
@@ -1770,10 +1865,9 @@ fn test_programs_are_never_open_for_writing_in_the_test_process() {
     assert!(executed.status.success());
 }
 
-/// The new binary's `init` is where the timer's job follows a new version.
-/// An update that replaced the binary and found no project runs no `init`,
-/// so it says in one line what brings the timer up to date. It says so only
-/// where a job of this store is installed.
+/// An older release named with `--version` has no `summary refresh`. The
+/// binary is replaced all the same, the job is left, and one step says where
+/// to look, only where a job of this store is installed.
 #[test]
 fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
     for installed in [true, false] {
@@ -1781,14 +1875,17 @@ fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
         let path = fake_github(&fx);
         let exe = install_copy(&fx.elsewhere("install/scribe"), true);
         if installed {
-            let on = fx.cmd(&["summaries", "on", "--yes"]).output().unwrap();
-            assert!(
-                on.status.success(),
-                "{}",
-                String::from_utf8_lossy(&on.stderr)
-            );
+            let on = run(&fx, &exe, &["summary", "on", "--yes"], &path);
+            assert!(on.status.success(), "{}", text(&on.stderr));
         }
-        publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+        let job = job_files(&fx.home()).remove(0);
+        let before = std::fs::read_to_string(&job).ok();
+        let asked = fx.asked();
+        publish(
+            &fx,
+            b"#!/bin/sh\necho 'unrecognized subcommand' >&2\nexit 2\n",
+            None,
+        );
         let empty = fx.elsewhere("no-project");
         fx.create_private_dir_all(&empty);
 
@@ -1802,10 +1899,14 @@ fn an_update_that_converged_no_project_names_the_step_for_an_installed_timer() {
         assert_eq!(report["binary"], "replaced", "{report}");
         let next = report["next"].to_string();
         assert_eq!(
-            next.contains("If `scribe status` reports timer_missing, run `scribe summaries on`"),
+            next.contains("did not refresh the timer's job")
+                && next.contains("unrecognized subcommand")
+                && next.contains("status`. Where it reports timer_missing"),
             installed,
             "{next}"
         );
+        assert_eq!(std::fs::read_to_string(&job).ok(), before);
+        assert_eq!(fx.asked(), asked);
     }
 }
 

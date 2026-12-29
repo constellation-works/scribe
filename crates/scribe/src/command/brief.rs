@@ -37,7 +37,7 @@ pub(crate) struct BriefArgs {
     )]
     sessions: usize,
 
-    /// List this project's sessions first [default: the current directory's project]
+    /// List this project's sessions first [default: current project]
     #[arg(long, value_name = "PROJECT")]
     project: Option<Project>,
 }

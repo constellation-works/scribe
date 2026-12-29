@@ -41,8 +41,10 @@ use crate::output::Output;
 pub(in crate::command) use scribe_core::app::session::Begun;
 
 pub(super) const EXAMPLES: &str = "\
-Switches one past session on with cataloged_by and prints the Orbit job
-command that runs every window, with no deadline. Refuses a session that
+Switches one past session on with cataloged_by and names who runs every
+window: while the provider's summaries were never turned on or off, the
+Orbit job below, with no deadline; once they are on, `scribe summary run`,
+within its limits; while they are off, nobody. Refuses a session that
 already has a record or a /scribe on switch, unless its catalog switch is
 still on and due; that run resumes even with a partial record. A transcript
 whose last message is at least a day old is marked final and switched off;
@@ -67,12 +69,11 @@ pub(crate) struct CatalogArgs {
     #[arg(value_name = "ID")]
     pub(crate) id: SessionId,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters
+    /// Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
-    /// Record this project instead of the transcript's attribution [default: the attribution
-    /// transcript list would use]
+    /// Override project [default: transcript attribution]
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 }

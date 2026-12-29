@@ -1,4 +1,4 @@
-Join a named seat under your own author name
+Join this session to a group under your own author name
 
 Usage: scribe group join [OPTIONS] --author <AUTHOR> <ID>
 
@@ -6,9 +6,9 @@ Arguments:
   <ID>  Group id, unique prefix, or project group slug
 
 Options:
-      --as <SEAT>        Seat name (defaults to the short session id for a project group)
+      --as <SEAT>        Seat name [default: automatic with a full group id or project slug]
       --author <AUTHOR>  Your agent author name
-      --role <ROLE>      Role; defaults to member for a new project-group seat, otherwise the seat name. Omission on an existing seat keeps its current role. One line, up to 128 characters
+      --role <ROLE>      Seat role, up to 128 chars [default: member or seat name]
       --replace          Explicitly replace the newest holder of an occupied seat
   -h, --help             Print help
   -V, --version          Print version
@@ -19,4 +19,6 @@ Global options:
       --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
       --json             Same as --format json
 
-Example: scribe group join <id> --as editor --author aide --role reviewer
+Examples:
+  scribe --provider codex group join g-12 --author aide
+  scribe group join <id> --as editor --author aide --role reviewer

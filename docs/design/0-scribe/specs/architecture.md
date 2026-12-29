@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-25
+updated_date: 2026-12-28
 last_validated: 2026-12-18
 ---
 
@@ -11,7 +11,7 @@ last_validated: 2026-12-18
 Scribe is a CLI over one store. Every command and hook parses its input, calls
 one `exec` in `scribe-core`, and renders what comes back. Everything about one
 subject (`group`, `entry`, `session`) is in one app folder in the core and one
-repository in the store. Scribe starts a model in two commands only, `scribe work`
+repository in the store. Scribe starts a model in two commands only, `scribe summary run`
 and `scribe status --check`, both in the `work` app ([model calls](#model-calls)).
 Other work that needs a model is an Orbit job that reads and writes through
 scribe's commands.
@@ -139,9 +139,9 @@ Invariants:
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session`, except `status --check`, which runs the `work` app's check |
-| `work`, `summaries` | `work` |
+| `summary`, including `summary run` (old `work` and `summaries` hidden) | `work` |
 | `transcript` | `transcript` |
-| `mark` | `mark` |
+| `entry mark` (old `mark list` hidden) | `mark` |
 | `proposal` | `proposal` |
 | `memory` | `memory` |
 | `tag` | `tag` |
@@ -253,8 +253,10 @@ sees it.
   redaction port by building a redactor from the supplied config and the live
   values of configured `[redact] env` variables. It also reads Scribe's own
   sign-in (`<root>/sign-in/claude-code`) once per context when that file gives
-  a secret, and continues with the existing masks if it is absent or
-  unusable. An app's `exec` lends a flow the `Ctx` built from it.
+  a secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread. An app's `exec` lends a flow the
+  `Ctx` built from it.
 - `Ctx` is the borrowed view a flow receives: `store`, `clock`, `transcripts`,
   `redaction`, `locale`, `machine`. It has no `config` field. The port traits
   (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`) are
@@ -295,8 +297,10 @@ sees it.
   hand. Redactor construction uses a separate source: `Context::redactor` reads
   default and configured `[redact] env` names live from the process environment when it
   builds a redactor. It also reads Scribe's own sign-in file
-  (`<root>/sign-in/claude-code`) once per context when usable, and continues
-  with the existing masks if that file is absent or unusable.
+  (`<root>/sign-in/claude-code`) once per context when that file gives a
+  secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread.
 - `Context::resolve` selects the data directory (`--root` > `SCRIBE_ROOT` >
   `$HOME/.scribe`), opens a `Store` handle and resolves host paths and provider
   state. `Context::at` wraps the root and optional transcript path supplied by
@@ -307,8 +311,10 @@ sees it.
   `Context::redactor` builds a redactor
   on demand from the supplied config and live process values for the default and configured
   `[redact] env` names. It also reads Scribe's own sign-in file
-  (`<root>/sign-in/claude-code`) once per context when usable, and continues
-  with the existing masks if that file is absent or unusable.
+  (`<root>/sign-in/claude-code`) once per context when that file gives a
+  secret — an API-key-shaped line is refused as a sign-in but still
+  masked — and continues with the existing masks if the file gives no
+  secret or is absent or refused unread.
 - Outside `composition.rs`, nothing in the core reads an environment variable
   or discovers a path. Outside `composition.rs`, nothing in
   the core touches a file: it reaches the data root through the store and
@@ -328,14 +334,14 @@ Two commands start a model. Both run in the `work` app (`app/work/`; the worker
 and its design are in [worker design](../../worker/2_design.md)), and both use
 Scribe's own sign-in, not the user's:
 
-- `scribe work` is one worker. It summarises the due chats of a provider whose
-  summary switch is on (`scribe summaries on`; Claude Code only for now). It
+- `scribe summary run` is one worker. It summarises the due chats of a provider whose
+  summary switch is on (`scribe summary on`; Claude Code only for now). It
   ends at its deadline, or when the switch changes during a call.
 - `scribe status --check` makes one small confined run with an invented request,
   to show that the sign-in, the sandbox and the provider work together. It
   writes nothing to the store.
 
-`scribe summaries on` and `off` start no model: they set the provider's
+`scribe summary on` and `off` start no model: they set the provider's
 switch in the store and ask the service manager, through
 `app/session/timer/manage.rs`, to load or remove the timer's job (the real
 `launchctl` or `systemctl`, or the stand-in `SCRIBE_SERVICE_MANAGER` names).
@@ -579,6 +585,8 @@ becomes `mod.rs`; the rest become flow files named for their command
 
 ## Guards
 
+`scripts/check-architecture-map.sh` checks current crate-section paths (inline and in their fenced file trees), the component app inventories, and the core audit-method and subject-count claims against the source tree. Historical migration tables are outside that path check.
+
 `clippy.toml` (`clippy::disallowed_types` and `clippy::disallowed_methods`,
 denied workspace-wide in `Cargo.toml`) and
 `scripts/check-dependency-direction.sh` enforce what a crate edge cannot
@@ -729,7 +737,7 @@ invariants.
 - **Each app declares its audit beside its `Command`** (`Command::audit`,
   `Command::subject`), and `exec` takes no `Audit` (#470, on Daniel's
   direction). The plugin's routine `memory-refresh-apply` keeps its empty
-  subject through `Command::Apply { routine: true, .. }`.
+  subject through `Command::Apply { by: Caller::Routine, .. }`.
 - **`run` stays `pub(crate)`.** Tests use `exec`, `exec_unaudited` and the
   `test-support` entry points.
 - **The app order is a total order** (`tag < mark < memory < entry <

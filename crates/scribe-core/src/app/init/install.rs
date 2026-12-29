@@ -300,7 +300,7 @@ pub(super) fn install(
                 "Restart Claude Code in this project and review its hooks. Authenticate the Claude CLI. Type /scribe on to enable cataloging; skill discovery alone does not enable recording.",
             ),
             String::from(
-                "Run scribe session pass from an authorized scheduler or shell; init enables no scheduler.",
+                "Run scribe session pass from an authorized scheduler or shell; init enables no scheduler unless you turn summaries on.",
             ),
         ]
     };

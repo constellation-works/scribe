@@ -2,7 +2,7 @@
 type: guide
 summary: Find where scribe keeps its data, export it, and read its audit log.
 created_date: 2026-12-09
-updated_date: 2026-12-23
+updated_date: 2026-12-28
 reader: someone who wants to know where scribe keeps its files and how to take them out
 question: where does scribe keep my data, and how do I export it or read its audit log?
 ---
@@ -20,14 +20,19 @@ Scribe picks its data directory in this order: `--root <dir>`, else `$SCRIBE_ROO
 | `scribe.db` | SQLite database holding entries, proposals, tags, pickups, annotation marks, and session records. |
 | `audit.jsonl` | Write-ahead audit log of mutating commands, kept beside `scribe.db`. |
 | `memory/` | Memory files, kept on disk rather than in the database. |
-| `sign-in/` | Scribe's own sign-in for its summaries, which you create. It stays on this machine: an export never includes it, and you make a new one on another machine. `scribe summaries off --forget-sign-in` deletes it; that does not cancel the token. |
+| `sign-in/` | Scribe's own sign-in for its summaries, which you create. It stays on this machine: an export never includes it, and you make a new one on another machine. `scribe summary off --forget-sign-in` deletes it; that does not cancel the token. |
 | `config.toml` | Configured tags, catalog cadence, the daily limit of summaries, redaction, and activity instructions. The `[sessions]` `inactive_after_days` key is accepted and ignored since 0.8.0. |
 
 The full directory layout and every config key are documented in the [store spec](../design/0-scribe/specs/store.md).
 
 ## Export your data
 
-Run `scribe export <dir>` to write your records out as Markdown files, or pass `--as jsonl` to write one JSONL file per table. Neither export includes the legacy archive tables.
+Run `scribe export <dir>` to write your records out as Markdown (the default, `--as markdown`), or pass `--as jsonl`:
+
+- `markdown`: writes the old store's files (`sessions/`, `entries/`, `control.json`, `proposals.json`, `tags.json`, `marks.json`, `pickups.json`, `audit.jsonl`).
+- `jsonl`: writes one line per row, `<table>.jsonl` per table.
+
+Neither export includes the legacy archive tables.
 
 Scribe creates `<dir>` owner-only. An existing directory must be empty, belong to you and be owner-only (`chmod 700 <dir>`); any other is refused and nothing is written. A path that goes back up with `..` from a directory that does not exist is refused too.
 

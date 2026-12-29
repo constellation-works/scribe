@@ -1,0 +1,22 @@
+Manage summaries of recorded chats and run the worker
+
+Each provider has its own switch. Turning it on sends chat text to the provider and needs your consent. Turning it off also stops Orbit's plugin from summarising those chats.
+
+Usage: scribe summary [OPTIONS] <COMMAND>
+
+Commands:
+  on       Let Scribe summarise the chats you record, after asking
+  off      Stop summarising a provider's chats
+  profile  Choose which provider writes your profile, after asking
+  run      Summarise the recorded chats that are due, then stop
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Global options:
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json

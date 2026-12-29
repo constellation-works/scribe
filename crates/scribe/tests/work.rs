@@ -250,8 +250,8 @@ fn a_run_reaches_only_its_own_empty_folder() {
 
 /// A run has the network, and nothing else a socket can reach: it connects
 /// to an address, by number and by a local name, and cannot connect to a
-/// Unix socket outside its folder, such as an agent's in the home folder.
-/// The same program connects to both when nothing confines it. The local
+/// Unix socket outside its folder, such as an agent's in the home folder,
+/// nor on macOS listen. The same program does both when nothing confines it. The local
 /// name resolves without the resolver's socket, so a name of another
 /// machine is not shown here: no test reaches the network.
 #[test]
@@ -282,6 +282,18 @@ fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
     } else {
         String::new()
     };
+    // On macOS a run binds and accepts nothing either: a listener ends on
+    // its own, and one that can listen is still there to be killed.
+    let listens = if cfg!(target_os = "macos") {
+        format!(
+            "{nc} -l 127.0.0.1 0 </dev/null >/dev/null 2>&1 &\n\
+             listening=$!; /bin/sleep 1; kill $listening 2>/dev/null\n\
+             wait $listening\n\
+             if [ $? -gt 128 ]; then echo 'LISTENED' >&2; found=1; fi\n"
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
         "#!/bin/sh\nfound=0\n\
          if {nc} -w 2 -U '{}' </dev/null >/dev/null 2>&1; then\n\
@@ -290,7 +302,7 @@ fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
          echo 'NO-NETWORK address' >&2; found=1; fi\n\
          if ! {nc} -w 2 localhost {port} </dev/null >/dev/null 2>&1; then\n\
          echo 'NO-NETWORK local name' >&2; found=1; fi\n\
-         {resolver}[ \"$found\" = 0 ] || exit 9\necho ready\n",
+         {resolver}{listens}[ \"$found\" = 0 ] || exit 9\necho ready\n",
         socket.display()
     );
 
@@ -306,6 +318,11 @@ fn a_run_cannot_connect_to_a_socket_outside_its_folder() {
     let said = text(&free.stderr);
     assert_eq!(free.status.code(), Some(9), "{said}");
     assert!(said.contains("CONNECTED socket"), "{said}");
+    assert_eq!(
+        said.contains("LISTENED"),
+        cfg!(target_os = "macos"),
+        "{said}"
+    );
     assert!(!said.contains("NO-NETWORK"), "{said}");
 }
 
@@ -515,7 +532,7 @@ fn a_refused_sign_in_is_named_without_the_providers_words() {
     assert_eq!(
         fix,
         format!(
-            "run `scribe summaries off --forget-sign-in`, then `scribe summaries on` at a \
+            "run `scribe summary off --forget-sign-in`, then `scribe summary on` at a \
              terminal, which asks for a new token of `claude setup-token`; or replace {} by hand",
             file.display()
         )
@@ -640,7 +657,7 @@ fn a_run_leaves_no_process_behind() {
 #[test]
 fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
     type Stage = fn(&Setup);
-    let cases: [(&str, Stage, &str, &str); 13] = [
+    let cases: [(&str, Stage, &str, &str); 15] = [
         (
             "no file",
             |setup| std::fs::remove_file(setup.sign_in_path()).unwrap(),
@@ -657,43 +674,43 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
             "empty",
             |setup| setup.sign_in("\n"),
             "signin_empty",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "two lines",
             |setup| setup.sign_in(&format!("{TOKEN}\n{TOKEN}\n")),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "an API key",
             |setup| setup.sign_in(&format!("{API_KEY}\n")),
             "signin_api_key",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a space inside",
             |setup| setup.sign_in("sk-ant-oat01 invented\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "too short to be masked",
             |setup| setup.sign_in("sk-ant7\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a quote inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\"quote\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "a backslash inside",
             |setup| setup.sign_in("sk-ant-oat01-invented\\slash\n"),
             "signin_malformed",
-            "`scribe summaries on` at a terminal",
+            "`scribe summary on` at a terminal",
         ),
         (
             "readable by others",
@@ -732,6 +749,25 @@ fn a_sign_in_that_cannot_be_used_is_named_with_its_fix() {
                 std::os::unix::fs::symlink(&real, setup.sign_in_path()).unwrap();
             },
             "signin_link",
+            "remove ",
+        ),
+        (
+            // The step names the folder: replacing the file would leave
+            // the link.
+            "a link at the folder",
+            |setup| {
+                let dir = setup.sign_in_path().parent().unwrap().to_path_buf();
+                let real = setup.fx.elsewhere("sign-in-elsewhere");
+                std::fs::rename(&dir, &real).unwrap();
+                std::os::unix::fs::symlink(&real, &dir).unwrap();
+            },
+            "signin_link",
+            "sign-in yourself",
+        ),
+        (
+            "over the size that is read",
+            |setup| setup.sign_in(&"a".repeat(17 * 1024)),
+            "signin_unreadable",
             "remove ",
         ),
     ];
@@ -833,6 +869,34 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
         "{found}"
     );
 
+    // Nor does a name that is not UTF-8, which Linux allows and macOS does
+    // not.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let odd = fx
+            .elsewhere(".")
+            .join(std::ffi::OsStr::from_bytes(b"not-\xff-utf8"));
+        let file = odd.join("sign-in").join("claude-code");
+        private_dir_all(file.parent().unwrap());
+        std::fs::write(&file, format!("{TOKEN}\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let out = fx
+            .cmd(&["status", "--check", "--json"])
+            .env("SCRIBE_ROOT", &odd)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(found["sign_in"]["code"], "signin_permissions", "{found}");
+        assert_eq!(
+            found["sign_in"]["fix"],
+            "set its mode to 600; its name is not valid UTF-8, so no command can be printed \
+             for it",
+            "{found}"
+        );
+    }
+
     // A root whose path holds a line break: what was found and the fix
     // name the path, and each still is one line under its own name.
     let broken = fx.elsewhere("two\nlines");
@@ -852,13 +916,16 @@ fn the_fix_for_an_open_sign_in_works_as_printed_for_any_root() {
         .unwrap();
     let printed = text(&out.stdout);
     assert!(printed.contains("signin_permissions") && printed.contains("two lines"));
-    for line in printed.lines() {
-        let name = line.split_whitespace().next().unwrap_or_default();
-        assert!(
-            ["sign-in:", "sandbox:", "provider:", "answer:", "fix:"].contains(&name),
-            "{line:?} in {printed}"
-        );
-    }
+    let names: Vec<&str> = printed
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap_or_default())
+        .filter(|name| *name != "fix:")
+        .collect();
+    assert_eq!(
+        names,
+        ["sign-in:", "sandbox:", "provider:", "answer:"],
+        "{printed}"
+    );
 }
 
 /// A sign-in that is a link names what was found, and the step that replaces
@@ -888,7 +955,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
     assert_eq!(
         found["sign_in"]["fix"],
         format!(
-            "remove {} yourself, then run `scribe summaries on` at a terminal, which asks for \
+            "remove {} yourself, then run `scribe summary on` at a terminal, which asks for \
              the token of `claude setup-token`",
             path.display()
         ),
@@ -904,7 +971,33 @@ fn a_missing_provider_is_named_and_nothing_runs() {
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
 
     assert_eq!(shown["provider"]["code"], "provider_missing", "{shown}");
+    assert_eq!(
+        shown["provider"]["fix"], "install Claude Code, then run this again",
+        "{shown}"
+    );
     assert_eq!(shown["answer"]["code"], "not_run", "{shown}");
+}
+
+/// The `claude` on `PATH` is often a link to a file that moves with each
+/// update. The run is confined to the file itself, and starts.
+#[test]
+fn a_launcher_behind_a_link_is_run() {
+    let setup = Setup::new();
+    if skipped_without_a_sandbox(&setup) {
+        return;
+    }
+    let mut command = setup.command("#!/bin/sh\necho ready\n");
+    let launcher = setup.fx.elsewhere("bin/claude");
+    let versions = setup.fx.elsewhere("versions");
+    private_dir_all(&versions);
+    std::fs::rename(&launcher, versions.join("2.0.0")).unwrap();
+    std::os::unix::fs::symlink(versions.join("2.0.0"), &launcher).unwrap();
+
+    let out = command.arg("--json").output().unwrap();
+
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["answer"]["code"], OK, "{found}");
 }
 
 /// Without `--check` the command reads the store as before and makes no
@@ -912,7 +1005,13 @@ fn a_missing_provider_is_named_and_nothing_runs() {
 #[test]
 fn status_without_check_runs_nothing() {
     let setup = Setup::new();
-    let command = setup.command("#!/bin/sh\nexit 7\n");
+    // A start leaves a mark two ways. An unconfined program writes this
+    // file. A confined one cannot, but its run makes its working folder in
+    // the temporary folder, which dates that folder anew.
+    let ran = setup.fx.elsewhere("ran");
+    let tmp = std::fs::File::open(setup.fx.elsewhere("tmp")).unwrap();
+    tmp.set_modified(std::time::UNIX_EPOCH).unwrap();
+    let command = setup.command(&format!("#!/bin/sh\n: > '{}'\nexit 7\n", ran.display()));
     let out = Command::new(command.get_program())
         .args(["status", "--json"])
         .env_clear()
@@ -926,6 +1025,12 @@ fn status_without_check_runs_nothing() {
     let shown: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(shown["waiting"], 0, "{shown}");
     assert_eq!(shown.get("answer"), None, "{shown}");
+    assert!(!ran.exists(), "status started the provider");
+    assert_eq!(
+        tmp.metadata().unwrap().modified().unwrap(),
+        std::time::UNIX_EPOCH,
+        "status made a run's working folder"
+    );
 }
 
 /// Where a sandbox cannot be applied the check says so and runs nothing:

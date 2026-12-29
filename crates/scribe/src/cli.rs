@@ -12,6 +12,7 @@ use scribe_core::Provider;
 use std::path::PathBuf;
 
 use crate::command::Command;
+use crate::help::one_of;
 
 /// Help heading for the flags every command accepts.
 const GLOBAL: &str = "Global options";
@@ -26,7 +27,8 @@ Examples:
   scribe search \"merge policy\" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 
-Orbit jobs run the activities for session distillation and profile refresh.
+Orbit's jobs distill sessions and refresh the profile until summaries are turned on or off.
+Once on, `scribe summary run` does both for Claude Code.
 
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.";
 
@@ -185,14 +187,5 @@ impl GlobalArgs {
         } else {
             self.format
         }
-    }
-}
-
-/// `a, b or c`.
-pub(crate) fn one_of<S: AsRef<str>>(names: &[S]) -> String {
-    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
-        _ => names.concat(),
     }
 }

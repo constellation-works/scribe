@@ -23,11 +23,33 @@ mod output;
 
 use std::process::ExitCode;
 
-fn main() -> ExitCode {
-    scribe_core::after_output(run)
+/// What follows the command, with what it runs in.
+struct Next {
+    after: command::After,
+    ctx: scribe_core::composition::Context,
+    console: output::Console,
 }
 
-fn run() -> ExitCode {
+fn main() -> ExitCode {
+    // The audit is settled after each output, so what follows a command, a
+    // question that the user may end with Ctrl-C, finds it on record.
+    let next = match scribe_core::after_output(run) {
+        Ok(Some(next)) => next,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(code) => return code,
+    };
+    scribe_core::after_output(|| {
+        let outcome = next.after.run(&next.ctx).map(|output| {
+            let shorts = scribe_core::ShortIds::default();
+            (output, shorts, time::OffsetDateTime::now_utc())
+        });
+        output::finish(&next.console, outcome).map_or_else(|code| code, |()| ExitCode::SUCCESS)
+    })
+}
+
+/// Run the command and print its output: what follows it, or the exit code
+/// of an invocation that ends here.
+fn run() -> Result<Option<Next>, ExitCode> {
     let args: Vec<_> = std::env::args_os().collect();
     // Selected values are read individually; composition also captures one full
     // environment snapshot for help width and the post-parse console decision.
@@ -42,41 +64,50 @@ fn run() -> ExitCode {
     let root_for_handle = root.clone();
     let matches = match root.try_get_matches_from(&args) {
         Ok(matches) => matches,
-        Err(err) => return output::finish_parse_error(&err, &args, &env.terminal),
+        Err(err) => return Err(output::finish_parse_error(&err, &args, &env.terminal)),
     };
     let cli = match cli::Cli::from_matches(&matches) {
         Ok(cli::Parsed::Completions(global)) => {
-            return output::try_handle_completions(
+            return Err(output::try_handle_completions(
                 &matches,
                 &root_for_handle,
                 &env.terminal,
                 global.requested_format(),
             )
-            .unwrap_or(ExitCode::FAILURE);
+            .unwrap_or(ExitCode::FAILURE));
         }
         Ok(cli::Parsed::Command(cli)) => *cli,
-        Err(err) => return output::finish_parse_error(&err, &args, &env.terminal),
+        Err(err) => return Err(output::finish_parse_error(&err, &args, &env.terminal)),
     };
     // The normal console decision combines the console probe, parsed request
     // and the same snapshot.
     let console = output::Console::detect(&env.terminal, cli.global.requested_format());
     output::init_logging(env.log.as_deref());
     let explicit_provider = cli.global.provider;
+    let json = console.is_json();
+    let after = command::After::of(&cli.command, json);
+    let mut next = None;
     let outcome = scribe_core::composition::Context::resolve(cli.global.root.as_deref(), &env)
         .map_err(error::CliError::from)
         .and_then(|ctx| {
             let ctx = ctx
                 .with_provider(explicit_provider.unwrap_or_default())
                 .with_caller_provider(explicit_provider);
-            let output = command::run(cli.command, &ctx)?;
-            let shorts = if console.shortens_ids() {
-                command::short_ids(&output, &ctx)
-            } else {
+            let output = command::run(cli.command, &ctx, json)?;
+            let shorts = if json {
                 scribe_core::ShortIds::default()
+            } else {
+                command::short_ids(&output, &ctx)
             };
+            next = after.map(|after| Next {
+                after,
+                ctx,
+                console,
+            });
             Ok((output, shorts, time::OffsetDateTime::now_utc()))
         });
-    output::finish(&console, outcome)
+    output::finish(&console, outcome)?;
+    Ok(next)
 }
 
 #[cfg(test)]

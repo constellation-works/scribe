@@ -25,6 +25,7 @@ fn worker_began(setup: &Setup, pid: u32, minutes: i64) {
         .unwrap();
     let locks = setup.fx.root().join("locks");
     support::private_dir_all(&locks);
+    // The persisted lock label is shared with workers started before the CLI rename.
     let file = locks.join("worker.lock");
     std::fs::write(
         &file,
@@ -239,14 +240,14 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
             Some("provider_missing"),
             12,
             Some("provider_missing"),
-            ": scribe summaries on",
+            ": scribe summary on",
         ),
         // What could not start is in the worker's own report.
         (
             Some("call_not_started"),
             12,
             Some("call_not_started"),
-            ": scribe work",
+            ": scribe summary run",
         ),
         // What the provider says is shown by the check alone, and the
         // step says that the check makes a call.
@@ -274,7 +275,7 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
             Some("store_newer"),
             12,
             Some("worker_failed"),
-            "scribe work",
+            "scribe summary run",
         ),
         (Some("window_limit"), 12, None, ""),
         (Some("worker_deadline"), 12, None, ""),
@@ -302,7 +303,7 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
     worker_ended(&setup, Some("redact_env_unset"));
     let ways = status(&setup)["next"].clone();
     assert!(
-        ways[0].as_str().unwrap().ends_with(": scribe work"),
+        ways[0].as_str().unwrap().ends_with(": scribe summary run"),
         "{ways}"
     );
     assert!(
@@ -359,6 +360,42 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
     );
 }
 
+/// A recorded config refusal stops being a worker problem as soon as
+/// status can read the repaired config, without waiting for another run.
+#[test]
+fn status_clears_config_invalid_end_after_config_is_repaired() {
+    let setup = stopped();
+    set_summaries(&setup, &["on"]);
+    let config = setup.fx.root().join("config.toml");
+    std::fs::write(&config, "[summaries]\ndaily_limit = 0\n").unwrap();
+    make_private(&config);
+    worker_ended(&setup, Some("config_invalid"));
+
+    let refused = status(&setup);
+    assert_eq!(refused["problem"], "config_invalid", "{refused}");
+    assert_eq!(refused["summaries"], "stopped", "{refused}");
+    assert!(refused["next"][0].as_str().unwrap().contains("config.toml"));
+
+    std::fs::write(&config, "[summaries]\ndaily_limit = 200\n").unwrap();
+    make_private(&config);
+    let repaired = status(&setup);
+    assert_eq!(
+        (
+            &repaired["problem"],
+            &repaired["summaries"],
+            &repaired["worker"]["last_end"]["code"],
+            &repaired["worker"]["daily_limit"],
+        ),
+        (
+            &Value::Null,
+            &json!("working"),
+            &json!("config_invalid"),
+            &json!(200),
+        ),
+        "{repaired}"
+    );
+}
+
 /// With summaries on, a job that is not there, or not the one this scribe
 /// writes from the record, is `timer_missing` in status and in the brief,
 /// with the command that installs it. Both find it by reading the job's
@@ -395,7 +432,7 @@ fn a_job_that_is_missing_or_not_this_scribes_is_timer_missing() {
             "{case}: {found}"
         );
         let step = found["next"][0].as_str().unwrap().to_owned();
-        assert!(step.ends_with(": scribe summaries on"), "{case}: {step}");
+        assert!(step.ends_with(": scribe summary on"), "{case}: {step}");
         let line = status_line(&setup, "timer:");
         assert!(line.contains("(timer_missing) · "), "{case}: {line}");
         let warned = brief(&setup);
@@ -449,7 +486,7 @@ fn a_job_that_is_missing_or_not_this_scribes_is_timer_missing() {
         (
             &json!("timer_missing"),
             &json!("installed"),
-            &json!("Run Scribe's worker and read what it reports: scribe work"),
+            &json!("Run Scribe's worker and read what it reports: scribe summary run"),
         ),
         "{never_ran}"
     );
@@ -457,7 +494,7 @@ fn a_job_that_is_missing_or_not_this_scribes_is_timer_missing() {
         never_ran["next"][1]
             .as_str()
             .unwrap()
-            .ends_with(": scribe summaries on")
+            .ends_with(": scribe summary on")
     );
     let report = work(&setup);
     assert_eq!(
@@ -474,7 +511,7 @@ fn a_job_that_is_missing_or_not_this_scribes_is_timer_missing() {
 
 /// A store from before anything was recorded for the worker, with
 /// summaries on: no job was ever installed for it. Status says so without
-/// upgrading the store, and `scribe summaries on` records, installs and
+/// upgrading the store, and `scribe summary on` records, installs and
 /// puts it right.
 #[test]
 fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_again() {
@@ -488,6 +525,7 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
         "UPDATE summary_switches SET changed = '2026-12-22T09:00:00Z';
          DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 35;",
     );
     let version = || -> i64 {
@@ -510,13 +548,13 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
         found["next"][0]
             .as_str()
             .unwrap()
-            .ends_with(": scribe summaries on")
+            .ends_with(": scribe summary on")
     );
     assert!(brief(&setup).contains("(timer_missing)"));
     assert_eq!(version(), 35, "a read upgraded the store");
 
     set_summaries(&setup, &["on"]);
-    assert_eq!(version(), 38);
+    assert_eq!(version(), 39);
     // Summaries were already on more than 35 minutes earlier, so `changed`
     // is unchanged; recording the setup restarts the grace window.
     quiet(&setup, "turned on again");
@@ -642,7 +680,7 @@ fn chats_wait_from_the_time_summaries_were_turned_on_where_none_was_ever_summari
         "{waited}"
     );
     let next = waited["next"].to_string();
-    assert!(next.contains("scribe work") && next.contains("scribe status --check"));
+    assert!(next.contains("scribe summary run") && next.contains("scribe status --check"));
     let warned = brief(&setup);
     assert!(
         warned.contains("Scribe summaries have stopped: 1 chat waits and none was summarised"),

@@ -3,7 +3,7 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-19
+updated_date: 2026-12-28
 last_validated: 2026-12-12
 status: Draft
 stage: building
@@ -15,7 +15,7 @@ summary: A standalone Rust CLI and Orbit plugin that records explicit preference
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25797, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-26214, ORB-26265, ORB-26504, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403, ORB-34327, ORB-34427]
+related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25797, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26265, ORB-26504, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403, ORB-34327, ORB-34427]
 ---
 
 # scribe — Overview
@@ -178,6 +178,41 @@ agents use the CLI to search and manage records. A session record has a
 rewritable header over an append-only log of segments, and an inactive
 session is hidden rather than removed.
 
+### Out of scope
+
+- Binding anything Daniel did not mark: no inference of **preferences**
+  from behaviour, and no tag entries from session passes; a preference
+  binds agents only once he approves it.
+
+  Amended 2026-11-21 ([ORB-26219]) for **descriptive memory only**: the
+  session pass writes memory items (`profile`, `projects`, `working`, `now`,
+  `milestones`) from his typed turns in sessions he switched on, with his
+  verbatim quotes and no approval step
+  ([2_design.md §13](./2_design.md#13-memory-profile-projects-working-now-and-milestones-proposed)).
+  The owner, in the chief's chat of 2026-11-21, asked for a holistic memory,
+  covering a user profile, interests, projects and working preferences, and
+  for scribe's role to be expanded to manage it. A memory item describes; it
+  never binds an agent. A recurring `working` item reaches `preferences` only
+  as a candidate he approves
+  ([4_decisions.md](./4_decisions.md#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval)).
+- A desktop or web UI. The CLI and the SessionStart line are the views
+  (the tmux popup was one until [ORB-27911] removed it; see the [removal decision](./4_decisions.md#ask-the-orbit-task-search-and-the-tmux-popup-are-removed)).
+- Scanning or cataloging sessions on scribe's own initiative. Backfill
+  catalogs only sessions Daniel names.
+
+  Amended 2026-11-21 ([ORB-26240]) for **interactive sessions only**, then
+  parked by [ORB-26256]: the proposal would have fed the personal memory
+  base from every session a human types in and, when it was not switched on,
+  left a light catalog entry (title, date, short summary), unless he typed
+  `/scribe private`
+  ([2_design.md §13.12](./2_design.md#1312-a-personal-base-and-a-work-layer-per-session),
+  [§13.15](./2_design.md#1315-what-a-session-that-is-not-switched-on-leaves)).
+  The owner, in the chief's chat of 2026-11-21, approved the personal base,
+  and a light entry for sessions not switched on. Work sessions stay chosen
+  one by one with `/scribe on`; backfill still catalogs only sessions he
+  names; headless runs are never read.
+- Tasks, calendars and the Library: orbit-office keeps those.
+
 ## 3. Core concepts
 
 - **Tag** — a named record category supplied by scribe or configured with aliases.
@@ -258,6 +293,9 @@ Feature folders:
 - [ORB-25983] — the session pass writes findings itself (archived, never landed).
 - [ORB-25987] — the session pass captures ideas and their outcome (archived, never landed).
 - [ORB-26214] — designed claims with context, per-tag capture rules, and dropping `remind` and `finding`.
+- [ORB-26219] — designed the descriptive memory and amended the out-of-scope rules for it.
+- [ORB-26240] — amended the out-of-scope rules for interactive sessions, and the personal base and light catalog entries.
+- [ORB-26256] — parked the ORB-26240 proposal for the personal base and light catalog entries.
 - [ORB-26265] — the first rebuild of idea capture, replacing ORB-25987 (archived).
 - [ORB-26504] — the redo of ORB-26265 that built idea capture.
 - [ORB-27638] — designed the `decision` and `open-item` records.

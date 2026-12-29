@@ -83,7 +83,7 @@ pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
 pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Error {
     match error {
         cw_sqlite::Error::File(error) => Error::from(error),
-        cw_sqlite::Error::Missing { path } => Error::io(
+        cw_sqlite::Error::Missing { path, .. } => Error::io(
             "open",
             path,
             std::io::Error::from(std::io::ErrorKind::NotFound),
@@ -93,14 +93,15 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             holder: String::from("another scribe.db connection"),
             waited_ms: started.elapsed().as_millis(),
         },
-        cw_sqlite::Error::Corrupt { path, source } => Error::corrupt(path, source),
-        cw_sqlite::Error::CheckFailed { path, problems } => {
+        cw_sqlite::Error::Corrupt { path, source, .. } => Error::corrupt(path, source),
+        cw_sqlite::Error::CheckFailed { path, problems, .. } => {
             Error::corrupt(path, problems.join("; "))
         }
         cw_sqlite::Error::Incompatible {
             path,
             found,
             supported,
+            ..
         } => Error::NewerFormat {
             path,
             found,
@@ -116,7 +117,14 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             high,
             supported,
         },
-        cw_sqlite::Error::NotWal { path, mode } => Error::Database {
+        error @ cw_sqlite::Error::RollbackJournal { .. } => {
+            Error::DatabaseRollbackJournal(Box::new(error))
+        }
+        error @ cw_sqlite::Error::ReadOnly { .. } => Error::DatabaseReadOnly(Box::new(error)),
+        error @ cw_sqlite::Error::TransactionEnded { .. } => {
+            Error::DatabaseTransactionEnded(Box::new(error))
+        }
+        cw_sqlite::Error::NotWal { path, mode, .. } => Error::Database {
             action: "switch to WAL",
             path,
             source: format!("journal_mode stayed {mode}").into(),
@@ -127,6 +135,7 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             path,
             missing,
             source,
+            ..
         } => Error::Database {
             action: "read",
             path,
@@ -150,6 +159,7 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             action,
             path,
             source,
+            ..
         } => Error::Database {
             action,
             path,
@@ -187,10 +197,8 @@ pub(crate) fn read<T: Default>(
 /// In a read-only directory the kit's ordinary reader can also open a
 /// checkpointed copy without sidecars. In writable directories, use the
 /// snapshot reader even if the database file itself is read-only.
-/// Where `Db::read_snapshot` cannot open
-/// the main file read-write or take its exclusive lock, falls back to
-/// `Db::read_strict`, which reads live sidecars read-only without creating any
-/// file. A missing or empty database reads as `T::default()`.
+/// A read-only main file without sidecars is refused with an actionable error.
+/// A missing or empty database reads as `T::default()`.
 pub(crate) fn read_snapshot<T: Default>(
     root: &Path,
     wait: Duration,
@@ -214,11 +222,6 @@ pub(crate) fn read_snapshot<T: Default>(
     let reader = match opened {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
-        Err(error) if is_readonly_snapshot_open(&error) => match db.read_strict() {
-            Ok(reader) => reader,
-            Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
-            Err(strict_error) => return Err(from_sqlite_error(strict_error, started)),
-        },
         Err(error) => return Err(from_sqlite_error(error, started)),
     };
     Ok((
@@ -243,21 +246,6 @@ fn read_only_directory(root: &Path) -> bool {
 fn read_only_directory(root: &Path) -> bool {
     root.metadata()
         .is_ok_and(|meta| meta.permissions().readonly())
-}
-
-/// Whether `Db::read_snapshot` failed because the main file or filesystem is
-/// read-only and cannot be opened read-write or exclusively locked.
-fn is_readonly_snapshot_open(error: &cw_sqlite::Error) -> bool {
-    matches!(
-        error,
-        cw_sqlite::Error::Sqlite {
-            source: rusqlite::Error::SqliteFailure(failure, _),
-            ..
-        } if matches!(
-            failure.code,
-            SqlErrorCode::ReadOnly | SqlErrorCode::CannotOpen | SqlErrorCode::PermissionDenied
-        )
-    )
 }
 
 /// A read-write connection opened and migrated through `cw-sqlite`. Inside a

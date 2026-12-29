@@ -33,7 +33,7 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries. For Claude Code, `scribe summaries on` lets Scribe summarise recorded chats and refresh the profile itself, without Orbit ([commands](docs/guide/commands.md)).
+The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries. For Claude Code, `scribe summary on` lets Scribe summarise recorded chats and refresh the profile itself, without Orbit ([commands](docs/guide/commands.md)).
 
 ## Quick start
 
@@ -47,7 +47,7 @@ scribe entry list --tag preferences --status active --user-backed
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
-2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)).
+2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)). For Claude Code it then asks once, at a terminal, whether Scribe may summarise the chats you record; only a yes turns that on.
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.

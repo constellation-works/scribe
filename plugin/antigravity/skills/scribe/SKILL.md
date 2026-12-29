@@ -42,8 +42,8 @@ requires an explicit provider. Set `--provider codex` for Codex transcripts or
 `--provider antigravity` for Antigravity transcripts. Antigravity is
 transcript-only.
 
-Scribe starts a model only in `scribe work` and `scribe status --check`.
-`scribe work` summarises the due chats of a provider whose summaries the
+Scribe starts a model only in `scribe summary run` and `scribe status --check`.
+`scribe summary run` summarises the due chats of a provider whose summaries the
 human turned on, and does nothing otherwise. Until then Orbit runs session
 pass and catalog activities on the transcript provider's configured crew by
 default. That provider binding leaves memory refresh running either way,
@@ -185,18 +185,20 @@ Don't act on an item unless the human asks.
   writing under the human's name still applies to every other name.
   Limit changes to the human's entries to topics and related references.
   Leave proposals about their entries for the human to settle.
-- Run `scribe summaries on` only when the human's own turn says to turn
-  summaries on, and pass `--yes` only then: it sends the text of their
-  recorded chats to the provider. `scribe summaries off` needs no such
+- Run `scribe summary on` only when the human's own turn says to turn
+  summaries on, and pass `--yes`, or `--summaries` to `scribe init`, only
+  then: it sends the text of their recorded chats to the provider. Without
+  the flag, `scribe init` asks you nothing and changes nothing about
+  summaries; relay what it says. `scribe summary off` needs no such
   instruction.
 - When the brief or `scribe status` shows `profile_paused`, tell the human
-  that `scribe summaries profile` asks which provider writes their profile.
+  that `scribe summary profile` asks which provider writes their profile.
   The answer is theirs: it lets one provider read chats they had with
   another. Pass `--writer` only when their own turn names the writer.
 - When the brief or `scribe status` shows `signin_expired`, tell the human
   and pass on the steps it names. They are theirs: do not run
   `claude setup-token`, do not open, write or replace Scribe's sign-in
-  file, and do not run `scribe summaries on` to end the pause unless their
+  file, and do not run `scribe summary on` to end the pause unless their
   own turn says to.
 - Write a preference or memory entry only when the human explicitly asks.
   Leave unprompted capture to the session pass and its proposals. Let the

@@ -1047,3 +1047,53 @@ fn a_search_hit_whose_id_is_wider_than_the_line_prints_it_whole_and_once() {
         "{out}"
     );
 }
+
+#[test]
+fn a_workers_report_is_printed_as_text_for_a_reader() {
+    // `summary run` prints this without `--json`. Its worker needs the
+    // real provider and a sandbox, so the text is checked here.
+    let mut report = scribe_core::app::work::Report {
+        provider: "claude-code",
+        status: "done",
+        code: Some("daily_limit"),
+        windows: 3,
+        written: 2,
+        failed: 1,
+        calls: 4,
+        calls_today: 9,
+        waiting: 5,
+        caught_up: Some(Default::default()),
+        profile: Some("nothing_new"),
+        ..Default::default()
+    };
+    let looked = report.caught_up.as_mut().unwrap();
+    (looked.chats, looked.messages, looked.failed) = (6, 7, 1);
+    let printed = |report: &scribe_core::app::work::Report| {
+        render_show(Mode::Plain, &Record::Worked(Box::new(report.clone())))
+    };
+
+    assert_eq!(
+        printed(&report),
+        "provider:     claude-code\n\
+         status:       done\n\
+         windows:      2 written, 1 failed\n\
+         calls:        4 (9 today)\n\
+         waiting:      5\n\
+         caught up:    7 typed messages saved, 1 of 7 chats not read\n\
+         profile:      nothing new\n\
+         stopped:      daily_limit\n"
+    );
+
+    // A worker that did not run says only that, and why.
+    let report = scribe_core::app::work::Report {
+        provider: "claude-code",
+        status: "never_set",
+        detail: Some(String::from("nobody has set the summaries")),
+        ..Default::default()
+    };
+    assert_eq!(
+        printed(&report),
+        "provider:     claude-code\n\
+         status:       never set · nobody has set the summaries\n"
+    );
+}

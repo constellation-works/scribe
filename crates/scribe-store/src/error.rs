@@ -157,6 +157,15 @@ pub enum Error {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    /// A snapshot or writer needs a writable database file.
+    #[error(transparent)]
+    DatabaseReadOnly(Box<dyn std::error::Error + Send + Sync>),
+    /// A rollback journal prevents a safe read.
+    #[error(transparent)]
+    DatabaseRollbackJournal(Box<dyn std::error::Error + Send + Sync>),
+    /// A callback ended its enclosing transaction.
+    #[error(transparent)]
+    DatabaseTransactionEnded(Box<dyn std::error::Error + Send + Sync>),
     /// The store was written by a newer build (STD-03 R10: refuse, never
     /// rewrite or reinterpret newer state).
     #[error(
@@ -272,6 +281,7 @@ impl Error {
                 path,
                 found,
                 supported,
+                ..
             } => Self::NewerFormat {
                 path,
                 found,
@@ -331,6 +341,9 @@ impl Error {
             Self::Corrupt { .. } => "store_corrupt",
             Self::Config { .. } => "config_invalid",
             Self::Database { .. } => "store_database",
+            Self::DatabaseReadOnly(_) => "store_read_only",
+            Self::DatabaseRollbackJournal(_) => "store_rollback_journal",
+            Self::DatabaseTransactionEnded(_) => "store_transaction_ended",
             Self::NewerFormat { .. } | Self::UnsettledSchema { .. } => "store_too_new",
             Self::Locked { .. } => "store_locked",
             Self::Symlink { .. } => "store_symlink",

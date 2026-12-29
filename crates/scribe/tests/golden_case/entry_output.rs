@@ -39,6 +39,7 @@ fn agent_write_shapes_match_goldens() {
                 handoff_mode: None,
                 decision: None,
                 item: None,
+                quote_provider: None,
                 self_refresh_verified: false,
                 spoken: false,
             },
@@ -466,6 +467,7 @@ fn typed_records_match_goldens() {
         evidence: None,
         as_of: None,
         handoff_mode: None,
+        quote_provider: None,
         self_refresh_verified: false,
         spoken: false,
     };
@@ -700,6 +702,7 @@ fn brief_shortens_session_answer_in_but_json_keeps_the_full_id() {
         evidence: None,
         as_of: None,
         handoff_mode: None,
+        quote_provider: None,
         self_refresh_verified: false,
         spoken: false,
     };
@@ -789,6 +792,7 @@ fn review_cues_match_goldens() {
         evidence: None,
         as_of: None,
         handoff_mode: None,
+        quote_provider: None,
         self_refresh_verified: false,
         spoken: false,
     };
@@ -860,6 +864,7 @@ fn entry_list_reads_claims_only_for_linked_open_questions() {
         evidence: None,
         as_of: None,
         handoff_mode: None,
+        quote_provider: None,
         self_refresh_verified: false,
         spoken: false,
     };

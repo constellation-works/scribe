@@ -5,46 +5,23 @@ Approves or rejects a proposal about an agent entry, or a claim on the user's in
 Usage: scribe proposal settle [OPTIONS] --author <AUTHOR> <ID>
 
 Arguments:
-  <ID>
-          Proposal id or unique prefix
+  <ID>  Proposal id or unique prefix
 
 Options:
-      --author <AUTHOR>
-          Agent name
-
-      --approve
-          Apply the proposal
-
-      --reject
-          Close without applying
-
-      --reason <REASON>
-          Replacement explanation for the settlement
-
-      --session <ID>
-          The session you run in, whose transcript holds the user's instruction (an id or a unique prefix of it); requires --instruction
-
-      --instruction <WORDS>
-          The user's instruction, word for word from one of their last three typed turns of --session within 30 minutes, naming the id (or answering your reply that names it) and the act; requires --session
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --author <AUTHOR>      Agent name
+      --approve              Apply the proposal
+      --reject               Close without applying
+      --reason <REASON>      Replacement explanation for the settlement
+      --session <ID>         Session holding the user's instruction (requires --instruction)
+      --instruction <WORDS>  User's verbatim instruction from --session (requires --session)
+  -h, --help                 Print help
+  -V, --version              Print version
 
 Global options:
-      --provider <NAME>
-          Chat app: claude-code, codex or antigravity [default: claude-code]
-
-      --root <DIR>
-          Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
-
-      --format <FORMAT>
-          auto, table or json [default: $SCRIBE_FORMAT, else auto]
-
-      --json
-          Same as --format json
+      --provider <NAME>  Chat app: claude-code, codex or antigravity [default: claude-code]
+      --root <DIR>       Data folder [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>  auto, table or json [default: $SCRIBE_FORMAT, else auto]
+      --json             Same as --format json
 
 A claim settles only on the user's instruction: --session and --instruction.
 Before the first try, name each id in your reply, with approve or reject on its line,

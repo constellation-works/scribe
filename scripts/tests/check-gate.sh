@@ -187,6 +187,349 @@ sed -i.bak 's/core\.rs/other/' "$work/arch-split-missing-mod/docs/architecture/a
 architecture_map_expect fail bash "$work/arch-split-missing-mod" \
   "a component page omitting a top-level module"
 
+# Scribe app and current-spec contracts use isolated, minimal workspace fixtures.
+arch_scribe_tree() { # arch_scribe_tree <name>
+  local root="$work/$1"
+  mkdir -p "$root/scripts" "$root/docs/architecture" "$root/docs/design/0-scribe/specs" \
+    "$root/crates/scribe/src" "$root/crates/scribe-core/src/app/alpha" \
+    "$root/crates/scribe-core/src/app/beta"
+  cp "$GATES/check-architecture-map.sh" "$GATES/direction_lex.py" "$root/scripts/"
+  printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\nresolver = "2"\n' \
+    >"$root/Cargo.toml"
+  for crate in scribe scribe-core; do
+    printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2024"\n' "$crate" \
+      >"$root/crates/$crate/Cargo.toml"
+    printf '//! Fixture.\n' >"$root/crates/$crate/src/lib.rs"
+  done
+  printf '//! Apps.\n' >"$root/crates/scribe-core/src/app/mod.rs"
+  cat >"$root/crates/scribe-core/src/app/alpha/mod.rs" <<'RS'
+pub enum Command {
+    One,
+}
+
+impl Command {
+    pub fn audit(&self) {}
+}
+RS
+  cat >"$root/crates/scribe-core/src/app/beta/mod.rs" <<'RS'
+pub enum Command {
+    Two,
+}
+
+pub fn run() {}
+RS
+  printf '# Architecture\n%s\n%s\n' '[scribe](docs/architecture/scribe.md)' \
+    '[core](docs/architecture/scribe-core.md)' \
+    >"$root/ARCHITECTURE.md"
+  printf '[scribe](scribe.md)\n[core](scribe-core.md)\n' >"$root/docs/architecture/README.md"
+  for crate in scribe scribe-core; do
+    printf '## What it owns\nFixture.\n## Main modules\n' >"$root/docs/architecture/$crate.md"
+    if [[ "$crate" == scribe-core ]]; then
+      printf '`app/`\n' >>"$root/docs/architecture/$crate.md"
+    fi
+    printf '## Dependencies\nNone.\n## Entry points\nNone.\n' >>"$root/docs/architecture/$crate.md"
+  done
+  cat >>"$root/docs/architecture/scribe.md" <<'MD'
+### Command-to-app mapping
+| Command | App |
+|---|---|
+| `one` | `alpha` |
+| `two` | `beta` |
+MD
+  cat >>"$root/docs/architecture/scribe-core.md" <<'MD'
+2 subject apps
+| Apps without command audit methods (`beta`) | No audit. |
+### App import order
+| App | Lower apps it calls |
+|---|---|
+| `alpha`, `beta` | None |
+MD
+  cat >"$root/docs/design/0-scribe/specs/architecture.md" <<'MD'
+## Crates
+`crates/scribe-core/src/app/alpha/mod.rs` and `scribe-core/src/app/beta/mod.rs`.
+`app/alpha/mod.rs::run` and `<root>/runtime/path`.
+There is no `app/common`, `app/shared` or `app/util`.
+## `scribe-core`
+```
+lib.rs            the crate root
+app/              apps, listed (historical_note.rs) in prose
+  <app>/          a placeholder directory
+    mod.rs        under the placeholder
+  alpha/          one app
+    mod.rs        its dispatch
+  alpha/mod.rs, beta/mod.rs   two entries in one row
+  <noun>.rs       a placeholder file
+```
+```rust
+schematic/absent.rs  // code, not a file tree
+```
+```
+alpha  <  beta
+```
+## Where each current file goes
+## `scribe-core`
+```
+historical.rs     the tree before the move
+```
+`crates/scribe-core/src/app/historical.rs`
+MD
+}
+
+arch_scribe_tree arch-scribe
+arch_scribe="$work/arch-scribe"
+architecture_map_expect pass bash "$arch_scribe" "current paths and matching app inventory"
+
+# Mutate one contract at a time, restoring the fixture after each check.
+arch_scribe_case() { # arch_scribe_case <file> <old> <new> <description> [diagnostic]
+  local file="$arch_scribe/$1"
+  cp "$file" "$work/arch-scribe-original"
+  python3 - "$file" "$2" "$3" <<'PYCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYCASE
+  architecture_map_expect fail bash "$arch_scribe" "$4"
+  if [[ -n "${5:-}" ]] && ! grep -Fq -- "$5" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $4: missing diagnostic: $5" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-original" "$file"
+}
+arch_scribe_case docs/design/0-scribe/specs/architecture.md 'app/alpha/mod.rs' 'app/removed.rs' \
+  'a stale current spec path'
+arch_scribe_case docs/design/0-scribe/specs/architecture.md '## Crates' '## Former crates' \
+  'a missing spec boundary'
+# Each stale fenced-tree entry names the spec line it is on.
+arch_scribe_spec=docs/design/0-scribe/specs/architecture.md
+
+arch_scribe_line() { # arch_scribe_line <text>
+  grep -nF -m1 -- "$1" "$arch_scribe/$arch_scribe_spec" | cut -d: -f1
+}
+for spec in 'lib.rs            the|missing.rs        the|missing.rs' \
+  'app/              apps|gone/             apps|gone/' \
+  '    mod.rs        its|    gone.rs       its|app/alpha/gone.rs' \
+  'alpha/mod.rs, beta|alpha/gone.rs, beta|app/alpha/gone.rs'; do
+  IFS='|' read -r old new named <<<"$spec"
+  arch_scribe_case "$arch_scribe_spec" "$old" "$new" "a stale spec tree entry $named" \
+    "$arch_scribe_spec:$(arch_scribe_line "$old"): \`scribe-core\`: the tree names \`$named\`"
+done
+arch_scribe_case docs/architecture/scribe.md '| `two` | `beta` |' '| `two` | `alpha` |' \
+  'an app missing from the binary mapping'
+arch_scribe_case docs/architecture/scribe-core.md '`alpha`, `beta` | None' '`alpha` | None' \
+  'an app missing from the core mapping'
+arch_scribe_case docs/architecture/scribe.md '| `two` | `beta` |' '| `two` | `removed` |' \
+  'a removed app in the binary mapping'
+arch_scribe_case docs/architecture/scribe-core.md '`alpha`, `beta` | None' \
+  '`alpha`, `beta`, `removed` | None' \
+  'a removed app in the core mapping'
+arch_scribe_case docs/architecture/scribe-core.md '2 subject apps' '3 subject apps' \
+  'a stale subject count'
+arch_scribe_case docs/architecture/scribe-core.md 'methods (`beta`)' 'methods (`alpha`)' \
+  'a misclassified audit list'
+
+# Source-level audit declaration distinctions on Command: comments, free
+# functions, unrelated types, trait impls, and test-only impls do not classify
+# a read-only app as audited; a real inherent Command::audit does.
+arch_scribe_source_expect() { # arch_scribe_source_expect <pass|fail> <file> <content> <what> [diag]
+  local file="$arch_scribe/$2"
+  cp "$file" "$work/arch-scribe-source-original"
+  printf '%s\n' "$3" >>"$file"
+  architecture_map_expect "$1" bash "$arch_scribe" "$4"
+  if [[ -n "${5:-}" ]] && ! grep -Fq -- "$5" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $4: missing diagnostic: $5" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-source-original" "$file"
+}
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  '// There is no fn audit() declaration on this read-only command.' \
+  'a read-only app mentioning fn audit() in a comment'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  'pub fn audit() {}' \
+  'a read-only app with an unrelated free fn audit()'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'struct Helper;\nimpl Helper {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app with an audit method on another type'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'trait Audit {\n    fn audit(&self);\n}\nimpl Audit for Command {\n    fn audit(&self) {}\n}' \
+  'a read-only app with a trait impl audit method on Command'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'#[cfg(test)]\nimpl Command {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app with a test-only Command::audit impl'
+arch_scribe_source_expect pass crates/scribe-core/src/app/beta/mod.rs \
+  $'mod inner {\n    struct Command;\n    impl Command {\n        pub fn audit(&self) {}\n    }\n}' \
+  'a read-only app with Command::audit inside a nested module'
+arch_scribe_source_expect fail crates/scribe-core/src/app/beta/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  'a read-only app declaring an inherent Command::audit method' \
+  "expected [], found ['beta']"
+
+# Verify an audited app without a real inherent Command::audit fails even when
+# a comment or free function mentions fn audit().
+arch_scribe_case crates/scribe-core/src/app/alpha/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  '// There is no fn audit() declaration here.' \
+  'an audited app whose Command::audit was replaced with a comment' \
+  "expected ['alpha', 'beta'], found ['beta']"
+arch_scribe_case crates/scribe-core/src/app/alpha/mod.rs \
+  $'impl Command {\n    pub fn audit(&self) {}\n}' \
+  'pub fn audit() {}' \
+  'an audited app whose Command::audit was replaced with a free function' \
+  "expected ['alpha', 'beta'], found ['beta']"
+
+# Verify the documented hook exception is checked against Event::audit in
+# crates/scribe-core/src/app/hook/stdin.rs.
+arch_scribe_tree arch-scribe-hook
+arch_scribe_hook="$work/arch-scribe-hook"
+mkdir -p "$arch_scribe_hook/crates/scribe-core/src/app/hook"
+cat >"$arch_scribe_hook/crates/scribe-core/src/app/hook/mod.rs" <<'RS'
+pub enum Command {
+    Run,
+}
+
+pub fn run() {}
+RS
+cat >"$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs" <<'RS'
+pub enum Event<'a> {
+    Ping(&'a str),
+}
+
+impl Event<'_> {
+    pub fn audit(&self) {}
+}
+
+pub enum HookEvent {
+    Ping,
+}
+RS
+python3 - "$arch_scribe_hook" <<'PYHOOK'
+import pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+scribe = root / "docs/architecture/scribe.md"
+scribe.write_text(scribe.read_text() + "| `hook` | `hook` |\n")
+core = root / "docs/architecture/scribe-core.md"
+text = core.read_text()
+text = text.replace("2 subject apps", "3 subject apps", 1)
+text = text.replace(
+    "| Apps without command audit methods (`beta`) | No audit. |",
+    "| Apps without command audit methods (`beta`) | No audit. |\n"
+    "| `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |",
+    1,
+)
+text = text.replace("| `alpha`, `beta` | None |", "| `alpha`, `beta`, `hook` | None |", 1)
+core.write_text(text)
+PYHOOK
+architecture_map_expect pass bash "$arch_scribe_hook" "a clean hook Event::audit exception"
+
+arch_scribe_hook_case() { # arch_scribe_hook_case <old> <new> <description>
+  local file="$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+  cp "$file" "$work/arch-scribe-hook-original"
+  python3 - "$file" "$1" "$2" <<'PYHOOKCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYHOOKCASE
+  architecture_map_expect fail bash "$arch_scribe_hook" "$3"
+  local expected_diag="crates/scribe-core/src/app/hook/stdin.rs:"
+  expected_diag+=" documented hook exception is missing \`Event::audit\`"
+  if ! grep -Fq "$expected_diag" "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $3: missing Event::audit diagnostic" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-hook-original" "$file"
+}
+arch_scribe_hook_case 'pub fn audit(&self) {}' 'pub fn audit_renamed(&self) {}' \
+  'a hook fixture with renamed Event::audit'
+arch_scribe_hook_case 'pub fn audit(&self) {}' '// pub fn audit(&self) {}' \
+  'a hook fixture with Event::audit only in a comment'
+arch_scribe_hook_case \
+  $'impl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  $'impl HookEvent {\n    pub fn audit(&self) {}\n}' \
+  'a hook fixture declaring audit on HookEvent instead of Event'
+arch_scribe_hook_case \
+  $'impl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  $'#[cfg(test)]\nimpl Event<\'_> {\n    pub fn audit(&self) {}\n}' \
+  'a hook fixture declaring Event::audit only under cfg(test)'
+
+cp "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs" "$work/arch-scribe-hook-original"
+rm "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+architecture_map_expect fail bash "$arch_scribe_hook" "a hook fixture missing app/hook/stdin.rs"
+if ! grep -Fq 'crates/scribe-core/src/app/hook/stdin.rs: hook stdin module is missing' \
+  "$work/out"; then
+  echo "check-gate: FAIL: architecture-map on missing hook/stdin.rs: bad diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+cp "$work/arch-scribe-hook-original" "$arch_scribe_hook/crates/scribe-core/src/app/hook/stdin.rs"
+
+# Verify a comment mentioning fn audit() in message/mod.rs leaves the clean map passing.
+arch_scribe_tree arch-scribe-message
+arch_scribe_message="$work/arch-scribe-message"
+mkdir -p "$arch_scribe_message/crates/scribe-core/src/app/message"
+cat >"$arch_scribe_message/crates/scribe-core/src/app/message/mod.rs" <<'RS'
+// There is no fn audit() declaration on this read-only command.
+pub fn run() {}
+RS
+python3 - "$arch_scribe_message" <<'PYMSG'
+import pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+scribe = root / "docs/architecture/scribe.md"
+scribe.write_text(scribe.read_text() + "| `message` | `message` |\n")
+core = root / "docs/architecture/scribe-core.md"
+text = core.read_text()
+text = text.replace("2 subject apps", "3 subject apps", 1)
+text = text.replace("methods (`beta`)", "methods (`beta`, `message`)", 1)
+text = text.replace("| `alpha`, `beta` | None |", "| `alpha`, `beta`, `message` | None |", 1)
+core.write_text(text)
+PYMSG
+architecture_map_expect pass bash "$arch_scribe_message" "a clean message command mapping"
+
+arch_scribe_message_case() { # arch_scribe_message_case <old> <new> <description> <diagnostic>
+  local file="$arch_scribe_message/docs/architecture/scribe.md"
+  cp "$file" "$work/arch-scribe-message-original"
+  python3 - "$file" "$1" "$2" <<'PYMSGCASE'
+import pathlib, sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+assert sys.argv[2] in text
+path.write_text(text.replace(sys.argv[2], sys.argv[3], 1))
+PYMSGCASE
+  architecture_map_expect fail bash "$arch_scribe_message" "$3"
+  if ! grep -Fq -- "$4" "$work/out" || grep -Eq 'IndexError|Traceback' "$work/out"; then
+    echo "check-gate: FAIL: architecture-map on $3: bad diagnostic (expected: $4)" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  cp "$work/arch-scribe-message-original" "$file"
+}
+arch_scribe_message_lineno="$(grep -nF -m1 -- '| `message` | `message` |' \
+  "$arch_scribe_message/docs/architecture/scribe.md" | cut -d: -f1)"
+arch_scribe_message_case '| `message` | `message` |' '| `messages` | `message` |' \
+  'a stale message command spelling with the same app' \
+  'docs/architecture/scribe.md: missing catalog app `message` command mapping'
+arch_scribe_message_case '| `message` | `message` |' \
+  '| `message` | `alpha` |'$'\n''| `other` | `message` |' \
+  'a missing message command mapping while another row names message' \
+  'docs/architecture/scribe.md: missing catalog app `message` command mapping'
+arch_scribe_message_case '| `message` | `message` |' '| `message`' \
+  'a compact incomplete mapping row missing its app cell' \
+  "docs/architecture/scribe.md:$arch_scribe_message_lineno: malformed row in Command-to-app mapping table: | \`message\`"
+arch_scribe_message_case '| `message` | `message` |' '| `message` |' \
+  'a trailing-pipe mapping row with an empty app cell' \
+  "docs/architecture/scribe.md:$arch_scribe_message_lineno: malformed row in Command-to-app mapping table: | \`message\` |"
+
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
 mkdir -p "$style_one_level/crates/scribe-core/src/app/session"
@@ -1020,6 +1363,20 @@ impl Record {
 }
 RS
 
+reject_r22 "an explicit &'a mut Self receiver after a self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn into_inner(self) {}
+
+    pub fn push<'a>(self: &'a mut Self) {}
+}
+RS
+if ! grep -Fq "&mut self method follows self method" "$work/out"; then
+  echo "check-gate: FAIL: explicit &'a mut Self after self fixture lacks its R22 ordering" >&2
+  fail=1
+fi
+
 reject_r22 "a private method before a visible one in the same group" <<'RS'
 struct Record;
 
@@ -1149,24 +1506,40 @@ reject_r13 "a URL after prose in a comment"
 printf '// %s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a long comment that is not a URL"
 
-# A Unicode line separator stays inside a Rust line comment; it must not
-# shift the physical line number reported for a later token.
-r13_unicode_separator=$'\u2028'
-printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
-  "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
-expect fail check-source-style.sh "$r13_root" \
-  "a 120-character comment containing U+2028 and a later wide token line"
-for line in 1 3; do
-  if ! grep -Fq "lib.rs:$line: source-style: STD-12 R13" "$work/out"; then
-    echo "check-gate: FAIL: U+2028 width fixture lacks the R13 diagnostic on physical line $line" \
-      >&2
+# Unicode line separators stay inside a Rust line comment; they must not
+# split a short comment or shift the physical line number of a later token.
+r13_unicode_labels=(U+2028 U+2029 U+0085 U+000B U+000C)
+for label in "${r13_unicode_labels[@]}"; do
+  case "$label" in
+    U+2028) r13_unicode_separator=$'\xe2\x80\xa8' ;;
+    U+2029) r13_unicode_separator=$'\xe2\x80\xa9' ;;
+    U+0085) r13_unicode_separator=$'\xc2\x85' ;;
+    U+000B) r13_unicode_separator=$'\x0b' ;;
+    U+000C) r13_unicode_separator=$'\x0c' ;;
+  esac
+  printf '// aaaaaaaaaaaaaaaaaaaa%sbbbbbbbbbbbbbbbbbbbb\nfn clean() {}\n' \
+    "$r13_unicode_separator" >"$r13_file"
+  expect pass check-source-style.sh "$r13_root" \
+    "a short comment containing $label"
+  printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
+    "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
+  expect fail check-source-style.sh "$r13_root" \
+    "a 120-character comment containing $label and a later wide token line"
+  if ! grep -Fq "lib.rs:1: source-style: STD-12 R13 limits a line to 100 characters, found 120" \
+    "$work/out"; then
+    echo "check-gate: FAIL: $label fixture lacks R13 (found 120) on physical line 1" >&2
+    fail=1
+  fi
+  if ! grep -Fq "lib.rs:3: source-style: STD-12 R13 limits a line to 100 characters, found 101" \
+    "$work/out"; then
+    echo "check-gate: FAIL: $label fixture lacks R13 (found 101) on physical line 3" >&2
+    fail=1
+  fi
+  if grep -Fq "lib.rs:4: source-style: STD-12 R13" "$work/out"; then
+    echo "check-gate: FAIL: $label shifted the later R13 diagnostic away from Rust token line 3" >&2
     fail=1
   fi
 done
-if grep -Fq "lib.rs:4: source-style: STD-12 R13" "$work/out"; then
-  echo "check-gate: FAIL: U+2028 shifted the later R13 diagnostic away from Rust token line 3" >&2
-  fail=1
-fi
 
 printf 'const TEXT: &str = "first\n%s\nlast";\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a line inside a multi-line string literal"
@@ -1179,13 +1552,28 @@ reject_r13 "a 61-character line under max_width 60"
 
 # A relative root spelling must read the same rustfmt.toml as the absolute one.
 # The gate changes into the root, so the lookup has to use the resolved root;
-# the 61-character line above fails under max_width 60 for either spelling.
+# the 61-character line above fails and an exact 60-character line passes under
+# max_width 60 for either spelling.
 gate_abs="$(cd "$GATES" && pwd)/check-source-style.sh"
 case_count=$((case_count + 1))
 got=pass
 (cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
 if [[ "$got" != fail ]] || ! grep -Fq "STD-12 R13" "$work/out"; then
   echo "check-gate: FAIL: a relative root under max_width 60: expected an R13 failure, got $got" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+printf 'fn ok() { let _ = "%s"; }\n' "$(r13_fill 37)" >"$r13_file"
+if [[ $(awk '{ print length($0) }' "$r13_file") -ne 60 ]]; then
+  echo "check-gate: FAIL: relative-root R13 boundary fixture is not 60 characters wide" >&2
+  fail=1
+fi
+case_count=$((case_count + 1))
+got=pass
+(cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
+if [[ "$got" != pass ]] || ! grep -Fq "source-style: ok" "$work/out"; then
+  echo "check-gate: FAIL: a relative root of exact max_width 60: expected pass, got $got" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -5127,6 +5515,9 @@ cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver
   printf \
     '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
   grep -E '^(cw-(fs|sqlite)|tempfile) = ' "$REPO_ROOT/Cargo.toml"
+  printf "\n[target.'cfg(unix)'.dependencies]\n"
+  printf \
+    'rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }\n'
   printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
 } >"$store_clippy/Cargo.toml"
 cp "$REPO_ROOT/Cargo.lock" "$store_clippy/Cargo.lock"
@@ -5135,7 +5526,12 @@ cat >"$store_clippy/src/lib.rs" <<'EOF'
 #![allow(dead_code)]
 mod error {
     use std::path::{Path, PathBuf};
-    pub enum Error { Symlink { path: PathBuf }, Other }
+    pub enum Error {
+        Symlink { path: PathBuf },
+        ForeignOwner { path: PathBuf, owner: u32, uid: u32 },
+        Permissions { path: PathBuf, mode: u32, fix: &'static str },
+        Other,
+    }
     pub type Result<T> = std::result::Result<T, Error>;
     impl Error {
         pub fn io(_: &str, _: &Path, _: std::io::Error) -> Self { Self::Other }
@@ -5410,10 +5806,21 @@ fi
 board_template="$REPO_ROOT/docs/design/_templates/1_overview.md"
 
 # board_scaffold <tree> <template>: the generator plus one feature folder built from <template>
+# The scaffold also takes the first feature id, DS-01 (STD-06 R18), as CONVENTIONS.md asks.
 board_scaffold() {
   mkdir -p "$1/scripts" "$1/docs/design/feature-x"
   cp "$GATES/generate-feature-board.py" "$GATES/generated_document.py" "$1/scripts/"
-  sed 's/^stage: .*/stage: idea/' "$2" >"$1/docs/design/feature-x/1_overview.md"
+  sed -e 's/^stage: .*/stage: idea/' -e 's/^id: .*/id: DS-01/' "$2" \
+    >"$1/docs/design/feature-x/1_overview.md"
+}
+
+# board_project <tree> <folder> <id>: a project folder with its entry doc and a vision (STD-06 R18)
+board_project() {
+  mkdir -p "$1/docs/design/$2"
+  printf 'codebase: fixture\n' >"$1/about.md"
+  sed -e 's/^stage: .*/stage: building/' -e "s/^id: .*/id: $3/" "$board_template" \
+    >"$1/docs/design/$2/1_overview.md"
+  touch "$1/docs/design/$2/3_vision.md"
 }
 
 # expect_board <pass|fail> <tree> <what>: render the board in <tree>
@@ -5423,6 +5830,18 @@ expect_board() {
   python3 "$2/scripts/generate-feature-board.py" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
     echo "check-gate: FAIL: generate-feature-board.py on $3: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+# expect_board_check <pass|fail> <tree> <what>: check, without rewriting, the board in <tree>
+expect_board_check() {
+  case_count=$((case_count + 1))
+  local got=pass
+  python3 "$2/scripts/generate-feature-board.py" --check >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gate: FAIL: generate-feature-board.py --check on $3: expected $1, got $got" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -5542,11 +5961,155 @@ if ! grep -Fq "missing 1_overview.md" "$work/out"; then
   fail=1
 fi
 
+# STD-06 R18: every entry doc carries a permanent id, DS-nn, unique across the designs.
+board_no_id="$work/board-no-id"
+board_scaffold "$board_no_id" "$board_template"
+# sed -i takes a backup suffix on BSD (macOS) and GNU alike; the backup is removed,
+# because the generator refuses any numbered file in a feature folder it does not permit.
+sed -i.bak '/^id:/d' "$board_no_id/docs/design/feature-x/1_overview.md"
+rm "$board_no_id/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_no_id" "an entry doc with no id"
+if ! grep -Fq "missing id" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its missing-id diagnostic" >&2
+  fail=1
+fi
+
+board_bad_id="$work/board-bad-id"
+board_scaffold "$board_bad_id" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-1/' "$board_bad_id/docs/design/feature-x/1_overview.md"
+rm "$board_bad_id/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_bad_id" "an entry doc with a malformed id"
+if ! grep -Fq "malformed id 'DS-1'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its malformed-id diagnostic" >&2
+  fail=1
+fi
+
+board_dup_id="$work/board-dup-id"
+board_scaffold "$board_dup_id" "$board_template"
+mkdir -p "$board_dup_id/docs/design/feature-y"
+cp "$board_dup_id/docs/design/feature-x/1_overview.md" "$board_dup_id/docs/design/feature-y/"
+expect_board fail "$board_dup_id" "two features with the same id"
+if ! grep -Fq "duplicate id DS-01" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its duplicate-id diagnostic" >&2
+  fail=1
+fi
+
+board_ds00_feature="$work/board-ds00-feature"
+board_scaffold "$board_ds00_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-00/' "$board_ds00_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds00_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds00_feature" "a feature that carries the project id DS-00"
+if ! grep -Fq "belongs to the project folder" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its project-id diagnostic" >&2
+  fail=1
+fi
+
+# The id is canonical (STD-06 R18): no zero padding beyond two digits, so DS-001 cannot
+# stand in for DS-01 and slip past the duplicate check.
+board_ds000_feature="$work/board-ds000-feature"
+board_scaffold "$board_ds000_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-000/' "$board_ds000_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds000_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds000_feature" "an entry doc with the id DS-000"
+if ! grep -Fq "malformed id 'DS-000'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its DS-000 diagnostic" >&2
+  fail=1
+fi
+
+board_ds001_feature="$work/board-ds001-feature"
+board_scaffold "$board_ds001_feature" "$board_template"
+sed -i.bak 's/^id: .*/id: DS-001/' "$board_ds001_feature/docs/design/feature-x/1_overview.md"
+rm "$board_ds001_feature/docs/design/feature-x/1_overview.md.bak"
+expect_board fail "$board_ds001_feature" "an entry doc with the zero-padded id DS-001"
+if ! grep -Fq "malformed id 'DS-001'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its zero-padded-id diagnostic" >&2
+  fail=1
+fi
+
+board_dup_padded="$work/board-dup-padded"
+board_scaffold "$board_dup_padded" "$board_template"
+mkdir -p "$board_dup_padded/docs/design/feature-y"
+cp "$board_dup_padded/docs/design/feature-x/1_overview.md" \
+  "$board_dup_padded/docs/design/feature-y/"
+sed -i.bak 's/^id: .*/id: DS-001/' "$board_dup_padded/docs/design/feature-y/1_overview.md"
+rm "$board_dup_padded/docs/design/feature-y/1_overview.md.bak"
+expect_board fail "$board_dup_padded" "DS-001 beside DS-01, a duplicate in zero-padded form"
+if ! grep -Fq "malformed id 'DS-001'" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks the zero-padded duplicate diagnostic" >&2
+  fail=1
+fi
+
+# The check compares the whole board, frontmatter included: a stale summary fails it, and
+# regenerating an unchanged board leaves it byte-identical (dates kept).
+board_summary="$work/board-summary"
+board_scaffold "$board_summary" "$board_template"
+python3 "$board_summary/scripts/generate-feature-board.py" >"$work/out" 2>&1 || {
+  echo "check-gate: FAIL: the board fixture did not generate" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+}
+cp "$board_summary/docs/design/FEATURES.md" "$work/board-summary-before.md"
+python3 "$board_summary/scripts/generate-feature-board.py" >"$work/out" 2>&1
+if ! cmp -s "$work/board-summary-before.md" "$board_summary/docs/design/FEATURES.md"; then
+  echo "check-gate: FAIL: regenerating an unchanged board rewrote it" >&2
+  fail=1
+fi
+expect_board_check pass "$board_summary" "a board generated from the current entry docs"
+stale_summary="summary: Every feature under docs/design/ by stage and by id,"
+stale_summary+=" with its owner and next step."
+sed -i.bak "s|^summary: .*|$stale_summary|" "$board_summary/docs/design/FEATURES.md"
+rm "$board_summary/docs/design/FEATURES.md.bak"
+expect_board_check fail "$board_summary" "a board whose frontmatter summary went stale"
+if ! grep -Fq "is stale" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its stale-board diagnostic" >&2
+  fail=1
+fi
+
+# STD-06 R18: the project folder is 0-<repository>, carries DS-00 and holds 3_vision.md.
+board_project_ok="$work/board-project-ok"
+board_scaffold "$board_project_ok" "$board_template"
+board_project "$board_project_ok" 0-fixture DS-00
+expect_board pass "$board_project_ok" "a project folder for the repository, with DS-00 and a vision"
+by_id="$(sed -n '/^## By id/,$p' "$board_project_ok/docs/design/FEATURES.md" |
+  grep '^| DS-' | cut -d'|' -f2 | tr -d ' ')"
+if [[ "$by_id" != $'DS-00\nDS-01' ]]; then
+  echo "check-gate: FAIL: board fixture's by-id view is not in id order: $by_id" >&2
+  fail=1
+fi
+
+board_project_no_vision="$work/board-project-no-vision"
+board_scaffold "$board_project_no_vision" "$board_template"
+board_project "$board_project_no_vision" 0-fixture DS-00
+rm "$board_project_no_vision/docs/design/0-fixture/3_vision.md"
+expect_board fail "$board_project_no_vision" "a project folder without its 3_vision.md"
+if ! grep -Fq "missing 3_vision.md" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its missing-vision diagnostic" >&2
+  fail=1
+fi
+
+board_project_misnamed="$work/board-project-misnamed"
+board_scaffold "$board_project_misnamed" "$board_template"
+board_project "$board_project_misnamed" 0-other DS-00
+expect_board fail "$board_project_misnamed" "a project folder not named for the repository"
+if ! grep -Fq "misnamed project folder" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its misnamed-folder diagnostic" >&2
+  fail=1
+fi
+
+board_project_id="$work/board-project-id"
+board_scaffold "$board_project_id" "$board_template"
+board_project "$board_project_id" 0-fixture DS-01
+expect_board fail "$board_project_id" "a project folder that does not carry DS-00"
+if ! grep -Fq "must carry DS-00" "$work/out"; then
+  echo "check-gate: FAIL: board fixture lacks its project-folder-id diagnostic" >&2
+  fail=1
+fi
+
 # --- sync-skill.py --check: provider-enumerating documents -------------
 # The provider list is read from PROVIDERS in sync-skill.py, so a fixture that
 # adds a fourth provider there is held to the same documents.
 # Split on whitespace, newline included.
-provider_docs="README.md docs/README.md docs/guide/README.md crates/scribe/src/command/AGENTS.md
+provider_docs="README.md docs/README.md docs/guide/README.md
 docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
 
 provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers

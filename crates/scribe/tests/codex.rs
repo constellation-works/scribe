@@ -1338,7 +1338,7 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     assert_eq!(refused_reply["error"]["code"], "transcript_not_found");
 }
 
-/// With summaries off for Codex no hand-off names `scribe summaries on`.
+/// With summaries off for Codex no hand-off names `scribe summary on`.
 /// Scribe has no run of its own for Codex, so the command is refused for
 /// it, and without `--provider` it would turn on Claude Code's summaries
 /// (docs/design/worker/2_design.md §9).
@@ -1348,7 +1348,7 @@ fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
     let mut codex = Codex::new(&fixture);
     codex.typed("choice", "t", "We choose compact widgets.");
     codex.write();
-    fixture.check(Cli(&["--provider", "codex", "summaries", "off"]), Success);
+    fixture.check(Cli(&["--provider", "codex", "summary", "off"]), Success);
     let said = |what: &str, args: &[&str]| {
         let out = fixture.check(Cli(args), Capture);
         let out = text(&out.stderr);
@@ -1356,7 +1356,7 @@ fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
             out.contains("Scribe cannot summarise codex chats yet"),
             "{what}: {out}"
         );
-        for command in ["scribe summaries on", "orbit run", "scribe work"] {
+        for command in ["scribe summary on", "orbit run", "scribe summary run"] {
             assert!(!out.contains(command), "{what}: {out}");
         }
         out
@@ -1388,28 +1388,38 @@ fn summaries_off_for_codex_names_no_command_that_turns_them_on() {
     ];
     let ready = said("session pass by name", &named);
     assert!(ready.contains("session windows are ready"), "{ready}");
+
+    // `/scribe catalog` typed in a Codex chat says the same in its reply.
+    const PAST: &str = "22222222-3333-4444-8555-666666666666";
+    write_past_session(&fixture, PAST);
+    let prompt = format!("/scribe catalog {PAST}");
+    codex.typed("c-1", "t-2", &prompt);
+    codex.write();
+    let reply = hook_reply(&codex.hook(&fixture, "UserPromptSubmit", "t-2", &prompt));
+    let reply = reply["systemMessage"].as_str().unwrap_or_default();
+    assert!(
+        reply.contains("Scribe cannot summarise codex chats yet"),
+        "{reply}"
+    );
+    for command in ["scribe summary on", "orbit run", "scribe summary run"] {
+        assert!(!reply.contains(command), "{reply}");
+    }
 }
 
-#[test]
-fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
-    const PAST: &str = "22222222-3333-4444-8555-666666666666";
-    let fixture = Fixture::new();
-    let mut current = Codex::new(&fixture);
-    let prompt = format!("/scribe catalog {PAST}");
-    current.typed("c-1", "t-1", &prompt);
-    current.write();
-
+/// A past Codex session `id` with one typed message.
+fn write_past_session(fixture: &Fixture, id: &str) {
     let past = fixture
         .home()
         .join(".codex/sessions/2026/11/12")
-        .join(format!("rollout-2026-11-12T00-00-00-{PAST}.jsonl"));
+        .join(format!("rollout-2026-11-12T00-00-00-{id}.jsonl"));
+    std::fs::create_dir_all(past.parent().unwrap()).unwrap();
     std::fs::write(
         &past,
         format!(
             "{}\n{}\n",
             json!({
                 "type":"session_meta",
-                "payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":fixture.home()},
+                "payload":{"id":id,"source":"vscode","thread_source":"user","cwd":fixture.home()},
             }),
             json!({
                 "type":"response_item",
@@ -1430,6 +1440,18 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     )
     .unwrap();
     support::make_private(&past);
+}
+
+#[test]
+fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
+    const PAST: &str = "22222222-3333-4444-8555-666666666666";
+    let fixture = Fixture::new();
+    let mut current = Codex::new(&fixture);
+    let prompt = format!("/scribe catalog {PAST}");
+    current.typed("c-1", "t-1", &prompt);
+    current.write();
+
+    write_past_session(&fixture, PAST);
 
     let job = format!("--input session={PAST} --input author=<name> --input provider=codex");
     let started = hook_reply(&current.hook(&fixture, "UserPromptSubmit", "t-1", &prompt));

@@ -22,8 +22,8 @@ pub const PROFILE_EVERY: Duration = Duration::days(7);
 /// After a profile run that failed, the next is tried this much later.
 pub const PROFILE_RETRY: Duration = Duration::days(1);
 
-/// The provider label of a text typed at the command line: it came from no
-/// provider's chat.
+/// The provider label of a note `scribe entry add` wrote without a checked
+/// quote, and of every entry it stored before a quote kept its provider.
 const TYPED: &str = "cli";
 
 /// Who runs `memory prepare` and `memory apply`.
@@ -86,15 +86,18 @@ impl Words {
     /// lines of what an old store kept of the profile it wrote, sent
     /// while no revision has been written. They say nobody's name.
     ///
-    /// `scribe entry add` stamps `cli`, so a preference an agent recorded
-    /// belongs to the provider of the chats it names, by their switches:
-    /// a chat need not have a record for its words to be in a preference.
-    /// One that names a chat the store knows no provider of says nobody's
-    /// name: forgetting a chat leaves the preferences it is the source of
-    /// and puts a marker where they named it. One that names no chat was
-    /// typed at the command line and counts for no provider, unless it
-    /// quotes the user: a quote is of a chat, and `scribe entry update
-    /// --remove-related` can take that chat's name away, so it says
+    /// A preference counts for the provider it is stored with, whatever
+    /// chats it names now: `scribe entry add` keeps the provider whose
+    /// transcript it found the quote in, which no update changes. One
+    /// stored as `cli`, without a quote or from before a quote kept its
+    /// provider, belongs to the provider of the chats it names, by their
+    /// switches: a chat need not have a record for its words to be in a
+    /// preference. One that names a chat the store knows no provider of
+    /// says nobody's name: forgetting a chat leaves the preferences it is
+    /// the source of and puts a marker where they named it. One that names
+    /// no chat was typed at the command line and counts for no provider,
+    /// unless it quotes the user: a quote is of a chat, and `scribe entry
+    /// update --remove-related` can take that chat's name away, so it says
     /// nobody's name either. Nor does a forgotten one that names no chat:
     /// forgetting erased the quote that would tell the two apart.
     ///

@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-24
+updated_date: 2026-12-28
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -56,6 +56,14 @@ After the binary is current, `update` converges (brings up to date) each provide
 ```
 
 `update` converges only the directory it is given, so run `scribe update --target <dir>` once for each other initialized project.
+
+With no project to converge, an `update` that replaced the binary still brings the timer's job up to the new version, by running:
+
+```text
+<binary> --root <root> --json summary refresh
+```
+
+It loads the job again only where the one installed for this data directory differs and summaries are on, and never installs a job where there is none. A release older than this command, named with `--version`, leaves the job as it is: run the `scribe status` that `update` prints and follow the step it names for `timer_missing`.
 
 ### Projects with no record
 
@@ -141,6 +149,6 @@ Every child `update` runs executes in its own process group with a wall-clock de
 
 | Child | Allowed environment variables |
 | --- | --- |
-| `init` | Base variables (`PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`), plus `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (for reaching systemd's user manager on Linux when refreshing an installed timer). |
+| `init`, `summary refresh` | Base variables (`PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`), plus `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` (for reaching systemd's user manager on Linux when refreshing an installed timer), and `SCRIBE_SERVICE_MANAGER` (so what stops `update` from managing a job stops these too). |
 | `curl` | Base variables, plus proxy and trust-store variables. |
 | `npm` | Base, proxy and trust-store variables, plus npm prefix, registry and userconfig variables. |

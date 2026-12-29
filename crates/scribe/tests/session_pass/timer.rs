@@ -1,24 +1,11 @@
 // The job that starts the worker (docs/design/worker/2_design.md §2): what
-// `summaries on` writes and asks of the service manager, and what `off`
+// `summary on` writes and asks of the service manager, and what `off`
 // takes away. Every command here names the fixture's stand-in; none can
 // reach `launchctl` or `systemctl`.
 
 /// The label of the user's one job.
 fn timer_label() -> &'static str {
     "works.constellation.scribe.work"
-}
-
-/// The job's files under `home`, first the one that names the store.
-fn job_files(home: &std::path::Path) -> Vec<PathBuf> {
-    if cfg!(target_os = "macos") {
-        vec![home.join(format!("Library/LaunchAgents/{}.plist", timer_label()))]
-    } else {
-        let units = home.join(".config/systemd/user");
-        vec![
-            units.join("scribe-work.service"),
-            units.join("scribe-work.timer"),
-        ]
-    }
 }
 
 /// What the service manager is asked to load a job. `loaded` is whether a
@@ -64,9 +51,9 @@ fn unload_requests(home: &std::path::Path) -> Vec<String> {
 /// it printed and its stderr.
 fn timer_switch(setup: &Setup, on: bool) -> (Option<i32>, Value, String) {
     let args: &[&str] = if on {
-        &["summaries", "on", "--yes", "--json"]
+        &["summary", "on", "--yes", "--json"]
     } else {
-        &["summaries", "off", "--json"]
+        &["summary", "off", "--json"]
     };
     let out = switched(setup, args);
     let printed = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
@@ -76,7 +63,7 @@ fn timer_switch(setup: &Setup, on: bool) -> (Option<i32>, Value, String) {
 /// Where Claude Code's switch stands, as a worker finds it: `never_set`,
 /// `off`, or `on` for a worker that goes to work.
 fn stands(setup: &Setup) -> String {
-    let worker = switched(setup, &["work", "--json"]);
+    let worker = switched(setup, &["summary", "run", "--json"]);
     let report: Value = serde_json::from_slice(&worker.stdout).unwrap();
     match report["status"].as_str().unwrap() {
         position @ ("never_set" | "off") => position.to_owned(),
@@ -110,7 +97,8 @@ fn summaries_on_installs_one_job_and_off_removes_it() {
         support::BIN,
         setup.fx.root().to_str().unwrap(),
         "--root",
-        "work",
+        "summary",
+        "run",
     ] {
         assert!(job.contains(part), "{part}: {job}");
     }
@@ -174,7 +162,7 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
         timer["fix"]
             .as_str()
             .unwrap()
-            .starts_with("run `scribe summaries on` again, which loads the timer"),
+            .starts_with("run `scribe summary on` again, which loads the timer"),
         "{timer}"
     );
     // launchd refuses a job while one of its name still ends, so it was
@@ -197,7 +185,8 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
     assert_eq!(error["code"], "timer_not_loaded", "{told}");
     let message = error["error"].as_str().unwrap();
     assert!(
-        message.contains("summaries are on, but no timer runs") && message.contains("scribe work"),
+        message.contains("summaries are on, but no timer runs")
+            && message.contains("scribe summary run"),
         "{message}"
     );
     // No file is left to start a job at the next login.
@@ -213,9 +202,9 @@ fn a_failed_load_leaves_summaries_on_no_file_and_a_code_with_its_fix() {
 
 /// launchd answers an unloading before the old job is gone, and refuses a
 /// job of the same name until then: seen on a hosted runner, where
-/// `summaries on` during a call lost the timer (docs/design/worker/2_design.md
+/// `summary on` during a call lost the timer (docs/design/worker/2_design.md
 /// §2). The job is offered again until launchd takes it, whoever unloaded
-/// the old one: this command, or `summaries off` right before it.
+/// the old one: this command, or `summary off` right before it.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_job_that_launchd_refuses_while_the_old_one_ends_is_offered_again() {
@@ -270,7 +259,7 @@ fn a_built_scribe_without_a_stand_in_loads_nothing_and_still_turns_summaries_off
     let stands = || stands(&setup);
 
     // On without a stand-in is refused before anything is written.
-    let refused = bare(&["summaries", "on", "--yes"]);
+    let refused = bare(&["summary", "on", "--yes"]);
     assert_eq!(refused.status.code(), Some(2));
     let told = text(&refused.stderr);
     assert!(told.contains("SCRIBE_SERVICE_MANAGER"), "{told}");
@@ -278,7 +267,7 @@ fn a_built_scribe_without_a_stand_in_loads_nothing_and_still_turns_summaries_off
     assert!(job_files(&home).iter().all(|file| !file.exists()));
     // So is one that names no file by a full path, including the empty string.
     for value in ["manager", ""] {
-        let mut unusable = setup.fx.cmd(&["summaries", "on", "--yes"]);
+        let mut unusable = setup.fx.cmd(&["summary", "on", "--yes"]);
         unusable.env(support::SERVICE_MANAGER, value);
         let refused = setup.fx.check(&mut unusable, Capture);
         assert_eq!(refused.status.code(), Some(2), "{value:?}");
@@ -296,7 +285,7 @@ fn a_built_scribe_without_a_stand_in_loads_nothing_and_still_turns_summaries_off
     // do.
     assert_eq!(timer_switch(&setup, true).0, Some(0));
     let asked = setup.fx.asked();
-    let off = bare(&["summaries", "off", "--json"]);
+    let off = bare(&["summary", "off", "--json"]);
     assert_eq!(off.status.code(), Some(0), "{}", text(&off.stderr));
     let said: Value = serde_json::from_slice(&off.stdout).unwrap();
     assert_eq!(said["summaries"], "off");
@@ -325,7 +314,7 @@ fn the_job_of_another_store_that_still_exists_is_left_alone() {
     };
 
     // The other store gets the user's one job first.
-    let (code, said, told) = in_other(&["summaries", "on", "--yes", "--json"]);
+    let (code, said, told) = in_other(&["summary", "on", "--yes", "--json"]);
     assert_eq!(
         (code, &said["timer"]),
         (Some(0), &support::timer_loaded()),
@@ -349,7 +338,7 @@ fn the_job_of_another_store_that_still_exists_is_left_alone() {
         "{timer}"
     );
     assert!(
-        told.contains("no timer starts `scribe work` for this store"),
+        told.contains("no timer starts `scribe summary run` for this store"),
         "{told}"
     );
     // Neither on nor off here touches the other store's job.
@@ -371,7 +360,7 @@ fn a_root_no_job_file_can_carry_changes_nothing() {
     let setup = Setup::new();
     // A line break could add a line to a unit or a key to an agent's file.
     let hostile = setup.fx.elsewhere("a\nExecStartPre=sh");
-    let mut command = setup.fx.cmd(&["summaries", "on", "--yes"]);
+    let mut command = setup.fx.cmd(&["summary", "on", "--yes"]);
     command
         .env("SCRIBE_ROOT", &hostile)
         .env("PATH", &setup.path);
@@ -489,17 +478,17 @@ fn a_load_that_fails_after_enable_takes_the_timer_out_of_every_login() {
     assert_eq!(asked, ["--user daemon-reload", "--user daemon-reload"]);
 }
 
-/// `summaries on --json` with `PATH` and `env`, as its exit code, what it
+/// `summary on --json` with `PATH` and `env`, as its exit code, what it
 /// printed and its stderr.
 fn on_from_a_shell(setup: &Setup, env: &[(&str, &str)]) -> (Option<i32>, Value, String) {
-    let mut command = setup.fx.cmd(&["summaries", "on", "--yes", "--json"]);
+    let mut command = setup.fx.cmd(&["summary", "on", "--yes", "--json"]);
     command.env("PATH", &setup.path).envs(env.iter().copied());
     let out = setup.fx.check(&mut command, Capture);
     let printed = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
     (out.status.code(), printed, text(&out.stderr))
 }
 
-/// `summaries on` records the provider's launcher by its full path and the
+/// `summary on` records the provider's launcher by its full path and the
 /// folders and trust store its shell names, says each by name and path, and
 /// writes those into the job with the home folder. The job gets nothing
 /// else of the shell: no proxy, no locale, no folder of the user's on its
@@ -620,7 +609,7 @@ fn summaries_on_records_what_the_job_needs_and_the_job_has_that_alone() {
     );
 }
 
-/// `scribe work --json` as the job starts it: the system's folders on
+/// `scribe summary run --json` as the job starts it: the system's folders on
 /// `PATH` and no folder of the user's.
 fn work_from_the_job(setup: &Setup) -> Value {
     let mut command = work_command(setup);
@@ -630,7 +619,7 @@ fn work_from_the_job(setup: &Setup) -> Value {
 }
 
 /// A worker that the job starts has no folder of the user's on its `PATH`.
-/// It runs the launcher that `summaries on` recorded. Once that is gone it
+/// It runs the launcher that `summary on` recorded. Once that is gone it
 /// ends with `provider_missing` before a call is counted and says how to
 /// record anew, and the chat stays due. `scribe status` then gives that
 /// step and not the check, which looks on the shell's `PATH` and would
@@ -653,7 +642,7 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     assert_eq!(report["code"], "provider_missing", "{report}");
     let detail = report["detail"].as_str().unwrap();
     assert!(
-        detail.contains(launcher.to_str().unwrap()) && detail.contains("`scribe summaries on`"),
+        detail.contains(launcher.to_str().unwrap()) && detail.contains("`scribe summary on`"),
         "{detail}"
     );
     assert_eq!((&report["calls"], calls_counted(&setup)), (&json!(0), 0));
@@ -662,10 +651,7 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     assert_eq!(found["problem"], "provider_missing", "{found}");
     let steps = found["next"].as_array().unwrap();
     assert!(
-        steps[0]
-            .as_str()
-            .unwrap()
-            .ends_with(": scribe summaries on"),
+        steps[0].as_str().unwrap().ends_with(": scribe summary on"),
         "{found}"
     );
     assert!(
@@ -678,7 +664,7 @@ fn a_worker_with_the_jobs_path_runs_the_recorded_launcher() {
     path.push(":/usr/bin:/bin");
     let on = setup
         .fx
-        .cmd(&["summaries", "on", "--yes"])
+        .cmd(&["summary", "on", "--yes"])
         .env("PATH", path)
         .output()
         .unwrap();
@@ -709,6 +695,7 @@ fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
         &setup.fx.root(),
         "DROP TABLE summary_setups; DROP TABLE summary_setup_paths; DROP TABLE summary_ends;
          DROP TABLE summary_looks; DROP TABLE summary_profile;
+         DROP TABLE summary_questions;
          PRAGMA user_version = 35;",
     );
     let recorded = || -> (i64, i64) {
@@ -737,11 +724,11 @@ fn a_store_from_before_the_record_finds_the_provider_on_path_as_before() {
         report["detail"].as_str().unwrap().contains("on PATH"),
         "{report}"
     );
-    assert_eq!(recorded(), (38, 0));
+    assert_eq!(recorded(), (39, 0));
 
     let report = work(&setup);
     assert_eq!(report["written"], 1, "{report}");
-    assert_eq!(recorded(), (38, 0));
+    assert_eq!(recorded(), (39, 0));
 }
 
 /// The switch is written before the service manager is asked for anything:
@@ -787,8 +774,8 @@ fn the_switch_is_written_before_the_service_manager_is_asked() {
     };
 
     for (args, name, stands) in [
-        (&["summaries", "on", "--yes"][..], "load", "on"),
-        (&["summaries", "off"][..], "unload", "off"),
+        (&["summary", "on", "--yes"][..], "load", "on"),
+        (&["summary", "off"][..], "unload", "off"),
     ] {
         let out = setup
             .fx
@@ -829,18 +816,67 @@ fn init_as_update_runs_it(setup: &Setup) -> (Value, String) {
     )
 }
 
-/// Make the installed job another version's: one more line in its first
-/// file, which still names this store.
+/// Recreate the command written by the release before `summary run`.
 fn job_of_another_version(home: &std::path::Path) {
     let file = job_files(home).remove(0);
-    let line = if cfg!(target_os = "macos") {
-        "<!-- another version -->\n"
+    let job = std::fs::read_to_string(&file).unwrap();
+    let old = if cfg!(target_os = "macos") {
+        job.replace(
+            "<string>summary</string>\n        <string>run</string>",
+            "<string>work</string>",
+        )
     } else {
-        "# another version\n"
+        job.replace(" summary run\n", " work\n")
     };
-    let mut job = std::fs::read_to_string(&file).unwrap();
-    job.push_str(line);
-    std::fs::write(&file, job).unwrap();
+    assert_ne!(old, job, "{job}");
+    std::fs::write(&file, old).unwrap();
+}
+
+/// A previously installed timer can run before the first refresh.
+#[test]
+fn old_worker_invocation_still_runs_and_names_the_replacement() {
+    let setup = Setup::new();
+    let old = switched(&setup, &["work", "--json"]);
+    let new = switched(&setup, &["summary", "run", "--json"]);
+    assert!(old.status.success() && new.status.success());
+    assert!(text(&old.stderr).contains("scribe summary run"));
+    let report = |out: &[u8]| serde_json::from_slice::<Value>(out).unwrap();
+    assert_eq!(report(&old.stdout)["status"], report(&new.stdout)["status"]);
+    assert_eq!(report(&old.stdout)["status"], "never_set");
+}
+
+/// Without a project there is no init child to move the old invocation.
+#[test]
+fn update_rewrites_the_previous_worker_even_without_a_project() {
+    let setup = Setup::new();
+    let home = setup.fx.home();
+    let job = job_files(&home).remove(0);
+    let update = || {
+        let out = switched(
+            &setup,
+            &[
+                "update",
+                "--version",
+                env!("CARGO_PKG_VERSION"),
+                "--target",
+                home.to_str().unwrap(),
+                "--json",
+            ],
+        );
+        assert!(out.status.success(), "{}", text(&out.stderr));
+    };
+    update();
+    assert!(!job.exists());
+    assert_eq!(timer_switch(&setup, true).0, Some(0));
+    let expected = std::fs::read_to_string(&job).unwrap();
+    job_of_another_version(&home);
+    let mut asked = setup.fx.asked();
+    update();
+    assert_eq!(std::fs::read_to_string(&job).unwrap(), expected);
+    asked.extend(load_requests(&home, true));
+    assert_eq!(setup.fx.asked(), asked);
+    update();
+    assert_eq!(setup.fx.asked(), asked);
 }
 
 /// `scribe update` runs the new binary's `scribe init`, which is where the
@@ -869,7 +905,7 @@ fn init_loads_the_job_again_only_when_it_is_another_versions() {
     let (report, told) = init_as_update_runs_it(&setup);
     assert_eq!(report["timer"], support::timer_loaded(), "{report}");
     assert_eq!(
-        told.matches("the timer of `scribe work`").count(),
+        told.matches("the timer of `scribe summary run`").count(),
         1,
         "{told}"
     );
@@ -935,7 +971,7 @@ fn timer_in_status(setup: &Setup, program: &std::path::Path, root: &std::path::P
 
 /// A scribe found through a link is the same scribe, and a root spelled
 /// with a step that stays (`/./`) the same store (§2). The job that
-/// `summaries on` wrote under those names is this scribe's own when a hook
+/// `summary on` wrote under those names is this scribe's own when a hook
 /// or an init starts the same file by its real path: status finds it
 /// installed and init asks the service manager for nothing, so no worker
 /// is ended. The file keeps the names it was written with. A name that
@@ -960,7 +996,7 @@ fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
         &setup,
         &link,
         &linked_root,
-        &["summaries", "on", "--yes", "--json"],
+        &["summary", "on", "--yes", "--json"],
     );
     assert_eq!(on.status.code(), Some(0), "{}", text(&on.stderr));
     let job = std::fs::read_to_string(&files[0]).unwrap();
@@ -988,12 +1024,7 @@ fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
     assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
 
     // On again by the real path loads the job as it is spelled.
-    let again = started_as(
-        &setup,
-        &real,
-        &root,
-        &["summaries", "on", "--yes", "--json"],
-    );
+    let again = started_as(&setup, &real, &root, &["summary", "on", "--yes", "--json"]);
     assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
     assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), job);
 
@@ -1041,7 +1072,7 @@ fn a_job_written_through_a_link_is_this_scribes_under_its_real_path() {
 
     // Off by the real path removes the job that the link wrote.
     std::fs::write(&files[0], &job).unwrap();
-    let off = started_as(&setup, &real, &root, &["summaries", "off", "--json"]);
+    let off = started_as(&setup, &real, &root, &["summary", "off", "--json"]);
     assert_eq!(off.status.code(), Some(0), "{}", text(&off.stderr));
     assert!(files.iter().all(|file| !file.exists()), "{files:?}");
 }
@@ -1063,13 +1094,13 @@ fn an_init_that_cannot_load_the_job_again_says_so_and_does_not_fail() {
     assert_eq!(report["timer"]["code"], "timer_not_loaded", "{report}");
     let notices: Vec<_> = told
         .lines()
-        .filter(|line| line.contains("the timer of `scribe work`"))
+        .filter(|line| line.contains("the timer of `scribe summary run`"))
         .collect();
     assert_eq!(notices.len(), 1, "{told}");
     assert!(
         notices[0].contains("could not be loaded again, so no timer runs")
             && notices[0].contains("the stand-in refuses")
-            && notices[0].contains("run `scribe summaries on` again"),
+            && notices[0].contains("run `scribe summary on` again"),
         "{told}"
     );
     assert!(job_files(&home).iter().all(|file| !file.exists()));
@@ -1102,7 +1133,7 @@ fn init_leaves_the_job_of_another_store_alone() {
 }
 
 /// On Linux an account that does not linger loses its timer at logout, and
-/// `summaries on` says so (§2). Whether this account lingers is the
+/// `summary on` says so (§2). Whether this account lingers is the
 /// machine's own state, read here the way systemd keeps it. On macOS the
 /// notice never comes. Without a loaded job nothing is said of logout.
 #[test]

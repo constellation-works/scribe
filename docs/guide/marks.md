@@ -2,7 +2,7 @@
 type: guide
 summary: Mark a sentence with #scribe, settle what scribe proposes, and retire or forget a record.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-28
 reader: someone who wants scribe to remember a sentence they typed to an agent
 question: how do I mark a sentence, settle what scribe proposes, and retire or forget a record?
 ---
@@ -23,7 +23,7 @@ After the agent replies, the `Stop` hook hands the marked line to the agent with
 | `#scribe <tag>: …` or `… to <tag>` | Suggests that tag as `--tag` (for example, `… to preferences`). |
 | `#scribe/global …` | Suggests `--project global`, so the entry applies to every repository. |
 
-A line you queue while the agent works and a slash command's arguments are marked the same way. Run `scribe mark list` to see markers that have no entry from scribe yet.
+A line you queue while the agent works and a slash command's arguments are marked the same way. Run `scribe entry mark` to see markers that have no entry from scribe yet, or add `--session <id>` (a provider session id or a unique prefix) to narrow it to one session.
 
 ## Settle a proposal
 
@@ -37,7 +37,9 @@ A **proposal** is a candidate record scribe suggests from a session or review, w
 - `#scribe retire <id>` hides an entry while keeping its text.
 - `#scribe forget <id>` blanks the entry's text.
 
-An agent may retire or forget your entry, or approve or reject a claim a [session pass](sessions.md) proposed, only on your checked instruction: `--session` and `--instruction` naming one of your last three typed turns from the last 30 minutes. The [scribe skill](../../skills/scribe/SKILL.md) holds the procedure.
+An agent may retire, supersede, or forget your entry, or settle a claim a [session pass](sessions.md) proposed, only on your checked instruction.
+
+Pass `--session` (the session you run in, by id or unique prefix) and `--instruction` together or not at all: `--instruction` must match word for word one of your last three typed turns in `--session` within 30 minutes, naming the id (or answering your reply that names it) and the act. The [scribe skill](../../skills/scribe/SKILL.md) holds the procedure.
 
 ## Shipped tags
 

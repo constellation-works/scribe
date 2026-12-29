@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS summary_refusals (
 /// it no sign-in was ever refused.
 pub(crate) const REFUSALS_VERSION: u32 = 35;
 
-/// Version 36: what `scribe summaries on` found on the machine for the
+/// Version 36: what `scribe summary on` found on the machine for the
 /// worker's runs, and how a provider's worker last ended. `summary_setups`
 /// holds the full path of a provider's launcher, `NULL` where none was
 /// found. `summary_setup_paths` holds each folder or file a run is told of
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS summary_looks (
 pub(crate) const WORKER_VERSION: u32 = 36;
 
 /// Version 37: the one row of the profile's writer. `choice` is the user's
-/// answer to `scribe summaries profile`, `NULL` while it was never
+/// answer to `scribe summary profile`, `NULL` while it was never
 /// answered, and `changes` counts how often the answer changed. `ran` is
 /// when a worker's profile run last finished; `failed` and `code` are the
 /// last run that failed since, and a run that finishes clears them. `IF
@@ -106,3 +106,19 @@ CREATE TABLE IF NOT EXISTS summary_profile (
 /// The schema version that created `summary_profile`: in a database below
 /// it the question was never answered and no worker's profile run was kept.
 pub(crate) const PROFILE_VERSION: u32 = 37;
+
+/// Version 39: that `scribe init` asked about a provider's summaries and
+/// the answer was not a yes, with when. Init asks once; a yes needs no row,
+/// since the switch is then set. `IF NOT EXISTS`, so a store set back to an
+/// earlier version replays the step.
+pub(super) const V39: &str = "
+CREATE TABLE IF NOT EXISTS summary_questions (
+    provider TEXT NOT NULL PRIMARY KEY
+        CHECK (provider IN ('claude-code', 'codex', 'antigravity')),
+    asked    TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+";
+
+/// The schema version that created `summary_questions`: in a database below
+/// it init never asked.
+pub(crate) const QUESTIONS_VERSION: u32 = 39;

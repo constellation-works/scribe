@@ -2,7 +2,7 @@
 
 use cw_cli::Mode;
 use scribe_core::app::session::{
-    Cause, ENDED_SHOWN, Health, PROFILE_COMMAND, ProfileState, SignInFault, Worker,
+    Cause, ENDED_SHOWN, Health, PROFILE_COMMAND, ProfileState, Renewer, SignInFault, Worker,
 };
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
@@ -22,11 +22,19 @@ const CHECK: &str = "Check every part of Scribe's own run on this machine: scrib
 /// The second way out of a pause, for a refusal that was not the sign-in's
 /// fault.
 const END_PAUSE: &str = "If `scribe status --check` finds every part in order, end the pause: \
-                         scribe summaries on";
+                         scribe summary on";
 
 /// The step that runs Scribe's own worker by hand, for a provider whose
 /// summaries are on: Orbit's plugin gets no work for it.
-const WORK: &str = "Run Scribe's worker and read what it reports: scribe work";
+const WORK: &str = "Run Scribe's worker and read what it reports: scribe summary run";
+
+/// The step that renews a profile the weekly refresh has not renewed for
+/// two weeks, where Orbit's job writes it: the job, run now.
+const RENEW_ORBIT: &str = "Run Orbit's weekly profile job now: orbit run job scribe-memory-refresh";
+
+/// The step that renews such a profile where Scribe's own worker writes it.
+const RENEW_WORKER: &str =
+    "Run Scribe's worker, which writes the profile weekly: scribe summary run";
 
 /// What an unusable sign-in file means for everything that is saved.
 const NOT_MASKED: &str = "what Scribe saves is masked without the sign-in's value";
@@ -38,19 +46,19 @@ const ASK_PROVIDER: &str = "See what the provider says, with one call of the che
 
 /// The step that writes the timer's job and has it loaded.
 const INSTALL: &str = "Install the timer's job, which starts the worker every five minutes: \
-                       scribe summaries on";
+                       scribe summary on";
 
 /// The step for a worker whose recorded launcher is gone. The check looks
 /// on the shell's `PATH` and would find the provider there, so it is not
 /// the step: recording anew is.
 const RECORD: &str = "Record where Claude Code is now, from a shell that finds `claude`, \
-                      installing it first where none does: scribe summaries on";
+                      installing it first where none does: scribe summary on";
 
 /// The three ways out for a worker that lacks a name of `[redact] env`,
 /// the one without a price first.
 const REDACT_ENV: [&str; 3] = [
     "The timer's worker lacks a name of [redact] env and stores nothing. Run the worker from a \
-     shell that has every name: scribe work",
+     shell that has every name: scribe summary run",
     if cfg!(target_os = "macos") {
         "Or give the names to the service manager, where every program of your session can \
          read them: launchctl setenv <NAME> <value>"
@@ -158,7 +166,7 @@ pub(crate) struct ProfileFailurePayload {
 /// Who writes the profile.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ProfilePayload {
-    /// The user's answer to `scribe summaries profile`: `claude-code`,
+    /// The user's answer to `scribe summary profile`: `claude-code`,
     /// `codex` or `none`; `null` while the question was never answered.
     pub(crate) writer: Option<&'static str>,
     /// Whether the profile waits for that answer: it could hold another
@@ -242,6 +250,12 @@ pub(crate) struct StatusPayload {
     pub(crate) sign_in: Option<SignInPayload>,
     /// Who writes the profile; `null` while no provider's summaries are on.
     pub(crate) profile: Option<ProfilePayload>,
+    /// The day, `YYYY-MM-DD`, since which the profile has not been renewed,
+    /// where it is older than two weeks and a refresh is expected. Absent
+    /// otherwise, so the output of a profile that is renewed in time is
+    /// unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) profile_not_renewed_since: Option<String>,
     /// What to do next, in order.
     pub(crate) next: Vec<String>,
 }
@@ -275,7 +289,26 @@ impl StatusPayload {
             worker: health.worker.as_ref().map(WorkerPayload::new),
             sign_in: health.sign_in.as_ref().map(SignInPayload::new),
             profile: health.profile.as_ref().map(ProfilePayload::new),
+            profile_not_renewed_since: health.stale_profile.map(|stale| stale.since.to_string()),
             next,
+        }
+    }
+}
+
+/// What `summary refresh` did: `changed` as in `init`'s report, and the
+/// job as that report's `timer` has it, absent where it was left as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct TimerRefresh {
+    changed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timer: Option<TimerState>,
+}
+
+impl TimerRefresh {
+    pub(crate) fn new(timer: Option<TimerState>) -> Self {
+        Self {
+            changed: timer.is_some(),
+            timer,
         }
     }
 }
@@ -306,7 +339,7 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
             .map(|running| {
                 format!(
                     "Process {pid} has held the worker's lock since {}. See what it is, and \
-                     end it if it is `scribe work`: ps -p {pid}",
+                     end it if it is `scribe summary run`: ps -p {pid}",
                     short(running.since),
                     pid = running.pid
                 )
@@ -360,7 +393,7 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
         .filter(|timer| matches!(timer.state, "unavailable" | "other_store"));
     if let (None, Some(timer)) = (problem, by_hand) {
         steps.push(format!(
-            "No timer starts the worker for this store. {}: scribe work",
+            "No timer starts the worker for this store. {}: scribe summary run",
             capitalised(timer.fix.as_deref().unwrap_or("run it yourself"))
         ));
     }
@@ -374,6 +407,14 @@ fn next(health: &Health, problem: Option<Cause>) -> Vec<String> {
         steps.push(format!(
             "Choose which provider writes your profile, or none: {PROFILE_COMMAND}"
         ));
+    }
+    // A profile that no refresh has renewed for two weeks: the step that
+    // renews it, for whoever writes it.
+    if let Some(stale) = health.stale_profile {
+        steps.push(String::from(match stale.renewer {
+            Renewer::Orbit => RENEW_ORBIT,
+            Renewer::Worker => RENEW_WORKER,
+        }));
     }
     steps
 }
@@ -432,6 +473,25 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
         }
         Some(Cause::Profile) | None => Vec::new(),
     }
+}
+
+/// Render `summary refresh`: the timer's line, or that nothing changed.
+pub(crate) fn emit_timer_refresh<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    refresh: &TimerRefresh,
+) -> Result {
+    sink.emit_text(refresh, |refresh| {
+        let Some(timer) = &refresh.timer else {
+            return String::from("nothing changed\n");
+        };
+        let state = timer.state.replace('_', " ");
+        match (&timer.code, &timer.detail) {
+            (Some(code), Some(detail)) => {
+                format!("timer:        {state} ({code}) · {}\n", one_line(detail))
+            }
+            _ => format!("timer:        {state}\n"),
+        }
+    })
 }
 
 /// `at` in UTC, to the minute.
@@ -576,6 +636,9 @@ pub(crate) fn show<O: Write, E: Write>(
         if let Some(profile) = &status.profile {
             write_profile(out, profile)?;
         }
+        if let Some(since) = &status.profile_not_renewed_since {
+            writeln!(out, "profile age:  not renewed since {since}")?;
+        }
         writeln!(out, "last success: {}", at(status.last_success))?;
         writeln!(out, "waiting:      {}", status.waiting)?;
         writeln!(out, "last hook:    {}", at(status.last_hook))?;
@@ -688,14 +751,14 @@ pub(crate) fn timer_failure(
     ))
 }
 
-/// The failure `summaries off --forget-sign-in` ends with when the sign-in
+/// The failure `summary off --forget-sign-in` ends with when the sign-in
 /// file could not be deleted: reported after where the switch stands,
 /// which the command did set (STD-01 R20).
 pub(crate) fn sign_in_left(
     switched: &scribe_core::app::work::Switched,
 ) -> Option<crate::error::CliError> {
     let sign_in = switched.sign_in.as_ref()?;
-    // An unusable sign-in that `summaries on` found has a code too, and
+    // An unusable sign-in that `summary on` found has a code too, and
     // is a notice: the switch was the command's whole task.
     if sign_in.state != "left" {
         return None;
