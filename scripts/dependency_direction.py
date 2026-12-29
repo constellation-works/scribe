@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+from typing import NamedTuple
 
 SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPTS_DIR not in sys.path:
@@ -1027,6 +1028,12 @@ def check_store_units(file_refs, src_dir):
                 )
 
 
+class CrateScan(NamedTuple):
+    file_refs: dict
+    file_scanned: dict
+    inline_units: dict
+
+
 def scan_crate_sources(crate_name, src_dir, aliases, facades, declared_orders):
     file_refs = {}
     file_scanned = {}
@@ -1046,7 +1053,7 @@ def scan_crate_sources(crate_name, src_dir, aliases, facades, declared_orders):
                 facade = len(inline_mod.path) == 1 and lex.is_facade_body(body_toks)
                 if not facade or (crate_name, ()) in declared_orders:
                     inline_units[inline_mod.path[:-1]].add(inline_mod.path[-1])
-    return file_refs, file_scanned, inline_units
+    return CrateScan(file_refs, file_scanned, inline_units)
 
 
 def collect_module_scopes(src_dir, inline_units):
@@ -1100,6 +1107,12 @@ def collect_parent_file_reexports(
                     parent_reexports[alias_name].add(res[len(prefix)])
 
 
+class ScopeSymbols(NamedTuple):
+    parent_reexports: dict
+    parent_impl_types: set
+    sibling_impl_methods: dict
+
+
 def collect_scope_symbols(file_scanned, src_dir, prefix, units, aliases, facades):
     parent_impl_types = set()
     parent_reexports = collections.defaultdict(set)
@@ -1110,7 +1123,7 @@ def collect_scope_symbols(file_scanned, src_dir, prefix, units, aliases, facades
     test_children = set()
     sibling_impl_methods = collections.defaultdict(lambda: collections.defaultdict(set))
     if not prefix:
-        return parent_reexports, parent_impl_types, sibling_impl_methods
+        return ScopeSymbols(parent_reexports, parent_impl_types, sibling_impl_methods)
     prefix_len = len(prefix)
     for fp, scanned in sorted(file_scanned.items()):
         mp = tuple(file_mod_parts(src_dir, fp))
@@ -1144,7 +1157,7 @@ def collect_scope_symbols(file_scanned, src_dir, prefix, units, aliases, facades
                         and res[prefix_len] not in units
                     ):
                         sibling_impl_methods[res[prefix_len]][owner_u].update(imp.methods)
-    return parent_reexports, parent_impl_types, sibling_impl_methods
+    return ScopeSymbols(parent_reexports, parent_impl_types, sibling_impl_methods)
 
 
 def resolve_target_units(
@@ -1172,6 +1185,12 @@ def resolve_target_units(
         ):
             target_units.append(owner_u)
     return target_units
+
+
+class ScopeEdges(NamedTuple):
+    edges: dict
+    edge_loc: dict
+    order_violations: list
 
 
 def collect_scope_edges(
@@ -1213,7 +1232,7 @@ def collect_scope_edges(
                 if rank is not None and src_u in rank and target_u in rank:
                     if rank[target_u] >= rank[src_u]:
                         order_violations.append((fp, lineno, src_u, target_u))
-    return edges, edge_loc, order_violations
+    return ScopeEdges(edges, edge_loc, order_violations)
 
 
 def report_scope_findings(scope_label, units, edges, edge_loc, order_violations):
@@ -1260,20 +1279,20 @@ def check_module_scope(
     if len(units) < 2 and order is None:
         return
 
-    parent_reexports, parent_impl_types, sibling_impl_methods = collect_scope_symbols(
-        file_scanned, src_dir, prefix, units, aliases, facades
-    )
-    edges, edge_loc, order_violations = collect_scope_edges(
+    symbols = collect_scope_symbols(file_scanned, src_dir, prefix, units, aliases, facades)
+    scope_edges = collect_scope_edges(
         file_refs,
         file_scanned,
         prefix,
         units,
         rank,
-        parent_reexports,
-        parent_impl_types,
-        sibling_impl_methods,
+        symbols.parent_reexports,
+        symbols.parent_impl_types,
+        symbols.sibling_impl_methods,
     )
-    report_scope_findings(scope_label, units, edges, edge_loc, order_violations)
+    report_scope_findings(
+        scope_label, units, scope_edges.edges, scope_edges.edge_loc, scope_edges.order_violations
+    )
 
 
 # --- 3c. Walk every crate and every module directory ------------------------
@@ -1291,22 +1310,20 @@ def check_modules(workspace_packages, declared_orders, root):
         if crate_name == "scribe-store" and "contract" in top_units and "session" not in aliases:
             aliases["session"] = ["contract", "session"]
 
-        file_refs, file_scanned, inline_units = scan_crate_sources(
-            crate_name, src_dir, aliases, facades, declared_orders
-        )
+        scan = scan_crate_sources(crate_name, src_dir, aliases, facades, declared_orders)
         if crate_name == "scribe-store":
-            check_store_units(file_refs, src_dir)
+            check_store_units(scan.file_refs, src_dir)
 
-        for prefix in collect_module_scopes(src_dir, inline_units):
+        for prefix in collect_module_scopes(src_dir, scan.inline_units):
             check_module_scope(
                 crate_name,
                 src_dir,
                 prefix,
-                inline_units,
+                scan.inline_units,
                 aliases,
                 facades,
-                file_refs,
-                file_scanned,
+                scan.file_refs,
+                scan.file_scanned,
                 declared_orders,
             )
 
