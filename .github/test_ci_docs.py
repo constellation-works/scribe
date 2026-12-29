@@ -1,4 +1,4 @@
-"""Exercise the CI selector with real Git modes, renames and event boundaries."""
+"""Exercise both CI selectors with real Git modes, renames and event boundaries."""
 
 import os
 import subprocess
@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 SELECTOR = Path(__file__).with_name("ci_docs.py").resolve()
+PORTABLE = Path(__file__).with_name("ci_portable.py").resolve()
 
 
 def run(*args):
@@ -37,6 +38,15 @@ def check(expected, base, event="pull_request", covered=""):
     run(sys.executable, "-I", str(SELECTOR))
     if output.read_text().strip() != f"docs={str(expected).lower()}":
         raise AssertionError((event, base, covered, expected))
+
+
+def check_portable(expected, base, event="pull_request"):
+    output = Path("../output")
+    output.write_text("")
+    os.environ.update(BASE=base, GITHUB_EVENT_NAME=event, GITHUB_OUTPUT=str(output))
+    run(sys.executable, "-I", str(PORTABLE))
+    if output.read_text().strip() != f"portable={str(expected).lower()}":
+        raise AssertionError(("portable", event, base, expected))
 
 
 def exercise():
@@ -100,6 +110,62 @@ def exercise():
     doc.chmod(0o755)
     commit()
     check(False, before)
+    # The portability decision gates the macOS job on pull requests,
+    # including agent-main ones (STD-04 R32/R33). Exercise it beside the
+    # prose decision on both sides of each change: an ordinary Markdown
+    # file qualifies, while binary or undecodable content on either side
+    # keeps native CI.
+    readme = Path("README.md")
+    before = run("git", "rev-parse", "HEAD")
+    readme.write_text("portable readme")
+    commit()
+    check_portable(True, before)
+    check(False, before)
+    check_portable(False, before, "workflow_dispatch")
+    check_portable(False, before, "push")
+    for data in (b"binary\0data", b"clean readme", b"\xff\xfe undecodable", b"clean again"):
+        before = run("git", "rev-parse", "HEAD")
+        readme.write_bytes(data)
+        commit()
+        check_portable(False, before)
+    before = run("git", "rev-parse", "HEAD")
+    readme.write_text("cleaner readme")
+    commit()
+    check_portable(True, before)
+    guide = Path("docs/design/portable-guide.md")
+    before = run("git", "rev-parse", "HEAD")
+    guide.write_text("revised guide")
+    commit()
+    check(True, before)
+    check_portable(True, before)
+    before = run("git", "rev-parse", "HEAD")
+    guide.write_bytes(b"binary\0data")
+    commit()
+    check(False, before)
+    check_portable(False, before)
+    before = run("git", "rev-parse", "HEAD")
+    guide.write_text("clean guide")
+    commit()
+    check(False, before)
+    check_portable(False, before)
+    sample = Path("crates/scribe-core/src/format/sample.rs")
+    sample.parent.mkdir(parents=True)
+    before = run("git", "rev-parse", "HEAD")
+    sample.write_text("pub fn revised() {}\n")
+    commit()
+    check_portable(True, before)
+    before = run("git", "rev-parse", "HEAD")
+    sample.write_text("pub fn revised() { std::process::exit(0); }\n")
+    commit()
+    check_portable(False, before)
+    before = run("git", "rev-parse", "HEAD")
+    sample.write_bytes(b"\xff\xfe")
+    commit()
+    check_portable(False, before)
+    check_portable(False, "0" * 40)
+    check_portable(False, "invalid")
+    check_portable(False, "f" * 40)
+    check_portable(False, run("git", "rev-parse", "HEAD"))
 
 
 if __name__ == "__main__":
