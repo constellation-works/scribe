@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe plugin for Codex, and see how scribe reads and verifies Codex transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-24
+updated_date: 2026-12-29
 reader: someone who uses Codex and wants scribe in it
 question: how do I install the Codex plugin, and what does scribe check in a Codex transcript?
 ---
