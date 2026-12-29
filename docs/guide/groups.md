@@ -53,7 +53,7 @@ To stop saving a chat without closing the group, run `scribe group leave` in it,
 
 ### Close a group
 
-`group close` and `group evidence` accept the same callers:
+`group evidence` and `group close` accept the same callers:
 
 | Session | Authorized? |
 | --- | --- |
