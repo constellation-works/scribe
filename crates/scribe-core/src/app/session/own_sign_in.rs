@@ -82,25 +82,29 @@ fn clear_the_place(path: &Path) -> String {
     )
 }
 
-/// Whether `error` refuses `<root>/sign-in` itself because what lies at its
-/// path is not a directory. `cw_fs::inspect_dir` reports
+/// Whether `error` refuses `store`'s own `<root>/sign-in` entry because what
+/// lies at that resolved path is not a directory. `cw_fs::inspect_dir` reports
 /// [`std::io::ErrorKind::NotADirectory`] as [`StoreError::Io`], whereas
 /// [`StoreError::NotRegular`] is only produced for `<root>/sign-in/claude-code`.
-fn dir_not_a_directory(error: &StoreError) -> bool {
-    matches!(
-        error,
-        StoreError::Io { path, source, .. }
-            if source.kind() == std::io::ErrorKind::NotADirectory
-                && path.ends_with(SIGN_IN_DIR)
-    )
+fn dir_not_a_directory(store: &Store, error: &StoreError) -> bool {
+    let StoreError::Io { path, source, .. } = error else {
+        return false;
+    };
+    if source.kind() != std::io::ErrorKind::NotADirectory {
+        return false;
+    }
+    let Ok(root) = store.audit_root() else {
+        return false;
+    };
+    *path == root.join(SIGN_IN_DIR)
 }
 
 /// What the user has to remove for `error` at the sign-in file `file`: the
 /// sign-in's folder where the error is the folder's own, since removing the
 /// file and saving again would leave a link, another user's folder, or a
 /// non-directory entry as it is.
-fn refused_place<'a>(error: &StoreError, file: &'a Path) -> &'a Path {
-    if dir_not_a_directory(error) {
+fn refused_place<'a>(store: &Store, error: &StoreError, file: &'a Path) -> &'a Path {
+    if dir_not_a_directory(store, error) {
         return file.parent().unwrap_or(file);
     }
     if let StoreError::Symlink { path } | StoreError::ForeignOwner { path, .. } = error
@@ -180,11 +184,11 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
     };
     let saved = store.save_claude_sign_in(&token).map_err(|error| {
         let path = store.claude_sign_in_path();
-        match place_code(&error) {
+        match place_code(store, &error) {
             Some((code, fix)) => SignInFault {
                 code,
-                detail: format!("{}; nothing was saved", found_text(&error)),
-                fix: fix.or_else(|| Some(clear_the_place(refused_place(&error, &path)))),
+                detail: format!("{}; nothing was saved", found_text(store, &error)),
+                fix: fix.or_else(|| Some(clear_the_place(refused_place(store, &error, &path)))),
             },
             None => SignInFault {
                 code: SIGN_IN_NOT_SAVED,
@@ -216,12 +220,12 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
 
 /// The code of a place that is not the user's own private file or folder,
 /// and the step where the error itself names one.
-fn place_code(error: &StoreError) -> Option<(&'static str, Option<String>)> {
-    if dir_not_a_directory(error) {
+fn place_code(store: &Store, error: &StoreError) -> Option<(&'static str, Option<String>)> {
+    if dir_not_a_directory(store, error) {
         return Some(("signin_not_regular", None));
     }
     Some(match error.code() {
-        "store_permissions" => ("signin_permissions", loosened(error)),
+        "store_permissions" => ("signin_permissions", loosened(store, error)),
         "store_symlink" => ("signin_link", None),
         "store_foreign_owner" => ("signin_owner", None),
         "store_not_regular" => ("signin_not_regular", None),
@@ -284,8 +288,8 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
             Some(again),
         ),
         Err(error) => {
-            let clear = || Some(clear_the_place(refused_place(&error, &path)));
-            let (code, fix) = match place_code(&error) {
+            let clear = || Some(clear_the_place(refused_place(store, &error, &path)));
+            let (code, fix) = match place_code(store, &error) {
                 Some((code, fix)) => (code, fix.or_else(clear)),
                 // A file over the store's cap is no token, and the prompt
                 // asks only once it is gone.
@@ -294,7 +298,7 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
                 }
                 None => ("signin_unreadable", None),
             };
-            fault(code, found_text(&error), fix)
+            fault(code, found_text(store, &error), fix)
         }
     })
 }
@@ -303,7 +307,7 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
 /// step is the fault's `fix` (output-contract.md, `status --check`). The text
 /// of a permissions or a link error carries its step after what was found, so
 /// those are built from the error's fields, and the step is left out.
-fn found_text(error: &StoreError) -> String {
+fn found_text(store: &Store, error: &StoreError) -> String {
     if let StoreError::Permissions { path, mode, .. } = error {
         format!(
             "refusing {}: mode {mode:o} is open to other users",
@@ -315,7 +319,7 @@ fn found_text(error: &StoreError) -> String {
             path.display()
         )
     } else if let StoreError::Io { path, .. } = error
-        && dir_not_a_directory(error)
+        && dir_not_a_directory(store, error)
     {
         format!("refusing {}: it is not a directory", path.display())
     } else {
@@ -327,13 +331,13 @@ fn found_text(error: &StoreError) -> String {
 /// kit's own words: a `chmod` that can be pasted into a shell, with the
 /// path as one quoted word, or, for a path no command can name, what to
 /// do by hand.
-fn loosened(error: &StoreError) -> Option<String> {
+fn loosened(store: &Store, error: &StoreError) -> Option<String> {
     let StoreError::Permissions { .. } = error else {
         return None;
     };
     // The error's text is the kit's: what was found, then the remedy.
     let text = error.to_string();
-    let remedy = text.strip_prefix(&format!("{}; ", found_text(error)))?;
+    let remedy = text.strip_prefix(&format!("{}; ", found_text(store, error)))?;
     Some(
         remedy
             .strip_prefix("fix with: ")
