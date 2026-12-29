@@ -13,6 +13,17 @@ Run `make ci-fast`, `make ci-lint`, `make check-bin`, and `make goldens` from th
 
 This page is for contributors. The [documentation](README.md) is for people who use scribe, [CONTRIBUTING.md](../CONTRIBUTING.md) lists prerequisites, and [AGENTS.md](../AGENTS.md) holds the rules every change follows.
 
+## Contents
+
+- [Run the checks](#run-the-checks)
+- [GitHub CI behavior](#github-ci-behavior)
+- [Repository layout](#repository-layout)
+- [Checks for the npm package](#checks-for-the-npm-package)
+- [The timer's job with a real service manager](#the-timers-job-with-a-real-service-manager)
+- [Documented command checks](#documented-command-checks)
+- [How the structure fixtures work](#how-the-structure-fixtures-work)
+- [Where this repository came from](#where-this-repository-came-from)
+
 ## Run the checks
 
 Run the local gates from the repository root:
@@ -53,7 +64,16 @@ The tests of one of Scribe's own confined provider runs need a machine that can 
 
 On a pull request or an `agent-main` push, the Linux CI job runs documentation and standards checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary. The README, user guides and tested design inputs keep their Rust checks. So do the documents that a structure gate reads: the architecture spec (crate paths), the store spec (store-format markers), the design overview `2_design.md`, `docs/README.md` and the glossary (provider names), and the design entry template (a `check-gate.sh` fixture). A change to any of them runs `make ci`.
 
-On pull requests to any branch, including `agent-main`, [ci.yml](../.github/workflows/ci.yml) skips macOS only when the `changes` job succeeds and classifies the entire diff as portable. This includes prose-only changes. Portable changes outside the prose allowlist still run full Linux CI. If classification fails or the portable result is missing, macOS runs. On pushes, only qualifying prose changes to `agent-main` with previous push coverage can skip macOS. On pushes that require it, macOS runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux runs per commit, and a merged commit may have no completed macOS result if its pending run was replaced.
+On pull requests to any branch, including `agent-main`, [ci.yml](../.github/workflows/ci.yml) uses its `changes` job to classify the whole diff. Prose-only changes count as portable, and so do pure core code and tests that the workflow's risk patterns do not match. Portable changes outside the prose allowlist still run full Linux CI, and the table gives the macOS result for each event.
+
+| Event | macOS |
+| --- | --- |
+| Pull request whose `changes` job succeeds and classifies the diff as portable | Skipped |
+| Pull request with a non-portable diff, or whose classification fails or result is missing | Runs |
+| Push to `agent-main` with qualifying prose-only changes and a successful push run at the previous branch tip | Can be skipped |
+| Any other push | Runs. At most one run waits per branch. |
+
+On pushes that require macOS, it runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux runs per commit, and a merged commit may have no completed macOS result if its pending run was replaced.
 
 For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
 
