@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-26
+updated_date: 2026-12-29
 last_validated: 2026-12-13
 ---
 
@@ -91,11 +91,13 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main` and merge it. Confirm `ci (ubuntu-latest)` and `ci (macos-latest)` pass on the exact merged commit on `agent-main`; do not tag before both results are complete and green.
+Open the release-prep PR against `agent-main` and merge it. Before tagging, the exact merged commit on `agent-main` needs two completed, green results: `ci (ubuntu-latest)` from a full run, not the documentation-only subset, and `ci (macos-latest)`. A result for the pull request's head commit counts only when that commit is the merged commit. Do not tag before both are complete and green.
 
-Because this pull request targets `agent-main`, its workflow always runs `ci (macos-latest)`, even when its `changes` job classifies every changed file as portable. Only pull requests targeting other branches may still skip `ci (macos-latest)` on a portable diff. After merge, the macOS job runs for branch pushes outside the prose allowlist, but its `native-ci-<ref>` concurrency group keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, and a prose-only push skips the macOS job, so a later green branch run does not prove macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+The pull request's own `ci (macos-latest)` job may be skipped. The `changes` job skips it on a pull request to any branch, including `agent-main`, only when that job succeeds and classifies every changed path as portable: Markdown, or a core source or test Rust file that the `detect` step in [ci.yml](.github/workflows/ci.yml) admits, with no risky term. A release-prep pull request that changes a version file from step 3, such as `Cargo.toml`, `Cargo.lock`, `npm/package.json` or a plugin manifest, is outside both allowlists, so its macOS job runs. A skipped pull-request macOS job does not stand in for the merged commit's result.
 
-If no completed macOS result exists for the merged SHA, dispatch CI against a temporary tag pointing to that SHA. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
+A push to `agent-main` skips `ci (macos-latest)` only when all of these hold: the `changes` job succeeds; the previous `agent-main` tip has a successful push run of `ci.yml`, which the `previous` step checks; and every changed path is a prose document in the docs allowlist of [ci_docs.py](.github/ci_docs.py), namely `docs/design/**/*.md`, `docs/INDEX.md`, `docs/README.md` or `docs/development.md`, excluding the documents that script tests. Push runs never reach the `detect` step, so the Markdown and Rust allowlists do not apply to them: a push that changes `RELEASING.md`, `CHANGELOG.md` or any Rust file runs macOS. The same push also narrows Linux to the documentation checks when its diff qualifies, which does not verify the build or tests. After merge, the macOS job for a branch push shares the `native-ci-<ref>` concurrency group, which keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, so a later green branch run does not prove macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+
+If the merged commit has no completed macOS result, or its Linux job ran only the documentation checks, dispatch CI against a temporary tag pointing to that SHA. A manual run bypasses the change classifier, so both jobs run their full checks on the pinned commit. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
 
 ```sh
 set -eu
@@ -106,7 +108,7 @@ git push origin "refs/tags/$tag"
 gh workflow run ci.yml --ref "$tag"
 ```
 
-Wait for that CI run and verify its commit SHA matches `$sha` and `ci (macos-latest)` completed successfully. Remove the temporary tag after recording the result with `git push origin --delete "$tag"` and `git tag -d "$tag"`. A raw SHA or the current `agent-main` ref is not a substitute for the pinned tag when the branch has moved.
+Wait for that CI run and verify its commit SHA matches `$sha`, and that both `ci (ubuntu-latest)` and `ci (macos-latest)` completed successfully. Remove the temporary tag after recording the result with `git push origin --delete "$tag"` and `git tag -d "$tag"`. A raw SHA or the current `agent-main` ref is not a substitute for the pinned tag when the branch has moved.
 
 ### 6. Check security review coverage
 
