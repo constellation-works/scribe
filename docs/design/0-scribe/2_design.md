@@ -8707,7 +8707,20 @@ not recorded and to send it again in shorter messages; `Stop`, which has no
 channel to the user, tells the agent. Elsewhere it is passed in silence.
 `PreInvocation` takes such an input for the prompt when `lastUserInput` is
 longer and starts the same, since the two can never be equal; that match
-only decides who is told, never what runs.
+only decides who is told, never what runs. A shortened input of a repeated
+step that has not closed yet gets no notice of its own in that pass; it is
+held for the step's closing notice below.
+
+When the last text of a repeated step closes and that pass also passed a
+qualifying shortened input of the step (recorded chat, or a scribe line in
+the shortened text or the claimed prompt), `repeated_and_shortened_step`
+sends one combined notice instead of the two: it names the step, says no
+text of the step counts as typed from now on and the shortened text is not
+recorded, and says to send what mattered again in shorter messages.
+`PreInvocation` tells the user and the agent: it populates both
+`HookReply.message` and `HookReply.context`, or appends the notice to
+`block` when a `/scribe` line ends the prompt, so the user reads it in
+that answer. `Stop` populates `HookReply.context` only.
 
 Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
@@ -8724,10 +8737,14 @@ its state. The new continues link retains the Antigravity provider.
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes
 `{"decision": "continue", "reason": <hand-over>}`, and the notice of a
-step written twice is a reason of the same kind; with
-`continuationActive: true` nothing is handed over, so the continuation never
-asks for another, and the replay stops before a text whose notice is due
-and leaves the cursor there, so the next hook tells it. `Stop` never prints
+step written twice, or the combined repeated-and-shortened notice, is a
+reason of the same kind; with `continuationActive: true` nothing is
+handed over, so the continuation never asks for another, and the replay
+stops before a text whose notice is due and leaves the cursor there, so
+the next hook tells it. It also breaks before passing a qualifying
+shortened row of a repeated step that is still open, leaving the cursor
+there so the next hook sees both rows together and sends the combined
+notice when the step closes. `Stop` never prints
 `injectSteps`, which its parser rejects
 (`unknown field "injectSteps"`): any other Stop message (a refusal such as a
 missing transcript, a failed provenance check, a marker echo or a replayed

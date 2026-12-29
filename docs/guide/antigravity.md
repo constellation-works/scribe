@@ -61,7 +61,7 @@ Scribe uses the ID of the last processed turn as a cursor. A later invocation of
 
 ### Stop
 
-`Stop` hands unrecorded `#scribe` markers to the agent once with `{"decision": "continue", "reason": ...}`. The notice of a [step written twice](#a-step-number-written-twice) is such a reason too. A stop with `continuationActive: true` hands nothing over and tells nothing, so it never loops; the next hook tells it.
+`Stop` hands unrecorded `#scribe` markers to the agent once with `{"decision": "continue", "reason": ...}`. The notice of a [step written twice](#a-step-number-written-twice), combined with a shortened message where one qualifies, is such a reason too. A stop with `continuationActive: true` hands nothing over and tells nothing, so it never loops; it also stops before a qualifying shortened row of a step still open, so the next hook sends one combined notice.
 
 `Stop` accepts only `decision` and `reason`; Antigravity rejects `injectSteps` there (`unknown field "injectSteps"`). Any other stop message, such as a refusal (a missing transcript or an unverified check) or a replayed control answer, is not printed: `Stop` prints `{}` and never asks the agent to continue. A switched-on conversation's [session pass](sessions.md) is marked due by the same cadence as Claude Code.
 
@@ -87,6 +87,8 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 Each row of the log has a step number. If another row repeats a number, Scribe can no longer tell which text you typed. It keeps the texts but ignores their commands, approvals, instructions and `#scribe` markers. An agent cannot quote them as your words. Actions Scribe took before the repeat still stand.
 
 The hook that passes the last retained text tells the agent once, giving only the step number. If a `/scribe` line ends the same prompt, you see the notice in the answer. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
+
+If the step also holds a message Antigravity cuts short, in a recorded chat or with a scribe line in the cut text or your submitted prompt, Scribe sends one combined notice instead of two. It tells you and the agent no text of the step counts as typed and the cut text is not recorded: send it again in shorter messages. `Stop` tells only the agent.
 
 In a recorded chat, `scribe message list` may still show those texts. Their presence does not establish who typed them. Scribe omits control lines, removes fenced code and excludes empty texts, texts containing finance words and sensitive events.
 

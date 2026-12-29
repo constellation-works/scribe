@@ -29,6 +29,19 @@
 //! that passes it says so, once, where the chat is recorded or a scribe line
 //! was in it.
 //!
+//! When a repeated step closes and the pass that closes it also passed a
+//! qualifying shortened input of that step (the chat is recorded, or a
+//! scribe line was in the shortened text or the claimed prompt), the hook
+//! sends one combined notice instead of the two:
+//! `repeated_and_shortened_step` says no text of the step counts as typed
+//! from now on, the shortened text is not recorded, and what mattered is
+//! to be sent again in shorter messages. `PreInvocation` populates both
+//! `HookReply.message` and `HookReply.context`, or appends the notice to
+//! `block` when a scribe line ends the prompt; `Stop` populates
+//! `HookReply.context` only. A `Stop` that may not ask also breaks before
+//! passing a qualifying shortened row of a step that is still open, so
+//! the next hook sees both rows together.
+//!
 //! A transcript that cannot be read is passed over in silence, with no
 //! audit failure, when the chat is not recorded and the prompt asks
 //! nothing of scribe: `PreInvocation` runs at every model step, so telling
