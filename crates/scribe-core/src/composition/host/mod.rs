@@ -127,6 +127,15 @@ impl Transcripts for Context {
         payload::files_for(&self.with_provider(provider))
     }
 
+    fn antigravity_hook(
+        &self,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String> {
+        let ctx = self.with_provider(Provider::Antigravity);
+        crate::transcript::antigravity::read_hook(ctx.transcript_roots(), path, session)
+    }
+
     fn check(
         &self,
         provider: Provider,

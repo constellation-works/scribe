@@ -46,6 +46,14 @@ impl Transcripts for Listing {
         Ok(self.files.clone())
     }
 
+    fn antigravity_hook(
+        &self,
+        _: &Path,
+        _: &SessionId,
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String> {
+        unreachable!("the reminder reads no transcript")
+    }
+
     fn check(&self, _: Provider, _: &Path, _: &SessionId) -> Result<TranscriptState, String> {
         unreachable!("the reminder reads no transcript")
     }

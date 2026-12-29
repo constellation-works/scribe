@@ -245,15 +245,12 @@ fn antigravity_baseline<E: PortError>(
         {
             return Ok(false);
         }
-        let bytes = ctx
-            .transcripts
-            .read_checked(Provider::Antigravity, path, session)
-            .map_err(|err| format!("{err:?}"))?;
-        let cursor = match bytes {
+        let cursor = match ctx.transcripts.antigravity_hook(path, session)? {
             None => String::new(),
             // The last typed input, also one kept without standing: what
             // stands before this session start is never replayed.
-            Some(bytes) => crate::transcript::antigravity::read(&bytes)?
+            Some(checked) => checked
+                .log
                 .inputs()
                 .last()
                 .map_or_else(String::new, |input| input.id().to_owned()),

@@ -134,6 +134,17 @@ pub trait Transcripts {
     /// When the transcripts tree cannot be listed.
     fn files(&self, provider: Provider) -> Result<Vec<(SessionId, PathBuf)>, Self::Error>;
 
+    /// Read the checked log selected for an Antigravity lifecycle hook.
+    ///
+    /// # Errors
+    ///
+    /// Why the log could not be trusted or read.
+    fn antigravity_hook(
+        &self,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, String>;
+
     /// The provenance check of `path` as `session`'s `provider` transcript.
     ///
     /// # Errors

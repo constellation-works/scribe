@@ -2,14 +2,18 @@
 //! identity, while the log's source, type and request envelope supply the
 //! provenance of each human turn.
 
+use scribe_store::Provider;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
+use super::{
+    ANTIGRAVITY_TOO_LARGE, DiscoverError, Discovered, MAX_CHECKED_BYTES, Message, Scope,
+    Unreadable, invalid, open_checked,
+};
 use crate::{SessionId, Speaker, fs};
 
 const REQUEST: &str = "USER_REQUEST";
@@ -24,6 +28,14 @@ const WRAPPERS: [&str; 4] = [
 /// The log names Antigravity writes under `.system_generated/logs`, most
 /// preferred first. Both hold the same row schema.
 const LOG_NAMES: [&str; 2] = ["transcript.jsonl", "transcript_full.jsonl"];
+
+/// A lifecycle hook's checked log and the file it came from.
+pub struct HookLog {
+    /// The checked path, including any substitution for an oversized full log.
+    pub path: PathBuf,
+    /// The turns read from the same file handle that passed the checks.
+    pub log: Log,
+}
 
 /// What a log holds, in file order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -116,6 +128,55 @@ struct Row {
     created_at: String,
     #[serde(default)]
     content: Value,
+}
+
+/// Apply the bound even when the log grows after the initial metadata read.
+pub(super) fn bounded_bytes(file: fs::File) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(MAX_CHECKED_BYTES + 1).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+        return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
+    }
+    Ok(bytes)
+}
+
+/// Select the same checked file for startup, prompt and stop. Only the
+/// size of a verified full log can select the plain log beside it.
+///
+/// # Errors
+///
+/// Refuses a failed provenance check, malformed log or oversized file
+/// without a usable sibling. A missing named log returns `Ok(None)`.
+pub fn read_hook(
+    roots: Vec<&Path>,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<HookLog>, String> {
+    let scope = Scope::new(roots, Provider::Antigravity);
+    let open = |path: &Path| {
+        open_checked(&scope, path, session).map_err(|err| match err {
+            Unreadable::Refused(reason) => reason,
+            Unreadable::Io(error) => error.to_string(),
+        })
+    };
+    let Some((file, meta)) = open(path)? else {
+        return Ok(None);
+    };
+    let (path, file) = if meta.len() > MAX_CHECKED_BYTES {
+        if path.file_name().and_then(|name| name.to_str()) != Some("transcript_full.jsonl") {
+            return Err(String::from(ANTIGRAVITY_TOO_LARGE));
+        }
+        let sibling = path.with_file_name("transcript.jsonl");
+        let (plain, _) = open(&sibling)?.ok_or_else(|| String::from(ANTIGRAVITY_TOO_LARGE))?;
+        (sibling, plain)
+    } else {
+        (path.to_owned(), file)
+    };
+    let bytes = bounded_bytes(file).map_err(|err| err.to_string())?;
+    Ok(Some(HookLog {
+        path,
+        log: read(&bytes)?,
+    }))
 }
 
 fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {
