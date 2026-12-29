@@ -74,7 +74,7 @@ scribe --provider antigravity transcript list --since 2026-11-01 --json
 scribe --provider antigravity transcript show <id> --json
 ```
 
-Scribe reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`, or `transcript_full.jsonl` (the name Antigravity's hooks send in `transcriptPath`) when `transcript.jsonl` is absent, below `ANTIGRAVITY_APP_DATA_DIR` and whichever of these default roots exist:
+Scribe reads `brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (the name Antigravity's hooks send in `transcriptPath`), or `transcript.jsonl` when the full log is absent or over 64 MiB, below `ANTIGRAVITY_APP_DATA_DIR` and whichever of these default roots exist:
 
 - `~/.gemini/antigravity-cli`
 - `~/.gemini/antigravity`
@@ -89,6 +89,12 @@ Each row of the log has a step number. If another row repeats a number, Scribe c
 The hook that passes the last retained text tells the agent once, giving only the step number. If a `/scribe` line ends the same prompt, you see the notice in the answer. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
 
 In a recorded chat, `scribe message list` may still show those texts. Their presence does not establish who typed them. Scribe omits control lines, removes fenced code and excludes empty texts, texts containing finance words and sensitive events.
+
+### A long message in a very long chat
+
+Once a chat's `transcript_full.jsonl` is over 64 MiB, Scribe reads `transcript.jsonl` beside it. Antigravity cuts the middle out of long texts there, at about 4,000 characters. Scribe does not take such a message as typed by you: a `/scribe` line, an approval, an instruction or a `#scribe` marker in it does nothing, an agent cannot quote it, and it is not saved.
+
+In a recorded chat, or when the message has a Scribe line, Scribe says so once and names the step. Send the message again in shorter parts if it mattered.
 
 ### Orbit jobs and settings
 

@@ -370,6 +370,16 @@ pub fn resolved_id(ctx: &Context, id: &str) -> Option<String> {
         .map(|group| group.id)
 }
 
+/// Whether new turns of `session` are saved to an open group: it is a member
+/// whose capture has not ended.
+pub(crate) fn records_turns(store: &Store, session: &SessionId) -> crate::Result<bool> {
+    store.read().groups().read_rows(|rows| {
+        Ok(rows
+            .capture_state(session)?
+            .is_some_and(|state| state.active))
+    })
+}
+
 /// Create or join an open project group on a user-typed hook command
 /// ([`verb::GroupVerbs::join_project_group`]).
 pub(crate) fn join_project_group(

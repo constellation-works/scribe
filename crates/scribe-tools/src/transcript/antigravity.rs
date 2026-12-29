@@ -2,14 +2,18 @@
 //! identity, while the log's source, type and request envelope supply the
 //! provenance of each human turn.
 
+use scribe_store::Provider;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
+use super::{
+    ANTIGRAVITY_TOO_LARGE, DiscoverError, Discovered, MAX_CHECKED_BYTES, Message, Scope,
+    Unreadable, invalid, open_checked,
+};
 use crate::{SessionId, Speaker, fs};
 
 const REQUEST: &str = "USER_REQUEST";
@@ -22,8 +26,20 @@ const WRAPPERS: [&str; 4] = [
 ];
 
 /// The log names Antigravity writes under `.system_generated/logs`, most
-/// preferred first. Both hold the same row schema.
-const LOG_NAMES: [&str; 2] = ["transcript.jsonl", "transcript_full.jsonl"];
+/// preferred first. Both hold the same rows; only the plain log shortens the
+/// long ones ([`SHORTENED`]).
+const LOG_NAMES: [&str; 2] = ["transcript_full.jsonl", "transcript.jsonl"];
+
+/// What a name in a row's `truncated_fields` holds when its content was cut.
+const SHORTENED: &str = "content";
+
+/// A lifecycle hook's checked log and the file it came from.
+pub struct HookLog {
+    /// The checked path, including any substitution for an oversized full log.
+    pub path: PathBuf,
+    /// The turns read from the same file handle that passed the checks.
+    pub log: Log,
+}
 
 /// What a log holds, in file order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,11 +78,16 @@ impl Log {
     }
 }
 
-/// A typed input whose step number stands on more than one row. It is kept
-/// and is no proof of what the user typed, so it is no [`Message`].
+/// A typed input that is kept and is no proof of what the user typed, so it
+/// is no [`Message`]: it is repeated, shortened or both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unproven {
-    /// The step number it shares.
+    /// Whether its step number stands on more than one row.
+    pub repeated: bool,
+    /// Whether the log holds its text cut, so that what was left out is not
+    /// known.
+    pub shortened: bool,
+    /// Its step number.
     pub step: u64,
     /// Its id: the step's own for the step's first text.
     pub id: String,
@@ -116,6 +137,67 @@ struct Row {
     created_at: String,
     #[serde(default)]
     content: Value,
+    #[serde(default)]
+    truncated_fields: Value,
+}
+
+/// Whether a row's `truncated_fields` may say its content was cut. Antigravity
+/// writes a list of field names. Only an absent field, or a list whose every
+/// item is a name that nowhere says `content`, leaves the row whole; anything
+/// else is taken for a cut.
+fn is_shortened(fields: &Value) -> bool {
+    match fields {
+        Value::Null => false,
+        Value::Array(names) => names.iter().any(|name| {
+            name.as_str()
+                .is_none_or(|name| name.to_ascii_lowercase().contains(SHORTENED))
+        }),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => true,
+    }
+}
+
+/// Apply the bound even when the log grows after the initial metadata read.
+pub(super) fn bounded_bytes(file: fs::File) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(MAX_CHECKED_BYTES + 1).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+        return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
+    }
+    Ok(bytes)
+}
+
+/// Select the same checked file for startup, prompt and stop. Only the
+/// size of a verified full log can select the plain log beside it.
+///
+/// # Errors
+///
+/// Refuses a failed provenance check, malformed log or oversized file
+/// without a usable sibling. A missing named log returns `Ok(None)`.
+pub fn read_hook(
+    roots: Vec<&Path>,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<HookLog>, Unreadable> {
+    let scope = Scope::new(roots, Provider::Antigravity);
+    let too_large = || Unreadable::Refused(String::from(ANTIGRAVITY_TOO_LARGE));
+    let Some((file, meta)) = open_checked(&scope, path, session)? else {
+        return Ok(None);
+    };
+    let (path, file) = if meta.len() > MAX_CHECKED_BYTES {
+        if path.file_name().and_then(|name| name.to_str()) != Some("transcript_full.jsonl") {
+            return Err(too_large());
+        }
+        let sibling = path.with_file_name("transcript.jsonl");
+        let (plain, _) = open_checked(&scope, &sibling, session)?.ok_or_else(too_large)?;
+        (sibling, plain)
+    } else {
+        (path.to_owned(), file)
+    };
+    let bytes = bounded_bytes(file).map_err(Unreadable::Io)?;
+    Ok(Some(HookLog {
+        path,
+        log: read(&bytes).map_err(Unreadable::Refused)?,
+    }))
 }
 
 fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {
@@ -184,9 +266,15 @@ fn inspect(
     found: &mut Discovered,
     id: SessionId,
 ) -> Result<(), DiscoverError> {
+    // A log past the bound is refused by every read, so another one within
+    // it is named instead. A log that fails a check is never passed over.
+    let mut oversize = None;
     for name in LOG_NAMES {
         let path = path_named(root, &id, name);
         match open_checked(scope, &path, &id) {
+            Ok(Some((_, meta))) if meta.len() > MAX_CHECKED_BYTES => {
+                oversize.get_or_insert(path);
+            }
             Ok(Some(_)) => {
                 found.files.push((id, path));
                 return Ok(());
@@ -204,6 +292,7 @@ fn inspect(
             }
         }
     }
+    found.files.extend(oversize.map(|path| (id, path)));
     Ok(())
 }
 
@@ -214,7 +303,8 @@ fn inspect(
 /// on more than one row, whatever the other row's source and type, is kept
 /// without standing ([`Log::unproven`]) and is never among the messages.
 /// The first text of a step keeps the step's id and a later one gets an id
-/// of its own, so both stay the same as the log grows.
+/// of its own, so both stay the same as the log grows. A typed input whose
+/// row says its content was cut is kept without standing too.
 ///
 /// # Errors
 ///
@@ -259,16 +349,20 @@ pub fn read(bytes: &[u8]) -> Result<Log, String> {
         };
         let at = super::timestamp::timestamp(&row.created_at)
             .ok_or_else(|| bad("message has no valid timestamp"))?;
-        texts.push((row.step_index, role, at, text));
+        let shortened = is_shortened(&row.truncated_fields);
+        texts.push((row.step_index, role, at, text, shortened));
     }
     let mut log = Log::default();
     let mut held: BTreeMap<u64, usize> = BTreeMap::new();
-    for (step, role, at, text) in texts {
+    for (step, role, at, text, shortened) in texts {
         let nth = held.entry(step).or_default();
         *nth += 1;
         let id = text_id(step, *nth);
-        if role == Speaker::User && rows[&step] > 1 {
+        let repeated = rows[&step] > 1;
+        if role == Speaker::User && (repeated || shortened) {
             log.unproven.push(Unproven {
+                repeated,
+                shortened,
                 step,
                 id,
                 at,

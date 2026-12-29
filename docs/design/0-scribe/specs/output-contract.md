@@ -1943,8 +1943,8 @@ configuration runs the pass and catalog-begin steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
 `sessions` and `archived_sessions`). Antigravity-only (`antigravity_home` set,
 `transcripts` and `codex_home` empty or absent) runs those steps against
-`brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (or
-`transcript_full.jsonl` when absent) under that one app-data directory. When both homes are set and `transcripts` is empty,
+`brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl` (or
+`transcript.jsonl` when that is absent or past 64 MiB) under that one app-data directory. When both homes are set and `transcripts` is empty,
 the default provider is Codex; an explicit `provider` of `antigravity` still
 reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.

@@ -105,6 +105,14 @@ impl Transcripts for ChangingTranscripts<'_> {
         ])
     }
 
+    fn antigravity_hook(
+        &self,
+        _: &Path,
+        _: &SessionId,
+    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
+        unreachable!("the typed-message sweep runs no Antigravity hook")
+    }
+
     fn check(&self, _: Provider, _: &Path, _: &SessionId) -> Result<TranscriptState, String> {
         self.check_calls.set(self.check_calls.get() + 1);
         match self.mode {
