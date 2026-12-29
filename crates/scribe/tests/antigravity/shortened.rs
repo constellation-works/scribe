@@ -230,9 +230,17 @@ fn a_terminating_prompt_shows_the_combined_notice_and_unrelated_cases_keep_their
     assert_eq!(is_on(&fixture), true);
 
     // Unrecorded chat with a repeated+shortened step and no scribe line keeps
-    // the repeated-step-only notice (no resend-shorter guidance).
+    // the repeated-step-only notice (no resend-shorter guidance). The empty
+    // log's SessionStart anchors the cursor before step 1, so the run visits
+    // the shortened row 0 instead of skipping it as history before scribe.
     let fixture = support::Fixture::new();
     let mut agy = Agy::new(&fixture);
+    agy.write();
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    assert_eq!(cursor(&fixture), "");
     agy.typed(&long("Please read this.", "Nothing here."));
     agy.typed_at(1, "Ship them later.");
     agy.write_plain();
@@ -245,6 +253,32 @@ fn a_terminating_prompt_shows_the_combined_notice_and_unrelated_cases_keep_their
     let told = injected_system(&reply);
     assert_eq!(told.matches(TWICE).count(), 1, "{told}");
     assert!(!told.contains(CUT), "{told}");
+
+    // Paired positive control, shortened first: the same anchored unrecorded
+    // chat, but row 0 holds a scribe line, so the single notice combines the
+    // repeated-step and shortened guidance.
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.write();
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    assert_eq!(cursor(&fixture), "");
+    agy.typed(&long("/scribe off", "Nothing here."));
+    agy.typed_at(1, "Ship them later.");
+    agy.write_plain();
+    agy.write_oversize_full();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Ship them later.", 1),
+    );
+    let told = injected_system(&reply);
+    assert_eq!(told.matches(TWICE).count(), 1, "{told}");
+    assert_eq!(told.matches(CUT).count(), 1, "{told}");
+    assert!(!told.contains("/scribe off"), "{told}");
+    assert!(marks_json(&fixture).is_empty());
 
     // Unrecorded chat where a scribe line sits inside the cut middle of a
     // repeated+shortened step receives the combined notice once.

@@ -120,6 +120,10 @@ WHERE position IN (
 /// it a member stops capturing only while a later row stands in its chain.
 pub(crate) const ENDED_VERSION: u32 = 40;
 
+/// The schema version that added `groups.formation_handoff` and
+/// `group_members.cleared`.
+pub(crate) const LINKED_CLOSE_VERSION: u32 = 41;
+
 /// Restore the schema-10 shape before exercising migrations from an older version.
 #[cfg(any(test, feature = "test-support"))]
 pub const REMOVE_GROUP_CAPTURE_SCHEMA: &str = "
@@ -145,6 +149,8 @@ ALTER TABLE groups DROP COLUMN slug;
 DROP TRIGGER handoffs_clear_group_summary;
 DROP TRIGGER messages_clear_group_summary;
 ALTER TABLE messages DROP COLUMN group_only;
+ALTER TABLE groups DROP COLUMN formation_handoff;
+ALTER TABLE group_members DROP COLUMN cleared;
 ALTER TABLE group_members DROP COLUMN ended;
 ALTER TABLE group_members DROP COLUMN restarted;
 ALTER TABLE group_members DROP COLUMN turn_cursor;
@@ -157,13 +163,33 @@ ALTER TABLE groups DROP COLUMN summary;
 /// Rows from an older build keep a null: a later row in the chain says it for
 /// them. A replay after a schema-version reset keeps the column.
 pub(super) fn migrate_v40(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "group_members", "ended", "TEXT")
+}
+
+/// Version 41: the Formation handoff a linked close recorded, and whether a
+/// member's session was proved to continue the row before it after a clear
+/// (docs/design/0-scribe/specs/session-labels.md §2 and §3). An older build
+/// kept no difference between a clear and `join --replace`, so its rows keep
+/// 0, and no old group gets a reference.
+pub(super) fn migrate_v41(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "groups", "formation_handoff", "TEXT")?;
+    add_column(
+        tx,
+        "group_members",
+        "cleared",
+        "INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0, 1))",
+    )
+}
+
+/// Add a column unless a replay after a schema-version reset finds it there.
+fn add_column(tx: &Transaction<'_>, table: &str, name: &str, kind: &str) -> rusqlite::Result<()> {
     let exists = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('group_members') WHERE name = 'ended')",
-        [],
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        [table, name],
         |row| row.get::<_, bool>(0),
     )?;
     if !exists {
-        tx.execute_batch("ALTER TABLE group_members ADD COLUMN ended TEXT;")?;
+        tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {name} {kind};"))?;
     }
     Ok(())
 }

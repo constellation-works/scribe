@@ -566,7 +566,7 @@ fn a_store_from_before_the_step_reads_as_none_and_the_first_write_upgrades_it() 
 
     assert_eq!(look(&setup), "waiting");
 
-    assert_eq!(version(), 40);
+    assert_eq!(version(), 41);
     assert!(kept_unread(&setup).is_some());
 }
 

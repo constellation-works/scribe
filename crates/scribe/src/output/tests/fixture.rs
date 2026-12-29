@@ -185,6 +185,7 @@ pub(super) fn group(id: &str, summary: Option<&str>) -> scribe_core::group::Grou
             seat("editor", &["first-session", "second-session"]),
             seat("checker", &["third-session"]),
         ],
+        formation_handoff: None,
     }
 }
 

@@ -41,7 +41,7 @@ pub(crate) enum GroupCommand {
     /// Remove this session and erase the messages saved only for the group
     #[command(display_order = 6, after_help = leave::LEAVE_EXAMPLES)]
     Leave(LeaveArgs),
-    /// Close the group with a supplied summary or explicit --no-summary
+    /// Close the group with a summary, --no-summary or its Formation handoff
     #[command(display_order = 7, after_help = close::CLOSE_EXAMPLES)]
     Close(CloseArgs),
     /// Read bounded evidence for drafting a close summary
@@ -56,7 +56,7 @@ pub(crate) enum GroupCommand {
 }
 
 impl GroupCommand {
-    /// Whether this is `group close` with neither `--summary` nor `--no-summary`.
+    /// Whether this is `group close` with nothing to close it with.
     pub(crate) fn lacks_close_summary(&self) -> bool {
         matches!(self, Self::Close(args) if args.lacks_summary())
     }

@@ -114,7 +114,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 40);
+    assert_eq!(version, 41);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -144,7 +144,7 @@ fn a_capped_pass_scan_can_start_on_schema_22_and_keeps_a_newer_position() {
     store
         .write(|tx| tx.sessions().advance_pass_scan(None, through))
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 41);
     assert_eq!(scan_after(), Some(through));
 
     let stale = NonZeroI64::new(63).unwrap();
@@ -395,7 +395,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 41);
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 41);
 }
 
 #[test]
@@ -1085,6 +1085,14 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
     assert_eq!(count("new"), 1);
 }
 
+/// A standalone close's record.
+fn supplied(text: Option<&str>, if_evidence: Option<&str>) -> crate::app::group::CloseRecord {
+    crate::app::group::CloseRecord::Summary {
+        text: text.map(str::to_owned),
+        if_evidence: if_evidence.map(str::to_owned),
+    }
+}
+
 /// A hook reads the membership, then its transcript, then writes. Whatever ends
 /// the membership in between, the write stores nothing and moves no cursor.
 #[test]
@@ -1095,7 +1103,7 @@ fn a_capture_that_raced_the_end_of_its_membership_stores_nothing() {
     use crate::group::{GroupCloser, SeatStart};
     use crate::instruction::ClaudeGroupTurns;
 
-    for ending in ["leave", "close", "forget", "continue"] {
+    for ending in ["leave", "close", "linked close", "forget", "continue"] {
         let dir = private_tempdir();
         let store = Store::open(dir.path());
         let project = crate::Project::sanitized("checkout");
@@ -1108,16 +1116,21 @@ fn a_capture_that_raced_the_end_of_its_membership_stores_nothing() {
         let before = store.claude_group_capture(&member).unwrap().unwrap();
         match ending {
             "leave" => drop(store.leave_group(&member).unwrap()),
-            "close" => {
-                let audit = (None, |_: &str| Ok(()));
+            "close" | "linked close" => {
+                let record = if ending == "close" {
+                    supplied(None, None)
+                } else {
+                    let handoff = format!("{group}@7");
+                    crate::app::group::CloseRecord::Handoff(handoff.parse().unwrap())
+                };
                 store
                     .close_group_with_outcome(
                         &group,
                         GroupCloser::Session(&member),
                         T0,
                         &redactor,
-                        None,
-                        audit,
+                        &record,
+                        |_| Ok(()),
                     )
                     .unwrap();
             }
@@ -1415,11 +1428,11 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             GroupCloser::Session(&opener),
             T0,
             &Redactor::default(),
-            Some("Summary of secret phrase work."),
-            (Some(&digest), |group_id| {
+            &supplied(Some("Summary of secret phrase work."), Some(&digest)),
+            |group_id| {
                 admitted.push(group_id.to_owned());
                 Ok(())
-            }),
+            },
         )
         .unwrap()
         .into_result()
@@ -1442,8 +1455,8 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             GroupCloser::Session(&opener),
             T0,
             &Redactor::default(),
-            Some("retry"),
-            (None, |_| panic!("audit builder must not run on retry")),
+            &supplied(Some("retry"), None),
+            |_| panic!("audit builder must not run on retry"),
         )
         .unwrap()
         .into_result()
@@ -1468,10 +1481,8 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             GroupCloser::Session(&second_opener),
             T0,
             &Redactor::default(),
-            Some("Rolled back summary."),
-            (None, |_| {
-                Err(Error::corrupt(dir.path(), "injected audit failure"))
-            }),
+            &supplied(Some("Rolled back summary."), None),
+            |_| Err(Error::corrupt(dir.path(), "injected audit failure")),
         )
         .unwrap_err();
     let source = std::error::Error::source(&err).unwrap().to_string();
@@ -1675,8 +1686,8 @@ fn quoted_close_consent_authorizes_only_its_own_group_and_operation() {
             GroupCloser::Quoted(consent),
             T0,
             &redactor,
-            Some("Fixed answer"),
-            (None, audit),
+            &supplied(Some("Fixed answer"), None),
+            audit,
         )
     };
 
@@ -1767,8 +1778,8 @@ fn quoted_close_consent_for_a_closed_group_does_not_reach_its_reused_alias() {
             GroupCloser::Session(&opener),
             T0,
             &redactor,
-            Some("Done."),
-            (None, |_| Ok(())),
+            &supplied(Some("Done."), None),
+            |_| Ok(()),
         )
         .unwrap();
     let replacement = store
@@ -1784,8 +1795,8 @@ fn quoted_close_consent_for_a_closed_group_does_not_reach_its_reused_alias() {
             GroupCloser::Quoted(&consent),
             T0,
             &redactor,
-            Some("Fixed answer"),
-            (None, |_| panic!("the replacement must not be audited")),
+            &supplied(Some("Fixed answer"), None),
+            |_| panic!("the replacement must not be audited"),
         )
         .unwrap_err();
     assert_eq!(err.code(), "group_membership");
@@ -1875,7 +1886,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 40);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 41);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -1924,7 +1935,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 41);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")

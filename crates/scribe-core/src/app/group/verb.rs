@@ -28,7 +28,7 @@ use crate::{
 };
 
 pub use capture::LostTurn;
-pub use close::CloseEvidence;
+pub use close::{CloseEvidence, CloseRecord};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use close::CloseGroupOutcome;
@@ -157,8 +157,8 @@ pub trait GroupVerbs {
         closer: GroupCloser<'_>,
         now: OffsetDateTime,
         redactor: &Redactor,
-        answer: Option<&str>,
-        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
+        record: &CloseRecord,
+        audit: impl FnOnce(&str) -> Result<()>,
     ) -> Result<CloseGroupOutcome>;
 
     /// Prepare the digest for a close.
@@ -563,10 +563,10 @@ impl GroupVerbs for Store {
         closer: GroupCloser<'_>,
         now: OffsetDateTime,
         redactor: &Redactor,
-        answer: Option<&str>,
-        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
+        record: &CloseRecord,
+        audit: impl FnOnce(&str) -> Result<()>,
     ) -> Result<CloseGroupOutcome> {
-        close::apply(self, id, closer, now, redactor, answer, expected_and_audit)
+        close::apply(self, id, closer, now, redactor, record, audit)
     }
 
     #[cfg(any(test, feature = "test-support"))]

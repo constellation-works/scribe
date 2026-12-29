@@ -4,6 +4,8 @@ use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use crate::contract::group::InvalidFormationHandoff;
+use crate::driver::sqlite::schema::LINKED_CLOSE_VERSION;
 use crate::driver::sqlite::{Conn, db_error};
 use crate::group::{Group, Seat};
 use crate::{Error, Result, SessionId};
@@ -17,7 +19,7 @@ WITH handoffs AS (
     WHERE e.tag = 'handoff' AND e.status = 'active' AND substr(r.value, 1, 8) = 'session:'
 )
 SELECT g.id, g.title, g.kind, g.project, g.opened, g.closed, g.opener, g.related,
-       s.name, s.role, m.session, h.id, h.created, h.n, {summary}, {slug}
+       s.name, s.role, m.session, h.id, h.created, h.n, {summary}, {slug}, {handoff}
 FROM groups g LEFT JOIN group_seats s ON s.group_id = g.id
 LEFT JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
 LEFT JOIN handoffs h ON h.session = m.session
@@ -33,7 +35,15 @@ pub(super) fn read(
     let fail = |source| db_error("read groups from", path, source);
     let summary = if version >= 11 { "g.summary" } else { "NULL" };
     let slug = if version >= 12 { "g.slug" } else { "NULL" };
-    let sql = ROSTER.replace("{summary}", summary).replace("{slug}", slug);
+    let handoff = if version >= LINKED_CLOSE_VERSION {
+        "g.formation_handoff"
+    } else {
+        "NULL"
+    };
+    let sql = ROSTER
+        .replace("{summary}", summary)
+        .replace("{slug}", slug)
+        .replace("{handoff}", handoff);
     let mut query = conn.prepare(&sql).map_err(fail)?;
     let mut rows = query.query([number]).map_err(fail)?;
     let mut groups: Vec<Group> = Vec::new();
@@ -42,6 +52,7 @@ pub(super) fn read(
         let id = format!("g-{}", row.get::<_, i64>(0).map_err(fail)?);
         if groups.last().is_none_or(|group| group.id != id) {
             let related: String = row.get(7).map_err(fail)?;
+            let handoff: Option<String> = row.get(16).map_err(fail)?;
             groups.push(Group {
                 id,
                 slug: row.get(15).map_err(fail)?,
@@ -55,6 +66,10 @@ pub(super) fn read(
                 related: serde_json::from_str(&related)
                     .map_err(|error| Error::corrupt(path, error))?,
                 seats: Vec::new(),
+                formation_handoff: handoff
+                    .map(|handoff| handoff.parse())
+                    .transpose()
+                    .map_err(|error: InvalidFormationHandoff| Error::corrupt(path, error))?,
             });
         }
         let Some(name) = row.get::<_, Option<String>>(8).map_err(fail)? else {

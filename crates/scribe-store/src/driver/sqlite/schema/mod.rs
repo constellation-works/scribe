@@ -25,7 +25,7 @@ use message::migrate_v26;
 use meta::migrate_v1;
 use session::{V3, V4, V8, V10, V25};
 
-pub(crate) use group::ENDED_VERSION;
+pub(crate) use group::{ENDED_VERSION, LINKED_CLOSE_VERSION};
 pub(crate) use init_target::INIT_TARGETS_VERSION;
 pub(crate) use message::CATALOG_VERSION;
 pub(crate) use place::PLACES_VERSION;
@@ -81,4 +81,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::sql(session::V38),
     Step::sql(summary::V39),
     Step::function(group::migrate_v40),
+    Step::function(group::migrate_v41),
 ];

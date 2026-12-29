@@ -85,10 +85,10 @@ impl Cli {
             && group.lacks_close_summary()
         {
             let message = if group.has_close_quote() {
-                "group close requires --summary or --no-summary; draft with \
+                "group close requires --summary, --no-summary or --formation-handoff; draft with \
                  `scribe group evidence <id> --quote '<span>' --json` and --summary"
             } else {
-                "group close requires --summary or --no-summary; draft with \
+                "group close requires --summary, --no-summary or --formation-handoff; draft with \
                  `scribe group evidence <id> --json` and --summary"
             };
             return Err(Self::command().error(ErrorKind::MissingRequiredArgument, message));

@@ -174,11 +174,26 @@ override activity guidance before the fixed answer contract.
 orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
 
-The catalog job writes or resumes a past session's catalog switch, then runs
-its windows to the end with no five-session cap and no 50-second cutoff.
-It keeps one active run at a time, and a failed run keeps what it wrote:
-running the job again resumes it. `scribe session catalog` makes the same
-checks, writes only the switch, and prints this command.
+The catalog job is the Orbit path: while the provider's summary switch
+has never been set, it writes or resumes a past session's catalog
+switch, then runs its windows to the end with no five-session cap and
+no 50-second cutoff. It keeps one active run at a time, and a failed
+run keeps what it wrote: running the job again resumes it. Once that
+switch is set, the job prepares no window for the provider, and no
+hand-off sends the caller to it: with summaries on, Scribe's own
+worker writes the windows (`scribe summary run`); with them off,
+nothing writes them until `scribe summary on` where Scribe has a run
+of its own (Claude Code), and Scribe cannot summarise a provider
+without one yet. A successful Claude Code or Codex `scribe session
+catalog` keeps its separate preflight in every switch position: it
+makes the same checks, writes or resumes only the switch, runs no
+window, and prints the hand-off for that position — this Orbit
+command only while the switch was never set. The switch likewise
+selects the other catalog replies: a failed catalog resumes through
+whoever writes the windows, and a session refused `session_cataloged`
+as already recorded names the Orbit session pass only while never
+set (Scribe's own worker when on, and no pass when off). See the
+[catalog handoff matrix](../../skills/scribe/references/capture-controls.md#cataloging-sessions).
 
 `scribe session pass` settles eligible sessions locally and prints the Orbit
 job command when new windows need distillation. `scribe session pass-prepare`
