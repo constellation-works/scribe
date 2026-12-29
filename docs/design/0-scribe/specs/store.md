@@ -27,15 +27,18 @@ write transaction, sessions first. The current
 format-<!-- current-format -->34 build (phase 8) has no file decoder: it refuses a store whose
 records never moved. It stamps `control.json` at <!-- current-stamp -->34
 on a new store's first write, after a legacy archive or leftover import, and
-on memory writes; an ordinary write to an already-migrated SQLite store does
-not by itself update that stamp. The kit serializes audit appends under its separate lock. Format 25
+on a memory write (a `memory` command, or the legacy `now` archive); a session
+pass's memory window and a session forget do not by themselves update that
+stamp, and neither does an ordinary write to an already-migrated SQLite store. The kit serializes audit appends under its separate lock. Format 25
 changes no stored document: it adds the memory files of
 [2_design.md §15.5](../2_design.md#155-memory-one-fixed-shape) (`memory/profile.md`,
 `memory/now/<stem>.md`, `memory/milestones/<stem>.md`), and the first
 memory write migrated every `memory/m-<n>.md` item into them and removed it
-(§15.11; since phase 8 a store write archives them unread). A memory write stamps `control.json` at the format it writes (25
-when these files arrived), so a format-24 build refuses the store rather
-than reading it without its memory. Format 24 adds
+(§15.11; since phase 8 a store write archives them unread). A memory write (a `memory` command, or the legacy `now` archive) stamps
+`control.json` at the format it writes (25 when these files arrived), so a
+format-24 build refuses the store rather than reading it without its memory;
+a session pass's memory window and a session forget do not by themselves update
+that stamp. Format 24 adds
 `context` to each proposal candidate
 ([2_design.md §15.3](../2_design.md#153-claims-with-context)): scribe's
 paragraph of two to four sentences, at most 600 characters before
@@ -759,8 +762,10 @@ steps (ORB-28143).
   `proposals.json`, `tags.json`, `marks.json` and `pickups.json` are
   written as empty stamps, at format <!-- current-stamp -->34 by this build
   on a new store's first write, after a legacy archive or leftover import, or
-  on a memory write. An ordinary write to an already-migrated SQLite store
-  does not by itself update these stamps, so older values can remain. Older
+  on a memory write (a `memory` command, or the legacy `now` archive). A session
+  pass's memory window and a session forget do not by themselves update these
+  stamps, and neither does an ordinary write to an already-migrated SQLite
+  store, so older values can remain. Older
   builds refuse the store instead of writing files beside the database. The format-27 release
   wrote these stamps at 27, the format-28 release at 28, and the format-29
   release at 29 and the format-30 release at 30. A
@@ -814,7 +819,7 @@ steps (ORB-28143).
   The format-28 release kept that migration path and stamped `control.json`
   at 28 after the move. Format 29 adds groups and seats. The format-29 to
   format-30 builds kept the move. The current
-  format-<!-- current-format -->34 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->34 on a new store's first write, after a legacy archive or leftover import, and on memory writes. `control.json` holds only the format stamp, with empty `sessions` and `codex_cursors`; an ordinary write to an already-migrated SQLite store can leave an earlier stamp in place.
+  format-<!-- current-format -->34 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->34 on a new store's first write, after a legacy archive or leftover import, and on memory writes (a `memory` command, or the legacy `now` archive); a session pass's memory window and a session forget do not by themselves update it. `control.json` holds only the format stamp, with empty `sessions` and `codex_cursors`; an ordinary write to an already-migrated SQLite store can leave an earlier stamp in place.
   Format 28 adds optional `handoff_mode`
   (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column.
   Phase 8 removes `store/format.rs`, its upgrade registry (`UPGRADES`) and
