@@ -377,104 +377,6 @@ def ends_with_command_separator(text):
     return False
 
 
-def new_shell_state():
-    """Return shared command-stream grammar state for shell scanning."""
-    return {
-        "mode": "prefix",
-        "cases": [],
-        "expect_redir_target": False,
-        "after_time": False,
-    }
-
-
-def reset_shell_line_mode(state):
-    """Reset `state` at a newline or flush outside multi-line headers."""
-    state["after_time"] = False
-    if state["mode"] not in ("case_word", "case_in", "test"):
-        state["mode"] = "prefix"
-
-
-def step_shell_case_pattern(state, code, index, subcommands):
-    """Advance `state` through a `case` pattern list, returning `(index, closed)`."""
-    char = code[index]
-    if char == ")":
-        state["cases"][-1] = "body"
-        state["mode"] = "prefix"
-        return index + 1, True
-    if char in "(|":
-        return index + 1, False
-    word, end = read_shell_word(code, index, subcommands)
-    if word == "esac":
-        state["cases"].pop()
-        state["mode"] = "other"
-    return (end if end > index else index + 1), False
-
-
-def skip_shell_arithmetic(state, code, index):
-    """Skip a `((...))` arithmetic command outside `test` mode, or return None."""
-    if state["mode"] != "test" and code.startswith("((", index):
-        state["mode"] = "other"
-        state["expect_redir_target"] = False
-        return find_closing_delimiter(code, index + 2, "(", "))")
-    return None
-
-
-def step_shell_separator(state, code, index):
-    """Advance past a `test`-mode operator or a command/case-arm separator."""
-    length = separator_length(code, index)
-    if state["mode"] == "test" and code[index] in "&|()":
-        return index + length
-    if (
-        state["cases"]
-        and state["cases"][-1] == "body"
-        and code[index : index + length] in (";;", ";&", ";;&")
-    ):
-        state["cases"][-1] = "pattern"
-    state["mode"] = "prefix"
-    state["after_time"] = False
-    state["expect_redir_target"] = False
-    return index + length
-
-
-def step_shell_word_state(state, word):
-    """Apply shared grammar transitions for `word`; return False if caller handles it."""
-    mode = state["mode"]
-    if mode == "test":
-        if word == "]]":
-            state["mode"] = "other"
-        return True
-    if mode == "case_word":
-        state["mode"] = "case_in"
-        return True
-    if mode == "case_in":
-        if word == "in":
-            state["cases"][-1] = "pattern"
-            state["mode"] = "prefix"
-        return True
-    if mode == "func_name":
-        state["mode"] = "prefix"
-        return True
-    if mode != "prefix":
-        return False
-    if state["after_time"] and word in SHELL_TIME_OPTIONS:
-        state["after_time"] = word != "--"
-        return True
-    state["after_time"] = word == "time"
-    if word == "[[":
-        state["mode"] = "test"
-    elif word == "case":
-        state["cases"].append("header")
-        state["mode"] = "case_word"
-    elif word == "esac" and state["cases"]:
-        state["cases"].pop()
-        state["mode"] = "other"
-    elif word == "function":
-        state["mode"] = "func_name"
-    elif word not in SHELL_PREFIX_KEYWORDS:
-        return False
-    return True
-
-
 def shell_bindings(code):
     """Return offsets and names of one-letter bindings in blanked shell code."""
     found = []
@@ -586,6 +488,104 @@ def shell_bindings(code):
     for offset, subcommand in subcommands:
         found.extend((offset + position, name) for position, name in shell_bindings(subcommand))
     return found
+
+
+def new_shell_state():
+    """Return shared command-stream grammar state for shell scanning."""
+    return {
+        "mode": "prefix",
+        "cases": [],
+        "expect_redir_target": False,
+        "after_time": False,
+    }
+
+
+def reset_shell_line_mode(state):
+    """Reset `state` at a newline or flush outside multi-line headers."""
+    state["after_time"] = False
+    if state["mode"] not in ("case_word", "case_in", "test"):
+        state["mode"] = "prefix"
+
+
+def step_shell_case_pattern(state, code, index, subcommands):
+    """Advance `state` through a `case` pattern list, returning `(index, closed)`."""
+    char = code[index]
+    if char == ")":
+        state["cases"][-1] = "body"
+        state["mode"] = "prefix"
+        return index + 1, True
+    if char in "(|":
+        return index + 1, False
+    word, end = read_shell_word(code, index, subcommands)
+    if word == "esac":
+        state["cases"].pop()
+        state["mode"] = "other"
+    return (end if end > index else index + 1), False
+
+
+def skip_shell_arithmetic(state, code, index):
+    """Skip a `((...))` arithmetic command outside `test` mode, or return None."""
+    if state["mode"] != "test" and code.startswith("((", index):
+        state["mode"] = "other"
+        state["expect_redir_target"] = False
+        return find_closing_delimiter(code, index + 2, "(", "))")
+    return None
+
+
+def step_shell_separator(state, code, index):
+    """Advance past a `test`-mode operator or a command/case-arm separator."""
+    length = separator_length(code, index)
+    if state["mode"] == "test" and code[index] in "&|()":
+        return index + length
+    if (
+        state["cases"]
+        and state["cases"][-1] == "body"
+        and code[index : index + length] in (";;", ";&", ";;&")
+    ):
+        state["cases"][-1] = "pattern"
+    state["mode"] = "prefix"
+    state["after_time"] = False
+    state["expect_redir_target"] = False
+    return index + length
+
+
+def step_shell_word_state(state, word):
+    """Apply shared grammar transitions for `word`; return False if caller handles it."""
+    mode = state["mode"]
+    if mode == "test":
+        if word == "]]":
+            state["mode"] = "other"
+        return True
+    if mode == "case_word":
+        state["mode"] = "case_in"
+        return True
+    if mode == "case_in":
+        if word == "in":
+            state["cases"][-1] = "pattern"
+            state["mode"] = "prefix"
+        return True
+    if mode == "func_name":
+        state["mode"] = "prefix"
+        return True
+    if mode != "prefix":
+        return False
+    if state["after_time"] and word in SHELL_TIME_OPTIONS:
+        state["after_time"] = word != "--"
+        return True
+    state["after_time"] = word == "time"
+    if word == "[[":
+        state["mode"] = "test"
+    elif word == "case":
+        state["cases"].append("header")
+        state["mode"] = "case_word"
+    elif word == "esac" and state["cases"]:
+        state["cases"].pop()
+        state["mode"] = "other"
+    elif word == "function":
+        state["mode"] = "func_name"
+    elif word not in SHELL_PREFIX_KEYWORDS:
+        return False
+    return True
 
 
 def record_if_one_letter(name, found, position):
