@@ -1464,11 +1464,14 @@ order they are printed, each `{"code", "detail", "fix"}`. A part in order has
 whose `detail` says that the provider answered in the form asked for. A part
 that is not in order has its `code` (the table in the worker design), in
 `detail` what was found, as a sentence and never the sign-in itself, and in
-`fix` the step that fixes it, or null where Scribe knows none: `signin_unreadable`,
-a `sandbox_unavailable` that the system or a readable tree causes, `not_run`,
-`call_not_started`, `call_timed_out`, `answer_too_large`, `call_stopped` and
-`call_failed`. `detail` holds what was found only; the step is never part of
-it. `answer` is `not_run` unless the three parts before it are in order.
+`fix` the step that fixes it, or null where Scribe knows none. A `signin_unreadable`
+has that step only for a file over the 16 KiB read cap (`TooLarge`): remove the
+file yourself, then run `scribe summary on` at a terminal. Any other
+`signin_unreadable`, an I/O error, is null. Also null: a `sandbox_unavailable`
+that the system or a readable tree causes, `not_run`, `call_not_started`,
+`call_timed_out`, `answer_too_large`, `call_stopped` and `call_failed`. `detail`
+holds what was found only; the step is never part of it.
+`answer` is `not_run` unless the three parts before it are in order.
 `sandbox` holds every reason this run cannot be confined, the folder for
 temporary files and a hidden folder a run could read among them; no such
 fault stands in `answer`. The
