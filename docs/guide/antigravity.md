@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
