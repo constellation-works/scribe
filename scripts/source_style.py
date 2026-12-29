@@ -89,20 +89,19 @@ def impl_body(tokens, matching, head, stop):
     A brace group inside the header's angle brackets, such as the const argument
     of `impl Trait<{ 1 + 1 }> for Foo`, belongs to the header, not the body.
     """
-    depth = 0
     index = head
+    indices = []
     while index < stop:
-        text = tokens[index].text
-        if text == "{" and depth == 0:
-            return index
+        indices.append(index)
         if index in matching:
             index = matching[index] + 1
-            continue
-        if text == "<":
-            depth += 1
-        elif text == ">" and tokens[index - 1].text != "-":
-            depth = max(depth - 1, 0)
-        index += 1
+        else:
+            index += 1
+    words = ["" if index in matching else tokens[index].text for index in indices]
+    for offset, _, depth, _ in scan_angles(words, clamp=True):
+        index = indices[offset]
+        if tokens[index].text == "{" and depth == 0:
+            return index
     return None
 
 
@@ -229,7 +228,7 @@ def check_single_module(tokens):
             index += 1
 
 
-def check_rustfmt_skip(source, lexed):
+def check_rustfmt_skip(lexed):
     # STD-12 R19: `#[rustfmt::skip]` is only for hand-aligned or generated
     # code and carries a comment on the line before it saying which.
     code = [token for token in lexed if token.kind != "WS"]
@@ -266,28 +265,20 @@ def check_rustfmt_skip(source, lexed):
                 and inner[offset + 2].kind in ("IDENT", "RAW_IDENT")
                 and canonical_ident(inner[offset + 2].text) == "skip"
                 for offset in range(len(inner) - 2)
-                if inner[offset].kind == "IDENT"
             )
             if found:
                 attr_line = code[index].line
-                if attr_line > 1:
-                    wanted = attr_line - 1
-                    hits = [
-                        token
-                        for token in lexed
-                        if token.kind == "COMMENT"
-                        and token.line <= wanted <= token.line + token.text.count("\n")
-                    ]
-                    if not any(
-                        "align" in token.text.lower() or "generat" in token.text.lower()
-                        for token in hits
-                    ):
-                        yield (
-                            attr_line,
-                            "R19 requires a comment naming alignment or generation "
-                            "before #[rustfmt::skip]",
-                        )
-                else:
+                wanted = attr_line - 1
+                hits = [
+                    token
+                    for token in lexed
+                    if token.kind == "COMMENT"
+                    and token.line <= wanted <= token.line + token.text.count("\n")
+                ]
+                if not any(
+                    "align" in token.text.lower() or "generat" in token.text.lower()
+                    for token in hits
+                ):
                     yield (
                         attr_line,
                         "R19 requires a comment naming alignment or generation "
@@ -305,11 +296,11 @@ Eq PartialEq Ord PartialOrd Hash From Into TryFrom TryInto FromStr Iterator
 IntoIterator ExactSizeIterator DoubleEndedIterator FusedIterator Error Deref DerefMut
 Index IndexMut Add AddAssign Sub SubAssign Mul MulAssign Div DivAssign Not Neg
 BitAnd BitOr BitXor Shl Shr Read Write Seek Send Sync Unpin Sized ToOwned
-ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()
-) - {"Serialize", "Deserialize"}
+ToString AsRawFd FromRawFd IntoRawFd""".split()
+)
 
 
-def scan_angles(words):
+def scan_angles(words, clamp=False):
     """Yield (index, word, angle depth, nesting) before each word of an impl header.
 
     Angle brackets inside `[...]` or inside a `{...}` const block within
@@ -331,6 +322,8 @@ def scan_angles(words):
             depth += 1
         elif word == ">" and (index == 0 or words[index - 1] != "-"):
             depth -= 1
+            if clamp:
+                depth = max(depth, 0)
 
 
 def impl_header(tokens, item):
@@ -469,15 +462,10 @@ def impl_member_order(tokens, matching, member, owner):
     name = canonical_ident(tokens[probe + 1].text)
     index = probe + 2
     if tokens[index].text == "<":
-        depth = 0
-        while True:
-            text = tokens[index].text
-            if text == "<":
-                depth += 1
-            elif text == ">" and tokens[index - 1].text != "-":
-                depth -= 1
-            index += 1
-            if depth == 0:
+        words = [token.text for token in tokens[index : member.end]]
+        for offset, _, depth, nest in scan_angles(words):
+            if offset and depth == 0 and nest == 0:
+                index += offset
                 break
     close = matching[index]
     cursor = index + 1
@@ -641,7 +629,7 @@ def check_layout(source):
 
     yield from check_module(0, len(tokens))
     yield from check_single_module(tokens)
-    yield from check_rustfmt_skip(source, lexed)
+    yield from check_rustfmt_skip(lexed)
 
 
 DEFAULT_MAX_WIDTH = 100
