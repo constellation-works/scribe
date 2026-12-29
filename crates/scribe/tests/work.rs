@@ -1042,6 +1042,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
     // The store names the link in the real folder, which the temporary
     // folder's own path may reach through a link.
     let folder = path.parent().unwrap().canonicalize().unwrap();
+    let checked = folder.join("claude-code");
 
     let found = setup.check("#!/bin/sh\necho ready\n");
 
@@ -1050,7 +1051,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
         found["sign_in"]["detail"],
         format!(
             "refusing {}: it is a symbolic link, and the store uses only regular files",
-            folder.join("claude-code").display()
+            checked.display()
         ),
         "{found}"
     );
@@ -1059,7 +1060,7 @@ fn a_linked_sign_in_names_what_was_found_and_the_step_apart() {
         format!(
             "remove {} yourself, then run `scribe summary on` at a terminal, which asks for \
              the token of `claude setup-token`",
-            path.display()
+            checked.display()
         ),
         "{found}"
     );
