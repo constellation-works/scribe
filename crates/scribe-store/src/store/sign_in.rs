@@ -19,9 +19,9 @@ pub const SIGN_IN_DIR: &str = "sign-in";
 /// `claude setup-token` prints, and a newline.
 const CLAUDE_CODE: &str = "claude-code";
 
-/// How an Anthropic API key begins. A key is no sign-in: Scribe signs in
+/// How ordinary and admin API keys begin. A key is no sign-in: Scribe signs in
 /// with the token of `claude setup-token` only.
-const API_KEY_START: &str = "sk-ant-api";
+const API_KEY_PREFIXES: [&str; 2] = ["sk-ant-api", "sk-ant-admin"];
 
 /// A provider sign-in. It is a secret: it has no `Debug` and no `Display`,
 /// so it reaches a log, an error or an output only where code asks for it by
@@ -74,7 +74,10 @@ impl SignInFile {
             return Self::NotAToken;
         }
         let secret = SignIn(line.to_owned());
-        if line.starts_with(API_KEY_START) {
+        if API_KEY_PREFIXES
+            .iter()
+            .any(|prefix| line.starts_with(prefix))
+        {
             return Self::ApiKey(secret);
         }
         Self::Ready(secret)

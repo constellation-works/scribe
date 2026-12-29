@@ -2,7 +2,7 @@
 title: Worker — Design
 owner: claude
 created_date: 2026-12-22
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-12-22
 status: Accepted
 feature: worker
@@ -598,8 +598,8 @@ early; setup says that.
 Setup is `scribe summary on` at a terminal, and its prompt carries the
 sentence; `--forget-sign-in` says it as well.
 The token needs a paid Claude plan. An API key is not supported at first, and
-setup says so instead of failing later: a sign-in file whose line begins as an
-Anthropic API key does, with `sk-ant-api`, is refused by that form under
+setup says so instead of failing later. A line beginning with `sk-ant-api`
+or `sk-ant-admin`, in the file or at the prompt, is refused under
 `signin_api_key`. No call is made with it. The worker ends with the code, the
 check and `scribe status` name it with its step, and nothing of the line is
 printed or stored.
@@ -680,9 +680,11 @@ where it cannot be removed, as in a folder or with a mode open to others, the
 command names it and exits 1 with `signin_not_removed`. A
 link at the file's place or at the folder's is neither followed nor removed:
 the command says what it found and the step, and exits 1 with
-`signin_not_removed` after it said that summaries are off. For a provider
-Scribe keeps no sign-in for there is none to delete, and the answer says that
-of the provider, not of the store.
+`signin_not_removed` after it said that summaries are off. If the service
+manager also failed to unload the timer, the command reports both reasons
+and both steps. The final error is `timer_not_unloaded` and the exit is 1.
+The JSON keeps each failure under its own `timer` or `sign_in` field.
+When Scribe keeps no sign-in for a provider, the notice says so.
 
 The token is never an argument, and never appears in output, logs, audit lines,
 exports or the brief. Scribe's redactor knows its value and masks it anywhere.

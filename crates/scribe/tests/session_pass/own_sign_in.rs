@@ -21,6 +21,10 @@ fn save_sign_in(setup: &Setup, content: &str) -> PathBuf {
     sign_in
 }
 
+fn admin_key() -> String {
+    api_key().replacen("sk-ant-api", "sk-ant-admin", 1)
+}
+
 /// Put a sign-in file that gives no sign-in in `setup`'s store.
 fn unusable_sign_in(setup: &Setup, case: &str) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -34,6 +38,9 @@ fn unusable_sign_in(setup: &Setup, case: &str) {
         }
         "an API key" => {
             save_sign_in(setup, &format!("{}\n", api_key()));
+        }
+        "an admin key" => {
+            save_sign_in(setup, &admin_key());
         }
         "open to others" => {
             let file = save_sign_in(setup, &format!("{token}\n"));
@@ -160,6 +167,7 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
         ("two lines", "signin_malformed"),
         ("empty", "signin_empty"),
         ("an API key", "signin_api_key"),
+        ("an admin key", "signin_api_key"),
         ("open to others", "signin_permissions"),
         ("a link", "signin_link"),
         ("a pipe", "signin_not_regular"),
@@ -219,7 +227,8 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
         assert!(added.status.success(), "{case}: {}", text(&added.stderr));
 
         let found = status(&setup);
-        assert_eq!(found["sign_in"]["code"], code, "{case}: {found}");
+        assert!(!found.to_string().contains(&admin_key()), "{case}");
+        assert_eq!(found["sign_in"]["code"], code, "{case}");
         let detail = found["sign_in"]["detail"].as_str().unwrap();
         assert!(
             detail.contains(&file.display().to_string()),
@@ -237,6 +246,8 @@ fn a_sign_in_file_that_gives_none_stops_no_writer_and_status_names_it() {
         assert!(!found.to_string().contains(plain_sign_in()), "{case}");
         assert!(!found.to_string().contains(api_key()), "{case}");
         let shown = setup.fx.check(Cli(&["status"]), Capture);
+        assert!(!text(&shown.stdout).contains(&admin_key()), "{case}");
+        assert!(!text(&shown.stderr).contains(&admin_key()), "{case}");
         assert!(
             text(&shown.stdout).contains(&format!("sign-in:      not usable ({code}) · ")),
             "{case}: {}",
@@ -695,12 +706,14 @@ fn a_paste_that_is_no_token_is_refused_and_nothing_is_saved() {
     let (first, second) = token.split_at(token.len() / 2);
     let quoted = format!("{token}\"\n");
     let two_lines = format!("{first}\n{second}\n");
-    let cases: [(&str, &str, &str); 7] = [
+    let admin = admin_key();
+    let cases: [(&str, &str, &str); 8] = [
         ("an empty line", "\n", "signin_empty"),
         ("spaces", "   \n", "signin_empty"),
         ("two lines at once", &two_lines, "signin_malformed"),
         ("a second line later", "", "signin_malformed"),
         ("an API key", &format!("{}\n", api_key()), "signin_api_key"),
+        ("an admin key", &format!("{admin}\n"), "signin_api_key"),
         ("too short", "short\n", "signin_malformed"),
         ("a quote", &quoted, "signin_malformed"),
     ];
@@ -724,14 +737,18 @@ fn a_paste_that_is_no_token_is_refused_and_nothing_is_saved() {
         }
         let shown = terminal.finish();
 
+        assert!(!shown.0.contains(&admin), "{case} showed pasted text");
         assert_eq!(shown.exit(), 1, "{case}: {}", shown.0);
         assert!(shown.0.contains(code), "{case}: {}", shown.0);
         assert!(shown.0.contains("rest=[]"), "{case}: {}", shown.0);
         assert!(shown.echo_is_on(), "{case}: {}", shown.0);
         assert_eq!(shown.0.matches(token_prompt()).count(), 1, "{case}");
-        for pasted in [token, first, second, api_key(), "short"] {
-            assert!(!shown.0.contains(pasted), "{case} showed {pasted}");
-            assert!(holding(&setup, pasted).is_empty(), "{case} kept {pasted}");
+        for pasted in [token, first, second, api_key(), &admin, "short"] {
+            assert!(!shown.0.contains(pasted), "{case} showed pasted text");
+            assert!(
+                holding(&setup, pasted).is_empty(),
+                "{case} kept pasted text"
+            );
         }
         assert_eq!(
             after_prompt(&setup),
@@ -1373,6 +1390,46 @@ fn forgetting_the_sign_in_leaves_no_token_in_what_a_save_left() {
             assert!(detail.contains(named), "{case}: {said}");
             assert!(fix.contains("`.cw-fs-tmp-`"), "{case}: {said}");
             assert!(!said.to_string().contains(token), "{case}: {said}");
+        }
+    }
+}
+
+/// A failed unload takes precedence at exit. Both steps must still reach the user.
+#[test]
+fn off_reports_both_failures_when_the_timer_and_sign_in_are_left() {
+    for json in [true, false] {
+        let setup = Setup::new();
+        set_summaries(&setup, &["on"]);
+        setup
+            .fx
+            .refuse_each(&[("bootout", 5, None), ("disable", 5, None)]);
+        unusable_sign_in(&setup, "a link");
+        let mut args = vec!["summary", "off", "--forget-sign-in"];
+        if json {
+            args.push("--json");
+        }
+        let out = switched(&setup, &args);
+        let told = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1));
+        if json {
+            assert!(told.contains("timer_not_unloaded"), "{told}");
+            let said: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(said["timer"]["code"], "timer_not_unloaded");
+            assert_eq!(said["sign_in"]["code"], "signin_not_removed");
+            for part in ["timer", "sign_in"] {
+                for field in ["detail", "fix"] {
+                    assert!(!said[part][field].as_str().unwrap().is_empty());
+                }
+            }
+        } else {
+            assert!(told.contains("the timer's job was not unloaded"), "{told}");
+            assert!(told.contains("the stand-in refuses"), "{told}");
+            assert!(told.contains("nothing to do"), "{told}");
+            assert!(told.contains("is a link"), "{told}");
+            assert!(
+                told.contains("remove ") && told.contains("yourself"),
+                "{told}"
+            );
         }
     }
 }
