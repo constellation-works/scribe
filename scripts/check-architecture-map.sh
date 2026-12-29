@@ -23,7 +23,10 @@
 #       architecture spec are checked too: a span with a `/`, and each entry of
 #       an untagged (or `text`) fenced tree under a `## ` crate heading;
 #   (e) a crate root (each lib or bin target) or a top-level module file
-#       (`<name>.rs`, else `<name>/mod.rs`) does not begin with a `//!` line.
+#       (`<name>.rs`, else `<name>/mod.rs`) does not begin with a `//!` line;
+#   (f) a backticked path in a crate root's leading `//!` header does not
+#       exist. Fenced blocks and placeholder spans are skipped. The span
+#       resolves the same way as a path in an architecture doc.
 #
 # The crate list comes from `cargo metadata`, so a new crate or module fails
 # the gate until the doc names it, with no edit here. Needs cargo and python3.
@@ -247,6 +250,34 @@ def needs_doc(path, unit):
     if not first_line(path).startswith("//!"):
         fail(f"{rel(path)}: `{unit}` does not begin with a `//!` doc line")
 
+def check_root_header(path, crate):
+    """Backticked paths in the leading //! header must exist."""
+    in_fence = False
+    try:
+        handle = open(path, encoding="utf-8")
+    except OSError:
+        return
+    with handle:
+        for lineno, raw in enumerate(handle, 1):
+            if not raw.lstrip().startswith("//!"):
+                break
+            body = raw.lstrip()[3:]
+            if body.startswith(" "):
+                body = body[1:]
+            if body.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for text in SPAN.findall(body):
+                if PLACEHOLDER.search(text) or not looks_like_path(text):
+                    continue
+                if not exists_span(text, crate):
+                    fail(
+                        f"{rel(path)}:{lineno}: crate root names `{text}`, "
+                        "which does not exist"
+                    )
+
 for crate in crates:
     name = crate["name"]
     if not split_mode and name not in seen_sections:
@@ -254,6 +285,7 @@ for crate in crates:
              f"(a `## ` heading whose first code span is `{name}`)")
     for path in crate["roots"]:
         needs_doc(path, f"{name}: crate root {os.path.basename(path)}")
+        check_root_header(path, crate)
     if not os.path.isdir(crate["src"]):
         continue
     roots = set(crate["roots"])
