@@ -53,13 +53,12 @@ To stop saving a chat without closing the group, run `scribe group leave` in it,
 
 ### Close a group
 
-`group close` and `group evidence` accept the same callers:
+`group evidence` and `group close` accept the same callers:
 
 | Session | Authorized? |
 | --- | --- |
 | The opening session | Yes, by its own route, which is separate from the seat route. |
-| The chat that continued the opening session after a clear | Yes, as the active member of the opener's seat chain. |
-| An active replacement that an older scribe seated in that chain | Yes, while it is the newest member and its membership has not ended. |
+| The active member of the opener's seat chain, including a chat that continued a successor after another verified clear or a replacement seated by an older scribe | Yes, while it is the newest member and its membership has not ended. |
 | A former holder whose membership has ended | Not by the seat route, even when it becomes the last row left after its successor leaves. It may still use `--quote`, as any other session may. |
 | Any other session | Only with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`). |
 
