@@ -425,27 +425,44 @@ fn typed_move_remove_and_update_keep_each_kind_of_saved_message() {
 }
 
 #[test]
-fn a_typed_move_of_a_continued_member_saves_it_only_from_the_move_on() {
-    let fixture = seated_group();
-    cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
-    join(&fixture, SESSION_B, "g-1", &[], 0);
-    let mut rows = vec![
-        row(SESSION_A, "u", "user", QUOTE),
-        row_at(SESSION_A, "while", "user", "whileorchid", OLD),
-    ];
-    let path = transcript(&fixture, SESSION_A, &rows);
-    typed_line(
-        &fixture,
-        SESSION_D,
-        &format!("/scribe group move {SESSION_A} planning"),
-    );
-    rows.push(said(SESSION_A, "newlyorchid"));
-    transcript(&fixture, SESSION_A, &rows);
-    stop(&fixture, SESSION_A, &path, &[]);
-    let stored = stored_turns(&fixture, SESSION_A);
-    assert!(stored.contains(&"newlyorchid".to_owned()) && !stored.contains(&"while".to_owned()));
-    // Its successor stays where it is and goes on.
-    let group = show_group(&fixture, SESSION_B, "g-1");
-    assert_eq!(place(&group, SESSION_B).2, json!([SESSION_B]));
-    assert!(frozen_state(&fixture, SESSION_B).0.is_none());
+fn a_typed_move_of_a_member_whose_capture_ended_saves_it_only_from_the_move_on() {
+    for ending in ["continued", "closed"] {
+        let fixture = seated_group();
+        let mut rows = vec![
+            row(SESSION_A, "u", "user", QUOTE),
+            row(SESSION_A, "before", "user", "beforeorchid"),
+        ];
+        let path = transcript(&fixture, SESSION_A, &rows);
+        stop(&fixture, SESSION_A, &path, &[]);
+        // The member has a cursor, which reads on whatever a row's time is.
+        assert!(frozen_state(&fixture, SESSION_A).1.is_some(), "{ending}");
+        if ending == "continued" {
+            cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
+            join(&fixture, SESSION_B, "g-1", &[], 0);
+        } else {
+            assert_eq!(close_as(&fixture, SESSION_A).status.code(), Some(0));
+        }
+        rows.push(row_at(SESSION_A, "while", "user", "whileorchid", OLD));
+        transcript(&fixture, SESSION_A, &rows);
+        stop(&fixture, SESSION_A, &path, &[]);
+        typed_line(
+            &fixture,
+            SESSION_D,
+            &format!("/scribe group move {SESSION_A} planning"),
+        );
+        stop(&fixture, SESSION_A, &path, &[]);
+        rows.push(said(SESSION_A, "newlyorchid"));
+        transcript(&fixture, SESSION_A, &rows);
+        stop(&fixture, SESSION_A, &path, &[]);
+        let stored = stored_turns(&fixture, SESSION_A);
+        for (turn, kept) in [("before", true), ("while", false), ("newlyorchid", true)] {
+            assert_eq!(stored.iter().any(|id| id == turn), kept, "{ending}: {turn}");
+        }
+        if ending == "continued" {
+            // Its successor stays where it is and goes on.
+            let group = show_group(&fixture, SESSION_B, "g-1");
+            assert_eq!(place(&group, SESSION_B).2, json!([SESSION_B]));
+            assert!(frozen_state(&fixture, SESSION_B).0.is_none());
+        }
+    }
 }

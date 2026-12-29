@@ -145,4 +145,4 @@ group's `g-<n>` id, not the slug.
 
 ## Corrections
 
-For corrections, have the human type `/scribe group move <session-id> <slug>` to move a session (stored turns follow; one that another session had continued is saved again from the move on), or `/scribe group remove <session-id>` to remove it (group-only turns are erased). To relabel a recorded session, have the human type `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>`. These are typed lines only; agents cannot act for the human.
+For corrections, have the human type `/scribe group move <session-id> <slug>` to move a session (stored turns follow; one that another session had continued, or whose group had closed, is saved again from the move on), or `/scribe group remove <session-id>` to remove it (group-only turns are erased). To relabel a recorded session, have the human type `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>`. These are typed lines only; agents cannot act for the human.

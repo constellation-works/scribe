@@ -87,7 +87,9 @@ pub trait GroupVerbs {
     /// Remove only the caller from its chain and remove a seat left empty.
     fn leave_group(&self, session: &SessionId) -> Result<String>;
 
-    /// Move a member atomically, retaining its stored turns and capture cursor.
+    /// Move a member atomically, retaining its stored turns. Its capture
+    /// cursor follows while it captures; one whose capture had ended, by a
+    /// continuation or its group's close, is captured from the move on.
     fn move_project_group(
         &self,
         session: &SessionId,

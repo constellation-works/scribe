@@ -168,8 +168,8 @@ pub(in crate::app::group) fn apply(
 }
 
 /// The opener, or the session that now holds the seat whose chain contains the
-/// opener, may close. A seat replacement already took Daniel's word or a
-/// verified clear, so the seat chain is consent-checked. An opener that never
+/// opener, may close. A chain grows only by a verified clear, and an older
+/// build's replacement took the user's word, so it is consent-checked. An opener that never
 /// joined a seat, or left it, has no chain: only that exact session closes.
 /// A quoted closer needs no seat, but its consent must have been verified for
 /// closing exactly this group: consent for another group or for opening one

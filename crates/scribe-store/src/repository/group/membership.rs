@@ -368,13 +368,15 @@ impl ReadGroupRows<'_> {
             .map_err(|error| self.fail(error))
     }
 
-    /// `session`'s membership row and whether it is active.
+    /// `session`'s membership row and whether it captures: it is active and
+    /// its group is open.
     pub fn member_window(&self, session: &SessionId) -> Rows<Option<MemberWindow>> {
         self.conn
             .query_row(
                 &format!(
-                    "SELECT m.group_id, m.joined, m.turn_cursor, {} \
-                    FROM group_members m WHERE m.session=?1",
+                    "SELECT m.group_id, m.joined, m.turn_cursor, g.closed IS NULL AND {} \
+                    FROM group_members m JOIN groups g ON g.id = m.group_id \
+                    WHERE m.session=?1",
                     active(self.version)
                 ),
                 [session.as_str()],
