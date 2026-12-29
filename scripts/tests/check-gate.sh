@@ -29,6 +29,60 @@ expect() {
   fi
 }
 
+# The date guard compares real Git trees with a fixed UTC day.
+date_tree="$work/doc-dates"
+mkdir -p "$date_tree/docs"
+git -C "$date_tree" init -q
+git -C "$date_tree" config user.email fixture@example.invalid
+git -C "$date_tree" config user.name Fixture
+cat >"$date_tree/docs/example.md" <<'DOC'
+---
+type: guide
+created_date: 2026-01-01
+updated_date: 2026-01-02
+last_validated: 2026-01-02
+---
+Original.
+DOC
+git -C "$date_tree" add .
+git -C "$date_tree" commit -qm base
+
+date_expect() { # date_expect <pass|fail> <description> [diagnostic]
+  local got=pass
+  case_count=$((case_count + 1))
+  (cd "$date_tree" && python3 "$GATES/check-doc-updated-date.py" \
+    --base HEAD --today "${date_today:-2026-01-03}") >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]] || { [[ -n "${3:-}" ]] && ! grep -Fq "$3" "$work/out"; }; then
+    echo "check-gate: FAIL: doc date $2: expected $1 and ${3:-no diagnostic}, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+date_expect pass "unchanged document"
+printf 'Edit.\n' >>"$date_tree/docs/example.md"
+date_expect fail "stale content" \
+  "docs/example.md: stale updated_date (base 2026-01-02, current 2026-01-02)"
+sed -i.bak 's/updated_date: 2026-01-02/updated_date: 2026-01-03/' "$date_tree/docs/example.md"
+date_expect pass "advanced date"
+git -C "$date_tree" add docs/example.md
+git -C "$date_tree" commit -qm advance
+printf 'Same day.\n' >>"$date_tree/docs/example.md"
+date_expect pass "same-day re-edit"
+git -C "$date_tree" checkout -- docs/example.md
+sed -i.bak 's/last_validated: 2026-01-02/last_validated: 2026-01-03/' "$date_tree/docs/example.md"
+date_today=2026-01-04 date_expect pass "validation date only"
+sed -i.bak 's/created_date: 2026-01-01/created_date: 2026-01-02/' "$date_tree/docs/example.md"
+date_expect fail "changed creation date" "docs/example.md: created_date"
+git -C "$date_tree" checkout -- docs/example.md
+for legacy in created updated last_updated; do
+  sed -i.bak "s/type: guide/type: guide\n$legacy: 2026-01-03/" "$date_tree/docs/example.md"
+  date_expect fail "legacy $legacy" "docs/example.md: legacy frontmatter key $legacy"
+  git -C "$date_tree" checkout -- docs/example.md
+done
+printf '%s\n' '---' 'type: guide' '---' 'No dates.' >"$date_tree/docs/no-dates.md"
+date_expect pass "document without date frontmatter"
+
 # --- check-architecture-map.sh: STD-02 R43 survives a non-bash invocation --
 architecture_map_tree() { # architecture_map_tree <root>
   mkdir -p "$1/scripts" "$1/crates/fixture/src"
