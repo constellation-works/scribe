@@ -58,9 +58,20 @@ To stop saving a chat without closing the group, run `scribe group leave` in it,
 | Session | Authorized? |
 | --- | --- |
 | The opening session | Yes, by its own route, which is separate from the seat route. |
-| The active member of the opener's seat chain, including a chat that continued a successor after another verified clear or a replacement seated by an older scribe | Yes, while it is the newest member and its membership has not ended. |
+| The chat that continued the opening session after a clear, directly or through further clears | Yes, while it is the newest member of the opener's seat chain and its membership has not ended. |
+| A chat that an older scribe seated in that chain | Only with `--quote`, even after a real clear, because that build recorded a clear and a replacement alike. |
 | A former holder whose membership has ended | Not by the seat route, even when it becomes the last row left after its successor leaves. It may still use `--quote`, as any other session may. |
 | Any other session | Only with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`). |
+
+### Close a linked group
+
+If the group belongs to a [Formation](https://github.com/constellation-works/formation) group, close that one first. Then record its handoff in place of a summary. Use the group ID and revision that the successful close returned, not the suspended revision you passed to it:
+
+```sh
+scribe group close g-12 --formation-handoff g-12@7
+```
+
+Scribe keeps the two identifiers as you gave them. It does not call Formation or check that the close happened. You can add them to a group that is already closed, once: a different handoff is refused.
 
 ### Transcript guard
 
@@ -69,7 +80,7 @@ To stop saving a chat without closing the group, run `scribe group leave` in it,
 | Case | What scribe checks |
 | --- | --- |
 | No `--quote`, on an open group | The calling session's own transcript must verify on this host. |
-| No `--quote`, on an already-closed group | The guard is not applied again. |
+| No `--quote`, on an already-closed group | The guard applies only when you add a missing Formation handoff. |
 | With `--quote` | Scribe verifies the quoted span in the calling session's transcript instead. |
 
 ## Add past sessions to a group

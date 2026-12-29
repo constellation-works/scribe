@@ -132,9 +132,9 @@ pub mod group {
     pub use crate::app::group::rule::{
         GroupAddition, GroupCloser, GroupConsent, JoinGroup, SeatStart, automatic_seat,
     };
-    pub use scribe_store::Group;
     #[cfg(test)]
     pub use scribe_store::NewGroup;
+    pub use scribe_store::{FormationHandoff, Group};
 
     #[cfg(any(test, feature = "test-support"))]
     pub use scribe_store::Seat;

@@ -79,10 +79,10 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
     assert_eq!(refused["code"], "group_membership", "{refused}");
     assert_eq!(
         refused["error"],
-        "only the opening session or the current holder of its seat can close g-1; any other \
-         session can close it with --quote '<span>', where <span> is a verbatim span of a user \
-         turn typed in that session that contains the whole canonical group id g-1 and is at \
-         least eight characters long after normalization",
+        "only the opening session, or the session that continued it after a verified clear, \
+         can close g-1; any other session can close it with --quote '<span>', where <span> is a \
+         verbatim span of a user turn typed in that session that contains the whole canonical \
+         group id g-1 and is at least eight characters long after normalization",
         "{refused}"
     );
     assert!(show_group(&fixture, SESSION_A, "g-1")["closed"].is_null());
@@ -180,18 +180,23 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
 }
 
 #[test]
-fn the_newest_transcript_of_an_older_openers_seat_closes() {
+fn the_newest_transcript_of_the_openers_seat_closes_after_a_clear() {
     let fixture = seated_group();
-    join_as(&fixture, SESSION_C, "g-1", "editor", &[], 0);
+    cleared_transcript(&fixture, SESSION_B, SESSION_D, &[SESSION_A]);
     join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
-    older_seat(&fixture, "chief", "chief", &[SESSION_A, SESSION_B]);
-    // The replaced opener and the newest transcript of its seat both pass;
-    // other sessions do not.
-    assert_close_refused(&fixture, SESSION_D);
-    assert_close_refused(&fixture, SESSION_C);
-    for _ in 0..2 {
+    join_as(&fixture, SESSION_C, "g-1", "editor", &[], 0);
+    // Other sessions do not close, before or after, and are not told whether
+    // the group is closed.
+    for closed in [false, true] {
+        assert_close_refused(&fixture, SESSION_C);
+        assert_close_refused(&fixture, SESSION_D);
         let out = close_as(&fixture, SESSION_B);
-        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{closed}: {}",
+            text(&out.stderr)
+        );
     }
     let successes: Vec<_> = group_close_audits(&fixture)
         .into_iter()
@@ -199,21 +204,6 @@ fn the_newest_transcript_of_an_older_openers_seat_closes() {
         .collect();
     assert_eq!(successes.len(), 1, "{successes:?}");
     assert_eq!(successes[0]["instruction_session"], SESSION_B);
-    assert!(!show_group(&fixture, SESSION_B, "g-1")["closed"].is_null());
-    // An unauthorized caller is refused on a closed group, not told it is closed.
-    assert_close_refused(&fixture, SESSION_D);
-    assert_close_refused(&fixture, SESSION_C);
-}
-
-#[test]
-fn the_newest_transcript_of_the_openers_seat_closes_after_a_clear() {
-    let fixture = seated_group();
-    cleared_transcript(&fixture, SESSION_B, SESSION_D, &[SESSION_A]);
-    join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
-    let out = close_as(&fixture, SESSION_B);
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    let again = close_as(&fixture, SESSION_B);
-    assert_eq!(again.status.code(), Some(0), "{}", text(&again.stderr));
 }
 
 #[test]
@@ -245,13 +235,13 @@ fn a_session_that_left_the_openers_seat_cannot_close() {
 
 /// A closer whose own transcript cannot be verified is refused, and the refusal
 /// names that session's transcript rather than the opener's, for the opener and
-/// for the seat holder that replaced it, through `group close` and `group
+/// for the session that continued it after a clear, through `group close` and `group
 /// evidence` alike.
 #[test]
 fn a_closer_whose_own_transcript_cannot_be_verified_is_named_as_itself() {
     let fixture = seated_group();
+    cleared_transcript(&fixture, SESSION_B, SESSION_D, &[SESSION_A]);
     join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
-    older_seat(&fixture, "chief", "chief", &[SESSION_A, SESSION_B]);
     std::fs::remove_file(transcript_path(&fixture, SESSION_A)).unwrap();
     std::fs::remove_file(transcript_path(&fixture, SESSION_B)).unwrap();
     for (closer, other) in [(SESSION_B, SESSION_A), (SESSION_A, SESSION_B)] {

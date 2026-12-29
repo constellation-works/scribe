@@ -212,22 +212,23 @@ fn only_the_group_title_truncates_on_a_narrow_terminal() {
 }
 
 #[test]
-fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
+fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_one() {
     let records = Records::Groups(vec![group("g-2", None)]);
     let plain = render_list(Mode::Plain, &records, 1, &[]);
     let fields: Vec<&str> = plain.trim_end().split('\t').collect();
-    assert_eq!(fields.len(), 10, "{plain:?}");
+    assert_eq!(fields.len(), 11, "{plain:?}");
     assert!(
         fields[8].contains("first-session -> second-session"),
         "{plain:?}"
     );
     assert_eq!(fields[4], "2026-11-22T09:00:00Z");
-    assert_eq!(fields[9], "-");
+    assert_eq!(fields[9..], ["-", "-"]);
 
     let mut shown_group = group("g-1", Some("Review complete."));
     shown_group.closed = Some(String::from("2026-11-22T10:00:00Z"));
+    shown_group.formation_handoff = Some("g-1@7".parse().unwrap());
     let shown = render_show(Mode::Table, &Record::Group(Box::new(shown_group)));
-    for label in ["opener", "related", "seats", "summary"] {
+    for label in ["opener", "related", "seats", "summary", "formation handoff"] {
         assert!(shown.lines().any(|line| line.starts_with(label)), "{shown}");
     }
     assert!(

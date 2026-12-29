@@ -178,7 +178,7 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        40
+        41
     );
     let audit = support::audit_lines(&fx.root());
     assert_eq!(audit.len(), 1, "{audit:?}");
@@ -196,7 +196,7 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     assert_eq!(exported_audit["reason"], "legacy_unverified");
     let stamp: Value =
         serde_json::from_slice(&std::fs::read(fx.root().join("control.json")).unwrap()).unwrap();
-    assert_eq!(stamp["format"], 34);
+    assert_eq!(stamp["format"], 35);
 
     let before = support::snapshot(&fx.root());
     let again = fx.check(
@@ -447,7 +447,7 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
     ] {
         let exported =
             std::fs::read_to_string(target.join(format!("sessions/{month}/{id}.md"))).unwrap();
-        assert!(exported.starts_with("---\nformat: 34\n"), "{exported}");
+        assert!(exported.starts_with("---\nformat: 35\n"), "{exported}");
         assert!(exported.contains(&format!("\nid: {id}\n")), "{exported}");
     }
     for rel in [

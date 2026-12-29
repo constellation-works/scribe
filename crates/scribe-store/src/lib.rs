@@ -75,7 +75,7 @@ pub(crate) use contract::entry::{
 pub(crate) use contract::entry::{Window, WindowTurn};
 pub use contract::group::number as group_number;
 pub use contract::group::{
-    ClaudeCapturePosition, ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold,
+    ClaudeCapturePosition, ClaudeSeen, FormationHandoff, Group, LastGroup, NewGroup, Seat, SeatHold,
 };
 pub use contract::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
 pub use contract::memory::{

@@ -1,4 +1,4 @@
-Close the group with a supplied summary or explicit --no-summary
+Close the group with a summary, --no-summary or its Formation handoff
 
 Usage: scribe group close [OPTIONS] <ID>
 
@@ -10,6 +10,7 @@ Options:
       --summary <SUMMARY>          Summary text, or - to read stdin
       --no-summary                 Close without a summary
       --if-evidence <IF_EVIDENCE>  Refuse if the evidence has changed
+      --formation-handoff <REF>    Formation handoff, <group>@<revision>, instead of a summary
   -h, --help                       Print help
   -V, --version                    Print version
 
@@ -23,3 +24,4 @@ Draft with `scribe group evidence <id> --json`, then use --summary and --if-evid
 
 Examples:
   scribe group close <id> --summary 'Review complete'
+  scribe group close g-12 --formation-handoff g-12@7

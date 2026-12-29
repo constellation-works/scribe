@@ -300,6 +300,7 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         WriteRefusal::GroupNotFound
         | WriteRefusal::GroupMembership
         | WriteRefusal::GroupEvidenceChanged
+        | WriteRefusal::GroupHandoffConflict
         | WriteRefusal::SeatOccupied
         | WriteRefusal::UserOnly
         | WriteRefusal::ReservedAuthor

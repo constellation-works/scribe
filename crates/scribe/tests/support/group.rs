@@ -285,33 +285,43 @@ pub(super) fn assert_close_refused(fixture: &Fixture, session: &str) -> Value {
     assert_close_refused_with(fixture, session, &[], "group_membership")
 }
 
-/// The close with `extra` arguments is refused with `code`: the
-/// group unchanged and exactly one more failure audit naming `session`. Returns
-/// the refusal so a caller can check its message.
+/// The close with `extra` arguments is refused with `code`
+/// ([`assert_refused`]).
+#[track_caller]
 pub(super) fn assert_close_refused_with(
     fixture: &Fixture,
     session: &str,
     extra: &[&str],
     code: &str,
 ) -> Value {
+    assert_refused(fixture, session, code, || {
+        close_with(fixture, session, extra)
+    })
+}
+
+/// `close`, run as `session`, is refused with `code`: `g-1` unchanged and
+/// exactly one more failure audit naming `session`. Returns the refusal.
+#[track_caller]
+pub(super) fn assert_refused(
+    fixture: &Fixture,
+    session: &str,
+    code: &str,
+    close: impl FnOnce() -> std::process::Output,
+) -> Value {
     let group = show_group(fixture, SESSION_A, "g-1");
     let audits = group_close_audits(fixture).len();
-    let out = close_with(fixture, session, extra);
+    let out = close();
     assert_eq!(
         out.status.code(),
         Some(1),
-        "{session} {extra:?}: {}",
+        "{session}: {}",
         text(&out.stderr)
     );
     let error: Value = serde_json::from_slice(&out.stderr).unwrap();
-    assert_eq!(error["code"], code, "{session} {extra:?}: {error}");
-    assert_eq!(
-        show_group(fixture, SESSION_A, "g-1"),
-        group,
-        "{session} {extra:?}"
-    );
+    assert_eq!(error["code"], code, "{session}: {error}");
+    assert_eq!(show_group(fixture, SESSION_A, "g-1"), group, "{session}");
     let after = group_close_audits(fixture);
-    assert_eq!(after.len(), audits + 1, "{session} {extra:?}: {after:?}");
+    assert_eq!(after.len(), audits + 1, "{session}: {after:?}");
     let last = after.last().unwrap();
     assert_eq!(last["status"], "failure");
     assert_eq!(last["error_code"], code);

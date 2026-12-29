@@ -1,10 +1,12 @@
-//! Read bounded group evidence and atomically apply a supplied summary.
+//! Read bounded group evidence, and close a group with a supplied summary or
+//! the Formation handoff it is linked to.
 
 use time::OffsetDateTime;
 
 use crate::app::group::rule::GroupCloser;
+use crate::group::FormationHandoff;
 use crate::store::refusal;
-use crate::store::repository::ReadGroupRows;
+use crate::store::repository::{CloseHeader, GroupRows, ReadGroupRows};
 use crate::{Redactor, Related, Result, Store, WriteRefusal};
 
 /// The bounded evidence supplied when closing a group. Records are stored
@@ -36,15 +38,31 @@ impl Snapshot {
     }
 }
 
+/// What a close keeps beside the closing time.
+#[derive(Clone, Debug)]
+pub enum CloseRecord {
+    /// A standalone close, with a closing summary or none.
+    Summary {
+        /// The drafted summary.
+        text: Option<String>,
+        /// The digest the evidence must still have.
+        if_evidence: Option<String>,
+    },
+    /// A linked close. Formation holds the handoff; Scribe keeps its reference
+    /// and no text of its own.
+    Handoff(FormationHandoff),
+}
+
 /// Whether a group close committed and how its post-commit cleanup ended.
 #[derive(Debug)]
 pub enum CloseGroupOutcome {
-    /// The group was already closed when this attempt ran.
+    /// The group was already closed, and this attempt had nothing to add.
     AlreadyClosed {
         /// The resolved group id.
         id: String,
     },
-    /// The close and its success audit committed.
+    /// The close, or the handoff it added to a closed group, and its success
+    /// audit committed.
     Closed {
         /// The resolved group id.
         id: String,
@@ -79,18 +97,25 @@ pub(in crate::app::group) fn evidence(
     })
 }
 
-/// Whether `closer` may close group `id` and it is still open: the check a
-/// no-quote close takes before its transcript accident guard, so an already
-/// closed group still returns unchanged and an unauthorized caller is still
-/// refused as one.
-pub(in crate::app::group) fn authorized_open(
+/// Whether `closer` may close group `id` and the close would write: the check
+/// a no-quote close takes before its transcript accident guard, so a close
+/// with nothing to add still returns unchanged and an unauthorized caller is
+/// still refused as one.
+pub(in crate::app::group) fn authorized_write(
     store: &Store,
     id: &str,
     closer: GroupCloser<'_>,
+    record: &CloseRecord,
 ) -> Result<bool> {
     let groups = store.read().groups();
     let count = groups.number(id)?;
-    groups.read_rows(|rows| Ok(open_for(rows, count, closer)?))
+    groups.read_rows(|rows| {
+        let header = authorized(rows, count, closer)?;
+        Ok(match record {
+            CloseRecord::Summary { .. } => header.open,
+            CloseRecord::Handoff(handoff) => adds_handoff(count, &header, handoff)?,
+        })
+    })
 }
 
 pub(in crate::app::group) fn apply(
@@ -99,61 +124,30 @@ pub(in crate::app::group) fn apply(
     closer: GroupCloser<'_>,
     now: OffsetDateTime,
     redactor: &Redactor,
-    answer: Option<&str>,
-    expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
+    record: &CloseRecord,
+    audit: impl FnOnce(&str) -> Result<()>,
 ) -> Result<CloseGroupOutcome> {
-    let (expected, audit) = expected_and_audit;
     let groups = store.read().groups();
     let group = groups.get(id)?;
     let count = groups.number(&group.id)?;
     let (changed, cleanup) = store.write_with_cleanup(|tx| {
         tx.groups().rows("close group in", |rows| {
-            let Some(current) = snapshot(rows, count, closer)? else {
-                return Ok(false);
+            let changed = match record {
+                CloseRecord::Summary { text, if_evidence } => summarize(
+                    rows,
+                    count,
+                    closer,
+                    now,
+                    redactor,
+                    text.as_deref(),
+                    if_evidence.as_deref(),
+                )?,
+                CloseRecord::Handoff(handoff) => link(rows, count, closer, now, handoff)?,
             };
-            if expected.is_some_and(|digest| digest != current.digest()) {
-                return Err(refusal(
-                    WriteRefusal::GroupEvidenceChanged,
-                    "group evidence changed during close; read it and draft the summary again",
-                ));
+            if changed {
+                audit(&group.id)?;
             }
-            let mut summary = match answer {
-                Some(answer) => {
-                    let cleaned = redactor.group_summary(answer.trim());
-                    if cleaned.is_empty()
-                        || answer.trim().chars().count() > 4000
-                        || cleaned.chars().count() > 4000
-                    {
-                        return Err(refusal(
-                            WriteRefusal::InvalidText,
-                            "the group summary must be 1–4000 characters before and after redaction",
-                        ));
-                    }
-                    Some(cleaned)
-                }
-                None => None,
-            };
-            if !current.related.is_empty() {
-                let refs = redactor.group_summary(
-                    &current
-                        .related
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                );
-                let note = format!("For work missing from the handoffs, see {refs}.");
-                match &mut summary {
-                    Some(text) => {
-                        text.push_str("\n\n");
-                        text.push_str(&note);
-                    }
-                    None => summary = Some(note),
-                }
-            }
-            rows.set_closed(count, now, summary.as_deref())?;
-            audit(&group.id)?;
-            Ok(true)
+            Ok(changed)
         })
     })?;
     if changed {
@@ -167,10 +161,103 @@ pub(in crate::app::group) fn apply(
     }
 }
 
-/// The opener, or the session that now holds the seat whose chain contains the
-/// opener, may close. A chain grows only by a verified clear, and an older
-/// build's replacement took the user's word, so it is consent-checked. An opener that never
-/// joined a seat, or left it, has no chain: only that exact session closes.
+/// Close group `count` with a summary; `false` when it is already closed.
+fn summarize(
+    rows: &GroupRows<'_>,
+    count: i64,
+    closer: GroupCloser<'_>,
+    now: OffsetDateTime,
+    redactor: &Redactor,
+    text: Option<&str>,
+    if_evidence: Option<&str>,
+) -> Result<bool> {
+    let Some(current) = snapshot(rows, count, closer)? else {
+        return Ok(false);
+    };
+    if if_evidence.is_some_and(|digest| digest != current.digest()) {
+        return Err(refusal(
+            WriteRefusal::GroupEvidenceChanged,
+            "group evidence changed during close; read it and draft the summary again",
+        ));
+    }
+    let mut summary = match text {
+        Some(answer) => {
+            let cleaned = redactor.group_summary(answer.trim());
+            if cleaned.is_empty()
+                || answer.trim().chars().count() > 4000
+                || cleaned.chars().count() > 4000
+            {
+                return Err(refusal(
+                    WriteRefusal::InvalidText,
+                    "the group summary must be 1–4000 characters before and after redaction",
+                ));
+            }
+            Some(cleaned)
+        }
+        None => None,
+    };
+    if !current.related.is_empty() {
+        let refs = redactor.group_summary(
+            &current
+                .related
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+        let note = format!("For work missing from the handoffs, see {refs}.");
+        match &mut summary {
+            Some(text) => {
+                text.push_str("\n\n");
+                text.push_str(&note);
+            }
+            None => summary = Some(note),
+        }
+    }
+    rows.set_closed(count, now, summary.as_deref())?;
+    Ok(true)
+}
+
+/// Record `handoff` on group `count`, closing it if it is still open; `false`
+/// when it already records exactly that one.
+fn link(
+    rows: &GroupRows<'_>,
+    count: i64,
+    closer: GroupCloser<'_>,
+    now: OffsetDateTime,
+    handoff: &FormationHandoff,
+) -> Result<bool> {
+    let header = authorized(rows, count, closer)?;
+    let adds = adds_handoff(count, &header, handoff)?;
+    if adds {
+        rows.set_formation_handoff(count, now, handoff)?;
+    }
+    Ok(adds)
+}
+
+/// Whether group `count` has yet to record `handoff`. A linked Formation group
+/// was opened under this group's own id, so a reference naming another one, or
+/// differing from the recorded one, is refused.
+fn adds_handoff(count: i64, header: &CloseHeader, handoff: &FormationHandoff) -> Result<bool> {
+    let conflict = |message| Err(refusal(WriteRefusal::GroupHandoffConflict, message));
+    if handoff.group() != format!("g-{count}") {
+        return conflict(format!(
+            "{handoff} is not a handoff of g-{count}; a linked Formation group has the same id"
+        ));
+    }
+    match &header.formation_handoff {
+        None => Ok(true),
+        Some(recorded) if *recorded == handoff.to_string() => Ok(false),
+        Some(recorded) => conflict(format!(
+            "g-{count} already records the Formation handoff {recorded}; it cannot change"
+        )),
+    }
+}
+
+/// The opener may close, and so may the active member whose every step back to
+/// the opener is a verified clear. Holding the opener's seat is not enough: an
+/// older build also let a session replace the one before it there. An opener
+/// that never joined, or left, has no chain: only that exact session closes.
 /// A quoted closer needs no seat, but its consent must have been verified for
 /// closing exactly this group: consent for another group or for opening one
 /// never authorizes a close.
@@ -196,28 +283,33 @@ fn check_closer(
     if opener == caller.as_str() {
         return Ok(());
     }
-    if rows.holds_opener_seat(count, caller.as_str(), opener)? {
+    if rows.continues_opener(count, caller.as_str(), opener)? {
         Ok(())
     } else {
         Err(refusal(
             WriteRefusal::GroupMembership,
             format!(
-                "only the opening session or the current holder of its seat can close g-{count}; \
-                 any other session can close it with --quote '<span>', where <span> is a \
-                 verbatim span of a user turn typed in that session that contains the whole \
-                 canonical group id g-{count} and is at least eight characters long after \
-                 normalization"
+                "only the opening session, or the session that continued it after a verified \
+                 clear, can close g-{count}; any other session can close it with --quote \
+                 '<span>', where <span> is a verbatim span of a user turn typed in that session \
+                 that contains the whole canonical group id g-{count} and is at least eight \
+                 characters long after normalization"
             ),
         ))
     }
 }
 
-fn open_for(rows: &ReadGroupRows<'_>, count: i64, closer: GroupCloser<'_>) -> Result<bool> {
+/// Group `count`'s row, once `closer` has been found to be allowed to close it.
+fn authorized(
+    rows: &ReadGroupRows<'_>,
+    count: i64,
+    closer: GroupCloser<'_>,
+) -> Result<CloseHeader> {
     let header = rows
         .header(count)?
         .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{count}")))?;
     check_closer(rows, count, &header.opener, closer)?;
-    Ok(header.open)
+    Ok(header)
 }
 
 fn snapshot(
@@ -225,10 +317,7 @@ fn snapshot(
     count: i64,
     closer: GroupCloser<'_>,
 ) -> Result<Option<Snapshot>> {
-    let header = rows
-        .header(count)?
-        .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{count}")))?;
-    check_closer(rows, count, &header.opener, closer)?;
+    let header = authorized(rows, count, closer)?;
     if !header.open {
         return Ok(None);
     }

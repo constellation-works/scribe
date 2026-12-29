@@ -7530,6 +7530,7 @@ scribe group open --title 'Release review' --kind review --project scribe \
 scribe group join g-12 --author aide
 scribe search 'release checklist' --group <id> --kind message
 scribe group close <id> --summary '<text>'
+scribe group close <id> --formation-handoff <id>@<revision>
 scribe group show <id> --json
 scribe group leave
 ```
@@ -7725,14 +7726,17 @@ catalog record. It erases the member's turns, removes that membership and
 clears the derived summary. A closed group stays closed.
 
 **Closing.** `group close <id>` checks the caller against the recorded opening
-session, or the active member whose chain contains the opener (a session that
-continued it after a clear, or replaced it under an older build), and its local
+session, or the active member that continued it after a clear, directly or
+through further clears, and its local
 provider transcript, an accident guard against closing from the wrong session:
 without a quote, a caller whose own transcript cannot be verified on this host
 is refused with `group_membership` naming that session, even when its session
 variable names the opener. `group evidence` applies the same check.
-A group whose opener never joined can be closed only by the opening session itself,
-and a caller that is not authorized is refused even on a closed group.
+The proof of a clear is `group_members.cleared`, written with the member it
+appends (schema version 41). An older build kept a clear and `join --replace`
+alike, so the newest member of a chain it made is refused and closes with
+`--quote`. A group whose opener never joined can be closed only by the opening
+session itself, and a caller that is not authorized is refused even on a closed group.
 `--quote '<span>'` is the one exception: `group close <id> --quote` closes the
 group for a caller with no seat in it when `<span>` is a verbatim span of the
 user's own typed turn in the calling session and contains the group's `g-<n>`
@@ -7746,7 +7750,7 @@ first check and again before the commit, so a slug reused after a close or a
 concurrent reopen cannot apply an old request to the replacement group. The
 user's explicit ask satisfies the accident guard. The caller
 takes no seat, and the success audit names the consenting message id, as `open`
-does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended; optional `[instructions] group_summary` guidance is returned by `group evidence` as `instructions`, as written, with no `{user}` placeholder expansion. The closing
+does. Without a quote the rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended; optional `[instructions] group_summary` guidance is returned by `group evidence` as `instructions`, as written, with no `{user}` placeholder expansion. The closing
 timestamp, summary and success audit commit together. If store cleanup fails
 after that commit, the CLI reports the cleanup error and the committed success
 audit remains the sole audit for the attempt. Once admitted, a refusal or
@@ -7756,6 +7760,21 @@ has no audit effect. An already closed
 group returns its current record unchanged to an authorized closer, without the
 transcript guard; `group evidence` returns
 `{"id", "closed": true}` for it.
+
+**Linked close.** When Formation closed a group opened with this group's id,
+`group close <id> --formation-handoff <group>@<revision>` records which handoff
+that was: the Formation group's id and its final revision
+([session labels §2](./specs/session-labels.md#2-commands-and-the-one-handoff)).
+The closing time, the reference and the success audit commit together, or none
+does. The reference takes the place of a summary: the summary options are
+refused beside it, and no text is written. Its shape is checked before the
+command runs and its group must be this group's `g-<n>` id. Scribe never calls
+Formation, so it does not need it installed. The stored reference is what the
+closer stated, not evidence that Formation closed the group. A closed group without a reference takes one from the same callers, and
+its closing time and summary stay. The same reference again changes nothing. A
+reference to another group, or one that differs from the recorded one, is
+refused with `group_handoff_conflict`. Leave and forget do not erase it: it
+names no session and holds no text.
 
 **Reading.** `group show <id>` and `group list --json` include related
 references, seat names and roles, transcript ids in join order, the newest
@@ -8322,14 +8341,15 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_
 Resolves the open question in [specs/architecture.md](./specs/architecture.md#not-decided-here): **yes, `scribe group close <id>` takes `--summary`**, paired with a read-only evidence command:
 
 1. **New read-only verb `scribe group evidence <id> [--quote '<span>'] [--json]`**:
-   - Checks closer authorization (calling session matches opener or current holder of opener's seat, or `--quote '<span>'` verifies typed consent naming `g-<n>`), reads bounded `CloseEvidence` (`title`, up to 16 active `handoffs`, up to 32 stored user `turns`, `related`), computes `evidence_sha256` over the canonical group id and snapshot, and prints the snapshot (with `closed: false`) with no lock and no audit line. Without `--quote` it also applies the closer's local transcript guard (**Closing** in [§17](#17-session-groups-and-seats)). An already-closed group prints `{"id", "closed": true}` and ends without error.
+   - Checks closer authorization (calling session matches the opener or the session that continued it after a verified clear, or `--quote '<span>'` verifies typed consent naming `g-<n>`), reads bounded `CloseEvidence` (`title`, up to 16 active `handoffs`, up to 32 stored user `turns`, `related`), computes `evidence_sha256` over the canonical group id and snapshot, and prints the snapshot (with `closed: false`) with no lock and no audit line. Without `--quote` it also applies the closer's local transcript guard (**Closing** in [§17](#17-session-groups-and-seats)). An already-closed group prints `{"id", "closed": true}` and ends without error.
 2. **Updated `scribe group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`**:
    - Re-checks closer authorization (and `--quote` when provided).
    - With `--summary <text>` (or `-` from stdin): redacts the summary, requires 1–4,000 characters before and after redaction (`invalid_text`), and appends `\n\nFor work missing from the handoffs, see <related>.` when `related` is non-empty.
    - With `--no-summary`: closes the group with `summary: null` (or related-refs note only if present) without calling a model.
    - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` (including `--quote '<span>'` when `--quote` was passed).
    - When `--if-evidence <sha256>` is supplied, the `scribe.db` write transaction verifies that the group's current `CloseEvidence` digest still matches before setting `closed` and `summary` (refusing with `group_evidence_changed` if new handoffs or turns arrived while the summary was drafted).
-   - Already-closed groups still return the current record unchanged (`changed: false`).
+   - `--formation-handoff <group>@<revision>` takes the place of all three summary options (**Linked close** in [§17](#17-session-groups-and-seats)).
+   - Already-closed groups still return the current record unchanged (`changed: false`), unless the call supplies a missing handoff reference.
 3. **Interactive callers**:
    - Interactive agents call `scribe group evidence <id> --json`, draft the summary directly, and run `scribe group close <id> --summary ... --if-evidence <sha256>` using the canonical id returned by evidence with no Orbit job dispatch needed.
 
@@ -8348,7 +8368,7 @@ Current surfaces:
   - The portrait job, `scribe_portrait_read`, `scribe.portrait-prepare` and `scribe.portrait-apply` were removed (2026-12-19). The design history is [archived](../_archived/portrait/1_overview.md).
   - Routines (seeded `enabled: false`): `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
-  - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
+  - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] ((--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>] | --formation-handoff <group>@<revision>)`
   - `group evidence --json` returns `{id, closed, evidence, related, evidence_sha256, instructions}` while open, or `{id, closed: true}` when closed. `evidence.turns` contains `[session id, provider message id, text]` tuples. `group close --json` prints the updated group record.
   - `session catalog <id> --author <name> [--project <slug>]` writes the catalog switch deterministically and prints a [switch-aware handoff](../../../skills/scribe/references/capture-controls.md#cataloging-sessions). When the provider summary switch was never set, it prints the `orbit run job scribe-session-catalog` command. Claude Code's input omits `provider`. A non-Claude catalog includes it after the optional project (`--input provider=codex` for Codex).
   - `session pass` handles model-free settlements and directs the caller to `orbit run job scribe-session-pass` when new windows need distillation. `session pass-prepare` and `session pass-apply` read JSON on stdin and use the same app flows as the plugin tools.

@@ -145,8 +145,8 @@ impl GroupRows<'_> {
     }
 
     /// End `parent`'s capture at `at` and insert `child` after it in its
-    /// chain, capturing from `at` with no cursor. The parent's row, cursor and
-    /// stored turns stay as they are.
+    /// chain as its proved continuation, capturing from `at` with no cursor.
+    /// The parent's row, cursor and stored turns stay as they are.
     pub fn continue_member(
         &self,
         (count, seat): (i64, &str),
@@ -161,7 +161,14 @@ impl GroupRows<'_> {
                 params![parent.as_str(), stamp(at)],
             )
             .map_err(|error| self.fail(error))?;
-        self.insert_member(count, seat, child, author, at)
+        self.insert_member(count, seat, child, author, at)?;
+        self.conn
+            .execute(
+                "UPDATE group_members SET cleared = 1 WHERE session = ?1",
+                [child.as_str()],
+            )
+            .map(drop)
+            .map_err(|error| self.fail(error))
     }
 
     /// Delete `session`'s membership row and a seat it leaves empty; returns
@@ -499,7 +506,9 @@ pub(crate) fn erase_session_rows(
 /// Remove `session` from its chain and prune a seat it leaves empty; returns
 /// its group. Earlier members whose end is not stored yet, displaced by an
 /// older build, get it first: the start of the row after theirs. Without it
-/// the removal would make one of them the newest, and so active again.
+/// the removal would make one of them the newest, and so active again. The row
+/// after the removed one then follows the row before it, and counts as its
+/// proved continuation only when the removed one was that too.
 fn remove_seat_member(
     conn: &Conn,
     path: &Path,
@@ -528,6 +537,14 @@ fn remove_seat_member(
          ), ?4)
          WHERE group_id = ?1 AND seat = ?2 AND position < ?3 AND ended IS NULL",
         params![group, seat, position, stamp(now)],
+    )
+    .map_err(fail)?;
+    conn.execute(
+        "UPDATE group_members SET cleared = 0
+         WHERE position = (SELECT MIN(position) FROM group_members
+                           WHERE group_id = ?1 AND seat = ?2 AND position > ?3)
+           AND EXISTS (SELECT 1 FROM group_members WHERE position = ?3 AND cleared = 0)",
+        params![group, seat, position],
     )
     .map_err(fail)?;
     conn.execute(
