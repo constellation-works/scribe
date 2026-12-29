@@ -100,7 +100,8 @@ pub fn run<E: PortError>(
     )?;
     notices.push(
         "Opening permits Scribe to save eligible typed messages, including the opener's earlier \
-         turns. Join separately for ongoing capture."
+         turns. Join separately for ongoing capture, which lasts until a member leaves or the \
+         group closes."
             .into(),
     );
     for id in opened.still_open {

@@ -4,7 +4,7 @@
 
 use time::OffsetDateTime;
 
-use super::membership::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows};
+use super::membership::{GroupRows, ReadGroupRows, RowError, Rows, active};
 use crate::driver::sqlite::{OptionalExtension, SqlFailure, SqlResult, db_error, params, stamp};
 use crate::{Error, Related};
 
@@ -45,15 +45,16 @@ impl ReadGroupRows<'_> {
             .map_err(|error| self.evidence_fail(error))
     }
 
-    /// Whether `caller` holds the seat whose chain in group `n` contains
-    /// `opener`.
+    /// Whether `caller` is the active member of the chain in group `n` that
+    /// contains `opener`.
     pub fn holds_opener_seat(&self, count: i64, caller: &str, opener: &str) -> Rows<bool> {
         self.conn
             .query_row(
                 &format!(
                     "SELECT EXISTS(SELECT 1 FROM group_members m
                  JOIN group_members o ON o.group_id = m.group_id AND o.seat = m.seat
-                 WHERE m.group_id = ?1 AND m.session = ?2 AND o.session = ?3 AND {HOLDS_SEAT})"
+                 WHERE m.group_id = ?1 AND m.session = ?2 AND o.session = ?3 AND {})",
+                    active(self.version)
                 ),
                 params![count, caller, opener],
                 |row| row.get(0),

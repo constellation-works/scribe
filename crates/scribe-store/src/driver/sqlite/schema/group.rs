@@ -1,6 +1,8 @@
 //! The group family's steps: groups, seats, members, their summaries and
 //! slugs, ancestry checks and Claude capture.
 
+use cw_sqlite::rusqlite::{self, Transaction};
+
 pub(crate) const V9: &str = "
 CREATE TABLE groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,6 +116,10 @@ WHERE position IN (
 );
 ";
 
+/// The schema version that added `group_members.ended`: in a database below
+/// it a member stops capturing only while a later row stands in its chain.
+pub(crate) const ENDED_VERSION: u32 = 40;
+
 /// Restore the schema-10 shape before exercising migrations from an older version.
 #[cfg(any(test, feature = "test-support"))]
 pub const REMOVE_GROUP_CAPTURE_SCHEMA: &str = "
@@ -139,8 +145,25 @@ ALTER TABLE groups DROP COLUMN slug;
 DROP TRIGGER handoffs_clear_group_summary;
 DROP TRIGGER messages_clear_group_summary;
 ALTER TABLE messages DROP COLUMN group_only;
+ALTER TABLE group_members DROP COLUMN ended;
 ALTER TABLE group_members DROP COLUMN restarted;
 ALTER TABLE group_members DROP COLUMN turn_cursor;
 ALTER TABLE group_members DROP COLUMN joined;
 ALTER TABLE groups DROP COLUMN summary;
 ";
+
+/// Version 40: when a member's capture ended because its session was
+/// continued by another (docs/design/0-scribe/specs/session-labels.md §3).
+/// Rows from an older build keep a null: a later row in the chain says it for
+/// them. A replay after a schema-version reset keeps the column.
+pub(super) fn migrate_v40(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let exists = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('group_members') WHERE name = 'ended')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !exists {
+        tx.execute_batch("ALTER TABLE group_members ADD COLUMN ended TEXT;")?;
+    }
+    Ok(())
+}

@@ -121,59 +121,7 @@ fn a_capture_after_the_backfill_stores_no_turn_twice_and_a_retried_join_nothing(
 }
 
 #[test]
-fn a_restored_seat_keeps_its_new_join_time_as_the_cutoff_after_a_backfilled_join() {
-    let fixture = Fixture::new();
-    let mut a_rows = vec![
-        row_at(SESSION_A, "u", "user", QUOTE, OLD),
-        row_at(
-            SESSION_A,
-            "before",
-            "user",
-            "beforeorchid typed before the join",
-            OLD,
-        ),
-    ];
-    let a_path = transcript(&fixture, SESSION_A, &a_rows);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row_at(SESSION_B, "b", "user", "joining now", OLD)],
-    );
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    assert_eq!(stored_turns(&fixture, SESSION_A), ["u", "before"]);
-    let fake = fixture.fake_program("claude", "#!/bin/sh\nexit 1\n");
-    let env = [("PATH", fake.to_str().unwrap())];
-
-    join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
-    a_rows.push(row_at(
-        SESSION_A,
-        "during",
-        "user",
-        "duringorchid typed while displaced",
-        OLD,
-    ));
-    transcript(&fixture, SESSION_A, &a_rows);
-
-    // B leaves: A holds the seat again from now, and nothing it typed
-    // meanwhile is stored, even by a hook that ran after the restore.
-    invoke(&fixture, SESSION_B, &["group", "leave"], 0);
-    stop(&fixture, SESSION_A, &a_path, &env);
-    assert_eq!(stored_turns(&fixture, SESSION_A), ["u", "before"]);
-    assert_eq!(search_group(&fixture, "duringorchid")["total"], 0);
-    a_rows.push(row(
-        SESSION_A,
-        "after",
-        "user",
-        "afterorchid typed after the restore",
-    ));
-    transcript(&fixture, SESSION_A, &a_rows);
-    stop(&fixture, SESSION_A, &a_path, &env);
-    assert_eq!(stored_turns(&fixture, SESSION_A), ["u", "before", "after"]);
-}
-
-#[test]
-fn a_replace_or_clear_successor_backfills_only_its_own_transcript() {
+fn a_later_join_or_clear_successor_backfills_only_its_own_transcript() {
     let fixture = Fixture::new();
     transcript(
         &fixture,
@@ -192,8 +140,8 @@ fn a_replace_or_clear_successor_backfills_only_its_own_transcript() {
     open(&fixture);
     join(&fixture, SESSION_A, "g-1", &[], 0);
 
-    // A `--replace` successor: its own turns, never the holder's, and a line
-    // of the holder's copied into its transcript is not its own.
+    // A later join: its own turns, never the earlier member's, and a line
+    // of that member's copied into its transcript is not its own.
     transcript(
         &fixture,
         SESSION_B,
@@ -214,11 +162,11 @@ fn a_replace_or_clear_successor_backfills_only_its_own_transcript() {
             ),
         ],
     );
-    join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
+    join(&fixture, SESSION_B, "g-1", &[], 0);
     assert_eq!(stored_turns(&fixture, SESSION_B), ["b1"]);
     assert_eq!(stored_turns(&fixture, SESSION_A), ["u", "a1"]);
 
-    // A clear successor of B: the same, with no `--replace`.
+    // A clear successor of B: the same.
     let mut rows = vec![json!({"type":"derived-from","sessions":[
         {"via":"launch","id":SESSION_D},{"via":"clear","id":SESSION_B}]})];
     rows.push(row_at(
@@ -289,7 +237,7 @@ fn an_unrelated_duplicate_transcript_does_not_block_a_join_or_its_retry() {
     );
     join(&fixture, SESSION_B, "g-1", &[], 0);
     assert_eq!(stored_turns(&fixture, SESSION_B), ["b1"]);
-    // The retry holds the seat already; the unrelated duplicate still does not matter.
+    // The retry is a member already; the unrelated duplicate still does not matter.
     join(&fixture, SESSION_B, "g-1", &[], 0);
     assert_eq!(stored_turns(&fixture, SESSION_B), ["b1"]);
 }
@@ -309,113 +257,6 @@ fn the_callers_own_duplicate_transcript_still_refuses_the_join() {
         &[row_at(SESSION_B, "b1", "user", "ownorchid", OLD)],
     );
     duplicate_transcript(&fixture, SESSION_B, &own);
-    let err = join(&fixture, SESSION_B, "g-1", &[], 2);
-    assert!(
-        err.to_string().contains("ambiguous duplicate transcript"),
-        "{err}"
-    );
-    assert!(stored_turns(&fixture, SESSION_B).is_empty());
-}
-
-#[test]
-fn an_idle_holder_yields_its_seat_despite_an_unrelated_duplicate() {
-    let fixture = Fixture::new();
-    transcript(
-        &fixture,
-        SESSION_A,
-        &[row_at(SESSION_A, "u", "user", QUOTE, OLD)],
-    );
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    let other = transcript(
-        &fixture,
-        SESSION_C,
-        &[row_at(SESSION_C, "c1", "user", "unrelated", OLD)],
-    );
-    duplicate_transcript(&fixture, SESSION_C, &other);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row_at(SESSION_B, "b1", "user", "takeoverorchid", OLD)],
-    );
-    let group = join(&fixture, SESSION_B, "g-1", &[], 0);
-    assert_eq!(
-        group["seats"][0]["transcripts"],
-        json!([SESSION_A, SESSION_B])
-    );
-    assert_eq!(stored_turns(&fixture, SESSION_B), ["b1"]);
-}
-
-#[test]
-fn a_live_holder_keeps_its_seat_despite_an_unrelated_duplicate() {
-    let fixture = Fixture::new();
-    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    let other = transcript(
-        &fixture,
-        SESSION_C,
-        &[row_at(SESSION_C, "c1", "user", "unrelated", OLD)],
-    );
-    duplicate_transcript(&fixture, SESSION_C, &other);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row_at(SESSION_B, "b1", "user", "refusedorchid", OLD)],
-    );
-    assert_eq!(
-        join(&fixture, SESSION_B, "g-1", &[], 1)["code"],
-        "seat_occupied"
-    );
-    assert!(stored_turns(&fixture, SESSION_B).is_empty());
-}
-
-#[test]
-fn an_idle_holder_with_unverifiable_evidence_keeps_its_seat_despite_an_unrelated_duplicate() {
-    let fixture = Fixture::new();
-    let path = transcript(
-        &fixture,
-        SESSION_A,
-        &[row_at(SESSION_A, "u", "user", QUOTE, OLD)],
-    );
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    std::fs::remove_file(&path).unwrap();
-    std::os::unix::fs::symlink(fixture.home().join("elsewhere"), &path).unwrap();
-    let other = transcript(
-        &fixture,
-        SESSION_C,
-        &[row_at(SESSION_C, "c1", "user", "unrelated", OLD)],
-    );
-    duplicate_transcript(&fixture, SESSION_C, &other);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row_at(SESSION_B, "b1", "user", "refusedorchid", OLD)],
-    );
-    assert_eq!(
-        join(&fixture, SESSION_B, "g-1", &[], 1)["code"],
-        "seat_occupied"
-    );
-    assert!(stored_turns(&fixture, SESSION_B).is_empty());
-}
-
-#[test]
-fn an_idle_holders_own_duplicate_still_refuses_the_takeover() {
-    let fixture = Fixture::new();
-    let holder = transcript(
-        &fixture,
-        SESSION_A,
-        &[row_at(SESSION_A, "u", "user", QUOTE, OLD)],
-    );
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    duplicate_transcript(&fixture, SESSION_A, &holder);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row_at(SESSION_B, "b1", "user", "refusedorchid", OLD)],
-    );
     let err = join(&fixture, SESSION_B, "g-1", &[], 2);
     assert!(
         err.to_string().contains("ambiguous duplicate transcript"),

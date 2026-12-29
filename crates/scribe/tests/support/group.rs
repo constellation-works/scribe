@@ -234,6 +234,25 @@ pub(super) fn stop(fixture: &Fixture, session: &str, path: &PathBuf, env: &[(&st
     );
 }
 
+/// Put the joined `sessions` in one seat, the way an older build's `--as`,
+/// `--role` and `--replace` did: each displaced the one before it, and no row
+/// says when that one's capture ended.
+pub(super) fn older_seat(fixture: &Fixture, name: &str, role: &str, sessions: &[&str]) {
+    let named = sessions.join("','");
+    support::sql(
+        &fixture.root(),
+        &format!(
+            "INSERT OR IGNORE INTO group_seats(group_id, name, role)
+                 SELECT group_id, '{name}', '{role}' FROM group_members
+                 WHERE session IN ('{named}');
+             UPDATE group_members SET seat = '{name}' WHERE session IN ('{named}');
+             DELETE FROM group_seats WHERE NOT EXISTS (
+                 SELECT 1 FROM group_members m
+                 WHERE m.group_id = group_seats.group_id AND m.seat = group_seats.name);"
+        ),
+    );
+}
+
 /// A fixture whose opener `A` holds seat `chief`.
 pub(super) fn seated_group() -> Fixture {
     let fixture = Fixture::new();

@@ -9,23 +9,23 @@ use crate::output::Output;
 
 pub(super) const JOIN_EXAMPLES: &str = "Examples:
   scribe --provider codex group join g-12 --author aide
-  scribe group join <id> --as editor --author aide --role reviewer";
+  scribe group join g-12 --author aide";
 
 /// Arguments to `group join`.
 #[derive(Debug, Args)]
 pub(crate) struct JoinArgs {
-    /// Group id, unique prefix, or project group slug
+    /// Full group id or project group slug
     id: String,
-    /// Seat name [default: automatic with a full group id or project slug]
+    /// Ignored: a group no longer has named seats
     #[arg(long = "as", value_name = "SEAT", value_parser = seat_name)]
     seat: Option<Label>,
     /// Your agent author name
     #[arg(long)]
     author: AuthorName,
-    /// Seat role, up to 128 chars [default: member or seat name]
+    /// Ignored: a group no longer has roles
     #[arg(long, value_parser = role_name)]
     role: Option<Role>,
-    /// Explicitly replace the newest holder of an occupied seat
+    /// Ignored: a join never removes another session
     #[arg(long)]
     replace: bool,
 }

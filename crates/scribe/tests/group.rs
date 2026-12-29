@@ -301,3 +301,5 @@ include!("group/turn_capture.rs");
 include!("group/group_add.rs");
 
 include!("group/backfill.rs");
+
+include!("group/label.rs");

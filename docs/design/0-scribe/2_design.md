@@ -7503,15 +7503,15 @@ its reason. Both routes audit the write or refusal against the child id.
 
 ## 17. Session groups and seats
 
-The [session label proposal](specs/session-labels.md) is under review. This section describes the shipped behavior.
+The approved [session label design](specs/session-labels.md) lands in parts. This section describes the shipped behavior: membership follows the label rule, while the output still shows a seat for each chain.
 
-A group names a piece of work shared by sessions on this host. Its kind and its
-seats’ roles are labels chosen by the caller. The public id is `g-<n>`.
+A group names a piece of work shared by sessions on this host. Its kind is a
+label chosen by the caller. The public id is `g-<n>`.
 
 ```sh
 scribe group open --title 'Release review' --kind review --project scribe \
   --related repo:scribe --quote 'open a release review'
-scribe group join <id> --as editor --role reviewer --author aide
+scribe group join g-12 --author aide
 scribe search 'release checklist' --group <id> --kind message
 scribe group close <id> --summary '<text>'
 scribe group show <id> --json
@@ -7529,15 +7529,14 @@ back to the full id, then to numbered candidates formed from the first 116
 characters of the id (or the whole id when shorter) plus `-2`, `-3` and so on.
 The first candidate not already held wins. For example, if a 128-character id
 of `a`s has both `aaaaaaaa` and the full id taken, its first numbered candidate
-is 116 `a`s plus `-2`. A `group join` without `--as` reuses the seat the
-session already holds. The `group` word is
+is 116 `a`s plus `-2`. The `group` word is
 read case-insensitively, as every control argument is (§5.1); the slug is
 still checked as typed, so it must be lowercase.
 The same typed line in another session joins the existing group. A session
 already in a group must leave before joining another. Peer, scheduled and
 harness prompts cannot give this consent. A project group has no daily close;
-it remains open until `group close`. Seat inheritance across a clear applies
-to project groups too. Only typed user turns are stored.
+it remains open until `group close`. A clear continues a membership in a project
+group too. Only typed user turns are stored.
 
 **Adding past sessions.** A typed `/scribe group add <slug> <session-id>...`
 adds the named sessions, each an id or a unique prefix of one, to the open
@@ -7586,7 +7585,7 @@ refused with `usage_error`.
 There is no terminal command for this: no CLI path records Daniel's consent
 (see "Daniel writes only through his typed prompt").
 
-**Regrouping and metadata.** A single typed line `/scribe group move <session-id> <slug>` moves a named member to an open project group, creating the group if necessary. The old membership is removed and the new one added in one transaction; all stored turns and the capture cursor follow. `/scribe group remove <session-id>` removes membership as `group leave` does: group-only turns are erased, while cataloged turns remain. Both accept unique session prefixes. A single typed `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>` changes that recorded field without a model call. Project labels follow the existing project validation; titles are redacted. A later catalog pass can replace the title as it normally does. These lines use the same typed-turn and provenance checks as group add; peer, scheduled, harness and pasted lines do not act. Audit targets carry session ids and error codes, not field values. No terminal command grants this user consent.
+**Regrouping and metadata.** A single typed line `/scribe group move <session-id> <slug>` moves a named member to an open project group, creating the group if necessary. The old membership is removed and the new one added in one transaction; all stored turns and the capture cursor follow. `/scribe group remove <session-id>` removes membership as `group leave` does: group-only turns are erased, while cataloged turns remain. Moving a member whose capture had ended is the user’s fresh consent for that session: it is saved from the moment of the move, with no cursor. Both accept unique session prefixes. A single typed `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>` changes that recorded field without a model call. Project labels follow the existing project validation; titles are redacted. A later catalog pass can replace the title as it normally does. These lines use the same typed-turn and provenance checks as group add; peer, scheduled, harness and pasted lines do not act. Audit targets carry session ids and error codes, not field values. No terminal command grants this user consent.
 
 **Opening consent.** The opener is the provider’s calling session
 (`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` for Codex, or
@@ -7599,69 +7598,70 @@ from a different session and agent-originated turns cannot authorize an
 open; text he pasted into his own turn can. Codex uses host-attributed user input. The audit line
 records the group, session and message ids. The user’s quoted text stays
 in the transcript. Opening gives consent to store the user's typed turns of
-member sessions while the group is open. Seat selection takes a separate join,
+member sessions while the group is open. Membership takes a separate join,
 including for the opener. Opening also stores the opener's own typed turns from
 the first line of its transcript, in the same transaction as the group, so the
 line that started the day (`/formation …`, typed before the group existed) is
 kept. They are the turns every group capture stores (see **Stored turns**), no
 model runs, and a retried open stores nothing it has already stored. They are
 group-only rows of the opener's session: they read as part of the group once the
-opener takes a seat, and `#scribe forget <session-id>` erases them. An opener
+opener joins, and `#scribe forget <session-id>` erases them. An opener
 that already belongs to a group, or has been forgotten, stores none at open
 (Daniel, chief's chat, 2026-11-23, ORB-27563: “let's go with that”;
 [decision](./4_decisions.md#a-member-is-captured-from-the-start-of-its-own-session)). Opening a group reports any other open group ids in
 that project on stderr.
 
 **Joining and correcting membership.** A caller supplies its own agent
-`--author`. A new seat takes `--role`, defaulting to the seat name.
-A role is one line of 1-128 characters whose only whitespace is the space
-between words; a blank role, a longer one, or one holding a tab, line break or
-other control character is refused as a usage error before the store is read.
-A full group ID also accepts a join without `--as`. Scribe reuses this
-session's existing membership or picks a free automatic name by the project
-group rule, inside the write that adds the membership, so joins that run at
-once each get their own. It refuses `--replace` without an explicit seat. The
-generated name stays visible during the transition and grants no Formation authority.
-Scribe stores no Formation link at join. A new automatic or project-group
-seat defaults to `member`. When `--role` is omitted for an
-existing seat, its role is preserved on retries and replacements. A
-replacement inherits that role. A transcript can occur in only one
-seat across the store, including earlier positions in a chain. Repeating
-the same join preserves its position. To take an occupied seat, pass
-`--replace`, let scribe verify that the previous holder’s transcript
-has ended (using the catalog’s 24-hour last-message rule), or match
-the caller’s own single `via: clear` predecessor against the seat’s
-newest transcript. That check reads only the holder’s own transcript: another
-session’s duplicate id elsewhere in the transcript tree does not stop it, while
-a duplicate of the holder’s own id does. An unreadable
-or empty transcript requires explicit replacement unless the caller cleared
-from that holder. The write rechecks the
-holder under the store transaction before appending. A join also stores the
-joining session's own typed turns from the first line of its transcript, in the
-same transaction as the membership, and sets the capture cursor to the last of
-them (see **Stored turns**). A `--replace` or clear successor backfills its own
-transcript only, never its predecessor's, and a transcript that is absent or
-fails its check joins with no earlier turns. The join time is taken before the
-transcript is read, so a join whose snapshot held no eligible turn, and so has
-no cursor, still stores the first typed turn appended before the membership
-committed. A retried join, which changes
-nothing, stores nothing. A session another holder has replaced on its seat is
-refused with or without `--replace` and must run `group leave` before rejoining.
-Closed groups accept no new members. `group leave` removes the caller’s position and drops a seat when
-its chain is empty.
+`--author` and the group’s full id or project slug. Every join adds the
+caller as its own member and touches no other. A new member’s seat takes a
+free automatic name by the project group rule, inside the write that adds the
+membership, so joins that run at once each get their own, and the role
+`member`. The name stays visible during the transition and grants no Formation
+authority. Scribe stores no Formation link at join.
 
-**Seats across clears.** An interactive Claude Code `SessionStart` whose
+`--as`, `--role` and `--replace` are accepted from older callers and change
+nothing; the command says so on stderr. A caller that passes `--as` may still
+name the group by a unique prefix. A `--role` is still refused as a usage error
+unless it is one line of 1-128 characters whose only whitespace is the space
+between words.
+
+A session is a member of one group at a time and occurs once in the store,
+including earlier positions in a chain. Repeating a join changes and stores
+nothing. A caller that Claude Code’s transcript proves was cleared from a
+single session continues that session when it is active in this group, as a
+start after a clear does. If that session is active in another group, the join
+is a new membership and leaves it as it was. A session whose capture ended
+because another continued it, or because an older build let another take its
+seat, is refused with `seat_occupied` and must run `group leave` before
+rejoining. Closed groups accept no new members.
+
+A join also stores the joining session's own typed turns from the first line of
+its transcript, in the same transaction as the membership, and sets the capture
+cursor to the last of them (see **Stored turns**). It never stores another
+session’s turns, and a transcript that is absent or fails its check joins with
+no earlier turns. The join time is taken before the transcript is read, so a
+join whose snapshot held no eligible turn, and so has no cursor, still stores
+the first typed turn appended before the membership committed. Every join says
+on stderr that the session’s typed messages are saved until it leaves or the
+group closes, and that handing its work to another chat does not stop this.
+`group leave` removes the caller’s membership and drops a seat when its chain
+is empty. No other member starts to be captured by it.
+
+**Continuing after a clear.** An interactive Claude Code `SessionStart` whose
 source is `startup`, `clear`, or omitted reuses
 [§16.7](#167-continuing-after-a-clear)’s `derived-from` (`via: clear`)
-predecessor lookup once per start. When a single clear predecessor is the
-newest transcript of a seat in an open group, the hook appends the new session
-to that seat’s chain under the predecessor’s author, audits the write against
-the group id, and notes the held seat in `additionalContext` (its seat and
+predecessor lookup once per start. When a single clear predecessor is an
+active member of an open group, the hook ends the predecessor’s capture and
+appends the new session to its chain under the predecessor’s author. Both
+changes commit in one transaction with the admission of their audit record
+against the group id. The predecessor keeps its row, stored turns and cursor, as
+history. A second session cleared from the same predecessor finds it ended and
+needs its own join. The hook notes the held seat in `additionalContext` (its seat and
 role on one line, with control characters and whitespace runs folded to single
-spaces, so a role stored before roles were bounded cannot start a line), without
+spaces, so a role stored before roles were bounded cannot start a line), with what is saved from then on, without
 switching cataloging on or creating a session record. Repeating
-`SessionStart` keeps the existing seat with no second write. A session that a
-later member replaced on its seat holds none: its chain row stays as history,
+`SessionStart` keeps the existing seat with no second write. A session that
+another continued, or replaced under an older build, holds none: its chain row stays as history,
 so `additionalContext` says it was replaced rather than naming it the holder,
 and it is never appended again; it receives no join recommendation. A session
 that already holds a seat is told which seat it holds. An unseated session
@@ -7680,24 +7680,24 @@ group add` the joining or named session's, by the rules below (a typed turn of
 the session itself, not an agent or harness turn, a copied history, a peer message
 or a scheduled prompt), and the capture cursor starts after the last of them, so
 a later capture stores no turn twice. The typed `/scribe group <slug>` join and
-clear-time seat inheritance do not backfill; they store from the time the
-session joined. Once the provider persists a typed turn, the prompt or Stop hook
-can store its words without a model call. Only the
-session that holds the seat stores turns: while a later member holds the seat,
-the replaced session's later turns are not stored, and the turns it already
-stored stay readable until it leaves or is forgotten. The replaced session's
-hooks move its capture cursor past the turns it types meanwhile without storing
-them, and when the replacement leaves or is forgotten, the restored holder's
-consent window restarts at that moment and its capture cursor is cleared, so
-ordinary capture never stores turns typed during the displacement, even when no hook
-ran for the replaced session meanwhile. Capture uses the pass's exclusions for
+the hook’s continuation after a clear do not backfill; they store from the time the
+session joined, or the clear was verified. Once the provider persists a typed turn, the prompt or Stop hook
+can store its words without a model call. Every
+active member stores turns until it leaves or the group closes, also when it
+handed its work to another chat. A member stops being active only when a
+session cleared from it continues it. From then on nothing it types is stored,
+its transcript is no longer read for the group, and its cursor stays where it
+was; what it already stored stays readable until it leaves or is forgotten. It
+does not become active again when its successor leaves, moves or is forgotten.
+The same holds for a session that an older build let another replace on its
+seat. Capture uses the pass's exclusions for
 synthetic and control
 turns, pasted blocks, fenced code and sensitive text, plus its store redactor.
 Claude group capture records its byte position and first-seen message
 identities with the turn cursor. Each hook opens and checks the transcript
 before validating the file identity and bounded boundary samples and parsing
 new records. Rotation, truncation and a changed boundary trigger a replay. A
-seat holder with a saved turn cursor resumes capture only after finding that
+member with a saved turn cursor resumes capture only after finding that
 turn in the replay. Partial final records stay pending for a subsequent read.
 Capture is audited: each prompt or `Stop` run that stores new turns writes one
 content-free line (`target` `session:<id>`, no error code; §8), and a run that
@@ -7709,13 +7709,13 @@ catalog record. It erases the member's turns, removes that membership and
 clears the derived summary. A closed group stays closed.
 
 **Closing.** `group close <id>` checks the caller against the recorded opening
-session, or the newest transcript of the seat whose chain contains the opener
-(the seat's current holder after a clear or `--replace`), and its local
+session, or the active member whose chain contains the opener (a session that
+continued it after a clear, or replaced it under an older build), and its local
 provider transcript, an accident guard against closing from the wrong session:
 without a quote, a caller whose own transcript cannot be verified on this host
 is refused with `group_membership` naming that session, even when its session
 variable names the opener. `group evidence` applies the same check.
-An opener that holds no seat can be closed only by the opening session itself,
+A group whose opener never joined can be closed only by the opening session itself,
 and a caller that is not authorized is refused even on a closed group.
 `--quote '<span>'` is the one exception: `group close <id> --quote` closes the
 group for a caller with no seat in it when `<span>` is a verbatim span of the

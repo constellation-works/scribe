@@ -123,6 +123,12 @@ pub fn run<E: HookPortError>(
                     }
                 });
             }
+            if !outcomes.is_empty() {
+                lines.push(
+                    "  each added session's typed messages are saved until it leaves or the group closes, also after its work moves to another chat"
+                        .into(),
+                );
+            }
             block(lines.join("\n"), outcomes)
         }
         Err(err) => refusal(

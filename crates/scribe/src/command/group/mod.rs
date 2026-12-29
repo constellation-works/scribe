@@ -1,4 +1,4 @@
-//! Quote-checked group opening, caller-bound seat membership and roster reads.
+//! Quote-checked group opening, caller-bound membership and roster reads.
 
 mod close;
 mod evidence;
@@ -25,7 +25,7 @@ use show::ShowArgs;
 pub(super) const EXAMPLES: &str = "Examples:
   scribe group open --title 'Release review' --kind review --project scribe \
     --quote 'open a release review'
-  scribe group join <id> --as editor --author aide --role reviewer
+  scribe group join g-12 --author aide
   scribe group close <id> --summary 'Review complete'
   scribe group show <id> --json";
 
@@ -38,7 +38,7 @@ pub(crate) enum GroupCommand {
     /// Join this session to a group under your own author name
     #[command(display_order = 5, after_help = join::JOIN_EXAMPLES)]
     Join(JoinArgs),
-    /// Remove the calling session from its seat
+    /// Remove this session and erase the messages saved only for the group
     #[command(display_order = 6, after_help = leave::LEAVE_EXAMPLES)]
     Leave(LeaveArgs),
     /// Close the group with a supplied summary or explicit --no-summary

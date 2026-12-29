@@ -554,7 +554,7 @@ fn a_store_from_before_the_record_has_no_timer_until_summaries_are_turned_on_aga
     assert_eq!(version(), 35, "a read upgraded the store");
 
     set_summaries(&setup, &["on"]);
-    assert_eq!(version(), 39);
+    assert_eq!(version(), 40);
     // Summaries were already on more than 35 minutes earlier, so `changed`
     // is unchanged; recording the setup restarts the grace window.
     quiet(&setup, "turned on again");

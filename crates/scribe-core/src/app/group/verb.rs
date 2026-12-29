@@ -306,8 +306,8 @@ impl GroupVerbs for Store {
             tx.groups().rows("join group in", |rows| {
                 let closed = rows.is_closed(count)?;
                 let held = rows.membership(join.session)?;
-                if let Some((group, name)) = &held
-                    && (*group != count || join.seat.is_some_and(|seat| seat.as_str() != name))
+                if let Some((group, _)) = &held
+                    && *group != count
                 {
                     return Err(refusal(
                         WriteRefusal::GroupMembership,
@@ -324,75 +324,47 @@ impl GroupVerbs for Store {
                     ));
                 }
 
-                // An unnamed seat is chosen here, under the write lock: a name
-                // that was free before it may be taken by now.
-                let chosen = match (join.seat, &held) {
-                    (Some(seat), _) => seat.as_str().to_owned(),
-                    (None, Some((_, name))) => name.clone(),
-                    (None, None) => {
-                        automatic_seat(join.session, |name| rows.seat_exists(count, name))?
-                            .as_str()
-                            .to_owned()
-                    }
-                };
-                let seat = chosen.as_str();
-
-                let role = join.role.map(|role| redactor.mask(role.as_str()));
-                let current = rows.seat_holder(count, seat)?;
-                if let Some((stored_role, latest)) = current {
-                    let is_current_holder = latest == join.session.as_str();
-                    if held.is_some() && !is_current_holder {
-                        if join.replace {
-                            return Err(refusal(
-                                WriteRefusal::GroupMembership,
-                                "this session was replaced on this seat; run `scribe group leave` before rejoining",
-                            ));
-                        }
-                        return Err(refusal(
-                            WriteRefusal::SeatOccupied,
-                            format!(
-                                "this session was replaced on seat {seat} by session {latest}; run `scribe group leave` before rejoining"
-                            ),
-                        ));
-                    }
-                    if role.as_ref().is_some_and(|role| role != &stored_role) {
-                        return Err(refusal(
-                            WriteRefusal::GroupMembership,
-                            "the seat already has a different role; omit --role to keep it",
-                        ));
-                    }
-                    if is_current_holder {
+                if held.is_some() {
+                    if rows.held_seat(join.session)?.is_some() {
                         return Ok(false);
                     }
-                    if !join.replace
-                        && join.ended.map(SessionId::as_str) != Some(latest.as_str())
-                        && join.predecessor.map(SessionId::as_str) != Some(latest.as_str())
-                    {
-                        return Err(refusal(
-                            WriteRefusal::SeatOccupied,
-                            format!(
-                                "seat {seat} is held by session {latest}; \
-                                 pass --replace to take it over"
-                            ),
-                        ));
-                    }
-                } else {
-                    let role = role.unwrap_or_else(|| {
-                        redactor.mask(if join.seat.is_none() {
-                            "member"
-                        } else {
-                            seat
-                        })
-                    });
-                    rows.insert_seat(count, seat, &role)?;
+                    return Err(refusal(
+                        WriteRefusal::SeatOccupied,
+                        "another session continued this one in the group, so it saves no more \
+                         there; run `scribe group leave` before rejoining",
+                    ));
                 }
-                rows.insert_member(
-                    count,
-                    seat,
-                    join.session,
-                    join.author.as_str(),
-                    join.snapshot_at,
-                )?;
+
+                // The caller continues its cleared predecessor only while that
+                // one is active in this group, read here under the write lock.
+                // Any other join adds a member and touches nobody else's.
+                let continued = match join.predecessor {
+                    Some(parent) => rows
+                        .newest_open_seat(parent)?
+                        .filter(|(group, ..)| *group == count)
+                        .map(|(_, seat, ..)| (parent, seat)),
+                    None => None,
+                };
+                let author = join.author.as_str();
+                if let Some((parent, seat)) = continued {
+                    rows.continue_member(
+                        (count, &seat),
+                        parent,
+                        join.session,
+                        author,
+                        join.snapshot_at,
+                    )?;
+                } else {
+                    let seat = automatic_seat(join.session, |name| rows.seat_exists(count, name))?;
+                    rows.insert_seat(count, seat.as_str(), "member")?;
+                    rows.insert_member(
+                        count,
+                        seat.as_str(),
+                        join.session,
+                        author,
+                        join.snapshot_at,
+                    )?;
+                }
                 // The capture starts at the session's own first line, not at the
                 // join time, so the cursor takes over from its last stored turn.
                 // With no stored turn the join time is the snapshot's, taken before
@@ -434,7 +406,9 @@ impl GroupVerbs for Store {
                 }
                 leave(self, session, true)?;
                 let id = self.join_project_group(slug, project, session, now, redactor)?;
-                if window.holds_seat {
+                // The line names this session, so it consents anew for one whose
+                // capture had ended, from this moment on.
+                if window.active {
                     rows.set_window(session, &window.joined, window.cursor.as_deref())?;
                 } else {
                     rows.restart_window(session, now)?;
@@ -532,7 +506,13 @@ impl GroupVerbs for Store {
                 let Some((group, seat, role, author)) = rows.newest_open_seat(parent)? else {
                     return Ok(SeatStart::Unjoined);
                 };
-                rows.insert_member(group, &seat, child, &author, OffsetDateTime::now_utc())?;
+                rows.continue_member(
+                    (group, &seat),
+                    parent,
+                    child,
+                    &author,
+                    OffsetDateTime::now_utc(),
+                )?;
                 Ok(SeatStart::Inherited {
                     hold: SeatHold {
                         group: format!("g-{group}"),

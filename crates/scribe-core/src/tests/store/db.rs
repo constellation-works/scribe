@@ -114,7 +114,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 39);
+    assert_eq!(version, 40);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -144,7 +144,7 @@ fn a_capped_pass_scan_can_start_on_schema_22_and_keeps_a_newer_position() {
     store
         .write(|tx| tx.sessions().advance_pass_scan(None, through))
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
     assert_eq!(scan_after(), Some(through));
 
     let stale = NonZeroI64::new(63).unwrap();
@@ -395,7 +395,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
 }
 
 #[test]
@@ -630,7 +630,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
 }
 
 #[test]
@@ -836,7 +836,6 @@ fn project_group_backfill_rejects_unverified_turns_atomically() {
 
 #[test]
 fn project_group_automatic_seat_avoids_every_taken_name() {
-    use crate::group::JoinGroup;
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let project = crate::Project::sanitized("checkout");
@@ -848,32 +847,18 @@ fn project_group_automatic_seat_avoids_every_taken_name() {
             .unwrap();
         session
     };
-    // The short name is held, then an explicit seat takes another session's full id.
+    // The short name is held, then a seat an older build named takes another
+    // session's full id.
     join("abcdefgh-one");
-    let two = "abcdefgh-two".parse().unwrap();
-    let seat = crate::Label::sanitized("abcdefgh-three", "member");
-    let author = "aide".parse().unwrap();
-    store
-        .join_project_group("seat-taking", &project, &two, T0, &redactor)
-        .unwrap();
-    store.leave_group(&two).unwrap();
-    store
-        .join_group(
-            JoinGroup {
-                group: "seat-taking",
-                seat: Some(&seat),
-                role: None,
-                session: &two,
-                author: &author,
-                replace: false,
-                ended: None,
-                predecessor: None,
-                earlier_turns: &[],
-                snapshot_at: time::OffsetDateTime::now_utc(),
-            },
-            &redactor,
-        )
-        .unwrap();
+    join("abcdefgh-two");
+    db::execute(
+        dir.path(),
+        "INSERT INTO group_seats SELECT group_id, 'abcdefgh-three', role FROM group_seats
+             WHERE name = 'abcdefgh-two';
+         UPDATE group_members SET seat = 'abcdefgh-three' WHERE session = 'abcdefgh-two';
+         DELETE FROM group_seats WHERE name = 'abcdefgh-two';",
+    )
+    .unwrap();
     // Both of this session's candidate names are taken.
     join("abcdefgh-three");
     // A session whose short and full ids are the same name.
@@ -1100,469 +1085,110 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
     assert_eq!(count("new"), 1);
 }
 
-/// A displaced holder that typed while another session held its seat keeps
-/// those turns out of group search when it regains the seat. Its backfill
-/// cursor, set before the displacement, is cleared on restoration, which
-/// restarts its consent window; the new join time then cuts off the turns typed
-/// during the displacement, even though no hook ran to move the cursor past them.
+/// A hook reads the membership, then its transcript, then writes. Whatever ends
+/// the membership in between, the write stores nothing and moves no cursor.
 #[test]
-fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
-    use crate::ClaudeCapturePosition;
-    use crate::group::JoinGroup;
-    use crate::instruction::{ClaudeGroupTurns, claude_group_turns};
-    use time::OffsetDateTime;
-    use time::format_description::well_known::Rfc3339;
-
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let project = crate::Project::sanitized("checkout");
-    let opener = "group-opener".parse().unwrap();
-    let author = "aide".parse().unwrap();
-    let redactor = Redactor::default();
-    let now = OffsetDateTime::now_utc();
-    let hour = Duration::from_secs(3_600);
-    let claude: crate::SessionId = "restored-claude".parse().unwrap();
-    let codex: crate::SessionId = "restored-codex".parse().unwrap();
-    let row = |id: &str, at: OffsetDateTime, text: &str| {
-        serde_json::json!({
-            "sessionId": claude, "uuid": id, "type": "user", "entrypoint": "cli",
-            "timestamp": at.format(&Rfc3339).unwrap(), "message": {"content": text}
-        })
-        .to_string()
-    };
-    let first = row("first", T0, "orchid claude first");
-    let during = row("during", now - hour / 2, "orchid claude during");
-    let after = row("after", now + hour, "orchid claude restored");
-    let codex_first = {
-        let mut new_message = message("restored-codex", "c-1", "orchid codex first");
-        new_message.at = T0;
-        new_message
-    };
-    let codex_during = {
-        let mut new_message = message("restored-codex", "c-2", "orchid codex during");
-        new_message.at = now - hour / 2;
-        new_message
-    };
-    let codex_after = {
-        let mut new_message = message("restored-codex", "c-3", "orchid codex restored");
-        new_message.at = now + hour;
-        new_message
-    };
-    // Backfilled members keep a cursor; each holds its own seat.
-    store
-        .add_project_group_sessions(
-            "restored",
-            &project,
-            &opener,
-            &[
-                crate::group::GroupAddition {
-                    session: claude.clone(),
-                    turns: Some(claude_group_turns(first.as_bytes(), &claude)),
-                },
-                crate::group::GroupAddition {
-                    session: codex.clone(),
-                    turns: Some(vec![codex_first.clone()]),
-                },
-            ],
-            T0,
-            &redactor,
-        )
-        .unwrap();
-    let seat_of = |session: &crate::SessionId| -> crate::Label {
-        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
-        let seat: String = conn
-            .query_row(
-                "SELECT seat FROM group_members WHERE session = ?1",
-                [session.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        crate::Label::sanitized(&seat, "member")
-    };
-    // Replacements take both seats; the displaced holders type meanwhile and
-    // no hook runs for them.
-    let mut replacements = Vec::new();
-    for (index, displaced) in [&claude, &codex].into_iter().enumerate() {
-        let seat = seat_of(displaced);
-        let replacement: crate::SessionId = format!("replacement-{index}").parse().unwrap();
-        store
-            .join_group(
-                JoinGroup {
-                    group: "restored",
-                    seat: Some(&seat),
-                    role: None,
-                    session: &replacement,
-                    author: &author,
-                    replace: true,
-                    ended: None,
-                    predecessor: None,
-                    earlier_turns: &[],
-                    snapshot_at: time::OffsetDateTime::now_utc(),
-                },
-                &redactor,
-            )
-            .unwrap();
-        replacements.push(replacement);
-    }
-    for replacement in &replacements {
-        store.leave_group(replacement).unwrap();
-    }
-
-    let position = ClaudeCapturePosition {
-        file_id: "1:2".to_owned(),
-        offset: 10,
-        modified: "10".to_owned(),
-        boundary: "sample".to_owned(),
-    };
-    let capture_claude = |replay: String| {
-        let snap = store.claude_group_capture(&claude).unwrap().unwrap();
-        store
-            .capture_claude_group_turns(
-                &snap,
-                false,
-                &position,
-                ClaudeGroupTurns::parse(replay.as_bytes(), &claude),
-                &redactor,
-            )
-            .unwrap()
-    };
-    let count = |term: &str| {
-        store
-            .search_group_messages("restored", &tokens(term))
-            .unwrap()
-            .matches
-            .len()
-    };
-    // The first capture after restoration sees the displacement interval.
-    assert_eq!(capture_claude(format!("{first}\n{during}\n")), Some(0));
-    store
-        .capture_group_turns(
-            &codex,
-            &[codex_first.clone(), codex_during.clone()],
-            &[],
-            &redactor,
-        )
-        .unwrap();
-    assert_eq!(count("during"), 0);
-    // Later authorized turns are stored once.
-    for _ in 0..2 {
-        capture_claude(format!("{first}\n{during}\n{after}\n"));
-        store
-            .capture_group_turns(
-                &codex,
-                &[
-                    codex_first.clone(),
-                    codex_during.clone(),
-                    codex_after.clone(),
-                ],
-                &[],
-                &redactor,
-            )
-            .unwrap();
-    }
-    assert_eq!(count("during"), 0);
-    assert_eq!(count("restored"), 2, "one per path, once each");
-    assert_eq!(count("first"), 2, "the backfilled turns stay");
-}
-
-#[test]
-fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
+fn a_capture_that_raced_the_end_of_its_membership_stores_nothing() {
     use crate::ClaudeCapturePosition;
     use crate::consistency::Settle;
     use crate::entry::Cite;
-    use crate::group::JoinGroup;
-    use crate::instruction::{ClaudeGroupTurns, claude_group_turns};
-    use time::format_description::well_known::Rfc3339;
+    use crate::group::{GroupCloser, SeatStart};
+    use crate::instruction::ClaudeGroupTurns;
 
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let project = crate::Project::sanitized("checkout");
-    let opener: crate::SessionId = "group-opener".parse().unwrap();
-    let author = "aide".parse().unwrap();
-    let redactor = Redactor::default();
-    let hour = Duration::from_secs(3_600);
-    let displaced_at = T0 + hour;
-    let forget_at = T0 + 2 * hour;
-    let restored_at = T0 + 3 * hour;
-
-    let claude_backfill: crate::SessionId = "forget-claude-backfill".parse().unwrap();
-    let claude_resumed: crate::SessionId = "forget-claude-resumed".parse().unwrap();
-    let codex: crate::SessionId = "forget-codex".parse().unwrap();
-
-    let claude_row =
-        |session: &crate::SessionId, id: &str, at: time::OffsetDateTime, text: &str| {
-            serde_json::json!({
-                "sessionId": session, "uuid": id, "type": "user", "entrypoint": "cli",
-                "timestamp": at.format(&Rfc3339).unwrap(), "message": {"content": text}
-            })
-            .to_string()
-        };
-
-    let b_first = claude_row(&claude_backfill, "b-1", T0, "orchid backfill first");
-    let b_during = claude_row(
-        &claude_backfill,
-        "b-2",
-        displaced_at,
-        "orchid backfill during",
-    );
-    let b_after = claude_row(
-        &claude_backfill,
-        "b-3",
-        restored_at,
-        "orchid backfill restored",
-    );
-
-    let r_first = claude_row(&claude_resumed, "r-1", T0, "orchid resumed first");
-    let r_during = claude_row(
-        &claude_resumed,
-        "r-2",
-        displaced_at,
-        "orchid resumed during",
-    );
-    let r_after = claude_row(
-        &claude_resumed,
-        "r-3",
-        restored_at,
-        "orchid resumed restored",
-    );
-
-    let mut codex_first = message("forget-codex", "c-1", "orchid codex first");
-    codex_first.at = T0;
-    let mut codex_during = message("forget-codex", "c-2", "orchid codex during");
-    codex_during.at = displaced_at;
-    let mut codex_after = message("forget-codex", "c-3", "orchid codex restored");
-    codex_after.at = restored_at;
-
-    store
-        .add_project_group_sessions(
-            "forget-restored",
-            &project,
-            &opener,
-            &[
-                crate::group::GroupAddition {
-                    session: claude_backfill.clone(),
-                    turns: Some(claude_group_turns(b_first.as_bytes(), &claude_backfill)),
-                },
-                crate::group::GroupAddition {
-                    session: codex.clone(),
-                    turns: Some(vec![codex_first.clone()]),
-                },
-            ],
-            T0,
-            &redactor,
-        )
-        .unwrap();
-    store
-        .join_project_group("forget-restored", &project, &claude_resumed, T0, &redactor)
-        .unwrap();
-
-    let position = |offset| ClaudeCapturePosition {
-        file_id: "1:2".to_owned(),
-        offset,
-        modified: offset.to_string(),
-        boundary: "sample".to_owned(),
-    };
-    let initial = store
-        .claude_group_capture(&claude_resumed)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        store
-            .capture_claude_group_turns(
-                &initial,
-                false,
-                &position(100),
-                ClaudeGroupTurns::parse(r_first.as_bytes(), &claude_resumed),
-                &redactor,
+    for ending in ["leave", "close", "forget", "continue"] {
+        let dir = private_tempdir();
+        let store = Store::open(dir.path());
+        let project = crate::Project::sanitized("checkout");
+        let redactor = Redactor::default();
+        let member: crate::SessionId = "racing-member".parse().unwrap();
+        let child: crate::SessionId = "racing-child".parse().unwrap();
+        let group = store
+            .join_project_group("racing", &project, &member, T0, &redactor)
+            .unwrap();
+        let before = store.claude_group_capture(&member).unwrap().unwrap();
+        match ending {
+            "leave" => drop(store.leave_group(&member).unwrap()),
+            "close" => {
+                let audit = (None, |_: &str| Ok(()));
+                store
+                    .close_group_with_outcome(
+                        &group,
+                        GroupCloser::Session(&member),
+                        T0,
+                        &redactor,
+                        None,
+                        audit,
+                    )
+                    .unwrap();
+            }
+            "forget" => {
+                let cite = Cite {
+                    session: member.clone(),
+                    message: None,
+                    at: T0,
+                    prompt_sha256: "0".repeat(64),
+                    line: 1,
+                    cwd: String::from("/work"),
+                };
+                store
+                    .settle(&Settle::ForgetSession(member.clone()), &cite, T0)
+                    .unwrap();
+            }
+            _ => assert!(matches!(
+                store.inherit_seat(&child, Some(&member)).unwrap(),
+                SeatStart::Inherited { .. }
+            )),
+        }
+        let rows_after = || {
+            let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+            rows(
+                &conn,
+                "SELECT session, turn_cursor, ended FROM group_members ORDER BY position",
             )
-            .unwrap(),
-        Some(1)
-    );
-
-    let seat_of = |session: &crate::SessionId| -> crate::Label {
+        };
+        let ended = rows_after();
+        let turn = serde_json::json!({
+            "sessionId": member, "uuid": "late", "type": "user", "entrypoint": "cli",
+            "timestamp": "2090-11-20T01:00:00Z", "message": {"content": "orchid late"}
+        });
+        let position = ClaudeCapturePosition {
+            file_id: "1:2".to_owned(),
+            offset: 10,
+            modified: "10".to_owned(),
+            boundary: "sample".to_owned(),
+        };
+        let batch = ClaudeGroupTurns::parse(turn.to_string().as_bytes(), &member);
+        assert_eq!(
+            store
+                .capture_claude_group_turns(&before, false, &position, batch, &redactor)
+                .unwrap(),
+            None,
+            "{ending}"
+        );
+        // The retry the hook makes finds nothing to capture for.
+        assert!(
+            store.claude_group_capture(&member).unwrap().is_none(),
+            "{ending}"
+        );
+        let late = message("racing-member", "late", "orchid late");
+        assert_eq!(
+            store
+                .capture_group_turns(&member, &[late], &[], &redactor)
+                .unwrap(),
+            0,
+            "{ending}"
+        );
+        assert_eq!(rows_after(), ended, "{ending}");
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
-        let seat: String = conn
-            .query_row(
-                "SELECT seat FROM group_members WHERE session = ?1",
-                [session.as_str()],
-                |row| row.get(0),
-            )
+        let saved: i64 = conn
+            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
             .unwrap();
-        crate::Label::sanitized(&seat, "member")
-    };
-
-    let mut replacements = Vec::new();
-    for (index, displaced) in [&claude_backfill, &claude_resumed, &codex]
-        .into_iter()
-        .enumerate()
-    {
-        let seat = seat_of(displaced);
-        let replacement: crate::SessionId = format!("forget-replacement-{index}").parse().unwrap();
-        store
-            .join_group(
-                JoinGroup {
-                    group: "forget-restored",
-                    seat: Some(&seat),
-                    role: None,
-                    session: &replacement,
-                    author: &author,
-                    replace: true,
-                    ended: None,
-                    predecessor: None,
-                    earlier_turns: &[],
-                    snapshot_at: time::OffsetDateTime::now_utc(),
-                },
-                &redactor,
-            )
-            .unwrap();
-        replacements.push(replacement);
+        assert_eq!(saved, 0, "{ending}");
     }
-
-    // Forget each seat holder while the displaced members had no hook run.
-    for replacement in &replacements {
-        let cite = Cite {
-            session: replacement.clone(),
-            message: None,
-            at: forget_at,
-            prompt_sha256: "0".repeat(64),
-            line: 1,
-            cwd: String::from("/work"),
-        };
-        store
-            .settle(
-                &Settle::ForgetSession(replacement.clone()),
-                &cite,
-                forget_at,
-            )
-            .unwrap();
-    }
-
-    let count = |term: &str| {
-        store
-            .search_group_messages("forget-restored", &tokens(term))
-            .unwrap()
-            .matches
-            .len()
-    };
-
-    // First captures see only the displaced turns: none may be stored.
-    let backfill_snap = store
-        .claude_group_capture(&claude_backfill)
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        store
-            .capture_claude_group_turns(
-                &backfill_snap,
-                false,
-                &position(10),
-                ClaudeGroupTurns::parse(
-                    format!("{b_first}\n{b_during}\n").as_bytes(),
-                    &claude_backfill
-                ),
-                &redactor,
-            )
-            .unwrap(),
-        Some(0)
-    );
-    let resumed_snap = store
-        .claude_group_capture(&claude_resumed)
-        .unwrap()
-        .unwrap();
-    assert_eq!(resumed_snap.progress().unwrap().offset, 100);
-    assert_eq!(
-        store
-            .capture_claude_group_turns(
-                &resumed_snap,
-                true,
-                &position(150),
-                ClaudeGroupTurns::parse(r_during.as_bytes(), &claude_resumed),
-                &redactor,
-            )
-            .unwrap(),
-        Some(0)
-    );
-    store
-        .capture_group_turns(
-            &codex,
-            &[codex_first.clone(), codex_during.clone()],
-            &[],
-            &redactor,
-        )
-        .unwrap();
-    assert_eq!(count("during"), 0);
-
-    // Subsequent authorized turns are stored once each, and prior rows stay.
-    for round in 0..2 {
-        let expected = usize::from(round == 0);
-        let b_snap = store
-            .claude_group_capture(&claude_backfill)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            store
-                .capture_claude_group_turns(
-                    &b_snap,
-                    false,
-                    &position(20),
-                    ClaudeGroupTurns::parse(
-                        format!("{b_first}\n{b_during}\n{b_after}\n").as_bytes(),
-                        &claude_backfill,
-                    ),
-                    &redactor,
-                )
-                .unwrap(),
-            Some(expected)
-        );
-
-        let r_snap = store
-            .claude_group_capture(&claude_resumed)
-            .unwrap()
-            .unwrap();
-        let (resumed_flag, offset, r_payload) = if round == 0 {
-            (true, 200, r_after.clone())
-        } else {
-            (false, 200, format!("{r_first}\n{r_during}\n{r_after}\n"))
-        };
-        assert_eq!(
-            store
-                .capture_claude_group_turns(
-                    &r_snap,
-                    resumed_flag,
-                    &position(offset),
-                    ClaudeGroupTurns::parse(r_payload.as_bytes(), &claude_resumed),
-                    &redactor,
-                )
-                .unwrap(),
-            Some(expected)
-        );
-
-        let codex_stored = store
-            .capture_group_turns(
-                &codex,
-                &[
-                    codex_first.clone(),
-                    codex_during.clone(),
-                    codex_after.clone(),
-                ],
-                &[],
-                &redactor,
-            )
-            .unwrap();
-        assert_eq!(codex_stored, expected);
-    }
-
-    assert_eq!(count("during"), 0);
-    assert_eq!(count("first"), 3, "previously authorized turns stay");
-    assert_eq!(
-        count("restored"),
-        3,
-        "each path captures its authorized turn once"
-    );
 }
 
 #[test]
-fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
+fn forgetting_a_continued_member_preserves_its_successors_capture_state() {
     use crate::ClaudeCapturePosition;
     use crate::consistency::Settle;
     use crate::entry::Cite;
@@ -1593,34 +1219,17 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
         .join_project_group("keep-holder", &project, &prior_codex, T0, &redactor)
         .unwrap();
 
-    let seat_of = |session: &crate::SessionId| -> crate::Label {
-        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
-        let seat: String = conn
-            .query_row(
-                "SELECT seat FROM group_members WHERE session = ?1",
-                [session.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        crate::Label::sanitized(&seat, "member")
-    };
-
     for (prior, active) in [
         (&prior_claude, &active_claude),
         (&prior_codex, &active_codex),
     ] {
-        let seat = seat_of(prior);
         store
             .join_group(
                 JoinGroup {
                     group: "keep-holder",
-                    seat: Some(&seat),
-                    role: None,
                     session: active,
                     author: &author,
-                    replace: true,
-                    ended: None,
-                    predecessor: None,
+                    predecessor: Some(prior),
                     earlier_turns: &[],
                     snapshot_at: time::OffsetDateTime::now_utc(),
                 },
@@ -1945,7 +1554,6 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
         .join_project_group("empty-snapshot", &project, &opener, T0, &redactor)
         .unwrap();
     let session: crate::SessionId = "empty-snapshot-joiner".parse().unwrap();
-    let seat = crate::Label::sanitized("editor", "member");
     let author = "aide".parse().unwrap();
     // The snapshot at `T0` found no eligible turn; the join commits at the
     // wall clock, long after the turn below was appended.
@@ -1954,12 +1562,8 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
             .join_group(
                 JoinGroup {
                     group: "empty-snapshot",
-                    seat: Some(&seat),
-                    role: None,
                     session: &session,
                     author: &author,
-                    replace: false,
-                    ended: None,
                     predecessor: None,
                     earlier_turns: &[],
                     snapshot_at: T0,
@@ -2014,7 +1618,6 @@ fn a_join_backfill_takes_only_the_joining_sessions_own_user_turns() {
         .join_project_group("backfill", &project, &opener, T0, &redactor)
         .unwrap();
     let session: crate::SessionId = "backfill-joiner".parse().unwrap();
-    let seat = crate::Label::sanitized("editor", "member");
     let author = "aide".parse().unwrap();
     let mut assistant = message("backfill-joiner", "a-1", "assistant words");
     assistant.role = Speaker::Assistant;
@@ -2024,12 +1627,8 @@ fn a_join_backfill_takes_only_the_joining_sessions_own_user_turns() {
             .join_group(
                 JoinGroup {
                     group: "backfill",
-                    seat: Some(&seat),
-                    role: None,
                     session: &session,
                     author: &author,
-                    replace: false,
-                    ended: None,
                     predecessor: None,
                     earlier_turns: &turns,
                     snapshot_at: time::OffsetDateTime::now_utc(),
@@ -2276,7 +1875,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 39);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 40);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -2325,7 +1924,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 39);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 40);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")

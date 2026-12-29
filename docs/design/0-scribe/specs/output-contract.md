@@ -844,21 +844,21 @@ neutralizes angle brackets and control characters in the body. The handoff
 provides context only and grants no authority.
 A `new`, missing or legacy handoff leaves the ordinary brief alone.
 Multiple clear predecessors are named in `systemMessage`. When the single
-clear predecessor is the newest transcript of an open group seat, an
+clear predecessor is an active member of an open group, an
 interactive Claude Code `SessionStart` whose source is `startup`, `clear`, or
-omitted appends the starting session to that seat's chain (audited against the
-group id) and notes the held seat in `additionalContext`. The same source
+omitted ends the predecessor's capture, appends the starting session to its chain (audited against the
+group id) and notes the held seat in `additionalContext`, with a second line saying that typed messages are saved from now, that earlier ones were not added, and that the predecessor saves no more there. The same source
 conditions apply to clear-handoff restoration; `resume`, `compact`, and other
 source values do not use clear ancestry. When the transcript is not written at an eligible start, its context says ancestry will be checked at the first prompt. The first unblocked typed prompt whose transcript is readable (or whose session already has a continuation link or seat) consumes that deferred check and may receive the handoff and seat context once, provided it has no continuation link or seat; blocked `/scribe` prompts and prompts while the transcript is still missing keep the check pending. A session that already holds a seat
 is told which seat it holds, while an unseated session with no open groups
 gets no seat context.
 When open groups exist and the starting session holds no seat for another
 reason (no predecessor line, multiple predecessors, or a predecessor holding
-no open seat), it joins nothing and notes in `additionalContext` that
-`scribe group join` must be re-run. A session a later group member replaced
-on its seat holds none: its chain row stays as history, it joins nothing, and
-`additionalContext` says it was replaced on its seat, with no join
-recommendation. A seat-lookup failure appears in `systemMessage`;
+no open seat, also one that another session already continued), it joins nothing and notes in `additionalContext` that
+`scribe group join` must be re-run. A session that another continued, or
+replaced on its seat under an older build, holds none: its chain row stays as history, it joins nothing, and
+`additionalContext` says it was replaced on its seat and that its typed messages
+are not saved to a group, with no join recommendation. A seat-lookup failure appears in `systemMessage`;
 `additionalContext` also recommends the command. A typed
 `/scribe continue <handoff-id>` supplies the same body in the prompt’s
 `hookSpecificOutput.additionalContext` and lets that turn reach the agent.
@@ -1047,15 +1047,16 @@ command "/scribe <arg>" — use /scribe on, /scribe off, /scribe status,
 /scribe catalog <id>, /scribe group <slug>, /scribe group add <slug> <session-id>..., /scribe group move <session-id> <slug>, /scribe group remove <session-id>, /scribe session update <session-id> project|title <value> or /scribe continue <handoff-id>`,
 or `scribe: /scribe <arg> not applied — …` when the payload fails the
 transcript check. `/scribe group <slug>` replies `scribe: joined group
-<slug> (g-<n>)` (audited against `session:<id>`) or `scribe: group refused —
+<slug> (g-<n>)`, then a line on how long the session's typed messages are saved (audited against `session:<id>`) or `scribe: group refused —
 <reason>` with code `group_membership`, `invalid_text`, or
 `provenance_failed`. A slug changed by the configured redactor is refused
 with `invalid_text` and is not echoed. `/scribe group add <slug>
 <session-id>...` replies `scribe: group <slug> (g-<n>) opened|open`, then one
 line per named session: `<id>: added; transcript on disk, <n> typed turns
 stored`, `<id>: added; membership only, no transcript on disk` or `<id>:
-already a member; nothing changed`. For example, a one-session add with no
-transcript gives Claude Code:
+already a member; nothing changed`. When a session was added, a last line says how
+long its typed messages are saved. For example, a one-session add with no
+transcript gives Claude Code (last line left out here):
 
 ```json
 {"decision":"block","reason":"scribe: group planning (g-1) opened\n  <id>: added; membership only, no transcript on disk"}
@@ -2071,8 +2072,9 @@ when absent). The additional boolean `seatless_join` reports CLI support for
 joining with a full group ID and author without a seat name. It confers no
 permission to join. A client reads `group show --json -- <id>` and checks the
 exact ID and open state. Only literal true selects the shorter call. An absent
-or false flag keeps the existing named form. Refuse malformed responses.
-Never probe with a write or retry an uncertain result. Each seat has a `name`, a `role`, its `transcripts` in join order
+or false flag means an older Scribe, which needs the named form. This build accepts `--as`,
+`--role` and `--replace` on `group join`, ignores them and says so on stderr. Refuse malformed responses.
+Never probe with a write or retry an uncertain result. Each seat is one member and the sessions it continued: a `name`, a `role`, its `transcripts` in join order
 and `newest_handoff` (an active entry id or null). Seats sort by name.
 `group list --json` returns the same objects newest first in `items`, alongside
 `total`, `truncated` and `warnings`.

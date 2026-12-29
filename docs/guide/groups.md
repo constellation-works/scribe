@@ -17,21 +17,31 @@ A group links sessions working on the same task and keeps eligible typed turns w
 
 Typing `/scribe group <slug>` from another session joins the same existing open group. A session stays in one group at a time until it leaves with `scribe group leave`; non-typed prompts are refused.
 
-An agent joining from the CLI can use an automatic seat or pick a seat name directly with `--as`:
+An agent joins from the CLI with the full group ID or a project slug:
 
 ```sh
 scribe --provider codex group join g-12 --author aide
 scribe group join <slug> --author <name>
-scribe group join <group> --as reviewer --author aide
 ```
 
-Use the full group ID when joining without a seat name. Scribe reuses your membership or chooses a free name based on your session ID, so sessions that join at the same time each get their own. The generated name appears in `seats` for compatibility and grants no Formation role. A project slug still works. Only use `--replace` with an explicit seat.
+Each join adds that session as its own member. Scribe chooses a free name based on your session ID, so sessions that join at the same time each get their own, and a repeated join changes nothing. The generated name appears in `seats` for compatibility and grants no Formation role. `--as`, `--role` and `--replace` are ignored with a notice: no join renames, replaces or removes another member.
 
-Opening and joining let Scribe save eligible typed messages, including earlier turns. Ongoing capture follows the current holder of each seat while the group is open. An opener joins separately for ongoing capture.
+## How long a session is saved
 
-On `group join`, `--role` is a single line of up to 128 characters; it defaults to `member` for a new automatic or project-group seat and otherwise to the seat name, and omitting it on an existing seat keeps its current role.
+Opening and joining let Scribe save eligible typed messages, including earlier turns. An opener joins separately for ongoing capture.
 
-On `group close`, a session that holds no seat in the group may still close it with `--quote` carrying words you typed in that session that contain the whole group id (`g-1` does not match `g-12`).
+| What happens | What is saved |
+| --- | --- |
+| The session stays a member | Its typed messages, until it leaves or the group closes. |
+| You hand its work to another chat | Still its typed messages. The new chat joins as a second member. |
+| You clear it in Claude Code and one new chat continues it | The new chat's messages from then on, and nothing more from the old chat. |
+| The new chat leaves | Nothing more from either. The old chat does not start again. |
+| The session leaves | Nothing more, and the messages saved only for the group are erased. |
+| The group closes | Nothing more from anyone. What was saved stays. |
+
+To stop saving a chat without closing the group, run `scribe group leave` in it, or type `/scribe group remove <session-id>` in any session. When a new chat was cleared from more than one chat, or another chat already continued the same one, nothing is carried over and the start message asks for a join.
+
+On `group close`, the opening session closes its group, and so does the chat that continued it after a clear. Any other session may close it with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`).
 
 ## Add past sessions to a group
 

@@ -1,13 +1,18 @@
-//! `scribe group join` (ORB-27707 step 3c): seat the calling session in a
+//! `scribe group join` (ORB-27707 step 3c): add the calling session to a
 //! group under its own author name.
 
 use super::rule::JoinGroup;
 use super::verb::GroupVerbs;
-use super::{Error as GroupError, earlier_turns, ended};
+use super::{Error as GroupError, earlier_turns};
 use crate::app::session::{self, ClearedPredecessor};
 use crate::app::tag::config_and_redactor;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Label, Provider, Role, SessionId};
+
+/// What a member agrees to, told on every join.
+const SCOPE: &str = "Scribe saves eligible typed messages from this session, including earlier \
+     turns, until it runs `scribe group leave` or the group closes. Handing its work to another \
+     chat does not stop this.";
 
 /// What `group join` runs.
 pub struct GroupJoinInput {
@@ -17,13 +22,13 @@ pub struct GroupJoinInput {
     pub session: Option<SessionId>,
     /// Group id, unique prefix, or project group slug.
     pub id: String,
-    /// An omitted seat reuses the caller's membership or allocates a free name.
+    /// A seat name an older caller passes. It changes nothing.
     pub seat: Option<Label>,
     /// The caller's agent author name.
     pub author: AuthorName,
-    /// Role; `None` keeps an existing seat's role.
+    /// A role an older caller passes. It changes nothing.
     pub role: Option<Role>,
-    /// Replace the newest holder of an occupied seat.
+    /// An older caller's request to replace a holder. It changes nothing.
     pub replace: bool,
     /// The provider whose session calls.
     pub provider: Provider,
@@ -63,54 +68,22 @@ pub fn run<E: PortError>(
     let store = ctx.store;
     let mut notices = Vec::new();
     let group = store.read().groups().get(&id)?;
-    let automatic = seat.is_none();
-    let legacy_flags = !automatic || role.is_some();
-    if automatic && replace {
-        return Err(GroupError::Usage("pass --as with --replace".into()));
-    }
-    if automatic && group.slug.is_none() && group.id != id {
+    if seat.is_none() && group.slug.is_none() && group.id != id {
         return Err(GroupError::Usage(
             "use the full group id to join without --as".into(),
         ));
     }
-    // Only a named seat is looked up in the roster read above. The write
-    // chooses an automatic one, from the membership it sees under its lock.
-    let named = seat.as_ref().and_then(|seat| {
-        group
-            .seats
-            .iter()
-            .find(|other_seat| other_seat.name == seat.as_str())
-    });
-    let role = role.or_else(|| {
-        (group.slug.is_some() && seat.is_some() && named.is_none())
-            .then(|| "member".parse::<Role>().ok())
-            .flatten()
-    });
-    let latest = named.and_then(|seat| seat.transcripts.last());
-    let (ended, predecessor) = match latest {
-        Some(previous) if !replace && previous != &caller => {
-            let predecessor = if provider == Provider::ClaudeCode {
-                let path = ctx
-                    .transcripts
-                    .locate_own(provider, &caller)
-                    .map_err(GroupError::Port)?;
-                match session::cleared_predecessor(ctx, provider, path.as_deref(), &caller) {
-                    ClearedPredecessor::One(parent) if &parent == previous => Some(parent),
-                    ClearedPredecessor::None
-                    | ClearedPredecessor::One(_)
-                    | ClearedPredecessor::Multiple(_) => None,
-                }
-            } else {
-                None
-            };
-            let ended = if predecessor.is_none() && ended(ctx, previous)? {
-                Some(previous)
-            } else {
-                None
-            };
-            (ended, predecessor)
+    let predecessor = if provider == Provider::ClaudeCode {
+        let path = ctx
+            .transcripts
+            .locate_own(provider, &caller)
+            .map_err(GroupError::Port)?;
+        match session::cleared_predecessor(ctx, provider, path.as_deref(), &caller) {
+            ClearedPredecessor::One(parent) => Some(parent),
+            ClearedPredecessor::None | ClearedPredecessor::Multiple(_) => None,
         }
-        _ => (None, None),
+    } else {
+        None
     };
     // Taken before the transcript is read, so a first turn appended
     // after an empty snapshot is not dated before the membership.
@@ -118,31 +91,30 @@ pub fn run<E: PortError>(
     let earlier = earlier_turns(ctx, provider, &caller)?;
     let join = JoinGroup {
         group: &group.id,
-        seat: seat.as_ref(),
-        role: role.as_ref(),
         session: &caller,
         author: &author,
-        replace,
-        ended,
         predecessor: predecessor.as_ref(),
         earlier_turns: &earlier,
         snapshot_at,
     };
     let changed = store.join_group(join, &config_and_redactor(ctx, GroupError::Port)?.1)?;
-    notices.push(
-        "Scribe saves eligible typed messages from this session, including earlier turns. \
-         Ongoing capture follows the current seat holder while the group is open."
-            .into(),
-    );
-    if legacy_flags {
+    notices.push(SCOPE.into());
+    if seat.is_some() || role.is_some() {
         notices.push(
-            "Named seats are being retired. Use the full group id without --as or --role \
-             for new joins."
+            "--as and --role are ignored: a group no longer has named seats. Use the full group \
+             id without them."
+                .into(),
+        );
+    }
+    if replace {
+        notices.push(
+            "--replace is ignored: no other session was removed, and a member that handed its \
+             work to this one keeps being saved."
                 .into(),
         );
     }
     if !changed {
-        notices.push("session already holds this seat".into());
+        notices.push("session is already a member of this group".into());
     }
     Ok(GroupJoined {
         id: group.id,
