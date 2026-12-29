@@ -370,6 +370,16 @@ pub fn resolved_id(ctx: &Context, id: &str) -> Option<String> {
         .map(|group| group.id)
 }
 
+/// Only the current holder of an open seat can contribute new turns.
+/// A displaced member still advances its cursor, but saves no text.
+pub(crate) fn records_turns(store: &Store, session: &SessionId) -> crate::Result<bool> {
+    store.read().groups().read_rows(|rows| {
+        Ok(rows
+            .capture_state(session)?
+            .is_some_and(|state| state.holds))
+    })
+}
+
 /// Create or join an open project group on a user-typed hook command
 /// ([`verb::GroupVerbs::join_project_group`]).
 pub(crate) fn join_project_group(

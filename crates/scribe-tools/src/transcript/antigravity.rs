@@ -2,15 +2,17 @@
 //! identity, while the log's source, type and request envelope supply the
 //! provenance of each human turn.
 
+use scribe_store::Provider;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use super::{
-    DiscoverError, Discovered, MAX_CHECKED_BYTES, Message, Scope, Unreadable, open_checked,
+    ANTIGRAVITY_TOO_LARGE, DiscoverError, Discovered, MAX_CHECKED_BYTES, Message, Scope,
+    Unreadable, invalid, open_checked,
 };
 use crate::{SessionId, Speaker, fs};
 
@@ -30,6 +32,14 @@ const LOG_NAMES: [&str; 2] = ["transcript_full.jsonl", "transcript.jsonl"];
 
 /// The field a row's `truncated_fields` names when its content was cut.
 const SHORTENED: &str = "content";
+
+/// A lifecycle hook's checked log and the file it came from.
+pub struct HookLog {
+    /// The checked path, including any substitution for an oversized full log.
+    pub path: PathBuf,
+    /// The turns read from the same file handle that passed the checks.
+    pub log: Log,
+}
 
 /// What a log holds, in file order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -139,6 +149,50 @@ fn is_shortened(fields: &Value) -> bool {
         Value::Array(names) => names.iter().any(|name| name == SHORTENED),
         Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => true,
     }
+}
+
+/// Apply the bound even when the log grows after the initial metadata read.
+pub(super) fn bounded_bytes(file: fs::File) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(MAX_CHECKED_BYTES + 1).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+        return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
+    }
+    Ok(bytes)
+}
+
+/// Select the same checked file for startup, prompt and stop. Only the
+/// size of a verified full log can select the plain log beside it.
+///
+/// # Errors
+///
+/// Refuses a failed provenance check, malformed log or oversized file
+/// without a usable sibling. A missing named log returns `Ok(None)`.
+pub fn read_hook(
+    roots: Vec<&Path>,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<HookLog>, Unreadable> {
+    let scope = Scope::new(roots, Provider::Antigravity);
+    let too_large = || Unreadable::Refused(String::from(ANTIGRAVITY_TOO_LARGE));
+    let Some((file, meta)) = open_checked(&scope, path, session)? else {
+        return Ok(None);
+    };
+    let (path, file) = if meta.len() > MAX_CHECKED_BYTES {
+        if path.file_name().and_then(|name| name.to_str()) != Some("transcript_full.jsonl") {
+            return Err(too_large());
+        }
+        let sibling = path.with_file_name("transcript.jsonl");
+        let (plain, _) = open_checked(&scope, &sibling, session)?.ok_or_else(too_large)?;
+        (sibling, plain)
+    } else {
+        (path.to_owned(), file)
+    };
+    let bytes = bounded_bytes(file).map_err(Unreadable::Io)?;
+    Ok(Some(HookLog {
+        path,
+        log: read(&bytes).map_err(Unreadable::Refused)?,
+    }))
 }
 
 fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {

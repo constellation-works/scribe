@@ -283,7 +283,11 @@ fn missing(
 }
 
 /// Whether the user has `session` switched on, as `provider`'s chat.
-fn recorded(store: &Store, provider: Provider, session: &SessionId) -> crate::Result<bool> {
+pub(crate) fn recorded(
+    store: &Store,
+    provider: Provider,
+    session: &SessionId,
+) -> crate::Result<bool> {
     Ok(store
         .read()
         .sessions()

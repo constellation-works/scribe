@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -8658,15 +8658,22 @@ recorded and the prompt asks nothing of scribe (no `/scribe` or
 `#scribe` line): `PreInvocation` runs at every model step, so a refusal
 at every step would bury a real failure. A prompt with such a line, and
 any recorded chat, still hears the refusal and is audited for it. This
-includes a chat whose turns an open group captures even when the
-session switch is off. The session's
-ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
+includes a missing log and a chat whose turns an open group captures
+even when the session switch is off. A replaced seat holder no longer
+contributes turns to the group.
+
+The session's ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
 invocations it has. On a checked Antigravity `SessionStart`, an absent cursor
 is anchored to the last existing typed turn, or an empty sentinel when the
-transcript is missing or has no typed turns. The sentinel replays from the
-first typed turn; without a start or cursor only the last turn is processed,
-so pre-install history is not replayed. A missing non-empty cursor refuses a
+transcript is missing or has no typed turns. Startup uses the same checked
+log as both later hooks, including the plain log beside an oversized full
+log. A later `Stop` therefore skips commands already present at startup.
+The sentinel replays from the
+first typed turn. Without a cursor only the last turn is considered. Even
+at `Stop` its text must match the current prompt before a command can run,
+so a log that becomes readable after a refused start cannot supply a stale
+command for a different prompt. A missing non-empty cursor refuses a
 rewritten transcript.
 
 The cursor walks every typed input in file order, also a text kept

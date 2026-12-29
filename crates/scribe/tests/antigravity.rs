@@ -705,17 +705,66 @@ fn refused_transcript_is_told_with_a_scribe_line_or_in_a_recorded_chat() {
             );
         }
         agy.write_oversize_full();
-        let before = provenance_failures(&fixture);
-        let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
-        assert!(
-            injected_system(&reply).contains("not recorded"),
-            "{line}: {reply}"
-        );
-        assert_eq!(provenance_failures(&fixture), before + 1);
-        let stop = Agy::hook(&fixture, "stop", &agy.stop("hello", false));
-        assert_eq!(stop, json!({}));
-        assert_eq!(provenance_failures(&fixture), before + 2);
+        for missing in [false, true] {
+            if missing {
+                std::fs::remove_file(&agy.path).unwrap();
+            }
+            let before = provenance_failures(&fixture);
+            let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
+            assert!(
+                injected_system(&reply).contains("not recorded"),
+                "{line}: {reply}"
+            );
+            assert_eq!(provenance_failures(&fixture), before + 1);
+            let stop = Agy::hook(&fixture, "stop", &agy.stop("hello", false));
+            assert_eq!(stop, json!({}));
+            assert_eq!(provenance_failures(&fixture), before + 2);
+        }
     }
+}
+
+#[test]
+fn a_replaced_group_member_no_longer_reports_a_refused_transcript() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    let line = "/scribe group demo";
+    agy.typed(line);
+    agy.write();
+    let opened = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+    assert!(
+        user_message(&opened).contains("joined group demo"),
+        "{opened}"
+    );
+    let other = "22222222-3333-4444-8555-666666666666";
+    let mut replacement = Agy::new_for_session(&fixture, other);
+    replacement.typed("Take the seat.");
+    replacement.write();
+    fixture.check(
+        support::command::with_env(
+            &[
+                "group",
+                "join",
+                "g-1",
+                "--as",
+                &ID[..8],
+                "--author",
+                "aide",
+                "--replace",
+            ],
+            "ANTIGRAVITY_CONVERSATION_ID",
+            other,
+        ),
+        Success,
+    );
+    agy.write_oversize_full();
+    let before = provenance_failures(&fixture);
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
+    assert_eq!(reply, json!({}));
+    assert_eq!(
+        Agy::hook(&fixture, "stop", &agy.stop("hello", false)),
+        json!({})
+    );
+    assert_eq!(provenance_failures(&fixture), before);
 }
 
 #[test]
@@ -1179,6 +1228,41 @@ fn session_start_anchors_missing_turns_and_replays_without_terminating_followup(
     let state = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["on"], true);
     assert_eq!(state["codex_cursors"][ID], "antigravity-2");
+}
+
+#[test]
+fn startup_anchors_the_checked_plain_log_before_stop_can_replay_it() {
+    use std::os::unix::fs::PermissionsExt;
+    for refused_at_start in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.typed("/scribe on");
+        agy.write_plain();
+        agy.write_oversize_full();
+        if refused_at_start {
+            std::fs::set_permissions(agy.plain_path(), std::fs::Permissions::from_mode(0o660))
+                .unwrap();
+        }
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
+        support::make_private(&agy.plain_path());
+        Agy::hook(
+            &fixture,
+            "stop",
+            &agy.stop("a new prompt not yet logged", false),
+        );
+        let state = support::control(&fixture.root());
+        assert_ne!(state["sessions"][ID]["on"], true);
+        if !refused_at_start {
+            assert_eq!(state["codex_cursors"][ID], "antigravity-1");
+        }
+        agy.typed("/scribe on");
+        agy.write_plain();
+        Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
+        assert_eq!(
+            support::control(&fixture.root())["sessions"][ID]["on"],
+            true
+        );
+    }
 }
 
 #[test]

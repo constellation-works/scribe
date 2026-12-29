@@ -43,7 +43,7 @@ use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::ReadPast;
 use super::codex::{applies, needs_scribe};
@@ -54,10 +54,10 @@ use crate::app::group;
 use crate::app::group::{HookError, LostTurn};
 use crate::app::session::typed;
 use crate::runtime::audit::HookOutcome;
-use crate::runtime::{Ctx, TranscriptState};
+use crate::runtime::{Ctx, Unreadable};
 use crate::store::NewMessage;
+use crate::transcript::Message;
 use crate::transcript::antigravity::{Input, Unproven};
-use crate::transcript::{self, Message};
 use crate::{Label, Provider, SessionId, Speaker};
 
 /// The fields of an Antigravity hook payload scribe uses; the rest
@@ -131,32 +131,6 @@ pub fn refused(event: &'static str, reason: &str) -> HookReply {
     }
 }
 
-/// [`typed::whole`] saves a switched-on chat. An open group can also
-/// capture its member's turns independently of the session switch.
-fn recorded<E: HookPortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-    session: &SessionId,
-) -> Result<bool, HookError<E>> {
-    let read = ctx.store.read();
-    let switched_on = read
-        .sessions()
-        .control()?
-        .get(session)
-        .is_some_and(|control| control.on && control.provider == provider);
-    Ok(switched_on
-        || read
-            .groups()
-            .read_rows(|rows| Ok(rows.capture_state(session)?.is_some()))?)
-}
-
-/// The `transcript.jsonl` beside a named `transcript_full.jsonl`, in the
-/// same folder the payload named.
-fn plain_sibling(path: &Path) -> Option<PathBuf> {
-    (path.file_name().and_then(|name| name.to_str()) == Some("transcript_full.jsonl"))
-        .then(|| path.with_file_name("transcript.jsonl"))
-}
-
 fn silent(event: &'static str, outcomes: Vec<HookOutcome>) -> HookReply {
     HookReply {
         event,
@@ -187,6 +161,16 @@ fn shortened_step(step: u64) -> String {
          approval, instruction or /scribe line in it had an effect. If it mattered, send it \
          again in shorter messages."
     )
+}
+
+/// Whether scribe saves this chat's turns now: its switch is on, or it holds
+/// a seat in an open group.
+fn recorded<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+) -> Result<bool, HookError<E>> {
+    Ok(typed::recorded(ctx.store, provider, session)? || group::records_turns(ctx.store, session)?)
 }
 
 /// Whether the prompt the host claims is the input the log holds shortened
@@ -273,66 +257,26 @@ pub fn run<E: HookPortError>(
             "Antigravity supplied no transcriptPath; recording is unavailable",
         ));
     };
-    // A chat that asks nothing of scribe and is not recorded is passed
-    // over in silence when its transcript cannot be read, as a missing
-    // transcript already is at `PreInvocation`: no reply, no audit
-    // failure. A scribe line, or a recorded chat, still hears the reason.
-    let passed_over = |ctx: &Ctx<'_, E>| -> Result<bool, HookError<E>> {
-        Ok(!needs_scribe(claimed) && !recorded(ctx, provider, &id)?)
-    };
-    let mut fallback: Option<PathBuf> = None;
-    match ctx.transcripts.check(provider, path, &id) {
-        Ok(TranscriptState::Present) => {}
-        Ok(TranscriptState::Missing) => {
-            if !needs_scribe(claimed) && (!stop || !recorded(ctx, provider, &id)?) {
+    let checked = match ctx.transcripts.antigravity_hook(path, &id) {
+        Ok(Some(checked)) => checked,
+        unavailable => {
+            // A prompt that asks nothing of Scribe needs no notice unless
+            // the session or its current group seat would record turns.
+            if !needs_scribe(claimed) && !recorded(ctx, provider, &id)? {
                 return Ok(silent(name, Vec::new()));
             }
-            return Ok(refused(
-                name,
-                "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
-            ));
+            return Ok(match unavailable.err() {
+                Some(Unreadable::Refused(reason)) => refused(name, &reason),
+                Some(Unreadable::Io(error)) => refused(name, &error.to_string()),
+                None => refused(
+                    name,
+                    "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
+                ),
+            });
         }
-        Err(reason) => {
-            // Past the bound, the plain log in the same folder is read
-            // instead when it passes the same checks within the bound.
-            if reason == transcript::ANTIGRAVITY_TOO_LARGE
-                && let Some(sibling) = plain_sibling(path)
-            {
-                match ctx.transcripts.check(provider, &sibling, &id) {
-                    Ok(TranscriptState::Present) => fallback = Some(sibling),
-                    Ok(TranscriptState::Missing) => {
-                        if passed_over(ctx)? {
-                            return Ok(silent(name, Vec::new()));
-                        }
-                        return Ok(refused(name, &reason));
-                    }
-                    Err(sibling_reason) => {
-                        if passed_over(ctx)? {
-                            return Ok(silent(name, Vec::new()));
-                        }
-                        return Ok(refused(name, &sibling_reason));
-                    }
-                }
-            } else {
-                if passed_over(ctx)? {
-                    return Ok(silent(name, Vec::new()));
-                }
-                return Ok(refused(name, &reason));
-            }
-        }
-    }
-    let path: &Path = fallback.as_deref().unwrap_or(path);
-    let bytes = ctx
-        .transcripts
-        .read(provider, path)
-        .map_err(|source| HookError::Read {
-            what: path.display().to_string(),
-            source,
-        })?;
-    let log = match transcript::antigravity::read(&bytes) {
-        Ok(log) => log,
-        Err(reason) => return Ok(refused(name, &reason)),
     };
+    let path = checked.path.as_path();
+    let log = checked.log;
     if ctx
         .store
         .read()
@@ -377,6 +321,20 @@ pub fn run<E: HookPortError>(
         .into_iter()
         .chain(typed::whole(ctx, provider, &id, saved()))
         .collect();
+    let unverified = |mut prior: Vec<HookOutcome>| {
+        if !needs_scribe(claimed) {
+            return silent(name, prior);
+        }
+        let reason = if stop {
+            "current input not yet verified in the Antigravity transcript; nothing replayed"
+        } else {
+            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe"
+        };
+        let mut out = refused(name, reason);
+        prior.append(&mut out.outcomes);
+        out.outcomes = prior;
+        out
+    };
     // The prompt counts only as the log's last typed input. One the log
     // holds shortened never gets the same text, so waiting would not help.
     if !stop
@@ -385,16 +343,7 @@ pub fn run<E: HookPortError>(
                 && !matches!(input, Input::Unproven(kept) if shortens(kept, claimed))
         })
     {
-        if !needs_scribe(claimed) {
-            return Ok(silent(name, outcomes));
-        }
-        let mut out = refused(
-            name,
-            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe",
-        );
-        outcomes.append(&mut out.outcomes);
-        out.outcomes = outcomes;
-        return Ok(out);
+        return Ok(unverified(outcomes));
     }
     let cwd = payload.cwd().unwrap_or_default().to_owned();
     let mut replies = Vec::new();
@@ -421,6 +370,15 @@ pub fn run<E: HookPortError>(
                     return Ok(out);
                 }
             },
+            // A refused startup can leave an old turn at the end of a log
+            // that becomes readable before the current prompt is written.
+            // With no anchor, Stop needs the same match as PreInvocation.
+            None if stop
+                && matches!(inputs[last], Input::Typed(_))
+                && inputs[last].text().trim() != claimed.trim() =>
+            {
+                return Ok(unverified(outcomes));
+            }
             None => last,
         };
         for (index, input) in inputs.iter().enumerate().skip(start) {

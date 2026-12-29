@@ -43,7 +43,7 @@ const CODEX_HEADER_BYTES: u64 = 64 * 1024;
 const MAX_CHECKED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Why an Antigravity log past the 64 MiB bound is refused.
-pub const ANTIGRAVITY_TOO_LARGE: &str = "Antigravity transcript exceeds 64 MiB";
+const ANTIGRAVITY_TOO_LARGE: &str = "Antigravity transcript exceeds 64 MiB";
 
 /// A Codex rollout longer than [`MAX_CHECKED_BYTES`] is streamed: one record,
 /// and the conversation records kept, are each bounded by the same 64 MiB a
@@ -629,13 +629,7 @@ fn read_opened(
         return Ok((bytes, None));
     }
     if scope.provider == Provider::Antigravity {
-        let mut bytes = Vec::new();
-        (&mut file)
-            .take(MAX_CHECKED_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
-            return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
-        }
+        let bytes = antigravity::bounded_bytes(file)?;
         antigravity::parse(&bytes).map_err(invalid)?;
         return Ok((bytes, None));
     }
