@@ -1835,9 +1835,16 @@ of its own.
 
 **Cataloging: `scribe session catalog <id>`.** `scribe session catalog <id>
 --author <name> [--project <slug>]` switches the named session on as a
-cataloged-by-name session; the Orbit job `scribe-session-catalog` runs its
-passes to the end (as built, [ORB-28143], [§19.3.3](#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)). Who cataloged
-it is a channel. The CLI records `kind: agent` under the caller's name and
+cataloged-by-name session and runs no window itself. Who writes its
+windows follows the provider's summary switch (the
+[catalog handoff matrix](../../../skills/scribe/references/capture-controls.md#cataloging-sessions)):
+the Orbit job `scribe-session-catalog` runs its passes to the end only
+while that switch was never set (as built, [ORB-28143], [§19.3.3](#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)).
+With summaries on, Scribe's own worker writes them (`scribe summary
+run`); with them off, nothing does until `scribe summary on` where
+Scribe has a run of its own, and Scribe cannot summarise a provider
+without one yet. Who cataloged it is a channel. The CLI records
+`kind: agent` under the caller's name and
 refuses the reserved names (`daniel` (the legacy user name), `user`,
 `scribe`, `consistency`, `session-pass`, and `tag-retired`) with
 `reserved_author`, with or without a terminal. Daniel catalogs as himself
@@ -1846,21 +1853,27 @@ Code prompt: the `UserPromptSubmit` hook makes the same checks, writes the
 same switch with
 `cataloged_by: {at, by: {kind: user, name: user}}` and blocks the prompt
 with what it did, but runs no window, because a catalog can be dozens
-of model calls. The next `session pass` runs them (a pass of a switch with
-`cataloged_by` runs as a catalog: `origin: catalog`, the attribution
-kept, final and off when the transcript has ended), or `orbit run job
-scribe-session-catalog` runs them now; either keeps the user's attribution
-([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)):
+of model calls. While the switch was never set, the next `session pass`
+runs them (a pass of a switch with `cataloged_by` runs as a catalog:
+`origin: catalog`, the attribution kept, final and off when the
+transcript has ended), or `orbit run job scribe-session-catalog` runs
+them now; either keeps the user's attribution
+([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)).
+Once the switch is set, the reply names the other writer instead
+(`scribe summary run` when on, and no run when off):
 
 - The transcript is found and checked as a pass finds it. A session that
-  already has a record or a switch is refused `session_cataloged` (the error
-  points to `orbit run job scribe-session-pass` for that session), unless the switch is one
+  already has a record or a switch is refused `session_cataloged` (the
+  error's hand-off follows the switch: `orbit run job
+  scribe-session-pass` for that session only while never set, Scribe's
+  own worker when on, and no pass when off), unless the switch is one
   `catalog` wrote (`cataloged_by` set) and still due: then `catalog`
   resumes it.
 - It writes the switch with `since` now, `due`, and `cataloged_by: {at,
-  by}`, then runs every window ([§5.5](#55-the-log-segments-and-sealing))
-  with no 50 s routine deadline and no five-session cap. Segments are
-  `origin: catalog`.
+  by}`, then runs every window through whoever the switch names
+  ([§5.5](#55-the-log-segments-and-sealing)), in the Orbit case with
+  no 50 s routine deadline and no five-session cap; with summaries off
+  nobody runs them. Segments are `origin: catalog`.
 - `project` is `--project`, else the `transcript list` attribution. The
   record's `on_since` is the switch's `since`; `started` is the
   transcript's first message.
@@ -1869,7 +1882,9 @@ scribe-session-catalog` runs them now; either keeps the user's attribution
   no hook ever passes it again. A transcript written to within 24 hours is
   left on and due, and the hooks carry on as for `/scribe on`.
 - A failure keeps the checkpoint and the switch due, as a pass failure
-  does, and running the job again resumes it.
+  does, and whoever the switch names resumes it: running the job again
+  while never set, `scribe summary run` when on, and nothing when off
+  until summaries are turned on where Scribe has a run of its own.
 - Audited like a pass, under `session catalog` with the author. As built
   ([ORB-28143]) the switch and the windows are separate steps: writing the
   switch is one success line (none when a run resumes it), and a failed
@@ -1881,7 +1896,8 @@ wherever it is evidence. Cataloging creates no entries. A session only
 about a feature since removed is skipped when Daniel picks, or deactivated
 if it was cataloged ([§5.7](#57-active-and-inactive-sessions)). The few that
 matter most are also distilled into discussions ([§4.5](#45-distilling-a-discussion),
-S7). It runs by hand from the CLI, a few sessions at a time.
+S7). It is started by hand from the CLI, a few sessions at a time,
+and the CLI itself runs no window.
 
 ## 6. Retrieval and `scribe search`
 
