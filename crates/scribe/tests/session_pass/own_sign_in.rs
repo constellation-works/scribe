@@ -777,6 +777,7 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
         ("a link at the file", "signin_link"),
         ("a link at the folder", "signin_link"),
         ("a folder open to others", "signin_permissions"),
+        ("a regular file at the folder", "signin_not_regular"),
         ("a second name", "signin_not_regular"),
         ("a folder at the file's place", "signin_not_regular"),
         ("a usable sign-in", "signin_not_saved"),
@@ -811,6 +812,11 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
                 support::private_dir_all(&folder);
                 std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
+            "a regular file at the folder" => {
+                support::private_dir_all(&setup.fx.root());
+                std::fs::write(&folder, "not a directory\n").unwrap();
+                make_private(&folder);
+            }
             "a second name" => std::fs::hard_link(&file, outside.join("second-name")).unwrap(),
             "a folder at the file's place" => support::private_dir_all(&file),
             "a usable sign-in" => {
@@ -825,6 +831,28 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
                 std::fs::read_to_string(&file).unwrap(),
                 format!("{}\n", plain_sign_in()),
                 "{case}"
+            );
+        }
+        if case == "a regular file at the folder" {
+            assert_eq!(
+                std::fs::read_to_string(&folder).unwrap(),
+                "not a directory\n",
+                "{case}"
+            );
+            let error_line = shown
+                .0
+                .lines()
+                .find(|line| line.starts_with('{'))
+                .unwrap_or_default();
+            let error: Value = serde_json::from_str(error_line).unwrap();
+            let message = error["error"].as_str().unwrap_or_default();
+            assert_eq!(error["code"], code, "{case}: {error}");
+            assert!(
+                message.contains("remove ")
+                    && message.contains("sign-in yourself")
+                    && !message.contains("claude-code")
+                    && !message.contains("can be written"),
+                "{case}: {error}"
             );
         }
 
