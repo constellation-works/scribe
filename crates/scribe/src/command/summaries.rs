@@ -547,7 +547,7 @@ pub(super) fn notices(
         notices.insert(0, String::from("nothing changed"));
     }
     if let Some(sign_in) = &switched.sign_in {
-        notices.push(sign_in_notice(switched.provider, sign_in));
+        notices.push(sign_in_notice(switched.provider, sign_in, timer.failed));
     }
     notices
 }
@@ -557,7 +557,7 @@ pub(super) fn notices(
 /// sign-in, with its code and the step. After `summary off
 /// --forget-sign-in`: what became of the file, and that the token itself is
 /// not cancelled.
-fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
+fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn, timer_failed: bool) -> String {
     let said = |text: &Option<String>| text.clone().unwrap_or_default();
     let file = match sign_in.state {
         "saved" => {
@@ -582,7 +582,17 @@ fn sign_in_notice(provider: &str, sign_in: &work::OwnSignIn) -> String {
             }
         }
         "removed" => "Scribe's copy of the sign-in is deleted",
-        // The failure this command ends with says why and what to do.
+        // The timer error takes precedence at exit. Give the removal step here
+        // only when the final error will not give it.
+        "left" if timer_failed => {
+            return format!(
+                "Scribe's copy of the sign-in is not deleted ({}): {}. {}. {}",
+                sign_in.code.unwrap_or_default(),
+                said(&sign_in.detail),
+                said(&sign_in.fix),
+                work::NOT_CANCELLED
+            );
+        }
         "left" => "Scribe's copy of the sign-in is not deleted",
         // There is no token of this provider to speak of: another
         // provider's sign-in may lie there, untouched.
