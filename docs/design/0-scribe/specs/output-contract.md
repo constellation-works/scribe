@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-29
 ---
 
@@ -1520,9 +1520,10 @@ store has no usable sign-in and none was saved, as without a terminal; and
 `null` with a usable sign-in. The token is asked for on the terminal, never on
 stdout, and no field holds it or its length. A paste that is refused exits 1
 with its code (`signin_empty`, `signin_malformed`, `signin_api_key`, a place
-code, or `signin_not_saved`) before anything is saved or switched. A saved
-sign-in is a change and is audited, also where the switch was on already; a
-switch or timer that fails after it leaves the token saved, and the error says
+code, or `signin_not_saved`) before anything is saved or switched. Both
+ordinary and admin API keys give `signin_api_key` in the file or at the prompt.
+Scribe audits a saved sign-in even when the switch was already on. If the
+switch or timer fails afterward, the token stays saved and the error says
 so. After `summary off --forget-sign-in`, which asks for Scribe's own
 sign-in file to be deleted, it is `removed`; `none`
 where there was no file, as for a provider Scribe keeps no sign-in for,
@@ -1531,8 +1532,11 @@ which the notice then says of the provider; or
 the file's place or the folder's, or a file, or what an interrupted save left
 beside it, that could not be removed. The
 switch is set first; with `left` the command prints where it stands and exits
-1 with `signin_not_removed`. A removal is a change and is audited, also where
-the switch was off already. A notice says what became of the file and that
+1 with `signin_not_removed` unless the service manager also failed to unload
+the timer. In that case the exit stays 1 and the final error is
+`timer_not_unloaded`. Text gives both reasons and both steps. JSON keeps
+`code`, `detail` and `fix` under each of `timer` and `sign_in`.
+Scribe audits a removal even when the switch was already off. A notice says what became of the file and that
 deleting Scribe's copy does not cancel the token
 ([worker design §4](../../worker/2_design.md#4-confinement-and-sign-in)). `timer` is the job that starts the worker after the
 command, `{"state", "code", "detail", "fix"}`: `loaded` when the service
