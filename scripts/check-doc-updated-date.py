@@ -41,6 +41,9 @@ def frontmatter(text):
 
 def covered(path):
     parts = Path(path).parts
+    # Canon owns the dates of vendored standards.
+    if parts[:2] == ("docs", "standards"):
+        return False
     return path.endswith(".md") and (len(parts) == 1 or parts[0] == "docs")
 
 
@@ -61,9 +64,10 @@ def main():
         if base is None:
             base = "HEAD"
             if not dirty and os.environ.get("CI"):
-                ref = "agent-main"
-                if git("rev-parse", "--verify", ref, check=False).returncode:
-                    ref = "origin/agent-main"
+                target = os.environ.get("GITHUB_BASE_REF") or "agent-main"
+                for ref in (f"origin/{target}", "origin/agent-main", "agent-main"):
+                    if git("rev-parse", "--verify", ref, check=False).returncode == 0:
+                        break
                 base = os.fsdecode(git("merge-base", "HEAD", ref).stdout.strip())
         names = git("diff", "--name-only", "--no-renames", "-z", base, "--").stdout
         names += git("ls-files", "--others", "--exclude-standard", "-z").stdout
@@ -73,11 +77,13 @@ def main():
             if not covered(path) or not Path(path).is_file():
                 continue
             current = frontmatter(Path(path).read_text(encoding="utf-8"))
-            if current is None or not {"created_date", "updated_date"} <= current[0].keys():
+            if current is None:
                 continue
             fields, content = current
             for key in sorted(LEGACY & fields.keys()):
                 errors.append(f"{path}: legacy frontmatter key {key}")
+            if not {"created_date", "updated_date"} <= fields.keys():
+                continue
             old_blob = git("show", f"{base}:{path}", check=False)
             if old_blob.returncode:
                 continue
@@ -90,11 +96,14 @@ def main():
             old_date = old_fields["updated_date"]
             new_date = fields["updated_date"]
             try:
-                stale = parse_date(new_date) < args.today
+                before = parse_date(old_date)
+                after = parse_date(new_date)
             except ValueError:
-                errors.append(f"{path}: invalid updated_date {new_date!r}")
+                errors.append(
+                    f"{path}: invalid updated_date (base {old_date!r}, current {new_date!r})"
+                )
                 continue
-            if content != old_content and old_date == new_date and stale:
+            if after < before or (content != old_content and before == after < args.today):
                 errors.append(f"{path}: stale updated_date (base {old_date}, current {new_date})")
         if errors:
             print("\n".join(errors), file=sys.stderr)
