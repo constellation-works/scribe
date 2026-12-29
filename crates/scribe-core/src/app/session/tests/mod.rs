@@ -8,6 +8,7 @@ mod catalog;
 mod control;
 mod message;
 mod pass;
+mod pass_bytes;
 mod session;
 mod summaries_gate;
 mod timer;
