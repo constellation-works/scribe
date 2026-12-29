@@ -3,8 +3,8 @@
 The gate script runs this file from the root it checks, with `cargo metadata`
 JSON on fd 3 and the app order, declared layer orders and root places in the
 environment. It holds sections 2 and 3 of the gate (see the script's header);
-the orders stay declared there. Tests call `analyze` and the receiver helpers
-directly (scripts/tests/test_check_dependency_direction.py).
+the orders stay declared there. scripts/tests/check-gate.sh tests it through the
+gate script.
 """
 
 import collections

@@ -3251,14 +3251,20 @@ pub struct Local;
 impl Local {
     pub fn run(&self) {}
 }
+pub fn run() {}
+const TEXT: &str = "dual.run()"; // dual.run()
 pub fn go(dual: Dual) {
     dual.core_only();
     Local.run();
     Local::run(&Local);
+    self::Local::run(&Local);
+    r#Local::run(&Local);
+    run();
+    let _ = dual.run;
 }
 EOF
 expect pass check-dependency-direction.sh "$repo_dual_same_name_ok" \
-  "same-named method on an unrelated local receiver creates no sibling edge"
+  "unrelated same-named receivers, a free function, a field read and quoted text create no edge"
 
 repo_dual_same_name_bad=$(repo_handle_tree order-repo-dual-same-name-handle)
 cat >>"$repo_dual_same_name_bad/crates/scribe-store/src/repository/entry.rs" <<'EOF'
@@ -3304,8 +3310,9 @@ expect fail check-dependency-direction.sh "$repo_dual_path_bad" \
   "aliased Dual::run path call catches upward edge"
 
 # A local `type` alias or a chained `use` alias of the parent handle is still
-# the handle; a test-only alias does not rename an unrelated production type.
-# alias_case <name> <message.rs body>: entry implements Dual::run.
+# the handle, in either declaration order, and so is a receiver that is not
+# another named type. A test-only alias does not rename an unrelated production
+# type. repo_dual_alias_tree <name> <message.rs body>: entry implements Dual::run.
 repo_dual_alias_tree() {
   local root
   root=$(repo_handle_tree "$1")
@@ -3319,10 +3326,17 @@ EOF2
   echo "$root"
 }
 
-repo_dual_alias_cases=(
+repo_dual_call_cases=(
+  "path|use super::Dual; pub fn go(dual: Dual) { Dual::run(&dual); }"
+  "turbofish|use super::Dual; pub fn go(dual: Dual) { dual.run::<u8>(); }"
+  "self|use super::Dual; pub trait Go { fn go(&self); } impl Go for Dual { fn go(&self) { Self::run(self); } }"
+  "call-result|use super::Dual; fn open() -> Dual { Dual } pub fn go() { open().run(); }"
+  "constant|use super::Dual; const SHARED: Dual = Dual; pub fn go() { SHARED.run(); }"
   "type-use|use super::Dual; type Handle = Dual; pub fn go(dual: Handle) { Handle::run(&dual); }"
   "type-path|type Handle = super::Dual; pub fn go(dual: Handle) { Handle::run(&dual); }"
   "chained-use|use super::Dual as First; use self::First as Second; pub fn go(dual: Second) { Second::run(&dual); }"
+  "chained-use-reversed|use self::First as Second; use super::Dual as First; pub fn go(dual: Second) { Second::run(&dual); }"
+  "type-chain-reversed|type Third = Second; type Second = First; use super::Dual as First; pub fn go(dual: Third) { Third::run(&dual); }"
   "type-chain|use super::Dual as First; type Handle = First; pub fn go(dual: Handle) { Handle::run(&dual); }"
   "type-lifetime|type Handle<'s> = super::Dual<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
   "type-default-arg|type Handle<'s, A = super::ReadOnly> = super::Dual<'s, A>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
@@ -3332,15 +3346,15 @@ repo_dual_alias_cases=(
   "type-generic-import|use super::Dual; type Handle<T> = Dual<T>; pub fn go(dual: Handle<u8>) { Handle::run(&dual); }"
   "type-generic-chain|type First<'s> = super::Dual<'s>; type Handle<'s> = First<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
 )
-for alias_case in "${repo_dual_alias_cases[@]}"; do
-  alias_name=${alias_case%%|*}
-  alias_body=${alias_case#*|}
-  alias_bad=$(repo_dual_alias_tree "order-repo-dual-alias-$alias_name" "$alias_body")
-  expect fail check-dependency-direction.sh "$alias_bad" \
-    "Dual::run through a $alias_name alias catches upward edge"
+for call_case in "${repo_dual_call_cases[@]}"; do
+  call_name=${call_case%%|*}
+  call_body=${call_case#*|}
+  call_bad=$(repo_dual_alias_tree "order-repo-dual-call-$call_name" "$call_body")
+  expect fail check-dependency-direction.sh "$call_bad" \
+    "Dual::run through a $call_name spelling catches upward edge"
   if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
     "$work/out"; then
-    echo "check-gate: FAIL: $alias_name alias of the dual handle lacks the canonical diagnostic" >&2
+    echo "check-gate: FAIL: $call_name call on the dual handle lacks the canonical diagnostic" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -4148,7 +4162,7 @@ done
 repo_anon_named_up=$(repo_reexport_tree "order-repo-anon-plus-named-upward")
 cat >>"$repo_anon_named_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
 pub use entry::Record as _;
-pub use entry::Other;
+pub use entry::Other as Renamed;
 pub struct Record;
 EOF
 cat >"$repo_anon_named_up/crates/scribe-store/src/repository/entry.rs" <<'EOF'
@@ -4156,13 +4170,13 @@ pub trait Record {}
 pub struct Other;
 EOF
 cat >"$repo_anon_named_up/crates/scribe-store/src/repository/message.rs" <<'EOF'
-use super::Other;
-pub fn consume(_: Other) {}
+use super::Renamed;
+pub fn consume(_: Renamed) {}
 EOF
 rustc_fixture "$repo_anon_named_up/crates/scribe-store/src/lib.rs" \
   "order-repo-anon-plus-named-upward"
 expect fail check-dependency-direction.sh "$repo_anon_named_up" \
-  "named sibling re-export beside anonymous trait import still catches upward edge (message -> entry)"
+  "renamed sibling re-export beside anonymous trait import still catches upward edge (message -> entry)"
 if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
   "$work/out"; then
   echo \
@@ -4172,28 +4186,31 @@ if ! grep -Fq "scribe-store::repository: message imports entry, which is not low
   fail=1
 fi
 
-repo_anon_direct_up=$(repo_reexport_tree "order-repo-anon-direct-upward")
-cat >>"$repo_anon_direct_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+for anon_direct in "super::entry::Record as _" "super::entry as _"; do
+  anon_tag=$(printf '%s' "$anon_direct" | tr -c 'A-Za-z0-9' '_')
+  repo_anon_direct_up=$(repo_reexport_tree "order-repo-anon-direct-upward-$anon_tag")
+  cat >>"$repo_anon_direct_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
 pub use entry::Record as _;
 pub struct Record;
 EOF
-printf 'pub trait Record {}\n' \
-  >"$repo_anon_direct_up/crates/scribe-store/src/repository/entry.rs"
-cat >"$repo_anon_direct_up/crates/scribe-store/src/repository/message.rs" <<'EOF'
-use super::entry::Record as _;
+  printf 'pub trait Record {}\n' \
+    >"$repo_anon_direct_up/crates/scribe-store/src/repository/entry.rs"
+  cat >"$repo_anon_direct_up/crates/scribe-store/src/repository/message.rs" <<EOF
+use $anon_direct;
 use super::Record;
 pub fn consume(_: Record) {}
 EOF
-rustc_fixture "$repo_anon_direct_up/crates/scribe-store/src/lib.rs" \
-  "order-repo-anon-direct-upward"
-expect fail check-dependency-direction.sh "$repo_anon_direct_up" \
-  "direct anonymous trait import from later sibling still rejects upward edge (message -> entry)"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
-  "$work/out"; then
-  echo "check-gate: FAIL: direct anonymous sibling import lacks canonical upward diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
+  rustc_fixture "$repo_anon_direct_up/crates/scribe-store/src/lib.rs" \
+    "order-repo-anon-direct-upward-$anon_tag"
+  expect fail check-dependency-direction.sh "$repo_anon_direct_up" \
+    "direct anonymous import from later sibling via $anon_direct rejects upward edge (message -> entry)"
+  if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+    "$work/out"; then
+    echo "check-gate: FAIL: direct anonymous import via $anon_direct lacks canonical diagnostic" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+done
 
 root_anon_clean=$(store_tree "root-anon-parent")
 cat >"$root_anon_clean/crates/scribe-store/src/lib.rs" <<'EOF'
@@ -4239,19 +4256,27 @@ use super::Record;
 pub fn consume(record: Record) -> u8 {
     record.ext
 }
+pub fn consume_direct(record: ::entry::Record) -> u8 {
+    record.ext
+}
+use ::entry::Record as Direct;
+pub fn consume_imported(record: Direct) -> u8 {
+    record.ext
+}
 EOF
   rustc_fixture "$repo_abs_ext/crates/scribe-store/src/lib.rs" \
     "order-repo-abs-extern-$abs_tag" \
     --extern entry="$work/libentries.rmeta"
   expect pass check-dependency-direction.sh "$repo_abs_ext" \
-    "absolute extern parent re-export via $abs_form beside same-named child entry"
+    "absolute extern parent re-export via $abs_form and direct import beside same-named child entry"
 done
 
 # An unqualified parent re-export names a child module only when the child is
 # in the normal build. With `#[cfg(test)] pub mod entry;` the head `entry`
 # is the extern crate, so `message` has no edge to the test-only sibling. A
 # production `entry` sibling (cases above) still yields the upward edge, and
-# a test-only sibling of another name leaves that edge in place.
+# a test-only sibling of another name leaves that edge in place, and so does a
+# child declared once under each cfg.
 repo_test_child_ext=$(repo_reexport_tree "order-repo-test-child-extern")
 cat >"$repo_test_child_ext/crates/scribe-store/src/repository/mod.rs" <<'EOF'
 #[cfg(test)]
@@ -4277,6 +4302,9 @@ expect pass check-dependency-direction.sh "$repo_test_child_ext" \
 
 repo_test_other_up=$(repo_reexport_tree "order-repo-test-other-upward")
 cat >"$repo_test_other_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+#[cfg(test)]
+pub mod entry;
+#[cfg(not(test))]
 pub mod entry;
 pub mod message;
 #[cfg(test)]
@@ -4294,7 +4322,7 @@ EOF
 rustc_fixture "$repo_test_other_up/crates/scribe-store/src/lib.rs" \
   "order-repo-test-other-upward"
 expect fail check-dependency-direction.sh "$repo_test_other_up" \
-  "upward re-export of a production entry sibling beside a cfg(test)-only sibling"
+  "upward re-export of an entry sibling declared under both cfgs, beside a cfg(test)-only one"
 if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
   "$work/out"; then
   echo \
