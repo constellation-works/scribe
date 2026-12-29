@@ -196,10 +196,17 @@ Stop and SessionEnd mark opted-in sessions due. The routine also checks
 switched-on transcript tails for new turns after the last pass, including
 turns the hooks missed.
 
-`scribe session pass` settles sessions with no new window and prints the
-job command when there is more work.
-Run `orbit run job scribe-session-pass` from an authorized workspace. To select
-a switched-on session explicitly, add `--input 'sessions=["<id>"]'`.
+`scribe session pass` settles sessions with no new window. When windows
+wait for a model it names whoever writes them by the provider summary
+switch ([Cataloging sessions](#cataloging-sessions)): the Orbit job
+command only while a provider's switch was never set, Scribe's own
+worker (`scribe summary run`) when summaries are on, and no writer when
+they are off, one `<provider>: ...` notice per ready provider once any
+switch is set.
+
+While the switch was never set, run
+`orbit run job scribe-session-pass` from an authorized workspace; to
+select a switched-on session explicitly, add `--input 'sessions=["<id>"]'`.
 The Orbit routine ships disabled.
 Agents must not bypass hook trust or change scheduling merely to make a
 recording status look successful.

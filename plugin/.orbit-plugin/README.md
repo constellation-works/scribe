@@ -195,8 +195,14 @@ as already recorded names the Orbit session pass only while never
 set (Scribe's own worker when on, and no pass when off). See the
 [catalog handoff matrix](../../skills/scribe/references/capture-controls.md#cataloging-sessions).
 
-`scribe session pass` settles eligible sessions locally and prints the Orbit
-job command when new windows need distillation. `scribe session pass-prepare`
+`scribe session pass` settles eligible sessions locally. When new windows
+need distillation it names whoever writes them, as the provider summary
+switch decides: the Orbit job command only while a provider's switch was
+never set, Scribe's own worker (`scribe summary run`) when summaries are
+on, and no writer when they are off; once any provider's switch is set
+it emits one `<provider>: ...` notice per ready provider. See the
+[switch matrix](../../skills/scribe/references/capture-controls.md#cataloging-sessions).
+`scribe session pass-prepare`
 and `scribe session pass-apply` accept the same JSON as the plugin tools on
 stdin and emit their results on stdout.
 

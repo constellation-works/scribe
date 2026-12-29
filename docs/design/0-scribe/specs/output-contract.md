@@ -1129,8 +1129,11 @@ Missing, ambiguous or unreadable transcripts found by a catch-up probe emit a
 warning with the session id and code on stderr and supply no pass row. A
 provider whose transcripts cannot be listed emits one warning for the
 provider and its candidates are not probed.
-When new windows need distillation the CLI prints the Orbit job command on
-stderr. A
+When new windows need distillation the CLI prints the handoff for whoever
+writes them on stderr ([who is named](#who-is-named)): the Orbit job command
+only while the provider's summary switch was never set, Scribe's own worker
+when summaries are on, and a no-writer notice when they are off, one
+`<provider>: ...` notice per ready provider once any switch is set. A
 pass is `{"session", "result", "error_code", "passes", "dropped_terms",
 "gave_up", "windows", "warnings", "error"}`: `result` is `written`, `unchanged`
 (nothing new; `due` cleared without a model call), `waiting` (no transcript
