@@ -173,7 +173,7 @@ impl Store {
         };
         let dir = root.join(SIGN_IN_DIR);
         let path = dir.join(CLAUDE_CODE);
-        file::prepare_subdir(&dir)?;
+        file::prepare_subdir(&dir).map_err(|error| root_or_error(&root, error))?;
         #[cfg(unix)]
         if let Some(meta) = file::symlink_metadata(&path)? {
             use std::os::unix::fs::MetadataExt as _;
@@ -230,7 +230,9 @@ impl Store {
             return Ok(None);
         };
         let dir = root.join(SIGN_IN_DIR);
-        let Some(meta) = file::inspect_private(&dir, CLAUDE_CODE)? else {
+        let Some(meta) = file::inspect_private(&dir, CLAUDE_CODE)
+            .map_err(|error| root_or_error(&root, error))?
+        else {
             return Ok(None);
         };
         let path = dir.join(CLAUDE_CODE);
@@ -244,6 +246,19 @@ impl Store {
 /// is in it.
 fn not_saved(path: &Path, why: &'static str) -> Error {
     Error::io("save", path, std::io::Error::other(why))
+}
+
+/// Attribute a `NotADirectory` failure on `<root>/sign-in` to `root` itself
+/// when `root` is not a directory, instead of naming a nonexistent child path.
+fn root_or_error(root: &Path, error: Error) -> Error {
+    let is_root_not_dir = matches!(
+        &error,
+        Error::Io { source, .. } if source.kind() == std::io::ErrorKind::NotADirectory
+    ) && matches!(file::symlink_metadata(root), Ok(Some(meta)) if !meta.is_dir());
+    if is_root_not_dir && let Error::Io { action, source, .. } = error {
+        return Error::io(action, root, source);
+    }
+    error
 }
 
 /// Refuse a sign-in file that has a second name: whoever holds that name

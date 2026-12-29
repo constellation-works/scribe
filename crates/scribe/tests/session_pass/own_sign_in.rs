@@ -778,6 +778,10 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
         ("a link at the folder", "signin_link"),
         ("a folder open to others", "signin_permissions"),
         ("a regular file at the folder", "signin_not_regular"),
+        (
+            "a regular file at the folder behind a root symlink",
+            "signin_not_regular",
+        ),
         ("a second name", "signin_not_regular"),
         ("a folder at the file's place", "signin_not_regular"),
         ("a usable sign-in", "signin_not_saved"),
@@ -817,6 +821,14 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
                 std::fs::write(&folder, "not a directory\n").unwrap();
                 make_private(&folder);
             }
+            "a regular file at the folder behind a root symlink" => {
+                let real = setup.fx.elsewhere("real-root");
+                support::private_dir_all(&real);
+                std::os::unix::fs::symlink(&real, setup.fx.root()).unwrap();
+                let real_folder = real.join("sign-in");
+                std::fs::write(&real_folder, "not a directory\n").unwrap();
+                make_private(&real_folder);
+            }
             "a second name" => std::fs::hard_link(&file, outside.join("second-name")).unwrap(),
             "a folder at the file's place" => support::private_dir_all(&file),
             "a usable sign-in" => {
@@ -833,7 +845,7 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
                 "{case}"
             );
         }
-        if case == "a regular file at the folder" {
+        if case.starts_with("a regular file at the folder") {
             assert_eq!(
                 std::fs::read_to_string(&folder).unwrap(),
                 "not a directory\n",
@@ -884,6 +896,57 @@ fn the_save_writes_nothing_where_the_place_is_not_the_users_own_file() {
             .collect();
         assert!(left.is_empty(), "{case} wrote {left:?} beside the target");
         assert_eq!(after_prompt(&setup).1, "never_set", "{case}");
+    }
+}
+
+/// Replacing the store root with a regular file (including one named
+/// `sign-in`) while the token prompt waits fails with `signin_not_saved` and
+/// does not offer sign-in-folder removal.
+#[test]
+fn the_save_refuses_an_invalid_store_root_without_folder_removal() {
+    use support::terminal::Terminal;
+
+    for (case, root_name) in [
+        ("a regular file", "store-file"),
+        ("a regular file named sign-in", "sign-in"),
+    ] {
+        let setup = Setup::new();
+        let token = work_token();
+        let root = setup.fx.elsewhere(root_name);
+        let line = format!(
+            "SCRIBE_ROOT='{}' \"$SCRIBE\" summary on --yes --json",
+            root.display()
+        );
+        let mut terminal = Terminal::start(&setup.fx, &line);
+        terminal.wait_for(token_prompt());
+        std::fs::write(&root, "not a directory\n").unwrap();
+        make_private(&root);
+        terminal.send(format!("{token}\n").as_bytes());
+        let shown = terminal.finish();
+
+        assert_eq!(shown.exit(), 1, "{case}: {}", shown.0);
+        assert!(shown.echo_is_on(), "{case}");
+        assert!(!shown.0.contains(token), "{case} showed the token");
+        assert_eq!(
+            std::fs::read_to_string(&root).unwrap(),
+            "not a directory\n",
+            "{case}"
+        );
+        let error_line = shown
+            .0
+            .lines()
+            .find(|line| line.starts_with('{'))
+            .unwrap_or_default();
+        let error: Value = serde_json::from_str(error_line).unwrap();
+        let message = error["error"].as_str().unwrap_or_default();
+        assert_eq!(error["code"], "io_error", "{case}: {error}");
+        assert!(
+            message.contains(&root.canonicalize().unwrap().display().to_string())
+                && !message.contains(&root.join("sign-in").display().to_string())
+                && !message.contains("remove ")
+                && !message.contains("sign-in yourself"),
+            "{case}: {error}"
+        );
     }
 }
 
