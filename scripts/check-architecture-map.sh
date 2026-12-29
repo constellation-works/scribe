@@ -38,7 +38,8 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+cd "$script_dir/.."
 
 # A workspace with no crate yet has no unit to map.
 if ! compgen -G 'crates/*/Cargo.toml' >/dev/null; then
@@ -57,7 +58,7 @@ if ! metadata=$(cargo metadata --format-version 1 --no-deps --offline 2>/dev/nul
   exit 2
 fi
 
-exec python3 -I -c '
+exec python3 -IB -c '
 import json, os, re, sys
 
 DOC = "ARCHITECTURE.md"
@@ -328,6 +329,29 @@ if split_mode and "scribe-core" in by_name and "scribe" in by_name:
 
     core_page = os.path.join(ARCH_DIR, "scribe-core.md")
     if os.path.isfile(core_page):
+        script_dir = sys.argv[2]
+        sys.path.insert(0, script_dir)
+        try:
+            import direction_lex
+        except ImportError as exc:
+            print(
+                f"architecture-map: cannot run: failed to load direction_lex from {script_dir}: "
+                f"{exc}",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+
+        def has_inherent_audit(path, target_type):
+            source = open(path, encoding="utf-8").read()
+            scanned = direction_lex.scan_file(source)
+            return any(
+                imp.mod_path == ()
+                and not imp.is_test_only
+                and imp.target_segments == (target_type,)
+                and "audit" in imp.methods
+                for imp in scanned.inherent_impls
+            )
+
         text = open(core_page, encoding="utf-8").read()
         counts = re.findall(r"\b(\d+) subject apps\b", text)
         if not counts or any(int(count) != len(apps) for count in counts):
@@ -337,15 +361,26 @@ if split_mode and "scribe-core" in by_name and "scribe" in by_name:
             fail(f"{core_page}: missing apps without command audit methods list")
         else:
             listed = set(SPAN.findall(match.group(1)))
-            # Hook declares its audit on Event rather than on Command.
-            if re.search(r"(?m)^\| `hook` \| Declares `audit\(\)`.*app/hook/stdin\.rs", text):
-                listed.add("hook")
+            # Hook declares its audit on Event in app/hook/stdin.rs rather than on Command.
+            hook_row = re.search(
+                r"(?m)^\| `hook` \| Declares `audit\(\)`.*on `Event`.*app/hook/stdin\.rs", text
+            )
+            if hook_row:
+                hook_stdin = os.path.join(app_dir, "hook", "stdin.rs")
+                if not os.path.isfile(hook_stdin):
+                    fail(f"{rel(hook_stdin)}: hook stdin module is missing")
+                elif not has_inherent_audit(hook_stdin, "Event"):
+                    fail(
+                        f"{rel(hook_stdin)}: documented hook exception is missing `Event::audit`"
+                    )
+                else:
+                    listed.add("hook")
             actual = set()
             for app in apps:
                 module = os.path.join(app_dir, app, "mod.rs")
                 if not os.path.isfile(module):
                     fail(f"{rel(module)}: app module is missing")
-                elif not re.search(r"\bfn\s+audit\s*\(", open(module, encoding="utf-8").read()):
+                elif not has_inherent_audit(module, "Command"):
                     actual.add(app)
             if listed != actual:
                 fail(f"{core_page}: apps without command audit methods: "
@@ -397,4 +432,4 @@ if fails:
     )
     sys.exit(1)
 print(f"architecture-map: ok ({len(crates)} crate(s))")
-' "$metadata"
+' "$metadata" "$script_dir"
