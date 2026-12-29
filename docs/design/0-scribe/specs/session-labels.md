@@ -9,8 +9,9 @@ summary: "Keep session labels and consent in Scribe while Formation owns its ros
 
 # Session labels and typed messages
 
-This draft needs operator approval before implementation (ORB-42669).
-[Section 17](../2_design.md#17-session-groups-and-seats) remains the current contract.
+The operator approved building this design on 2026-12-28 (ORB-42669). It lands in
+parts, and [section 17](../2_design.md#17-session-groups-and-seats) describes what
+has shipped.
 The original proposal (Constellation PROP-04, ORB-26936 through ORB-26938) predates
 Formation's stored groups (ORB-39292). Having two rosters now makes the same
 clear, replacement and close require two decisions about who held a seat.

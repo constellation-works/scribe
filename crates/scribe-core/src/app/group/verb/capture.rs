@@ -1,12 +1,13 @@
-//! Group turn capture: a member's typed turns reach the group
-//! only while it holds its seat in an open group, within its consent window,
-//! and each write rechecks the membership the hook read.
+//! Group turn capture: a member's typed turns reach the group only while its
+//! membership is active in an open group, within its consent window, and each
+//! write rechecks the membership the hook read. A member that another session
+//! continued is frozen: nothing is stored for it and its cursor stays.
 
 use crate::app::entry::ClaudeGroupTurns;
 use crate::app::group::rule::check_capture_turns;
 use crate::store::ClaudeSeen;
 use crate::store::NewMessage;
-use crate::store::repository::CaptureState;
+use crate::store::repository::{CaptureState, ReadGroupRows, RowError};
 use crate::{ClaudeCapturePosition, ClaudeGroupCapture, Redactor, Result, SessionId, Store};
 
 /// A turn that capture may have stored and that is no longer among a
@@ -23,7 +24,15 @@ pub(super) fn captures_group_turns(store: &Store, session: &SessionId) -> Result
     store
         .read()
         .groups()
-        .read_rows(|rows| Ok(rows.capture_state(session)?.is_some()))
+        .read_rows(|rows| Ok(active_state(rows, session)?.is_some()))
+}
+
+/// `session`'s capture row, when the member captures now.
+fn active_state(
+    rows: &ReadGroupRows<'_>,
+    session: &SessionId,
+) -> std::result::Result<Option<CaptureState>, RowError> {
+    Ok(rows.capture_state(session)?.filter(|state| state.active))
 }
 
 pub(super) fn capture_group_turns(
@@ -37,22 +46,19 @@ pub(super) fn capture_group_turns(
     let Some(before) = store
         .read()
         .groups()
-        .read_rows(|rows| rows.capture_state(session))?
+        .read_rows(|rows| active_state(rows, session))?
     else {
         return Ok(0);
     };
-    if !before.holds {
-        return skip_displaced_turns(store, session, &before, messages);
-    }
     if next_turns(&before, messages, lost).is_empty() {
         return Ok(0);
     }
     store.write(|tx| {
         tx.groups().rows("store group turns in", |rows| {
-            let Some(state) = rows.capture_state(session)? else {
+            let Some(state) = active_state(rows, session)? else {
                 return Ok(0);
             };
-            if state.position != before.position || !state.holds {
+            if state.position != before.position {
                 return Ok(0);
             }
             let turns = next_turns(&state, messages, lost);
@@ -67,35 +73,6 @@ pub(super) fn capture_group_turns(
     })
 }
 
-/// Move a displaced member's cursor past the turns it typed while a later
-/// member held its seat, storing none of them, so they stay out of the
-/// group if the seat comes back to it.
-fn skip_displaced_turns(
-    store: &Store,
-    session: &SessionId,
-    before: &CaptureState,
-    messages: &[NewMessage],
-) -> Result<usize> {
-    let Some(last) = messages.last() else {
-        return Ok(0);
-    };
-    if before.cursor.as_deref() == Some(last.message.as_str()) {
-        return Ok(0);
-    }
-    store.write(|tx| {
-        tx.groups().rows("skip displaced group turns in", |rows| {
-            let Some(state) = rows.capture_state(session)? else {
-                return Ok(0);
-            };
-            if state.position == before.position && !state.holds {
-                rows.set_cursor_at(state.position, &last.message)?;
-                rows.clear_progress(state.position)?;
-            }
-            Ok(0)
-        })
-    })
-}
-
 pub(super) fn claude_group_capture(
     store: &Store,
     session: &SessionId,
@@ -104,6 +81,7 @@ pub(super) fn claude_group_capture(
         .read()
         .groups()
         .read_rows(|rows| rows.claude_snapshot(session))
+        .map(|found| found.filter(|capture| capture.member().active))
 }
 
 pub(super) fn capture_claude_group_turns(
@@ -137,18 +115,13 @@ pub(super) fn capture_claude_group_turns(
             } else {
                 after_cursor(member, &resolved.turns, &[])
             };
-            let skipped = (!member.holds).then(|| resolved.turns.last()).flatten();
-            if after.is_none() && skipped.is_none() {
+            let Some(after) = after else {
                 // A replacement transcript without the old cursor does not
                 // establish continuity. Wait for a replay that contains it.
                 return Ok(Some(0));
-            }
-            let turns = if member.holds {
-                turns_since(member, after.unwrap_or_default())
-            } else {
-                Vec::new()
             };
-            let last = skipped.or_else(|| turns.last().copied());
+            let turns = turns_since(member, after);
+            let last = turns.last().copied();
             let inserted = rows.store_selected(&session, turns, redactor)?;
             if let Some(last) = last {
                 rows.set_cursor_at(member.position, &last.message)?;
@@ -201,9 +174,8 @@ fn after_cursor<'a>(
 /// backfill or an earlier capture) it is the continuity point: every turn after
 /// it is new whatever its timestamp, since a turn appended while the cursor's
 /// snapshot was being read can be dated before the membership was committed.
-/// Restoring a displaced holder's seat clears its cursor (`leave_group`,
-/// `scribe_store::Tx::erase_session`), so the new join time cuts off the turns
-/// typed during the displacement.
+/// A moved member whose capture had ended gets no cursor (`move_project_group`),
+/// so the time of the move cuts off what it typed before.
 fn turns_since<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Vec<&'a NewMessage> {
     if state.cursor.is_some() {
         return messages.iter().collect();

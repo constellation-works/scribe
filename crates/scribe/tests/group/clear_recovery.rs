@@ -440,6 +440,28 @@ fn missing_or_non_member_predecessor_joins_nothing_and_tells_session_to_rerun_jo
         assert!(context.contains("scribe group join"), "{reply}");
     }
 
+    // A predecessor line after the first conversation turn is not the opening
+    // record: copied history proves no continuation.
+    let copied = transcript(
+        &fixture,
+        SESSION_B,
+        &[
+            row(SESSION_B, "u", "user", "fresh"),
+            json!({"type":"derived-from","sessions":[{"via":"clear","id":SESSION_A}]}),
+        ],
+    );
+    let reply = session_start(
+        &fixture,
+        SESSION_B,
+        Some(&copied),
+        "clear",
+        "claude-desktop",
+    );
+    assert!(
+        reply.to_string().contains("no group seat was inherited"),
+        "{reply}"
+    );
+
     // Predecessor line naming a session in no group.
     let non_member = cleared_transcript(&fixture, SESSION_C, SESSION_A, &[SESSION_D]);
     let reply = session_start(
@@ -455,7 +477,8 @@ fn missing_or_non_member_predecessor_joins_nothing_and_tells_session_to_rerun_jo
     assert!(context.contains("scribe group join"), "{reply}");
 
     // Predecessor line naming an earlier holder already replaced on the seat.
-    join(&fixture, SESSION_D, "g-1", &["--replace"], 0);
+    join(&fixture, SESSION_D, "g-1", &[], 0);
+    older_seat(&fixture, "editor", "editor", &[SESSION_A, SESSION_D]);
     let replaced_before = support::audit_lines(&fixture.root());
     let stale_child = cleared_transcript(
         &fixture,
@@ -486,43 +509,6 @@ fn missing_or_non_member_predecessor_joins_nothing_and_tells_session_to_rerun_jo
 }
 
 #[test]
-fn group_join_accepts_cleared_predecessor_without_replace_and_refuses_others() {
-    let fixture = Fixture::new();
-    // Recent timestamp (year 2090): A has NOT ended under the 24-hour rule.
-    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
-
-    // B's transcript names A as its cleared predecessor -> join succeeds without --replace.
-    cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
-    let joined = join(&fixture, SESSION_B, "g-1", &[], 0);
-    assert_eq!(joined["seats"][0]["role"], "reviewer");
-    assert_eq!(
-        joined["seats"][0]["transcripts"],
-        json!([SESSION_A, SESSION_B])
-    );
-
-    // C has no predecessor line -> refused with seat_occupied without --replace.
-    transcript(
-        &fixture,
-        SESSION_C,
-        &[row(SESSION_C, "u", "user", "unrelated")],
-    );
-    assert_eq!(
-        join(&fixture, SESSION_C, "g-1", &[], 1)["code"],
-        "seat_occupied"
-    );
-
-    // D's predecessor is A (no longer the seat's newest transcript B) -> refused with
-    // seat_occupied.
-    cleared_transcript(&fixture, SESSION_D, SESSION_C, &[SESSION_A]);
-    assert_eq!(
-        join(&fixture, SESSION_D, "g-1", &[], 1)["code"],
-        "seat_occupied"
-    );
-}
-
-#[test]
 fn restarting_a_replaced_session_names_no_seat_and_writes_nothing() {
     let fixture = Fixture::new();
     for id in [SESSION_A, SESSION_B, SESSION_C] {
@@ -531,7 +517,8 @@ fn restarting_a_replaced_session_names_no_seat_and_writes_nothing() {
     open(&fixture);
     open(&fixture);
     join(&fixture, SESSION_A, "g-1", &[], 0);
-    join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
+    join(&fixture, SESSION_B, "g-1", &[], 0);
+    older_seat(&fixture, "editor", "editor", &[SESSION_A, SESSION_B]);
     join(&fixture, SESSION_C, "g-2", &[], 0);
     let before = support::audit_lines(&fixture.root());
     assert_eq!(member_rows(&fixture), 3);
@@ -616,7 +603,8 @@ fn replaced_member_stores_no_new_turns_and_its_history_stays_readable() {
     let env = [("PATH", fake.to_str().unwrap())];
     stop(&fixture, SESSION_A, &a_path, &env);
 
-    join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
+    join(&fixture, SESSION_B, "g-1", &[], 0);
+    older_seat(&fixture, "editor", "editor", &[SESSION_A, SESSION_B]);
     // A keeps typing on its transcript after B holds the seat.
     let mut a_after = a_before.to_vec();
     a_after.push(row(
@@ -654,59 +642,4 @@ fn replaced_member_stores_no_new_turns_and_its_history_stays_readable() {
     let captured = search(SESSION_B, "bcaptureorchid");
     assert_eq!(captured["total"], 1);
     assert_eq!(captured["hits"][0]["cite"], format!("session:{SESSION_B}"));
-}
-
-#[test]
-fn a_restored_seat_keeps_turns_typed_during_displacement_out_of_the_group() {
-    let fixture = Fixture::new();
-    let a_before = [
-        row(SESSION_A, "u", "user", QUOTE),
-        row(SESSION_A, "before", "user", "beforeorchid typed by A"),
-    ];
-    let a_path = transcript(&fixture, SESSION_A, &a_before);
-    transcript(
-        &fixture,
-        SESSION_B,
-        &[row(SESSION_B, "u", "user", "joining now")],
-    );
-    open(&fixture);
-    join(&fixture, SESSION_A, "g-1", &[], 0);
-    let fake = fixture.fake_program("claude", "#!/bin/sh\nexit 1\n");
-    let env = [("PATH", fake.to_str().unwrap())];
-    stop(&fixture, SESSION_A, &a_path, &env);
-
-    join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
-    let mut a_turns = a_before.to_vec();
-    a_turns.push(row(
-        SESSION_A,
-        "during",
-        "user",
-        "duringdisplaceorchid typed by A",
-    ));
-    transcript(&fixture, SESSION_A, &a_turns);
-    stop(&fixture, SESSION_A, &a_path, &env);
-
-    // B leaves: A holds the seat again and its next hooks must not backfill.
-    invoke(&fixture, SESSION_B, &["group", "leave"], 0);
-    stop(&fixture, SESSION_A, &a_path, &env);
-    a_turns.push(row(
-        SESSION_A,
-        "after",
-        "user",
-        "afterrestoreorchid typed by A",
-    ));
-    transcript(&fixture, SESSION_A, &a_turns);
-    stop(&fixture, SESSION_A, &a_path, &env);
-
-    let search = |term: &str| {
-        invoke(
-            &fixture,
-            SESSION_A,
-            &["search", term, "--kind", "message", "--group", "g-1"],
-            0,
-        )
-    };
-    assert_eq!(search("duringdisplaceorchid")["total"], 0);
-    assert_eq!(search("beforeorchid")["total"], 1);
-    assert_eq!(search("afterrestoreorchid")["total"], 1);
 }

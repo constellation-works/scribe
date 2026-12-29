@@ -1472,9 +1472,7 @@ failure outcome with its code. A no-op (`on` while on, a link already made)
 reports none. A group turn capture reports one success outcome per run that
 inserts at least one new eligible turn, however many it inserts; a run that
 inserts none reports none, even when it moved a member's capture cursor.
-A displaced member's cursor passes the turns it
-typed while a later member held its seat (`skip_displaced_turns`), and a
-holding member's cursor passes turns already stored (`ON CONFLICT DO NOTHING`
+A member's cursor passes turns already stored (`ON CONFLICT DO NOTHING`
 counts zero new rows). Claude capture also advances the transcript byte
 position through records that produce no eligible turn. That bookkeeping is unlogged, as
 [§17](./2_design.md#17-session-groups-and-seats) records.
@@ -5128,6 +5126,53 @@ seat chain is consent-checked. The check stays an accident guard. A typed
   opener that never took a seat or left its seat cannot hand closing to a
   successor.
 
+## A group member is captured until it leaves, and only a clear moves capture on
+
+**Recorded:** 2026-12-29 · [ORB-42771], part of [ORB-42669]
+**Refines:** "The current holder of the opener's seat may close a group": a chain grows only by a verified clear, so a new chat gains no right to close by joining.
+**Code anchors:** `crates/scribe-store/src/repository/group/membership.rs::active`; `crates/scribe-core/src/app/group/verb.rs::join_group`; `crates/scribe-core/src/app/group/verb.rs::inherit_seat`
+
+### Context
+
+Scribe captured only the current holder of a seat, so each join with
+`--replace` was a second roster decision beside Formation's, and a holder that
+left handed capture back to the session it had displaced. The approved
+[session label design](specs/session-labels.md) keeps labels in Scribe and
+the roster in Formation.
+
+### Decision
+
+Every join adds its own member. `--as`, `--role` and `--replace` change
+nothing. An active member is captured until it leaves or the group closes. Only
+the single `via: clear` predecessor in a session's own opening record hands
+capture on, in one transaction with its audit record. The predecessor's end is
+stored (`group_members.ended`, schema version 40), so no departure revives it.
+Members displaced under the old rule stay displaced: a later row in their chain
+says so, and the end is written when that row goes. No old row is converted.
+
+### Alternatives
+
+- **Keep honouring `--as` until callers switch.** Rejected: one group would
+  hold two capture rules.
+- **Refuse `--replace`.** Rejected: a caller that still passes it would lose its
+  join. It is ignored with a notice that nobody was removed.
+- **Derive the end from the chain alone.** Rejected: removing the later row
+  makes the earlier one the newest again, which is how it came back.
+- **Fill the successor's turns typed before the hook read the edge.** Rejected:
+  the design starts it at the verified boundary. An explicit `group join` stores
+  them.
+
+### Consequences
+
+- Handing a Formation seat to another chat leaves the former chat captured. Join
+  and open say so.
+- Cost: what the user types in a chat that handed its work over is stored until
+  that chat leaves, which erases its group-only turns, or the group closes.
+- Cost: a new chat that takes over from the opener needs the user's typed close
+  instruction; joining no longer grants the close.
+- A build before schema version 40 refuses the store, so it cannot revive a
+  member whose end is stored.
+
 ## Claude transcripts writable by another user are refused
 
 **Recorded:** 2026-11-23 · [ORB-27571] · **Overridable by Daniel**
@@ -5243,9 +5288,8 @@ Daniel chose option 1 of three, in the chief's chat at about 22:45Z on
 `group join` the joining session's, by the rules every group capture uses:
 Daniel's own typed turns of that session only, with no model call. The capture
 cursor then takes over, so a later capture stores no turn twice and a retried
-open or join stores nothing new. A displaced holder whose seat is restored
-still restarts at its new join time, and a `--replace` or clear successor
-backfills its own transcript only.
+open or join stores nothing new. A clear successor that joins backfills its own
+transcript only.
 
 ### Alternatives
 
@@ -5267,9 +5311,9 @@ backfills its own transcript only.
 - `group join` stamps the join time from before the transcript is read, as
   `group add` does, so a join whose snapshot held no eligible turn (no cursor)
   still stores the first typed turn appended before the membership committed
-  ([ORB-27644]). Restored seats and the typed `/scribe group <slug>` join keep
-  their cutoffs.
-- Explicit `group backfill` keeps a restored holder's restarted window: it stores
+  ([ORB-27644]). The typed `/scribe group <slug>` join keeps its cutoff.
+- Until [ORB-42771] a displaced holder's seat could be restored; explicit
+  `group backfill` kept a restored holder's restarted window: it stores
   no turn typed while a later member held the seat ([ORB-27668]).
 - A store upgraded from version 17 marks every seat holder with a vanished
   later `position` as restarted (schema version 19). Version 17 wrote no mark

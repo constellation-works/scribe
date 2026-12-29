@@ -179,8 +179,9 @@ pub enum SeatStart {
     NoOpenGroups,
     /// The starting session already holds a seat.
     AlreadySeated(SeatHold),
-    /// The starting session once held a seat that a later session took. Its
-    /// row stays as history, so it holds nothing and is never appended again.
+    /// Another session continued the starting session, or an older build let one
+    /// take its seat. Its row stays as history: it captures nothing and is
+    /// never appended again.
     Replaced,
     /// Appended the starting session to the predecessor's open seat.
     Inherited {
@@ -226,24 +227,16 @@ pub struct GroupAdded {
     pub sessions: Vec<(SessionId, Added)>,
 }
 
-/// One caller's request to hold a seat.
+/// One caller's request to become a member.
 pub struct JoinGroup<'a> {
     /// Group id or prefix.
     pub group: &'a str,
-    /// Named seat within the group. `None` keeps the seat the session holds
-    /// there, or takes a free automatic name ([`automatic_seat`]).
-    pub seat: Option<&'a crate::Label>,
-    /// Role for a new seat, otherwise the existing role.
-    pub role: Option<&'a crate::Role>,
     /// Provider id of the calling session.
     pub session: &'a SessionId,
-    /// Agent joining the seat.
+    /// Agent joining the group.
     pub author: &'a crate::AuthorName,
-    /// Explicit takeover of a live seat.
-    pub replace: bool,
-    /// Previous holder whose verified transcript has ended, if any.
-    pub ended: Option<&'a SessionId>,
-    /// Previous holder verified as the caller's own cleared predecessor, if any.
+    /// The one session the caller's transcript proves it was cleared from, if
+    /// any. The caller continues it when it is active in the group.
     pub predecessor: Option<&'a SessionId>,
     /// The calling session's typed turns from the start of its own transcript,
     /// chosen as a member's capture chooses them. Stored with the membership;
@@ -345,7 +338,7 @@ pub fn check_additions(additions: &[GroupAddition]) -> Result<()> {
 }
 
 /// A join names an agent author that is not reserved and the member's own
-/// user turns. Its [`crate::Role`] is one bounded line by construction.
+/// user turns.
 pub fn check_join(join: &JoinGroup<'_>) -> Result<()> {
     check_agent_author(join.author)?;
     check_own_user_turns(join.session, join.earlier_turns)

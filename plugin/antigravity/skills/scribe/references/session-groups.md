@@ -19,51 +19,38 @@ and read its transcript for quote checks.
   task, PR or repository. Open a group only when the human asks: the quote must
   be a verbatim span of one of the human's typed turns in this session.
 - **After opening.** Opening warns about any other open group in the project.
-  The opener joins separately to take a seat. Opening stores the opener's
-  earlier typed turns; they read as part of the group once it holds a seat.
-- **Join.** Run `scribe group join <id> --as <seat> --author <name> [--role <role>]`
+  The opener joins separately. Opening stores the opener's earlier typed
+  turns; they read as part of the group once it joins.
+- **Join.** Run `scribe group join <full-id> --author <name>` with your provider,
   in the session that joins, under its own `--author`. Join when the human names
-  the group and seat, or when the brief that started the session names them. A
-  new seat takes `--role`, which defaults to the seat name and then stays fixed.
-  A role is one line of at most 128 characters, such as `captain` or
-  `copy editor`; tabs and line breaks are refused.
-- **Automatic seat.** When authorized to join without a seat name, run
-  `scribe group join <full-id> --author <name>` with your provider. Check
-  `scribe group show --json -- <full-id>` first for the exact open group
-  and `seatless_join: true`. On older versions use the assigned seat.
-  Never probe with a write or repeat an uncertain join. A generated name
-  gives no Formation authority.
-
-  With a full ID or project slug, take
-  the automatic seat: the 8-character short session id, then the full session
-  id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
-  longer than 116 characters contributes only its first 116). It never
-  displaces a seat already held. If this session already holds a seat,
-  `group join` without `--as` keeps that seat and role. A new automatic
-  seat defaults to `member`. Only use `--replace` with an explicit seat.
-- **Seat changes.** A session holds one seat at a time; joining the seat it already holds changes
-  nothing. A seat held by another session is refused (`seat_occupied`) unless
-  its holder has been idle for a day or, in Claude Code, this session was cleared
-  from that holder. Pass `--replace`, which takes the seat from its holder, only
-  when the human says so. A closed group takes no members.
-- **Replaced seat.** A session another session has replaced on its seat is refused
-  with or without `--replace`, which does not apply to it. It must run
-  `scribe group leave` before rejoining.
-- **Leave.** `scribe group leave` takes the calling session off its seat and
-  drops the seat when nobody else holds it. Run it when the human asks. It also
-  deletes this session's turns held only on group consent (turns it also
-  catalogues stay) and clears the group's closing summary if it has one.
-- **Seats across a refresh.** In an interactive Claude Code session, a start
-  after a clear takes over the seat of the session it was cleared from, under
-  that session's author, when that session was the seat's newest transcript and
-  the group is still open. The new session holds the seat from then on, and the
-  old one holds nothing. Its start context says which seat it holds. The start
-  does not switch recording on.
-- **Missing seat after a refresh.** If the predecessor is unknown, ambiguous or
-  holds no open seat, nothing is inherited and the context says to re-run
-  `scribe group join`. Codex inherits nothing. A new chat joins again, and
-  until the old transcript is a day idle that join needs `--replace`, which
-  the human must ask for.
+  the group, or when the brief that started the session does. A project slug
+  works too. Check `scribe group show --json -- <full-id>` first for the exact
+  open group and `seatless_join: true`; an older version needs the assigned
+  seat. Never probe with a write or repeat an uncertain join.
+- **One member per session.** Every join adds the calling session as its own
+  member, under a generated name that gives no Formation authority. `--as`,
+  `--role` and `--replace` are ignored with a notice: no join removes another
+  session. Joining again changes nothing. A session is in one group at a time,
+  and a closed group takes no members.
+- **How long it is saved.** A member's typed messages are saved until it leaves
+  or the group closes. Handing its work, or a Formation seat, to another chat
+  does not stop this. Tell the human so when a chat hands over.
+- **Leave.** `scribe group leave` removes the calling session. Run it when the
+  human asks. It also deletes this session's turns held only on group consent
+  (turns it also catalogues stay) and clears the group's closing summary if it
+  has one. No other session starts to be saved by it.
+- **After a clear.** In an interactive Claude Code session, a start after a clear
+  continues the membership of the one session it was cleared from, when that
+  session is still an active member of an open group. The new session is saved
+  from then on and the old one no more, also after the new one leaves. The start
+  context says so. The start does not switch recording on.
+- **Nothing carried over.** If the predecessor is unknown, ambiguous, not a member
+  or already continued by another session, nothing is carried over and the
+  context says to re-run `scribe group join`. Codex and Antigravity carry
+  nothing over: a new chat joins.
+- **Continued session.** A session that another continued is refused
+  (`seat_occupied`). It must run `scribe group leave` before rejoining, which
+  erases its group-only turns, so ask the human first.
 - **Stored turns.** While the group is open, a member's typed turns are stored.
   Stored turns contain the human's words only and are group-only: no memory
   pass reads them and they make no catalog entry, since a session pass reads
@@ -71,7 +58,7 @@ and read its transcript for quote checks.
 - **Earlier turns.** `group open` and `group join` also store the session's
   own earlier typed turns, from the first line of its transcript, so the line
   that started the work is kept. Capture continues after them, storing none
-  twice. A `--replace` or clear successor stores its own earlier turns only.
+  twice. A clear successor that joins stores its own earlier turns only.
   `/scribe group add` also backfills eligible older typed turns.
 - **Capture exclusions.** Scribe excludes assistant turns, harness and
   `/scribe` control lines, pasted blocks, fenced code, and turns with a
@@ -81,8 +68,8 @@ and read its transcript for quote checks.
 - **Capture mechanism.** Scribe redacts stored text. Storing takes no model call
   and creates no session record or switch.
 - **Reading.** `scribe group show <id> --json` gives one group: its title, kind,
-  project, times, related references, closing summary if closed, and each seat's
-  role, its transcripts in join order and its newest handoff id.
+  project, times, related references, closing summary if closed, and under `seats`
+  each member with the sessions it continued in order and its newest handoff id.
 - **Roster.** `scribe group list --json` lists groups newest first with their rosters. The
   brief's `## Last group` names the project's newest group. Read a handoff
   with `scribe entry show <id>`.
@@ -98,8 +85,8 @@ and read its transcript for quote checks.
 - **Citing.** Cite a group as `g-<n>`. Its closing summary is an account the
   closer drafted from evidence, not the human's words. Quote the human only from a
   stored-turn hit titled `(user)`, citing its `session:<id>`.
-- **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or current holder of the opener's seat. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. Use `--no-summary` to close explicitly without one. Handle the mixed-session evidence only in an authorized context.
-- **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not take a seat.
+- **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or the session that continued it after a clear. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. Use `--no-summary` to close explicitly without one. Handle the mixed-session evidence only in an authorized context.
+- **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not join it.
 - **Quote length.** The span may omit other words from that turn only when it
   still contains the complete id and has at least eight characters after the
   shared quote normalization and trimming.
@@ -126,15 +113,14 @@ and read its transcript for quote checks.
   interior hyphens (not a `g-<n>` id). The group uses the slug as its title,
   `project` as its kind and the working directory's project. Each typed join
   records under author `user`.
-- **Automatic seat.** When the session needs a new seat, Scribe tries its
-  8-character short id, then its full session id, then the full session id with
-  a numeric suffix (`-2`, `-3`, and so on), using the first name not already
-  held in the group. A numbered name uses the first 116 characters of the id,
-  which is the whole id when it is shorter. It never displaces a held seat; the
-  role is `member`.
-- **Agent join.** An agent joining a project group with
+- **Generated name.** Scribe names a new member by the session's 8-character
+  short id, then its full id, then the full id with a numeric suffix (`-2`,
+  `-3`, and so on), using the first name not already in the group. A numbered
+  name uses the first 116 characters of the id, which is the whole id when it is
+  shorter.
+- **Agent join.** An agent joins a project group with
   `scribe group join <slug> --author <name>` (prefix `--provider <provider>` before
-  `group` in Codex or Antigravity) can omit `--as` and `--role` to take those defaults.
+  `group` in Codex or Antigravity).
 
 To add past sessions, give the human `/scribe group add <slug> <session-id>...`
 to type, naming the sessions to add. It creates the project group when absent
@@ -149,14 +135,16 @@ command or agent route, so the agent gives the human the line to type.
 A second session joins itself to the existing open group by typing
 `/scribe group <slug>` there. A `group add` line joins only the sessions it
 names. A session in a group must leave before joining another. Peer, scheduled
-and harness prompts cannot give consent. Clear-time seat inheritance also
-applies to project groups in Claude Code. The group stays open until
-`scribe group close <slug> --summary '<text>'` from its opening session or the current holder of
-its seat.
+and harness prompts cannot give consent. A clear in Claude Code continues a
+membership in a project group too. The group stays open until
+`scribe group close <slug> --summary '<text>'` from its opening session or the
+session that continued it after a clear.
 
 A quoted close, described in the Close with a quote bullet above, names the
 group's `g-<n>` id, not the slug.
 
 ## Corrections
 
-For corrections, have the human type `/scribe group move <session-id> <slug>` to move a session (stored turns follow), or `/scribe group remove <session-id>` to remove it (group-only turns are erased). To relabel a recorded session, have the human type `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>`. These are typed lines only; agents cannot act for the human.
+For corrections, have the human type `/scribe group move <session-id> <slug>` to move a session (stored turns follow; one that another session had continued, or whose group had closed, is saved again from the move on), or `/scribe group remove <session-id>` to remove it (group-only turns are erased).
+
+To relabel a recorded session, have the human type `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>`. These are typed lines only; agents cannot act for the human.

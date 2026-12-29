@@ -472,7 +472,7 @@ fn a_store_from_before_the_question_reads_as_never_asked() {
     assert_eq!(version(), 38, "a read upgraded the store");
     terminal.send(b"\n");
     assert_eq!(terminal.finish().exit(), 0);
-    assert_eq!(version(), 39);
+    assert_eq!(version(), 40);
     let shown = Terminal::start(&setup.fx, &line).finish();
     assert!(!shown.0.contains("[y/N]"), "{}", shown.0);
 }

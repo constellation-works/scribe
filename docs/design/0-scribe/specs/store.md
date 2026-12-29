@@ -283,6 +283,7 @@ Version 16 protects pending legacy issue erasures from older writers that
 would drop the obligation without erasing the source. It changes no table.
 Version 18 adds `group_members.restarted` (`INTEGER NOT NULL DEFAULT 0`, `0` or `1`), set to `1` when a departing or forgotten member's seat is restored to the member it displaced, so `group backfill` keeps that member's restarted `joined` cutoff.
 Version 19 repairs that default for a store upgraded from version 17 or earlier. A seat restored before the upgrade has its `joined` reset but no mark, and the row looks like one that was never displaced. The step sets `restarted = 1` on every seat holder that has a vanished `group_members.position` after its own: `AUTOINCREMENT` never reuses a position, so a restored holder's departed displacer leaves exactly such a gap. A holder with no gap after it cannot have been restored and stays `0`. The rule is conservative, not exact: a gap can also come from any later removed member, so an ordinary holder may be marked too. An explicit `group backfill` then stores only its turns dated at or after `joined`, never a turn from before it that the join-time backfill skipped. Missing a restored holder would store a turn typed during its displacement without consent, so the step prefers the false positive.
+Since version 40 nothing sets the mark: no departure restores a member.
 Version 20 (phase 8) adds `archives` and `archive_records`, which hold the
 file store's `pre-sqlite-<date>/` and `pre-issue-<date>/` archives once
 imported (see
@@ -379,6 +380,11 @@ provider's summaries and the answer was not a yes, so that it asks once
 omitted from exports. Reads of an older database find that init never asked,
 and no read upgrades it.
 
+Version 40 adds the nullable `group_members.ended`: when another session
+continued this member after a verified clear, so its capture ended. No row is
+converted. Reads of an older database take the newest row of a chain as the
+active one, as before. The column appears in `--as jsonl` exports of the table.
+
 ### Tables
 
 | Table | Columns (type, constraint) | Written by |
@@ -386,7 +392,7 @@ and no read upgrades it.
 | `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); nullable `pass_waiting_scan_after INTEGER`, positive (version 30); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the corresponding independent scan position when it caps a crewed or uncrewed batch |
 | `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the newest transcript of the opener's seat, or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
-| `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. | `group join` or clear inheritance appends, capture advances the cursor, `group leave` removes the caller’s row |
+| `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), nullable `ended` (when a session cleared from this one continued it, or the start of the row after it for a member an older build displaced; version 40), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. A row is active, and captured, when `ended` is null and no later row stands in its chain. | `group join` adds a member, a verified clear ends one and appends its successor, capture advances the cursor of an active row, `group leave` removes the caller’s row and stamps `ended` on earlier rows of its chain that lack it |
 | `group_claude_progress` | `position INTEGER PRIMARY KEY` referencing a membership, `file_id TEXT` (device and inode), `offset INTEGER` (next byte), `modified TEXT` (file mtime) and `boundary TEXT` (digest of bounded head and tail samples). | Claude group capture, with its message and cursor updates |
 | `group_claude_seen` | Primary key `(position, id_hash)` referencing the checkpoint by position. `id_hash TEXT` is the hashed provider message id, `permitted INTEGER` the nullable first origin and entry-point verdict, and `message INTEGER` records whether the parser saw a message for that id. | Claude group capture advances the index with its checkpoint. Replaying a transcript replaces the index, and deleting a membership cascades to both tables. |
 | `messages` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters (the session record's id); `message TEXT NOT NULL`, non-empty (the provider's message id); `role TEXT NOT NULL CHECK (role IN ('user', 'assistant'))`; `at TEXT NOT NULL`; `text TEXT NOT NULL`, redacted; `sha256 TEXT NOT NULL`, 64 hex characters of the redacted text; `group_only INTEGER NOT NULL DEFAULT 0` (0 or 1); `UNIQUE (session, message)`; nullable nonnegative `source_order INTEGER`, unique when known within each session; `revision INTEGER NOT NULL DEFAULT 1`, positive; `fidelity TEXT NOT NULL DEFAULT 'stored'`, one of `stored`, `masked`, `unknown` (version 26) | the hooks of a recorded chat, the session pass and group hooks |
@@ -439,11 +445,10 @@ group, and `group join` stores the joining session's in the transaction that
 inserts the membership, setting `turn_cursor` to the last of them; later
 capture resumes after that cursor, and the `(session, message)` key keeps a
 retry from storing a turn twice. An opener's turns stored at open belong to no
-membership until it joins a seat; an opener already in a group or forgotten
-stores none. A restored displaced holder still restarts at its new join time
-with its cursor cleared. A session pass that writes the same
+membership until it joins; an opener already in a group or forgotten
+stores none. A session pass that writes the same
 message clears that flag. Capture rechecks open membership, that the membership
-is still its seat's newest position (a replaced member holds none), and the
+is still active (one that another session continued is not), and the
 cursor in the message write transaction. Capture skips replay if the transcript no
 longer contains its cursor. A header-only `sessions` row gives an uncataloged
 member's messages a forget target. A profile refresh reads only turns with

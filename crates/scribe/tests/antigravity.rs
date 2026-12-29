@@ -724,7 +724,7 @@ fn refused_transcript_is_told_with_a_scribe_line_or_in_a_recorded_chat() {
 }
 
 #[test]
-fn a_replaced_group_member_no_longer_reports_a_refused_transcript() {
+fn a_group_member_whose_capture_ended_reports_no_refused_transcript() {
     let fixture = support::Fixture::new();
     let mut agy = Agy::new(&fixture);
     let line = "/scribe group demo";
@@ -737,24 +737,23 @@ fn a_replaced_group_member_no_longer_reports_a_refused_transcript() {
     );
     let other = "22222222-3333-4444-8555-666666666666";
     let mut replacement = Agy::new_for_session(&fixture, other);
-    replacement.typed("Take the seat.");
+    replacement.typed("Join the group.");
     replacement.write();
     fixture.check(
         support::command::with_env(
-            &[
-                "group",
-                "join",
-                "g-1",
-                "--as",
-                &ID[..8],
-                "--author",
-                "aide",
-                "--replace",
-            ],
+            &["group", "join", "g-1", "--author", "aide"],
             "ANTIGRAVITY_CONVERSATION_ID",
             other,
         ),
         Success,
+    );
+    // The rows an older build's `join --replace` left: both on one seat.
+    support::sql(
+        &fixture.root(),
+        &format!(
+            "UPDATE group_members SET seat = (
+                 SELECT seat FROM group_members WHERE session = '{ID}');"
+        ),
     );
     agy.write_oversize_full();
     let before = provenance_failures(&fixture);

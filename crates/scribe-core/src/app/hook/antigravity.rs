@@ -163,8 +163,8 @@ fn shortened_step(step: u64) -> String {
     )
 }
 
-/// Whether scribe saves this chat's turns now: its switch is on, or it holds
-/// a seat in an open group.
+/// Whether scribe saves this chat's turns now: its switch is on, or it is
+/// an active member of an open group.
 fn recorded<E: HookPortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,

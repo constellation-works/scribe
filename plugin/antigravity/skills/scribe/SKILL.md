@@ -216,7 +216,7 @@ Don't act on an item unless the human asks.
 - Read [lookups](references/lookups.md) when searching records, or reading source evidence.
 - Read [handoffs](references/handoffs.md) before writing a requested handoff.
 - Read [session refresh](references/session-refresh.md) before replacing the current context or resuming after a clear.
-- Read [session groups](references/session-groups.md) before managing groups, seats or group-scoped reads.
+- Read [session groups](references/session-groups.md) before managing groups, memberships or group-scoped reads.
 - Read [memory](references/memory.md) to use the profile, raise dated items or milestones, or handle a request to correct or forget memory.
 - Read [store maintenance](references/store-maintenance.md) to suggest entries, tags or stale-session deactivations, or record a spoken instruction.
 - Read [action tags](references/action-tags.md) before looking up or writing work items under an action tag.

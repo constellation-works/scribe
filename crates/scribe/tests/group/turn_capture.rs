@@ -473,7 +473,8 @@ fn claude_member_capture_replays_after_rotation_and_waits_for_a_missing_cursor()
 
     support::sql(
         &fixture.root(),
-        "ALTER TABLE group_members DROP COLUMN restarted;
+        "ALTER TABLE group_members DROP COLUMN ended;
+         ALTER TABLE group_members DROP COLUMN restarted;
          ALTER TABLE entries DROP COLUMN decision; ALTER TABLE entries DROP COLUMN item;
          DROP TABLE group_claude_seen; DROP TABLE group_claude_progress; PRAGMA user_version = 14;",
     );
@@ -549,9 +550,11 @@ fn automatic_project_group_seat_avoids_taken_names_and_survives_a_retry() {
         }),
         &[],
     );
-    // E shares A's eight-character prefix; an explicit seat already uses E's full id.
+    // E shares A's eight-character prefix; an older build's seat already uses E's full id.
     const SESSION_E: &str = "11111111-eeee-4eee-8eee-eeeeeeeeeeee";
-    let squatter = join_as(&fixture, SESSION_B, "seat-collision", SESSION_E, &[], 0);
+    join(&fixture, SESSION_B, "seat-collision", &[], 0);
+    older_seat(&fixture, SESSION_E, "member", &[SESSION_B]);
+    let squatter = show_group(&fixture, SESSION_B, "seat-collision");
     assert!(
         squatter["seats"]
             .as_array()

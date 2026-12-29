@@ -180,10 +180,11 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
 }
 
 #[test]
-fn the_newest_transcript_of_the_openers_seat_closes_after_a_replace() {
+fn the_newest_transcript_of_an_older_openers_seat_closes() {
     let fixture = seated_group();
     join_as(&fixture, SESSION_C, "g-1", "editor", &[], 0);
-    join_as(&fixture, SESSION_B, "g-1", "chief", &["--replace"], 0);
+    join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
+    older_seat(&fixture, "chief", "chief", &[SESSION_A, SESSION_B]);
     // The replaced opener and the newest transcript of its seat both pass;
     // other sessions do not.
     assert_close_refused(&fixture, SESSION_D);
@@ -218,8 +219,14 @@ fn the_newest_transcript_of_the_openers_seat_closes_after_a_clear() {
 #[test]
 fn a_replaced_transcript_that_is_not_the_opener_cannot_close() {
     let fixture = seated_group();
-    join_as(&fixture, SESSION_B, "g-1", "chief", &["--replace"], 0);
-    join_as(&fixture, SESSION_C, "g-1", "chief", &["--replace"], 0);
+    join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
+    join_as(&fixture, SESSION_C, "g-1", "chief", &[], 0);
+    older_seat(
+        &fixture,
+        "chief",
+        "chief",
+        &[SESSION_A, SESSION_B, SESSION_C],
+    );
     assert_close_refused(&fixture, SESSION_B);
     // The opener itself still closes, as before.
     let out = close_as(&fixture, SESSION_A);
@@ -229,7 +236,8 @@ fn a_replaced_transcript_that_is_not_the_opener_cannot_close() {
 #[test]
 fn a_session_that_left_the_openers_seat_cannot_close() {
     let fixture = seated_group();
-    join_as(&fixture, SESSION_B, "g-1", "chief", &["--replace"], 0);
+    join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
+    older_seat(&fixture, "chief", "chief", &[SESSION_A, SESSION_B]);
     invoke(&fixture, SESSION_B, &["group", "leave"], 0);
     assert_close_refused(&fixture, SESSION_B);
     assert_close_refused(&fixture, SESSION_D);
@@ -242,7 +250,8 @@ fn a_session_that_left_the_openers_seat_cannot_close() {
 #[test]
 fn a_closer_whose_own_transcript_cannot_be_verified_is_named_as_itself() {
     let fixture = seated_group();
-    join_as(&fixture, SESSION_B, "g-1", "chief", &["--replace"], 0);
+    join_as(&fixture, SESSION_B, "g-1", "chief", &[], 0);
+    older_seat(&fixture, "chief", "chief", &[SESSION_A, SESSION_B]);
     std::fs::remove_file(transcript_path(&fixture, SESSION_A)).unwrap();
     std::fs::remove_file(transcript_path(&fixture, SESSION_B)).unwrap();
     for (closer, other) in [(SESSION_B, SESSION_A), (SESSION_A, SESSION_B)] {

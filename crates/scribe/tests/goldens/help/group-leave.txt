@@ -1,4 +1,4 @@
-Remove the calling session from its seat
+Remove this session and erase the messages saved only for the group
 
 Usage: scribe group leave [OPTIONS]
 

@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::message;
+use crate::driver::sqlite::schema::ENDED_VERSION;
 use crate::driver::sqlite::{
     Conn, OptionalExtension, SqlFailure, SqlResult, WriteConn, db_error, params, stamp,
     truncate_wal,
@@ -14,28 +15,14 @@ use crate::message::NewMessage;
 use crate::repository::tombstone::is_forgotten;
 use crate::{Error, Label, Project, Redactor, Result, SessionId};
 
-/// A membership row (alias `m`) holds its seat only while it is the seat's newest
-/// position. A session that a later member replaced keeps its row as history but
-/// holds nothing. Seat lookup and turn capture both use this one rule.
-pub(super) const HOLDS_SEAT: &str = "m.position = (
-               SELECT MAX(m2.position)
-               FROM group_members m2
-               WHERE m2.group_id = m.group_id AND m2.seat = m.seat
-           )";
-
-struct RemovedMember {
-    group: i64,
-    removed: usize,
-}
-
 /// A member's capture row in an open group ([`ReadGroupRows::capture_state`]).
 #[derive(Debug, PartialEq, Eq)]
 pub struct CaptureState {
     /// The membership row's position.
     pub position: i64,
-    /// Whether the member holds its seat now. A replaced member keeps its row
-    /// but stores nothing.
-    pub holds: bool,
+    /// Whether the member captures now. A member that another session
+    /// continued keeps its row but stores nothing.
+    pub active: bool,
     /// The start of its capture window.
     pub since: OffsetDateTime,
     /// Its capture cursor.
@@ -157,14 +144,37 @@ impl GroupRows<'_> {
             .map_err(|error| self.fail(error))
     }
 
-    /// Delete `session`'s membership row and a seat it leaves empty, and
-    /// restart the consent window of a member it displaced; returns the
-    /// group, or `None` when `session` had no row.
+    /// End `parent`'s capture at `at` and insert `child` after it in its
+    /// chain, capturing from `at` with no cursor. The parent's row, cursor and
+    /// stored turns stay as they are.
+    pub fn continue_member(
+        &self,
+        (count, seat): (i64, &str),
+        parent: &SessionId,
+        child: &SessionId,
+        author: &str,
+        at: OffsetDateTime,
+    ) -> Rows<()> {
+        self.conn
+            .execute(
+                "UPDATE group_members SET ended = ?2 WHERE session = ?1",
+                params![parent.as_str(), stamp(at)],
+            )
+            .map_err(|error| self.fail(error))?;
+        self.insert_member(count, seat, child, author, at)
+    }
+
+    /// Delete `session`'s membership row and a seat it leaves empty; returns
+    /// the group, or `None` when `session` had no row. No member it continued
+    /// or displaced captures again.
     pub fn remove_member(&self, session: &SessionId, now: OffsetDateTime) -> Rows<Option<i64>> {
-        Ok(
-            remove_seat_member(self.conn, self.path, self.action, session, now)?
-                .map(|removed| removed.group),
-        )
+        Ok(remove_seat_member(
+            self.conn,
+            self.path,
+            self.action,
+            session,
+            now,
+        )?)
     }
 
     /// Delete `session`'s group-only stored turns; returns how many.
@@ -358,27 +368,16 @@ impl ReadGroupRows<'_> {
             .map_err(|error| self.fail(error))
     }
 
-    /// Seat `seat` of group `n`: its role and its newest member.
-    pub fn seat_holder(&self, count: i64, seat: &str) -> Rows<Option<(String, String)>> {
-        self.conn
-            .query_row(
-                "SELECT s.role, m.session FROM group_seats s
-                     JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
-                     WHERE s.group_id = ?1 AND s.name = ?2 ORDER BY m.position DESC LIMIT 1",
-                params![count, seat],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|error| self.fail(error))
-    }
-
-    /// `session`'s membership row and whether it holds its seat.
+    /// `session`'s membership row and whether it captures: it is active and
+    /// its group is open.
     pub fn member_window(&self, session: &SessionId) -> Rows<Option<MemberWindow>> {
         self.conn
             .query_row(
                 &format!(
-                    "SELECT m.group_id, m.joined, m.turn_cursor, {HOLDS_SEAT} \
-                    FROM group_members m WHERE m.session=?1"
+                    "SELECT m.group_id, m.joined, m.turn_cursor, g.closed IS NULL AND {} \
+                    FROM group_members m JOIN groups g ON g.id = m.group_id \
+                    WHERE m.session=?1",
+                    active(self.version)
                 ),
                 [session.as_str()],
                 |row| {
@@ -386,7 +385,7 @@ impl ReadGroupRows<'_> {
                         group: row.get(0)?,
                         joined: row.get(1)?,
                         cursor: row.get(2)?,
-                        holds_seat: row.get(3)?,
+                        active: row.get(3)?,
                     })
                 },
             )
@@ -399,9 +398,9 @@ impl ReadGroupRows<'_> {
         capture_state(self.conn, self.version, self.path, session).map_err(RowError)
     }
 
-    /// The seat `session` holds now.
+    /// The seat of `session`'s active membership.
     pub fn held_seat(&self, session: &SessionId) -> Rows<Option<SeatHold>> {
-        held_seat(self.conn, session).map_err(|error| self.fail(error))
+        held_seat(self.conn, self.version, session).map_err(|error| self.fail(error))
     }
 
     /// Whether any group is open.
@@ -409,12 +408,13 @@ impl ReadGroupRows<'_> {
         has_open_groups(self.conn).map_err(|error| self.fail(error))
     }
 
-    /// The open seat `session` holds now: group, seat, role and author.
+    /// `session`'s active membership in an open group: group, seat, role and
+    /// author.
     pub fn newest_open_seat(
         &self,
         session: &SessionId,
     ) -> Rows<Option<(i64, String, String, String)>> {
-        newest_open_seat(self.conn, session).map_err(|error| self.fail(error))
+        newest_open_seat(self.conn, self.version, session).map_err(|error| self.fail(error))
     }
 
     pub(super) fn fail(&self, error: SqlFailure) -> RowError {
@@ -431,8 +431,8 @@ pub struct MemberWindow {
     pub joined: String,
     /// The capture cursor, as stored.
     pub cursor: Option<String>,
-    /// Whether the member holds its seat.
-    pub holds_seat: bool,
+    /// Whether the member captures now.
+    pub active: bool,
 }
 
 /// A [`ReadGroupRows`] or [`GroupRows`] call's failure. It converts into [`Error`].
@@ -458,79 +458,90 @@ impl From<RowError> for Error {
 
 pub(super) type Rows<T> = std::result::Result<T, RowError>;
 
-/// Drop a forgotten session's seat membership, clear derived summaries, and
-/// restart any restored holder's capture window. A seat that still has members
-/// keeps its role and chain.
+/// The one rule for a membership row (alias `m`) that is active: it captures,
+/// and its session is the current one of its chain. A chain grows only when a
+/// session continues another, so an earlier row is history. `ended` keeps it
+/// history once the later row is gone; a row an older build displaced has no
+/// `ended` while the later row still stands.
+pub(super) fn active(version: u32) -> &'static str {
+    if version >= ENDED_VERSION {
+        "(m.ended IS NULL AND m.position = (
+               SELECT MAX(m2.position)
+               FROM group_members m2
+               WHERE m2.group_id = m.group_id AND m2.seat = m.seat
+           ))"
+    } else {
+        "m.position = (
+               SELECT MAX(m2.position)
+               FROM group_members m2
+               WHERE m2.group_id = m.group_id AND m2.seat = m.seat
+           )"
+    }
+}
+
+/// Drop a forgotten session's membership and clear derived summaries. A seat
+/// that still has members keeps its role and chain, and none of them captures
+/// again for it.
 pub(crate) fn erase_session_rows(
     conn: &Conn,
     path: &Path,
     id: &SessionId,
     now: OffsetDateTime,
 ) -> Result<usize> {
-    let Some(removed) = remove_seat_member(conn, path, "forget a group member in", id, now)? else {
+    let Some(group) = remove_seat_member(conn, path, "forget a group member in", id, now)? else {
         return Ok(0);
     };
-    conn.execute(
-        "UPDATE groups SET summary = NULL WHERE id = ?1",
-        [removed.group],
-    )
-    .map_err(|error| db_error("forget a group member in", path, error))?;
-    Ok(removed.removed)
+    conn.execute("UPDATE groups SET summary = NULL WHERE id = ?1", [group])
+        .map_err(|error| db_error("forget a group member in", path, error))?;
+    Ok(1)
 }
 
-/// Remove `session` from its seat, prune an empty seat, and restart any
-/// restored holder's capture window when `session` held the seat.
+/// Remove `session` from its chain and prune a seat it leaves empty; returns
+/// its group. Earlier members whose end is not stored yet, displaced by an
+/// older build, get it first: the start of the row after theirs. Without it
+/// the removal would make one of them the newest, and so active again.
 fn remove_seat_member(
     conn: &Conn,
     path: &Path,
     action: &'static str,
     session: &SessionId,
     now: OffsetDateTime,
-) -> Result<Option<RemovedMember>> {
+) -> Result<Option<i64>> {
     let fail = |error| db_error(action, path, error);
-    let member: Option<(i64, String, bool)> = conn
+    let member: Option<(i64, String, i64)> = conn
         .query_row(
-            &format!(
-                "SELECT m.group_id, m.seat, {HOLDS_SEAT}
-                 FROM group_members m WHERE m.session = ?1"
-            ),
+            "SELECT group_id, seat, position FROM group_members WHERE session = ?1",
             [session.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(fail)?;
-    let Some((group, seat, held)) = member else {
+    let Some((group, seat, position)) = member else {
         return Ok(None);
     };
-    let removed = conn
-        .execute(
-            "DELETE FROM group_members WHERE session = ?1",
-            [session.as_str()],
-        )
-        .map_err(fail)?;
+    conn.execute(
+        "UPDATE group_members SET ended = COALESCE((
+             SELECT later.joined FROM group_members later
+             WHERE later.group_id = group_members.group_id AND later.seat = group_members.seat
+               AND later.position > group_members.position
+             ORDER BY later.position LIMIT 1
+         ), ?4)
+         WHERE group_id = ?1 AND seat = ?2 AND position < ?3 AND ended IS NULL",
+        params![group, seat, position, stamp(now)],
+    )
+    .map_err(fail)?;
+    conn.execute(
+        "DELETE FROM group_members WHERE session = ?1",
+        [session.as_str()],
+    )
+    .map_err(fail)?;
     conn.execute(
         "DELETE FROM group_seats WHERE group_id = ?1 AND name = ?2
          AND NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = ?1 AND seat = ?2)",
         params![group, seat],
     )
     .map_err(fail)?;
-    if held {
-        // The departing member held the seat, so the member it displaced holds
-        // it again. Turns that member typed in between were never authorized:
-        // restart its consent window now. Its cursor goes too, since a cursor
-        // would make every later turn count as new whatever its timestamp, and
-        // no hook may have moved it past the displacement interval. The mark
-        // keeps an explicit backfill inside the restarted window too.
-        conn.execute(
-            "UPDATE group_members SET joined = ?3, turn_cursor = NULL, restarted = 1
-             WHERE group_id = ?1 AND seat = ?2 AND position = (
-                 SELECT MAX(position) FROM group_members WHERE group_id = ?1 AND seat = ?2
-             )",
-            params![group, seat, stamp(now)],
-        )
-        .map_err(fail)?;
-    }
-    Ok(Some(RemovedMember { group, removed }))
+    Ok(Some(group))
 }
 
 /// Seat `session` in group `n` under `seat`, a member seat the caller
@@ -591,30 +602,30 @@ pub(super) fn capture_state(
     } else {
         ("g.opened", "NULL")
     };
-    // Capture belongs to the seat holder only: while a later member holds the
-    // seat, a replaced member stores no new turns.
     let row: Option<(i64, String, Option<String>, bool)> = conn
         .query_row(
             &format!(
-                "SELECT m.position, {}, {}, {HOLDS_SEAT} FROM group_members m
+                "SELECT m.position, {}, {}, {} FROM group_members m
          JOIN groups g ON g.id = m.group_id
          WHERE m.session = ?1 AND g.closed IS NULL AND NOT EXISTS (
              SELECT 1 FROM sessions s WHERE s.provider_session = m.session \
               AND s.forgotten IS NOT NULL
          )",
-                joined.0, joined.1
+                joined.0,
+                joined.1,
+                active(version)
             ),
             [session.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(fail)?;
-    row.map(|(position, joined, cursor, holds)| {
+    row.map(|(position, joined, cursor, active)| {
         let since = OffsetDateTime::parse(&joined, &Rfc3339)
             .map_err(|error| Error::corrupt(path, error))?;
         Ok(CaptureState {
             position,
-            holds,
+            active,
             since,
             cursor,
         })
@@ -622,14 +633,15 @@ pub(super) fn capture_state(
     .transpose()
 }
 
-/// The seat the session holds now.
-fn held_seat(conn: &Conn, session: &SessionId) -> SqlResult<Option<SeatHold>> {
+/// The seat of the session's active membership.
+fn held_seat(conn: &Conn, version: u32, session: &SessionId) -> SqlResult<Option<SeatHold>> {
     conn.query_row(
         &format!(
             "SELECT m.group_id, m.seat, s.role
          FROM group_members m
          JOIN group_seats s ON s.group_id = m.group_id AND s.name = m.seat
-         WHERE m.session = ?1 AND {HOLDS_SEAT}"
+         WHERE m.session = ?1 AND {}",
+            active(version)
         ),
         [session.as_str()],
         |row| {
@@ -695,6 +707,7 @@ fn has_open_groups(conn: &Conn) -> SqlResult<bool> {
 
 fn newest_open_seat(
     conn: &Conn,
+    version: u32,
     session: &SessionId,
 ) -> SqlResult<Option<(i64, String, String, String)>> {
     conn.query_row(
@@ -705,7 +718,8 @@ fn newest_open_seat(
          JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
          WHERE g.closed IS NULL
            AND m.session = ?1
-           AND {HOLDS_SEAT}"
+           AND {}",
+            active(version)
         ),
         [session.as_str()],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

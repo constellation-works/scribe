@@ -299,9 +299,10 @@ fn deferral_failure(child: &SessionId, err: &crate::Error) -> SeatReply {
     }
 }
 
-/// Seat `child` at its start: keep the seat it holds, or inherit its one
-/// cleared predecessor's, and say which. The seat and role are stated on one
-/// line, so a role stored before roles were bounded cannot add a line.
+/// Seat `child` at its start: keep the membership it has, or continue its one
+/// cleared predecessor's, and say which, and what is saved from then on. The
+/// seat and role are stated on one line, so a role stored before roles were
+/// bounded cannot add a line.
 #[must_use]
 pub fn seat_at_start<E>(
     ctx: &Ctx<'_, E>,
@@ -326,16 +327,21 @@ pub fn seat_at_start<E>(
         },
         Ok(SeatStart::Replaced) => SeatReply {
             context: Some(format!(
-                "scribe: session {child} was replaced on its group seat and holds none now; nothing inherited"
+                "scribe: session {child} was replaced on its group seat and holds none now; \
+                 nothing inherited, and its typed messages are not saved to a group"
             )),
             message: None,
             outcomes: Vec::new(),
         },
         Ok(SeatStart::Inherited { hold, from }) => SeatReply {
             context: Some(format!(
-                "scribe: session {child} holds seat {} ({}) in {} (inherited from {from})",
+                "scribe: session {child} holds seat {} ({}) in {} (inherited from {from})\n\
+                 scribe: typed messages here are saved to {} from now until \
+                 `scribe group leave` runs here or the group closes; earlier ones here were not \
+                 added, and {from} saves no more there",
                 one_line(&hold.seat),
                 one_line(&hold.role),
+                hold.group,
                 hold.group
             )),
             message: None,

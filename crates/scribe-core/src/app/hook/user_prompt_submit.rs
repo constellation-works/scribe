@@ -463,7 +463,9 @@ fn run_group_line<E: HookPortError>(
                     &redactor,
                 ) {
                     Ok(id) => group_reply(
-                        format!("scribe: joined group {slug} ({id})"),
+                        format!(
+                            "scribe: joined group {slug} ({id})\n  this session's typed messages are saved until it leaves or the group closes, also after its work moves to another chat"
+                        ),
                         None,
                         &session,
                     ),

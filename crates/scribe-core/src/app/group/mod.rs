@@ -25,7 +25,7 @@ use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::store::NewMessage;
-use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
+use crate::{Project, Provider, Redactor, Related, SessionId, Store};
 use rule::GroupAdded;
 use turn as group_turns;
 
@@ -370,13 +370,13 @@ pub fn resolved_id(ctx: &Context, id: &str) -> Option<String> {
         .map(|group| group.id)
 }
 
-/// Only the current holder of an open seat can contribute new turns.
-/// A displaced member still advances its cursor, but saves no text.
+/// Whether new turns of `session` are saved to an open group: it is a member
+/// whose capture has not ended.
 pub(crate) fn records_turns(store: &Store, session: &SessionId) -> crate::Result<bool> {
     store.read().groups().read_rows(|rows| {
         Ok(rows
             .capture_state(session)?
-            .is_some_and(|state| state.holds))
+            .is_some_and(|state| state.active))
     })
 }
 
@@ -409,7 +409,7 @@ pub(crate) fn add_project_group_sessions(
     )
 }
 
-/// Remove only the caller from its chain ([`verb::GroupVerbs::leave_group`]).
+/// Remove only the caller's membership ([`verb::GroupVerbs::leave_group`]).
 pub(crate) fn leave_group(store: &Store, session: &SessionId) -> crate::Result<String> {
     verb::GroupVerbs::leave_group(store, session)
 }
@@ -443,7 +443,7 @@ pub(crate) fn take_deferred_ancestry(store: &Store, session: &SessionId) -> crat
     verb::GroupVerbs::take_deferred_ancestry(store, session)
 }
 
-/// Inherit the predecessor's open seat for a newly cleared session
+/// Continue the predecessor's active membership in a newly cleared session
 /// ([`verb::GroupVerbs::inherit_seat`]).
 pub(crate) fn inherit_seat(
     store: &Store,
@@ -461,38 +461,6 @@ pub(crate) fn typed_turns<E>(
     bytes: &[u8],
 ) -> Result<Vec<NewMessage>, GroupError<E>> {
     Ok(group_turns::typed_turns::<E>(provider, session, bytes)?)
-}
-
-/// Missing or unverifiable evidence leaves the seat occupied. A predecessor
-/// can be from any provider in this host's store. Only the predecessor's
-/// own transcript is checked: another session's duplicate id elsewhere in the
-/// tree is not evidence about it, while a duplicate of the predecessor's own
-/// id still refuses.
-pub(crate) fn ended<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    session: &SessionId,
-) -> Result<bool, GroupError<E>> {
-    let mut found = false;
-    for provider in Provider::ALL {
-        if let Some(path) = ctx
-            .transcripts
-            .locate_own(provider, session)
-            .map_err(GroupError::Port)?
-        {
-            found = true;
-            let old = ctx
-                .transcripts
-                .read_checked(provider, &path, session)
-                .ok()
-                .flatten()
-                .and_then(|bytes| transcript::survey(&bytes).ended)
-                .is_some_and(|last| transcript::is_day_old(last, ctx.clock.now()));
-            if !old {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(found)
 }
 
 /// The caller's typed turns from the start of its own transcript, for the
