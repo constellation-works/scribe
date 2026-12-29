@@ -30,7 +30,9 @@ def prose(header, filename):
     if status not in (b"A", b"M", b"D") or {old_mode, new_mode} - {b"100644", b"000000"}:
         return False
     path = filename.decode()
-    if not re.fullmatch(r"docs/(?:design/[\w./-]+|INDEX|README|development)\.md", path):
+    if not re.fullmatch(
+        r"(?:docs/(?:design/[\w./-]+|INDEX|README|development)|wiki/[\w.-]+)\.md", path
+    ):
         return False
     if path in TESTED:
         return False
