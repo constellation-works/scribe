@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
+.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure doc-updated-date readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -100,6 +100,13 @@ fmt-check:
 		xargs -0 $(SHFMT) -d <"$$sources"; \
 	else $(call missing_tool,shfmt,the shell format check,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
+# STD-09 R29: changed root and docs/ Markdown must keep updated_date
+# current. Standalone and non-compiling so the DOCS_ONLY CI leg
+# (.github/workflows/ci.yml) can run it without the Rust fixtures that
+# structure compiles.
+doc-updated-date:
+	python3 -I scripts/check-doc-updated-date.py
+
 # Structure checks: the architecture map (STD-02 R43), the footprint
 # companions map, dependency direction (STD-02 R1-R6), unit-test module
 # reachability (STD-02 R19),
@@ -114,8 +121,7 @@ fmt-check:
 # crate. See scripts/tests/check-gate.sh for individual cases. The install
 # target checks (scripts/tests/check-make-install.sh) also compile a one-file
 # fixture crate named scribe, not the Scribe crate.
-structure:
-	python3 -I scripts/check-doc-updated-date.py
+structure: doc-updated-date
 	python3 -I .github/test_ci_docs.py
 	./scripts/check-architecture-map.sh
 	./scripts/check-footprint-companion.sh

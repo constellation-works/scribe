@@ -61,6 +61,12 @@ def main():
         os.chdir(root)
         dirty = bool(git("status", "--porcelain", "--untracked-files=normal").stdout)
         base = args.base
+        # The docs-only job compares the same range as the prose selector.
+        # On pushes origin/agent-main already points to the new tip.
+        if base is None and "DOC_UPDATED_DATE_BASE" in os.environ:
+            base = os.environ["DOC_UPDATED_DATE_BASE"]
+            if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
+                parser.error("DOC_UPDATED_DATE_BASE must name a nonzero commit SHA")
         if base is None:
             base = "HEAD"
             if not dirty and os.environ.get("CI"):
