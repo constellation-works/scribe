@@ -7,6 +7,9 @@ use std::path::Path;
 
 use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SIGN_IN_DIR, SignIn, SignInFile, Store};
 
+#[cfg(test)]
+mod tests;
+
 /// The code of a sign-in file that does not exist. Nothing is wrong with a
 /// store that has none until something needs the sign-in.
 pub const SIGN_IN_MISSING: &str = "signin_missing";
@@ -86,25 +89,22 @@ fn clear_the_place(path: &Path) -> String {
 /// lies at that resolved path is not a directory. `cw_fs::inspect_dir` reports
 /// [`std::io::ErrorKind::NotADirectory`] as [`StoreError::Io`], whereas
 /// [`StoreError::NotRegular`] is only produced for `<root>/sign-in/claude-code`.
-fn dir_not_a_directory(store: &Store, error: &StoreError) -> bool {
+fn dir_not_a_directory(file: &Path, error: &StoreError) -> bool {
     let StoreError::Io { path, source, .. } = error else {
         return false;
     };
     if source.kind() != std::io::ErrorKind::NotADirectory {
         return false;
     }
-    let Ok(root) = store.audit_root() else {
-        return false;
-    };
-    *path == root.join(SIGN_IN_DIR)
+    file.parent().is_some_and(|dir| *path == dir)
 }
 
 /// What the user has to remove for `error` at the sign-in file `file`: the
 /// sign-in's folder where the error is the folder's own, since removing the
 /// file and saving again would leave a link, another user's folder, or a
 /// non-directory entry as it is.
-fn refused_place<'a>(store: &Store, error: &StoreError, file: &'a Path) -> &'a Path {
-    if dir_not_a_directory(store, error) {
+fn refused_place<'a>(error: &StoreError, file: &'a Path) -> &'a Path {
+    if dir_not_a_directory(file, error) {
         return file.parent().unwrap_or(file);
     }
     if let StoreError::Symlink { path } | StoreError::ForeignOwner { path, .. } = error
@@ -136,6 +136,15 @@ pub fn asks_for_token(fault: &SignInFault) -> bool {
 /// pasted and for the place, or [`SIGN_IN_NOT_SAVED`]. Nothing of what was
 /// pasted is in the fault.
 pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
+    save_typed_after(store, typed, || {}, || {})
+}
+
+fn save_typed_after(
+    store: &Store,
+    typed: Typed,
+    before: impl FnOnce(),
+    after: impl FnOnce(),
+) -> Result<(), SignInFault> {
     let again = || {
         Some(String::from(
             "run `scribe summary on` again and paste the token that `claude setup-token` prints, \
@@ -182,23 +191,23 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
             ));
         }
     };
-    let saved = store.save_claude_sign_in(&token).map_err(|error| {
-        let path = store.claude_sign_in_path();
-        match place_code(store, &error) {
-            Some((code, fix)) => SignInFault {
-                code,
-                detail: format!("{}; nothing was saved", found_text(store, &error)),
-                fix: fix.or_else(|| Some(clear_the_place(refused_place(store, &error, &path)))),
-            },
-            None => SignInFault {
-                code: SIGN_IN_NOT_SAVED,
-                detail: format!("{error}; the token was not saved"),
-                fix: Some(format!(
-                    "see that {} can be written, then run `scribe summary on` again",
-                    path.parent().unwrap_or(&path).display()
-                )),
-            },
-        }
+    before();
+    let (path, result) = store.save_claude_sign_in_with_path(&token);
+    after();
+    let saved = result.map_err(|error| match place_code(&path, &error) {
+        Some((code, fix)) => SignInFault {
+            code,
+            detail: format!("{}; nothing was saved", found_text(&path, &error)),
+            fix: fix.or_else(|| Some(clear_the_place(refused_place(&error, &path)))),
+        },
+        None => SignInFault {
+            code: SIGN_IN_NOT_SAVED,
+            detail: format!("{error}; the token was not saved"),
+            fix: Some(format!(
+                "see that {} can be written, then run `scribe summary on` again",
+                path.parent().unwrap_or(&path).display()
+            )),
+        },
     })?;
     if saved {
         return Ok(());
@@ -209,7 +218,7 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
         detail: format!(
             "{} holds a sign-in that was not there when the token was asked for; it stays as \
              it is, and the pasted token was not saved",
-            store.claude_sign_in_path().display()
+            path.display()
         ),
         fix: Some(String::from(
             "run `scribe summary on` again to use the sign-in that is there; to replace it, \
@@ -220,12 +229,12 @@ pub fn save_typed(store: &Store, typed: Typed) -> Result<(), SignInFault> {
 
 /// The code of a place that is not the user's own private file or folder,
 /// and the step where the error itself names one.
-fn place_code(store: &Store, error: &StoreError) -> Option<(&'static str, Option<String>)> {
-    if dir_not_a_directory(store, error) {
+fn place_code(file: &Path, error: &StoreError) -> Option<(&'static str, Option<String>)> {
+    if dir_not_a_directory(file, error) {
         return Some(("signin_not_regular", None));
     }
     Some(match error.code() {
-        "store_permissions" => ("signin_permissions", loosened(store, error)),
+        "store_permissions" => ("signin_permissions", loosened(file, error)),
         "store_symlink" => ("signin_link", None),
         "store_foreign_owner" => ("signin_owner", None),
         "store_not_regular" => ("signin_not_regular", None),
@@ -239,10 +248,20 @@ fn place_code(store: &Store, error: &StoreError) -> Option<(&'static str, Option
 ///
 /// What is wrong with the file, [`SIGN_IN_MISSING`] included.
 pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
-    let path = store.claude_sign_in_path();
+    usable_sign_in_after(store, || {}, || {})
+}
+
+fn usable_sign_in_after(
+    store: &Store,
+    before: impl FnOnce(),
+    after: impl FnOnce(),
+) -> Result<SignIn, SignInFault> {
+    before();
+    let (path, result) = store.claude_sign_in_with_path();
     let again = paste_again(&path);
     let fault = |code, detail: String, fix| SignInFault { code, detail, fix };
-    Err(match store.claude_sign_in() {
+    after();
+    Err(match result {
         Ok(SignInFile::Ready(token)) => return Ok(token),
         // By its form alone, before any call: nothing of the key is in
         // the fault.
@@ -288,8 +307,8 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
             Some(again),
         ),
         Err(error) => {
-            let clear = || Some(clear_the_place(refused_place(store, &error, &path)));
-            let (code, fix) = match place_code(store, &error) {
+            let clear = || Some(clear_the_place(refused_place(&error, &path)));
+            let (code, fix) = match place_code(&path, &error) {
                 Some((code, fix)) => (code, fix.or_else(clear)),
                 // A file over the store's cap is no token, and the prompt
                 // asks only once it is gone.
@@ -298,7 +317,7 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
                 }
                 None => ("signin_unreadable", None),
             };
-            fault(code, found_text(store, &error), fix)
+            fault(code, found_text(&path, &error), fix)
         }
     })
 }
@@ -307,7 +326,7 @@ pub fn usable_sign_in(store: &Store) -> Result<SignIn, SignInFault> {
 /// step is the fault's `fix` (output-contract.md, `status --check`). The text
 /// of a permissions or a link error carries its step after what was found, so
 /// those are built from the error's fields, and the step is left out.
-fn found_text(store: &Store, error: &StoreError) -> String {
+fn found_text(file: &Path, error: &StoreError) -> String {
     if let StoreError::Permissions { path, mode, .. } = error {
         format!(
             "refusing {}: mode {mode:o} is open to other users",
@@ -319,7 +338,7 @@ fn found_text(store: &Store, error: &StoreError) -> String {
             path.display()
         )
     } else if let StoreError::Io { path, .. } = error
-        && dir_not_a_directory(store, error)
+        && dir_not_a_directory(file, error)
     {
         format!("refusing {}: it is not a directory", path.display())
     } else {
@@ -331,13 +350,13 @@ fn found_text(store: &Store, error: &StoreError) -> String {
 /// kit's own words: a `chmod` that can be pasted into a shell, with the
 /// path as one quoted word, or, for a path no command can name, what to
 /// do by hand.
-fn loosened(store: &Store, error: &StoreError) -> Option<String> {
+fn loosened(file: &Path, error: &StoreError) -> Option<String> {
     let StoreError::Permissions { .. } = error else {
         return None;
     };
     // The error's text is the kit's: what was found, then the remedy.
     let text = error.to_string();
-    let remedy = text.strip_prefix(&format!("{}; ", found_text(store, error)))?;
+    let remedy = text.strip_prefix(&format!("{}; ", found_text(file, error)))?;
     Some(
         remedy
             .strip_prefix("fix with: ")

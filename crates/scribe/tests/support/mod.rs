@@ -317,7 +317,11 @@ pub fn timer_loaded() -> serde_json::Value {
 /// is told `signin_missing` and the step, word for word.
 pub fn switched_on(fx: &Fixture, changed: bool, pause_ended: bool) -> serde_json::Value {
     let launcher = fx.elsewhere("bin").join("claude");
-    let file = fx.root().join("sign-in/claude-code");
+    let file = fx
+        .root()
+        .canonicalize()
+        .unwrap()
+        .join("sign-in/claude-code");
     let sign_in = if file.symlink_metadata().is_ok() {
         serde_json::Value::Null
     } else {

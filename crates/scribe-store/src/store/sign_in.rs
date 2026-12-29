@@ -124,22 +124,21 @@ impl Store {
     /// a second hard link. The store's
     /// read errors otherwise.
     pub fn claude_sign_in(&self) -> Result<SignInFile> {
-        let Some((path, _)) = self.inspect_claude_sign_in()? else {
-            return Ok(SignInFile::Missing);
-        };
-        let Some(dir) = path.parent() else {
-            return Ok(SignInFile::Missing);
-        };
-        let Some(bytes) = file::read_private(dir, CLAUDE_CODE)? else {
-            return Ok(SignInFile::Missing);
-        };
-        let Ok(text) = String::from_utf8(bytes) else {
-            return Ok(SignInFile::NotOneLine);
-        };
-        let line = text.strip_suffix('\n').map_or(text.as_str(), |line| {
-            line.strip_suffix('\r').unwrap_or(line)
-        });
-        Ok(SignInFile::of_line(line))
+        self.claude_sign_in_with_path().1
+    }
+
+    /// Read the sign-in and return the file location used by the operation,
+    /// including when the read fails or the file is absent.
+    pub fn claude_sign_in_with_path(&self) -> (PathBuf, Result<SignInFile>) {
+        match file::resolve_root(&self.root) {
+            Ok(Some(root)) => {
+                let path = root.join(SIGN_IN_DIR).join(CLAUDE_CODE);
+                let result = read_sign_in_at(&root);
+                (path, result)
+            }
+            Ok(None) => (self.claude_sign_in_path(), Ok(SignInFile::Missing)),
+            Err(error) => (self.claude_sign_in_path(), Err(error)),
+        }
     }
 
     /// Save `sign_in` as the Claude Code sign-in file: one line, mode 600,
@@ -167,31 +166,39 @@ impl Store {
     /// as it is. The errors of a write otherwise, also when the file read
     /// back does not give `sign_in`.
     pub fn save_claude_sign_in(&self, sign_in: &SignIn) -> Result<bool> {
-        file::prepare_dir(&self.root)?;
-        let Some(root) = file::resolve_root(&self.root)? else {
-            return Err(not_saved(&self.claude_sign_in_path(), "its folder is gone"));
-        };
-        let dir = root.join(SIGN_IN_DIR);
-        let path = dir.join(CLAUDE_CODE);
-        file::prepare_subdir(&dir).map_err(|error| root_or_error(&root, error))?;
-        #[cfg(unix)]
-        if let Some(meta) = file::symlink_metadata(&path)? {
-            use std::os::unix::fs::MetadataExt as _;
-            check_single_link(&path, meta.nlink())?;
+        self.save_claude_sign_in_with_path(sign_in).1
+    }
+
+    /// Save the sign-in and return the file location used by the operation,
+    /// including when the save fails.
+    pub fn save_claude_sign_in_with_path(&self, sign_in: &SignIn) -> (PathBuf, Result<bool>) {
+        let fallback = self.claude_sign_in_path();
+        if let Err(error) = file::prepare_dir(&self.root) {
+            // Preparation checks the root itself. Its error names the path
+            // actually checked, including a resolved root alias.
+            let root = if let Error::Io { path, .. }
+            | Error::Permissions { path, .. }
+            | Error::Symlink { path }
+            | Error::ForeignOwner { path, .. }
+            | Error::NotRegular { path, .. } = &error
+            {
+                path.as_path()
+            } else {
+                self.root.as_path()
+            };
+            return (root.join(SIGN_IN_DIR).join(CLAUDE_CODE), Err(error));
         }
-        file::remove_unfinished(&dir)?;
-        // Only a file that gives a sign-in stops the save here. Whatever
-        // else is wrong with the place, the write below refuses it.
-        if matches!(self.claude_sign_in(), Ok(SignInFile::Ready(_))) {
-            return Ok(false);
-        }
-        let mut line = sign_in.expose().as_bytes().to_vec();
-        line.push(b'\n');
-        file::write_private(&dir, CLAUDE_CODE, &line)?;
-        if matches!(self.claude_sign_in()?, SignInFile::Ready(read) if read == *sign_in) {
-            Ok(true)
-        } else {
-            Err(not_saved(&path, "the file does not hold what was written"))
+        match file::resolve_root(&self.root) {
+            Ok(Some(root)) => {
+                let path = root.join(SIGN_IN_DIR).join(CLAUDE_CODE);
+                let result = save_sign_in_at(&root, sign_in);
+                (path, result)
+            }
+            Ok(None) => {
+                let error = not_saved(&fallback, "its folder is gone");
+                (fallback, Err(error))
+            }
+            Err(error) => (fallback, Err(error)),
         }
     }
 
@@ -229,17 +236,65 @@ impl Store {
         let Some(root) = file::resolve_root(&self.root)? else {
             return Ok(None);
         };
-        let dir = root.join(SIGN_IN_DIR);
-        let Some(meta) = file::inspect_private(&dir, CLAUDE_CODE)
-            .map_err(|error| root_or_error(&root, error))?
-        else {
-            return Ok(None);
-        };
-        let path = dir.join(CLAUDE_CODE);
-        #[cfg(unix)]
-        check_single_link(&path, meta.st_nlink)?;
-        Ok(Some((path, meta)))
+        inspect_sign_in_at(&root)
     }
+}
+
+fn read_sign_in_at(root: &Path) -> Result<SignInFile> {
+    let Some((path, _)) = inspect_sign_in_at(root)? else {
+        return Ok(SignInFile::Missing);
+    };
+    let Some(dir) = path.parent() else {
+        return Ok(SignInFile::Missing);
+    };
+    let Some(bytes) = file::read_private(dir, CLAUDE_CODE)? else {
+        return Ok(SignInFile::Missing);
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(SignInFile::NotOneLine);
+    };
+    let line = text.strip_suffix('\n').map_or(text.as_str(), |line| {
+        line.strip_suffix('\r').unwrap_or(line)
+    });
+    Ok(SignInFile::of_line(line))
+}
+
+fn save_sign_in_at(root: &Path, sign_in: &SignIn) -> Result<bool> {
+    let dir = root.join(SIGN_IN_DIR);
+    let path = dir.join(CLAUDE_CODE);
+    file::prepare_subdir(&dir).map_err(|error| root_or_error(root, error))?;
+    #[cfg(unix)]
+    if let Some(meta) = file::symlink_metadata(&path)? {
+        use std::os::unix::fs::MetadataExt as _;
+        check_single_link(&path, meta.nlink())?;
+    }
+    file::remove_unfinished(&dir)?;
+    // Only a file that gives a sign-in stops the save here. Whatever
+    // else is wrong with the place, the write below refuses it.
+    if matches!(read_sign_in_at(root), Ok(SignInFile::Ready(_))) {
+        return Ok(false);
+    }
+    let mut line = sign_in.expose().as_bytes().to_vec();
+    line.push(b'\n');
+    file::write_private(&dir, CLAUDE_CODE, &line)?;
+    if matches!(read_sign_in_at(root)?, SignInFile::Ready(read) if read == *sign_in) {
+        Ok(true)
+    } else {
+        Err(not_saved(&path, "the file does not hold what was written"))
+    }
+}
+
+fn inspect_sign_in_at(root: &Path) -> Result<Option<(PathBuf, file::PrivateMetadata)>> {
+    let dir = root.join(SIGN_IN_DIR);
+    let Some(meta) =
+        file::inspect_private(&dir, CLAUDE_CODE).map_err(|error| root_or_error(root, error))?
+    else {
+        return Ok(None);
+    };
+    let path = dir.join(CLAUDE_CODE);
+    #[cfg(unix)]
+    check_single_link(&path, meta.st_nlink)?;
+    Ok(Some((path, meta)))
 }
 
 /// The error of a save that wrote no usable file. Nothing of the sign-in
