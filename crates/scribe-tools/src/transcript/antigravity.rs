@@ -142,9 +142,13 @@ struct Row {
 }
 
 /// Whether a row's `truncated_fields` may say its content was cut. Antigravity
-/// writes a list of field names. Only an absent field, or a list whose every
-/// item is a name that nowhere says `content`, leaves the row whole; anything
-/// else is taken for a cut.
+/// writes a list of field names. An absent field deserializes to `null`, so
+/// omitted and explicit `null` alike leave the row whole. A list does too
+/// when every item is a field name that nowhere says `content` (in any
+/// case), the empty list included: such a list does not remove a typed
+/// input's standing. Any item that names `content`, any item that is not a
+/// name, or any other shape is taken for a cut, and a typed input so cut
+/// has no standing.
 fn is_shortened(fields: &Value) -> bool {
     match fields {
         Value::Null => false,

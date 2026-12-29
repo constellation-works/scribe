@@ -85,7 +85,25 @@ and read its transcript for quote checks.
 - **Citing.** Cite a group as `g-<n>`. Its closing summary is an account the
   closer drafted from evidence, not the human's words. Quote the human only from a
   stored-turn hit titled `(user)`, citing its `session:<id>`.
-- **Close.** When the human asks, run `scribe group evidence <id> --json` from the opening session or the session that continued it after a clear. Draft a summary from that evidence and use its returned canonical `id` in `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`. Use `--no-summary` to close explicitly without one. Handle the mixed-session evidence only in an authorized context.
+- **Close.** When the human asks, run `scribe group evidence <id> --json` from the
+  opening session or the session that continued it after a clear.
+  Draft a summary from that evidence and use its returned canonical `id` in
+  `scribe group close <id> --summary '<text>' --if-evidence <evidence_sha256>`.
+  Use `--no-summary` to close explicitly without one. Handle the mixed-session
+  evidence only in an authorized context.
+- **Close authorization.** `group evidence` and `group close` authorize the same
+  callers: the opening session itself, or the active member of its seat chain
+  when every step from the opener was a verified clear. A session an older build
+  seated in that chain needs `--quote`, even after a real clear: that build
+  recorded a clear and a replacement alike.
+- **Active member.** The active member is the chain's newest row with `ended`
+  unset, so a history row whose membership ended regains no seat-route authority
+  by becoming the last row after its successor leaves; the opening session itself
+  keeps its own route.
+- **Transcript guard.** Without `--quote`, evidence and close on an open group
+  also apply the local transcript guard: the caller's own transcript must verify
+  on this host. On an already-closed group it applies only to a close that adds
+  a missing handoff reference.
 - **Close a linked group.** When Formation closed a group with the same id,
   run `scribe group close <id> --formation-handoff <id>@<revision>` with the
   revision its successful close returned, never the suspended one passed to it.
@@ -93,7 +111,7 @@ and read its transcript for quote checks.
 - **Add a missing reference.** The same command adds it to a group already
   closed without one. A `group_handoff_conflict` means a wrong id or another
   recorded handoff: report it and do not try other revisions.
-- **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not join it.
+- **Close with a quote.** From any other session, include `--quote '<span>'` on both evidence and close. The span must be the human's own typed words in this session and contain the exact canonical group id (`g-<n>`), not a slug. This does not join it, and needs no seat: the quote is verified against this session's transcript in place of the no-quote local transcript guard.
 - **Quote length.** The span may omit other words from that turn only when it
   still contains the complete id and has at least eight characters after the
   shared quote normalization and trimming.
@@ -145,7 +163,7 @@ names. A session in a group must leave before joining another. Peer, scheduled
 and harness prompts cannot give consent. A clear in Claude Code continues a
 membership in a project group too. The group stays open until
 `scribe group close <slug> --summary '<text>'` from its opening session or the
-session that continued it after a clear.
+session that continued it after a clear (see **Close authorization** above).
 
 A quoted close, described in the Close with a quote bullet above, names the
 group's `g-<n>` id, not the slug.

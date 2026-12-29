@@ -122,7 +122,7 @@ fn candidate_proposal_list_matches_goldens() {
     });
     // Seeding adds claims: drop the fixture's two so only `p-3` is listed.
     support::sql(&fx.root(), "DELETE FROM claims;");
-    let body = json!({"format":33, "proposals":[proposal]}).to_string();
+    let body = json!({"format": 34, "proposals":[proposal]}).to_string();
     support::seed_records(&fx.root(), &[&body]);
     let mut failures = Vec::new();
     for (suffix, mode) in MODES {

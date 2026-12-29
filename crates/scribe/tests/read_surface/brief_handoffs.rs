@@ -58,7 +58,7 @@ fn handoff_text(
 ) -> String {
     let at = written(at);
     format!(
-        "---\nformat: 33\nkind: entry\nid: handoff-{count}\ntag: handoff\nstatus: active\n\
+        "---\nformat: 34\nkind: entry\nid: handoff-{count}\ntag: handoff\nstatus: active\n\
          project: {project}\ntopics: []\nrelated:\n- session:{session}\nprovider: cli\n\
          host: host\nauthor:\n  kind: agent\n  name: opus\nupdated_by: null\n\
          created: {at}\nupdated: {at}\ninactive_since: null\nsaid: ''\n\

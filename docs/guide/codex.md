@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe plugin for Codex, and see how scribe reads and verifies Codex transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-24
+updated_date: 2026-12-29
 reader: someone who uses Codex and wants scribe in it
 question: how do I install the Codex plugin, and what does scribe check in a Codex transcript?
 ---
@@ -122,14 +122,16 @@ The `scribe-session-catalog` job uses the same crews and the same alternate retr
 
 ### Cataloging a past Codex session
 
-A Codex `session catalog` prints the `scribe-session-catalog` job command with `provider` set; Claude Code omits `provider`. When `--project` is set, `project` is placed before `provider`.
+When the Codex summary switch has never been set, a successful Codex `session catalog` prints the `scribe-session-catalog` job command with `provider` set; Claude Code omits `provider`. When `--project` is set, `project` is placed before `provider`.
 
-A typed `/scribe catalog <id>` on Codex prints the same input and leaves `author=<name>` for the agent running the job:
+In that state, a typed `/scribe catalog <id>` on Codex prints the first input below and leaves `author=<name>` for the agent running the job. The second shows the CLI job input with `--project`:
 
 ```sh
 orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=codex
 orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input project=<slug> --input provider=codex
 ```
+
+When Codex summaries are Off, successful typed and CLI catalog replies offer no Orbit job: nothing writes the windows, and Scribe cannot summarise Codex chats yet. See the [capture controls](../../skills/scribe/references/capture-controls.md#cataloging-sessions) for the provider switch states.
 
 ### Orbit plugin settings
 

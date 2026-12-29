@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-12-18
 ---
 
@@ -585,7 +585,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 
 ## Guards
 
-`scripts/check-architecture-map.sh` checks current crate-section paths (inline and in their fenced file trees), the component app inventories, and the core audit-method and subject-count claims against the source tree. Historical migration tables are outside that path check.
+`scripts/check-architecture-map.sh` checks current crate-section paths (inline and in their fenced file trees), backticked path-like spans in each crate root's leading `//!` header (fenced blocks and placeholders skipped), the component app inventories, and the core audit-method and subject-count claims against the source tree. Historical migration tables are outside that path check.
 
 `clippy.toml` (`clippy::disallowed_types` and `clippy::disallowed_methods`,
 denied workspace-wide in `Cargo.toml`) and

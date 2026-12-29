@@ -102,6 +102,73 @@ printf '## `fixture` — Fixture crate\n' >"$architecture_map_clean/ARCHITECTURE
 architecture_map_expect pass bash "$architecture_map_clean" "a clean map under bash"
 architecture_map_expect pass sh "$architecture_map_clean" "a clean map under sh"
 
+# Crate-root leading //! headers: path spans must resolve. Fences, placeholders
+# and lines after the header are not claims.
+root_docs_ok="$work/architecture-map-root-docs-ok"
+architecture_map_tree "$root_docs_ok"
+mkdir -p "$root_docs_ok/crates/fixture/src/store"
+printf 'kept\n' >"$root_docs_ok/crates/fixture/only-crate.toml"
+printf '//! Store module.\n' >"$root_docs_ok/crates/fixture/src/store/mod.rs"
+cat >"$root_docs_ok/ARCHITECTURE.md" <<'MD'
+## `fixture` — Fixture crate
+
+`store/`
+MD
+cat >"$root_docs_ok/crates/fixture/src/lib.rs" <<'RS'
+//! Fixture crate. See `lib.rs`, `store/` and `only-crate.toml`.
+//!
+//! ```text
+//! `db/memory`
+//! `db/archive`
+//! ```
+//!
+//! Placeholders `<missing>/gone.rs`, `db/*` and `$root/store.rs` stay unchecked.
+//! The repo root holds `ARCHITECTURE.md`.
+
+// Later comments are outside the header: `db/memory`.
+//! `db/archive`
+RS
+printf '//! Binary. See `main.rs` and `crates/fixture/src/lib.rs`.\n' \
+  >"$root_docs_ok/crates/fixture/src/main.rs"
+architecture_map_expect pass bash "$root_docs_ok" \
+  "crate-root //! headers whose paths exist"
+if grep -Fq 'db/memory' "$work/out" || grep -Fq 'db/archive' "$work/out"; then
+  echo "check-gate: FAIL: crate-root doc check reported a fenced or non-leading path" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+root_docs_bad="$work/architecture-map-root-docs-bad"
+architecture_map_tree "$root_docs_bad"
+printf '## `fixture` — Fixture crate\n' >"$root_docs_bad/ARCHITECTURE.md"
+cat >"$root_docs_bad/crates/fixture/src/lib.rs" <<'RS'
+//! Fixture crate. See `lib.rs`.
+//! Rows live in `db/memory`.
+RS
+cat >"$root_docs_bad/crates/fixture/src/main.rs" <<'RS'
+//! Binary. See `main.rs`.
+//! Archives live in `db/archive`.
+RS
+architecture_map_expect fail bash "$root_docs_bad" \
+  "crate-root //! headers naming db/memory and db/archive"
+root_docs_lib='crates/fixture/src/lib.rs:2: crate root names `db/memory`, which does not exist'
+root_docs_main='crates/fixture/src/main.rs:2: crate root names `db/archive`, which does not exist'
+if ! grep -Fq "$root_docs_lib" "$work/out"; then
+  echo "check-gate: FAIL: crate-root doc check lacks the lib.rs db/memory diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+if ! grep -Fq "$root_docs_main" "$work/out"; then
+  echo "check-gate: FAIL: crate-root doc check lacks the main.rs db/archive diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+if grep -Fq 'names `lib.rs`' "$work/out" || grep -Fq 'names `main.rs`' "$work/out"; then
+  echo "check-gate: FAIL: crate-root doc check rejected a path that exists" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
 # Multi-crate split architecture map (STD-09 R21, R23): root ARCHITECTURE.md
 # defers to docs/architecture/README.md and docs/architecture/<crate>.md.
 arch_split_tree() { # arch_split_tree <name>

@@ -12,7 +12,7 @@ The store never exposes a torn file, never rewrites a file a newer build
 wrote, never trusts state another user could have written, and never serves
 a record under an id its file does not carry. The design is
 [2_design.md §3](../2_design.md#3-storage); this spec is what the code does.
-The code writes format <!-- current-format -->33 in exports and stamps, and refuses a stamp newer than <!-- current-format -->33. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 33 adds optional admission and closure fields to now frontmatter and a reason on exported audit records of the memory upgrade. Schema 22 adds the memory history reason. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
+The code writes format <!-- current-format -->34 in exports and stamps, and refuses a stamp newer than <!-- current-format -->34. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 34 adds the nullable `ended` key to each `group_members` row of a `--as jsonl` export (schema 40, see the version 40 note below); a store stamped 34 is refused as too new by a build at format 33. Format 33 adds optional admission and closure fields to now frontmatter and a reason on exported audit records of the memory upgrade. Schema 22 adds the memory history reason. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
 sessions into `scribe.db`
 ([2_design.md §15.7](../2_design.md#157-storage-one-sqlite-database), phase 6): records,
 switches, Codex cursors and rebuild checkpoints become rows (schema version
@@ -24,8 +24,8 @@ introduced moving the other kinds into `scribe.db`; the format-27 release
 wrote the format stamps, including `control.json`, at 27. The builds of
 phases 6–7 moved every kind still in files at the first eligible store
 write transaction, sessions first. The current
-format-<!-- current-format -->33 build (phase 8) has no file decoder: it refuses a store whose
-records never moved, and stamps at <!-- current-stamp -->33 after its first write. The kit serializes audit appends under its separate lock. Format 25
+format-<!-- current-format -->34 build (phase 8) has no file decoder: it refuses a store whose
+records never moved, and stamps at <!-- current-stamp -->34 after its first write. The kit serializes audit appends under its separate lock. Format 25
 changes no stored document: it adds the memory files of
 [2_design.md §15.5](../2_design.md#155-memory-one-fixed-shape) (`memory/profile.md`,
 `memory/now/<stem>.md`, `memory/milestones/<stem>.md`), and the first
@@ -383,14 +383,14 @@ and no read upgrades it.
 Version 40 adds the nullable `group_members.ended`: when another session
 continued this member after a verified clear, so its capture ended. No row is
 converted. Reads of an older database take the newest row of a chain as the
-active one, as before. The column appears in `--as jsonl` exports of the table.
+active one, as before. The column appears in `--as jsonl` exports of the table; format 34 versions that export change.
 
 ### Tables
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
 | `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); nullable `pass_waiting_scan_after INTEGER`, positive (version 30); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the corresponding independent scan position when it caps a crewed or uncrewed batch |
-| `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12), nullable `formation_handoff TEXT`, a Formation group id and final revision as `<group>@<revision>`, written once and never changed (version 41) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the session that continued it after a verified clear, or with `--quote` by a session whose verified typed turn names the group |
+| `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12), nullable `formation_handoff TEXT`, a Formation group id and final revision as `<group>@<revision>`, written once and never changed (version 41) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group evidence` and `group close` by the opener, or by the active member of the seat chain containing the opener when every row after the opener's is a verified clear (`cleared`, version 41; an ended history row does not regain authority by becoming the last row after its successor leaves), or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
 | `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), nullable `ended` (when a session cleared from this one continued it, or the start of the row after it for a member an older build displaced; version 40), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18), `cleared` (`1` when a verified clear from the session of the row before it in its chain added the row; `0` for every row an older build wrote; version 41). Index on `(group_id, seat, position)` orders the chain. A row is active, and captured, when `ended` is null and no later row stands in its chain. | `group join` adds a member, a verified clear ends one and appends its successor, capture advances the cursor of an active row, `group leave` removes the caller’s row, stamps `ended` on earlier rows of its chain that lack it, and clears the next row's `cleared` unless the removed row had it too |
 | `group_claude_progress` | `position INTEGER PRIMARY KEY` referencing a membership, `file_id TEXT` (device and inode), `offset INTEGER` (next byte), `modified TEXT` (file mtime) and `boundary TEXT` (digest of bounded head and tail samples). | Claude group capture, with its message and cursor updates |
@@ -461,7 +461,25 @@ invalidates the affected summary. Affected writes use the normal FTS cleanup
 and WAL checkpoint after deleting text.
 
 Close is split into evidence preparation, drafting and apply. `group evidence`
-authorizes the closer and reads a bounded
+and `group close` authorize the same callers: the opener itself, or the active
+member of the seat chain containing the opener when every row after the
+opener's was added by a verified clear (`cleared`, version 41). An active
+member is the chain's newest row with `ended` unset, so a history row with
+`ended` set does not become an active closer by becoming the last remaining
+row after its successor leaves (the opener itself keeps its own route). An
+older build recorded a clear and a replacement alike, so a successor it seated
+is refused, and below schema 41 a read finds no such proof. Any other session
+needs `--quote`: a verified typed turn
+in the calling session that names the whole canonical group id, and needs no
+seat — the quote verification against its own transcript stands in place of
+the no-quote transcript guard below. Without
+`--quote`, the local transcript guard also applies to an authorized caller on
+an open group, for both `group evidence` and `group close`: the caller's own
+provider transcript must verify on this host. On an already-closed group the
+guard applies only to a close that adds a missing `formation_handoff`.
+Otherwise an authorized closer gets the
+closed record unchanged (and evidence reads `"closed": true`), while an
+unauthorized caller is still refused. `group evidence` then reads a bounded
 snapshot without a write lock or audit row. The caller drafts the summary
 outside the store transaction. `group close`
 then rechecks authorization and admits the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
@@ -739,7 +757,7 @@ steps (ORB-28143).
   format, and a torn line is counted and left in the moved file. After the
   commit the files went to `pre-sqlite-<yyyy-mm-dd>/`. `control.json`,
   `proposals.json`, `tags.json`, `marks.json` and `pickups.json` are
-  written as empty stamps, at format <!-- current-stamp -->33 by this build (after a new
+  written as empty stamps, at format <!-- current-stamp -->34 by this build (after a new
   store's first write and after an archive import), so older builds refuse the
   store instead of writing files beside the database. The format-27 release
   wrote these stamps at 27, the format-28 release at 28, and the format-29
@@ -794,8 +812,8 @@ steps (ORB-28143).
   The format-28 release kept that migration path and stamped `control.json`
   at 28 after the move. Format 29 adds groups and seats. The format-29 to
   format-30 builds kept the move. The current
-  format-<!-- current-format -->33 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->33. After the first write `control.json` holds only that stamp, with an
-  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->33.
+  format-<!-- current-format -->34 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->34. After the first write `control.json` holds only that stamp, with an
+  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->34.
   Format 28 adds optional `handoff_mode`
   (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column.
   Phase 8 removes `store/format.rs`, its upgrade registry (`UPGRADES`) and
@@ -804,7 +822,7 @@ steps (ORB-28143).
   decoder for a rebuild checkpoint row, the stamp check and the memory
   files' codec. A persisted-shape change is a database migration.
 - **`scribe export <dir>`** writes records into a separate directory. `--as markdown` writes the
-  file store's files at format <!-- current-format -->33 (`sessions/`, `entries/<tag>/<id>.md`,
+  file store's files at format <!-- current-format -->34 (`sessions/`, `entries/<tag>/<id>.md`,
   `control.json`, `proposals.json`, `tags.json`, `marks.json`,
   `pickups.json`, `audit.jsonl`). Since phase 8 no build reads them back as
   a store. Both exports read logical records from the kit log. Paired
@@ -818,7 +836,7 @@ steps (ORB-28143).
   reported in `skipped` at its line, and a newer audit format is refused. Export does not alter
   the live log. JSONL writes
   one file per nonempty table, including groups, seats and membership chains. Neither format
-  writes the archive tables; reading them takes SQL against `scribe.db`.
+  writes the archive tables; reading them takes SQL against `scribe.db`. How to identify format 34 in an export: a `group_members.jsonl` row carries `ended` (schema 40), and a row without that key comes from a store below schema 40. The jsonl export has no format line of its own, so the format is the store's `control.json` stamp, which reads `"format": 34` after this build's first write.
 
 ### The file store's archives in scribe.db (phase 8)
 
@@ -1346,9 +1364,9 @@ editing it outside Pinned.
   integer or `null`, `author` of kind `agent`; `updated_by` is the last updating agent or
   `null`. Absent is no store tags.
 - `marks.json` (introduced at format 22; no older form):
-  `{"format": 33, "marks": [{"session", "message", "prompt_sha256", "marker",
+  `{"format": 34, "marks": [{"session", "message", "prompt_sha256", "marker",
   "outcome", "entry", "code", "attempts", "at"}]}`, in stored record-position
-  order. The shared encoder writes the current format (<!-- current-format -->33)
+  order. The shared encoder writes the current format (<!-- current-format -->34)
   in both Markdown exports and the live compatibility stamp. After the phase-8
   move, that live stamp is empty because the marks live in `scribe.db`.
   Markdown export preserves this order and does not sort by `at`: one per
@@ -1629,7 +1647,7 @@ exits 0.
   other refusal (a link, loose modes, a newer format, an I/O error) fails
   the whole command rather than skipping the file
   ([4_decisions.md](../4_decisions.md#one-malformed-record-makes-its-file-corrupt)).
-- **Format.** One `FORMAT` (<!-- current-format -->33, in `scribe-store`'s `codec/mod.rs`) versions every
+- **Format.** One `FORMAT` (<!-- current-format -->34, in `scribe-store`'s `codec/mod.rs`) versions every
   exported document and the stamps. A change to an exported document's
   shape bumps it; a persisted-shape change appends a database migration in
   `scribe-store`'s `driver/sqlite/schema/`. A newer stamp is refused (`store_too_new`) and left

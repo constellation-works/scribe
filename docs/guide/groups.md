@@ -2,7 +2,7 @@
 type: guide
 summary: Put sessions in a group with a typed /scribe group line, and see who scribe takes as the caller.
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 reader: someone who runs several sessions on one piece of work and wants them together
 question: how do I put sessions in a group, and which session does scribe take as the caller?
 ---
@@ -41,7 +41,9 @@ Opening and joining let Scribe save eligible typed messages, including earlier t
 
 To stop saving a chat without closing the group, run `scribe group leave` in it, or type `/scribe group remove <session-id>` in any session. When a new chat was cleared from more than one chat, or another chat already continued the same one, nothing is carried over and the start message asks for a join.
 
-On `group close`, the opening session closes its group, and so does the chat that continued it after a clear. Any other session may close it with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`).
+On `group close` — and for `group evidence`, which authorizes the same callers — the opening session can close its group, and so can the chat that continued it after a clear, directly or through further clears, while it is still the newest member and its membership has not ended. A chat that an older scribe seated after the opening session needs `--quote`, even after a real clear, because that build recorded a clear and a replacement alike. A former holder whose membership has ended does not regain that seat route by becoming the last row left after its successor leaves; the opening session itself keeps its own route. Any other session may close it with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`).
+
+Without `--quote`, scribe also applies a local transcript guard for evidence and close on an open group: the calling session's own transcript must verify on this host. On an already-closed group that guard applies only when you add a missing Formation handoff. With `--quote`, scribe instead verifies that span in the calling session's transcript.
 
 If the group belongs to a [Formation](https://github.com/constellation-works/formation) group, close that one first. Then record its handoff in place of a summary. Use the group ID and revision that the successful close returned, not the suspended revision you passed to it:
 
