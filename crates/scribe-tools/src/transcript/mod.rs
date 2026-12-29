@@ -629,7 +629,8 @@ fn read_opened(
         return Ok((bytes, None));
     }
     if scope.provider == Provider::Antigravity {
-        let bytes = antigravity::bounded_bytes(file)?;
+        let bytes = antigravity::bounded_bytes(file)?
+            .ok_or_else(|| invalid(String::from(ANTIGRAVITY_TOO_LARGE)))?;
         antigravity::parse(&bytes).map_err(invalid)?;
         return Ok((bytes, None));
     }
