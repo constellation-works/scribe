@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-26
 ---
 
@@ -390,7 +390,7 @@ active one, as before. The column appears in `--as jsonl` exports of the table; 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
 | `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); nullable `pass_waiting_scan_after INTEGER`, positive (version 30); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the corresponding independent scan position when it caps a crewed or uncrewed batch |
-| `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the newest transcript of the opener's seat, or with `--quote` by a session whose verified typed turn names the group |
+| `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group evidence` and `group close` by the opener, or by the active member of the seat chain containing the opener (at schema 40 the chain's newest row with `ended` unset; a still-active legacy-chain replacement qualifies, an ended history row does not regain authority by becoming the last row after its successor leaves), or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
 | `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), nullable `ended` (when a session cleared from this one continued it, or the start of the row after it for a member an older build displaced; version 40), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. A row is active, and captured, when `ended` is null and no later row stands in its chain. | `group join` adds a member, a verified clear ends one and appends its successor, capture advances the cursor of an active row, `group leave` removes the caller’s row and stamps `ended` on earlier rows of its chain that lack it |
 | `group_claude_progress` | `position INTEGER PRIMARY KEY` referencing a membership, `file_id TEXT` (device and inode), `offset INTEGER` (next byte), `modified TEXT` (file mtime) and `boundary TEXT` (digest of bounded head and tail samples). | Claude group capture, with its message and cursor updates |
@@ -461,7 +461,23 @@ invalidates the affected summary. Affected writes use the normal FTS cleanup
 and WAL checkpoint after deleting text.
 
 Close is split into evidence preparation, drafting and apply. `group evidence`
-authorizes the closer and reads a bounded
+and `group close` authorize the same callers: the opener itself, or the active
+member of the seat chain containing the opener — a session that continued the
+opener after a verified clear, or an active replacement an older build seated
+in that chain. At schema 40 an active member is the chain's newest row with
+`ended` unset, so a history row with `ended` set does not become an active
+closer by becoming the last remaining row after its successor leaves (the
+opener itself keeps its own route); below schema 40 a read takes the chain's
+newest row as active. Any other session needs `--quote`: a verified typed turn
+in the calling session that names the whole canonical group id, and needs no
+seat — the quote verification against its own transcript stands in place of
+the no-quote transcript guard below. Without
+`--quote`, the local transcript guard also applies to an authorized caller on
+an open group, for both `group evidence` and `group close`: the caller's own
+provider transcript must verify on this host. The local transcript guard is
+not applied again to an already-closed group: an authorized closer gets the
+closed record unchanged (and evidence reads `"closed": true`), while an
+unauthorized caller is still refused. `group evidence` then reads a bounded
 snapshot without a write lock or audit row. The caller drafts the summary
 outside the store transaction. `group close`
 then rechecks authorization and admits the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
