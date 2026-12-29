@@ -1525,13 +1525,13 @@ for label in "${r13_unicode_labels[@]}"; do
     "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
   expect fail check-source-style.sh "$r13_root" \
     "a 120-character comment containing $label and a later wide token line"
-  if ! grep -Fq "lib.rs:1: source-style: STD-12 R13" "$work/out" ||
-    ! grep -Fq "found 120" "$work/out"; then
+  if ! grep -Fq "lib.rs:1: source-style: STD-12 R13 limits a line to 100 characters, found 120" \
+    "$work/out"; then
     echo "check-gate: FAIL: $label fixture lacks R13 (found 120) on physical line 1" >&2
     fail=1
   fi
-  if ! grep -Fq "lib.rs:3: source-style: STD-12 R13" "$work/out" ||
-    ! grep -Fq "found 101" "$work/out"; then
+  if ! grep -Fq "lib.rs:3: source-style: STD-12 R13 limits a line to 100 characters, found 101" \
+    "$work/out"; then
     echo "check-gate: FAIL: $label fixture lacks R13 (found 101) on physical line 3" >&2
     fail=1
   fi
