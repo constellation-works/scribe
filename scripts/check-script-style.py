@@ -377,16 +377,110 @@ def ends_with_command_separator(text):
     return False
 
 
+def new_shell_state():
+    """Return shared command-stream grammar state for shell scanning."""
+    return {
+        "mode": "prefix",
+        "cases": [],
+        "expect_redir_target": False,
+        "after_time": False,
+    }
+
+
+def reset_shell_line_mode(state):
+    """Reset `state` at a newline or flush outside multi-line headers."""
+    state["after_time"] = False
+    if state["mode"] not in ("case_word", "case_in", "test"):
+        state["mode"] = "prefix"
+
+
+def step_shell_case_pattern(state, code, index, subcommands):
+    """Advance `state` through a `case` pattern list, returning `(index, closed)`."""
+    char = code[index]
+    if char == ")":
+        state["cases"][-1] = "body"
+        state["mode"] = "prefix"
+        return index + 1, True
+    if char in "(|":
+        return index + 1, False
+    word, end = read_shell_word(code, index, subcommands)
+    if word == "esac":
+        state["cases"].pop()
+        state["mode"] = "other"
+    return (end if end > index else index + 1), False
+
+
+def skip_shell_arithmetic(state, code, index):
+    """Skip a `((...))` arithmetic command outside `test` mode, or return None."""
+    if state["mode"] != "test" and code.startswith("((", index):
+        state["mode"] = "other"
+        state["expect_redir_target"] = False
+        return find_closing_delimiter(code, index + 2, "(", "))")
+    return None
+
+
+def step_shell_separator(state, code, index):
+    """Advance past a `test`-mode operator or a command/case-arm separator."""
+    length = separator_length(code, index)
+    if state["mode"] == "test" and code[index] in "&|()":
+        return index + length
+    if (
+        state["cases"]
+        and state["cases"][-1] == "body"
+        and code[index : index + length] in (";;", ";&", ";;&")
+    ):
+        state["cases"][-1] = "pattern"
+    state["mode"] = "prefix"
+    state["after_time"] = False
+    state["expect_redir_target"] = False
+    return index + length
+
+
+def step_shell_word_state(state, word):
+    """Apply shared grammar transitions for `word`; return False if caller handles it."""
+    mode = state["mode"]
+    if mode == "test":
+        if word == "]]":
+            state["mode"] = "other"
+        return True
+    if mode == "case_word":
+        state["mode"] = "case_in"
+        return True
+    if mode == "case_in":
+        if word == "in":
+            state["cases"][-1] = "pattern"
+            state["mode"] = "prefix"
+        return True
+    if mode == "func_name":
+        state["mode"] = "prefix"
+        return True
+    if mode != "prefix":
+        return False
+    if state["after_time"] and word in SHELL_TIME_OPTIONS:
+        state["after_time"] = word != "--"
+        return True
+    state["after_time"] = word == "time"
+    if word == "[[":
+        state["mode"] = "test"
+    elif word == "case":
+        state["cases"].append("header")
+        state["mode"] = "case_word"
+    elif word == "esac" and state["cases"]:
+        state["cases"].pop()
+        state["mode"] = "other"
+    elif word == "function":
+        state["mode"] = "func_name"
+    elif word not in SHELL_PREFIX_KEYWORDS:
+        return False
+    return True
+
+
 def shell_bindings(code):
     """Return offsets and names of one-letter bindings in blanked shell code."""
     found = []
     subcommands = []
     index = 0
-    mode = "prefix"
-    cases = []
-    after_time = False
-
-    expect_redir_target = False
+    state = new_shell_state()
     decl_double_dash = False
     read_double_dash = False
     read_expect_arg = None
@@ -401,35 +495,21 @@ def shell_bindings(code):
             continue
         if char == "\n":
             index += 1
-            after_time = False
-            if mode not in ("case_word", "case_in", "test"):
-                mode = "prefix"
+            reset_shell_line_mode(state)
             continue
-        if cases and cases[-1] == "pattern":
-            if char == ")":
-                cases[-1] = "body"
-                mode = "prefix"
-                index += 1
-            elif char in "(|":
-                index += 1
-            else:
-                word, end = read_shell_word(code, index, subcommands)
-                index = end if end > index else index + 1
-                if word == "esac":
-                    cases.pop()
-                    mode = "other"
+        if state["cases"] and state["cases"][-1] == "pattern":
+            index, _closed = step_shell_case_pattern(state, code, index, subcommands)
             continue
-        if mode != "test" and code.startswith("((", index):
-            index = find_closing_delimiter(code, index + 2, "(", "))")
-            mode = "other"
-            expect_redir_target = False
+        arith_end = skip_shell_arithmetic(state, code, index)
+        if arith_end is not None:
+            index = arith_end
             continue
-        if expect_redir_target:
-            expect_redir_target = False
+        if state["expect_redir_target"]:
+            state["expect_redir_target"] = False
             index = consume_redirection_target(code, index, subcommands)
             continue
         redir = None
-        if not (code.startswith("<(", index) or code.startswith(">(", index)):
+        if not code.startswith(("<(", ">("), index):
             redir = SHELL_REDIRECTION.match(code, index)
         if redir:
             index = redir.end()
@@ -440,89 +520,42 @@ def shell_bindings(code):
             ):
                 index = consume_redirection_target(code, index, subcommands)
             else:
-                expect_redir_target = True
-            continue
-        if mode == "test" and char in "&|()":
-            index += separator_length(code, index)
+                state["expect_redir_target"] = True
             continue
         if char in ";&|()":
-            length = separator_length(code, index)
-            if (
-                cases
-                and cases[-1] == "body"
-                and code[index : index + length] in (";;", ";&", ";;&")
-            ):
-                cases[-1] = "pattern"
-            index += length
-            mode = "prefix"
-            after_time = False
-            expect_redir_target = False
+            index = step_shell_separator(state, code, index)
             continue
         start = index
         word, index = read_shell_word(
-            code, index, subcommands, allow_leading_bang_extglob=(mode != "prefix")
+            code, index, subcommands, allow_leading_bang_extglob=(state["mode"] != "prefix")
         )
         if not word:
             index += 1
             continue
-
-        if mode == "test":
-            if word == "]]":
-                mode = "other"
+        if step_shell_word_state(state, word):
             continue
-        if mode == "case_word":
-            mode = "case_in"
-            continue
-        if mode == "case_in":
-            if word == "in":
-                cases[-1] = "pattern"
-                mode = "prefix"
-            continue
+        mode = state["mode"]
         if mode == "prefix":
-            if word == "[[":
-                mode = "test"
-                continue
-            if word == "case":
-                cases.append("header")
-                mode = "case_word"
-                continue
-            if word == "esac" and cases:
-                cases.pop()
-                mode = "other"
-                continue
-            if after_time and word in SHELL_TIME_OPTIONS:
-                after_time = word != "--"
-                continue
-            after_time = word == "time"
-            if word in SHELL_PREFIX_KEYWORDS:
-                continue
-            if word == "function":
-                mode = "func_name"
-                continue
             if word == "for":
-                mode = "for_var"
-                continue
-            if word in SHELL_DECL_KEYWORDS:
-                mode = "decl"
+                state["mode"] = "for_var"
+            elif word in SHELL_DECL_KEYWORDS:
+                state["mode"] = "decl"
                 decl_double_dash = False
-                continue
-            if word == "read":
-                mode = "read"
+            elif word == "read":
+                state["mode"] = "read"
                 read_double_dash = False
                 read_expect_arg = None
-                continue
-            assign = SHELL_ASSIGNMENT.match(word)
-            if assign:
-                record_if_one_letter(assign.group(1), found, start)
-                continue
-            mode = "other"
-        elif mode == "func_name":
-            mode = "prefix"
+            else:
+                assign = SHELL_ASSIGNMENT.match(word)
+                if assign:
+                    record_if_one_letter(assign.group(1), found, start)
+                else:
+                    state["mode"] = "other"
         elif mode == "for_var":
             match = SHELL_FOR_VAR.match(word)
             if match and next_token_starts_for_body(code, index):
                 record_if_one_letter(match.group(1), found, start)
-            mode = "other"
+            state["mode"] = "other"
         elif mode == "decl":
             if not decl_double_dash and word == "--":
                 decl_double_dash = True
@@ -789,14 +822,11 @@ def scan_shell(lines):
 def new_heredoc_frame():
     """Return parser state for a top-level shell stream or nested substitution."""
     return {
+        **new_shell_state(),
         "heredocs": [],
         "pending": [],
         "command": None,
-        "mode": "prefix",
-        "cases": [],
         "paren_depth": 0,
-        "expect_redir_target": False,
-        "after_time": False,
     }
 
 
@@ -830,8 +860,7 @@ def shell_heredocs(line, code, opens_in_quote=False, frames=None, flush=True):
     flush_heredoc_pending(frame)
     heredocs = frame["heredocs"]
     frame["heredocs"] = []
-    if frame["mode"] not in ("case_word", "case_in", "test"):
-        frame["mode"] = "prefix"
+    reset_shell_line_mode(frame)
     return heredocs
 
 
@@ -844,11 +873,16 @@ def step_heredoc_frame(line, code, frames, index):
     if index + 1 == len(code) and char == "\\":
         return index + 1
     if frame["cases"] and frame["cases"][-1] == "pattern":
-        return step_heredoc_case_pattern(code, frames, index)
-    if frame["mode"] != "test" and code.startswith("((", index):
-        frame["mode"] = "other"
-        frame["expect_redir_target"] = False
-        return find_closing_delimiter(code, index + 2, "(", "))")
+        if is_substitution_start(code, index):
+            frames.append(new_heredoc_frame())
+            return index + 2
+        next_index, closed = step_shell_case_pattern(frame, code, index, None)
+        if closed:
+            frame["command"] = None
+        return next_index
+    arith_end = skip_shell_arithmetic(frame, code, index)
+    if arith_end is not None:
+        return arith_end
     if frame["expect_redir_target"]:
         frame["expect_redir_target"] = False
         if is_substitution_start(code, index):
@@ -867,18 +901,11 @@ def step_heredoc_frame(line, code, frames, index):
         frames.append(new_heredoc_frame())
         return index + 2
     if frame["mode"] == "test" and char in "&|()":
-        return index + separator_length(code, index)
+        return step_shell_separator(frame, code, index)
     if char in ";&|":
-        length = separator_length(code, index)
-        if (
-            frame["cases"]
-            and frame["cases"][-1] == "body"
-            and code[index : index + length] in (";;", ";&", ";;&")
-        ):
-            frame["cases"][-1] = "pattern"
+        next_index = step_shell_separator(frame, code, index)
         flush_heredoc_pending(frame)
-        frame["mode"] = "prefix"
-        return index + length
+        return next_index
     if char == "(":
         frame["paren_depth"] += 1
         flush_heredoc_pending(frame)
@@ -889,35 +916,17 @@ def step_heredoc_frame(line, code, frames, index):
         return index + 1
     redir = SHELL_REDIRECTION.match(code, index)
     if redir:
-        return consume_heredoc_redirection(line, code, frame, index, redir)
+        return consume_heredoc_redirection(line, frame, index, redir)
     word, end = read_shell_word(
         code, index, None, allow_leading_bang_extglob=(frame["command"] is not None)
     )
     if end == index:
         return index + 1
-    update_heredoc_word_state(frame, word, is_substitution_start(code, end))
+    if not step_shell_word_state(frame, word):
+        if frame["mode"] == "prefix" and not SHELL_ASSIGNMENT.match(word):
+            frame["command"] = "$()" if is_substitution_start(code, end) else word
+            frame["mode"] = "other"
     return end
-
-
-def step_heredoc_case_pattern(code, frames, index):
-    """Advance `frames[-1]` through a `case` pattern list."""
-    frame = frames[-1]
-    char = code[index]
-    if char == ")":
-        frame["cases"][-1] = "body"
-        frame["mode"] = "prefix"
-        frame["command"] = None
-        return index + 1
-    if char in "(|":
-        return index + 1
-    if is_substitution_start(code, index):
-        frames.append(new_heredoc_frame())
-        return index + 2
-    word, end = read_shell_word(code, index, None)
-    if word == "esac":
-        frame["cases"].pop()
-        frame["mode"] = "other"
-    return end if end > index else index + 1
 
 
 def close_heredoc_paren(frames):
@@ -937,7 +946,7 @@ def close_heredoc_paren(frames):
         frame["mode"] = "prefix"
 
 
-def consume_heredoc_redirection(line, code, frame, index, redir):
+def consume_heredoc_redirection(line, frame, index, redir):
     """Record a heredoc redirection or flag the next word as a redirection target."""
     operator = index + len(redir.group()) - len(redir.group().lstrip("0123456789"))
     match = HEREDOC.match(line, operator)
@@ -949,45 +958,6 @@ def consume_heredoc_redirection(line, code, frame, index, redir):
         return match.end()
     frame["expect_redir_target"] = True
     return redir.end()
-
-
-def update_heredoc_word_state(frame, word, continues_into_sub):
-    """Update command/keyword state in `frame` after reading `word`."""
-    mode = frame["mode"]
-    if mode == "test":
-        if word == "]]":
-            frame["mode"] = "other"
-        return
-    if mode == "case_word":
-        frame["mode"] = "case_in"
-        return
-    if mode == "case_in":
-        if word == "in":
-            frame["cases"][-1] = "pattern"
-            frame["mode"] = "prefix"
-        return
-    if mode == "func_name":
-        frame["mode"] = "prefix"
-        return
-    if mode != "prefix":
-        return
-    if frame["after_time"] and word in SHELL_TIME_OPTIONS:
-        frame["after_time"] = word != "--"
-        return
-    frame["after_time"] = word == "time"
-    if word == "[[":
-        frame["mode"] = "test"
-    elif word == "case":
-        frame["cases"].append("header")
-        frame["mode"] = "case_word"
-    elif word == "esac" and frame["cases"]:
-        frame["cases"].pop()
-        frame["mode"] = "other"
-    elif word == "function":
-        frame["mode"] = "func_name"
-    elif word not in SHELL_PREFIX_KEYWORDS and not SHELL_ASSIGNMENT.match(word):
-        frame["command"] = "$()" if continues_into_sub else word
-        frame["mode"] = "other"
 
 
 def blank_shell_line(line, quote):
