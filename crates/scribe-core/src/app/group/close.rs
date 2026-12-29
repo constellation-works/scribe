@@ -1,8 +1,9 @@
-//! `scribe group close` (ORB-27707 step 3c): summarize and close a group from
-//! its opener, a seat holder or a typed quote.
+//! `scribe group close` (ORB-27707 step 3c): close a group from its opener, the
+//! session that continued it after a clear or a typed quote, with a summary or
+//! the Formation handoff it is linked to.
 
 use super::rule::{GroupCloser, GroupConsent};
-use super::verb::close as flow;
+use super::verb::close::{self as flow, CloseRecord};
 use super::{Error as GroupError, checked_transcript};
 use crate::app::tag::ConfigReads;
 use crate::runtime::{Ctx, PortError};
@@ -23,10 +24,8 @@ pub struct GroupCloseInput {
     pub quote: Option<String>,
     /// The provider whose session calls.
     pub provider: Provider,
-    /// The supplied summary, or none for an explicit no-summary close.
-    pub summary: Option<String>,
-    /// Optional optimistic evidence digest.
-    pub if_evidence: Option<String>,
+    /// What the close keeps: a summary or a Formation handoff.
+    pub record: CloseRecord,
 }
 
 /// What `group close` did.
@@ -56,8 +55,7 @@ pub fn run<E: PortError>(
         id,
         quote,
         provider,
-        summary,
-        if_evidence,
+        record,
     } = input;
     let session = super::calling(session, provider)?;
     let store = ctx.store;
@@ -76,7 +74,7 @@ pub fn run<E: PortError>(
     let closer = consent
         .as_ref()
         .map_or(GroupCloser::Session(&session), GroupCloser::Quoted);
-    if consent.is_none() && flow::authorized_open(store, &group.id, closer)? {
+    if consent.is_none() && flow::authorized_write(store, &group.id, closer, &record)? {
         transcript_guard(ctx, provider, &session)?;
     }
     let redactor = ctx.redaction.redactor(&config).map_err(GroupError::Port)?;
@@ -87,15 +85,15 @@ pub fn run<E: PortError>(
         closer,
         now,
         &redactor,
-        summary.as_deref(),
-        (if_evidence.as_deref(), |group_id| {
+        &record,
+        |group_id| {
             let item = cw_app::Item::wrote(Some(group_id.to_owned())).on_instruction(
                 Some(session.to_string()),
                 consent.as_ref().map(|consent| consent.message().to_owned()),
             );
             batch = Some(handle.admit([item])?);
             Ok(())
-        }),
+        },
     )?;
     if let Some(batch) = batch {
         batch.committed();
@@ -103,6 +101,8 @@ pub fn run<E: PortError>(
     let (id, changed) = outcome.into_result()?;
     if !changed {
         notices.push("group is already closed".into());
+    } else if group.closed.is_some() {
+        notices.push("group was already closed; its Formation handoff is now recorded".into());
     }
     Ok(GroupClosed {
         id,

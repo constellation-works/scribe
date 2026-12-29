@@ -974,7 +974,7 @@ fn a_store_from_before_the_choice_reads_as_never_chosen() {
     profile_writer(&setup, "none");
 
     let (version, tables) = version_and_summary_tables(&setup);
-    assert_eq!(version, 40);
+    assert_eq!(version, 41);
     assert!(
         tables.contains(&String::from("summary_profile")),
         "{tables:?}"

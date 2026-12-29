@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -5091,6 +5091,7 @@ deletion has no CLI route.
 ## The current holder of the opener's seat may close a group
 
 **Recorded:** 2026-11-23 · [ORB-27567] · **Overridable by Daniel**
+**Superseded in part:** by "A linked close records Formation's handoff, and only a proved clear passes the close on" (2026-12-29).
 **Code anchors:** `crates/scribe-core/src/app/group/rule.rs::GroupCloser`; `crates/scribe-core/src/app/group/verb/close.rs`.
 
 ### Context
@@ -5172,6 +5173,57 @@ says so, and the end is written when that row goes. No old row is converted.
   instruction; joining no longer grants the close.
 - A build before schema version 40 refuses the store, so it cannot revive a
   member whose end is stored.
+
+## A linked close records Formation's handoff, and only a proved clear passes the close on
+
+**Recorded:** 2026-12-29 · [ORB-42772], part of [ORB-42669]
+**Supersedes in part:** "The current holder of the opener's seat may close a group": holding the seat no longer grants the close.
+**Code anchors:** `crates/scribe-core/src/app/group/verb/close.rs::link`; `crates/scribe-store/src/repository/group/close.rs::continues_opener`; `crates/scribe-store/src/contract/group.rs::FormationHandoff`
+
+### Context
+
+A Scribe group opened for a Formation shift ended with a second closing account
+beside Formation's handoff. The approved
+[session label design](specs/session-labels.md) keeps that handoff in Formation
+and asks Scribe for a reference to it, stored with the end of capture. It also
+limits the close to the opener, its verified continuation and a typed
+instruction. The store could not tell a verified clear from a `--replace` made
+by an older build.
+
+### Decision
+
+`group close <id> --formation-handoff <group>@<revision>` closes the group and
+records the reference in one transaction with the audit record. Formation
+freezes one handoff per closed group, so its group id and final revision name
+it. Scribe checks the shape and that the group is its own id, and calls nothing.
+A closed group without a reference takes one from the same callers; a recorded
+one never changes. No link exists before the close, and none is shown as
+missing.
+
+A verified clear marks the member it appends (`group_members.cleared`, schema
+version 41). A session closes for the opener only when every step back to it
+carries that mark. Rows from older builds carry none.
+
+### Alternatives
+
+- **Two options, one per identifier.** Rejected: a call could give half a link.
+- **Ask Formation whether the handoff exists.** Rejected: either tool must work
+  without the other, and a Scribe command would run another program.
+- **Store the link when the group is opened.** Rejected: the design has none
+  before the close, and an unused link would need a pending state.
+- **Prove an old chain from the transcripts at close.** Rejected: the sessions
+  between may be gone from the disk, and the typed instruction already covers
+  the case.
+- **Trust every row of an old chain.** Rejected: it lets a replacement close.
+
+### Consequences
+
+- Cost: a wrong revision of the right group is stored as given and cannot be
+  corrected. The group part still names the right Formation group, which has
+  only one handoff.
+- Cost: a session cleared from the opener under an older build needs the user's
+  typed line to close, once per such group.
+- A build before schema version 41 refuses the store.
 
 ## Claude transcripts writable by another user are refused
 

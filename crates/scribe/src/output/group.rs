@@ -15,8 +15,18 @@ use super::common::table::{
 };
 
 /// The full field list: `group show` labels and the tab-separated line.
-const GROUP_COLUMNS: [&str; 10] = [
-    "ID", "TITLE", "KIND", "PROJECT", "OPENED", "CLOSED", "OPENER", "RELATED", "SEATS", "SUMMARY",
+const GROUP_COLUMNS: [&str; 11] = [
+    "ID",
+    "TITLE",
+    "KIND",
+    "PROJECT",
+    "OPENED",
+    "CLOSED",
+    "OPENER",
+    "RELATED",
+    "SEATS",
+    "SUMMARY",
+    "FORMATION HANDOFF",
 ];
 
 /// The capability belongs to this CLI. Keep it out of the stored group and exports.
@@ -84,7 +94,7 @@ pub(crate) fn show<O: Write, E: Write>(
             let clock = out.clock();
             for (label, cell) in GROUP_COLUMNS
                 .iter()
-                .take(GROUP_COLUMNS.len() - 1)
+                .take(GROUP_COLUMNS.len() - 2)
                 .zip(group_row(group, Some(shorts)))
             {
                 let label = label.to_ascii_lowercase();
@@ -108,6 +118,9 @@ pub(crate) fn show<O: Write, E: Write>(
             }
             if let Some(summary) = &group.summary {
                 field(out, "summary", summary)?;
+            }
+            if let Some(handoff) = &group.formation_handoff {
+                field(out, "formation handoff", &handoff.to_string())?;
             }
             Ok(())
         }
@@ -208,6 +221,10 @@ fn group_row(group: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Ve
             .summary
             .as_deref()
             .map_or_else(|| "-".into(), one_line),
+        group
+            .formation_handoff
+            .as_ref()
+            .map_or_else(|| "-".into(), ToString::to_string),
     ]
     .into_iter()
     .map(Cell::plain)

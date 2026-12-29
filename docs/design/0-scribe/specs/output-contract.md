@@ -2071,8 +2071,10 @@ their CLI commands do, in the store `root` names.
 `group open`, `group join`, `group leave`, `group close` and `group show` return one group.
 Its JSON fields are `id`, optional `slug` (present on project groups, omitted when
 absent), `title`, `kind`, `project`, `opened`, `closed` (null while open),
-`opener`, `related`, `seats` and optional `summary` (closing summary, omitted
-when absent). The additional boolean `seatless_join` reports CLI support for
+`opener`, `related`, `seats`, optional `summary` (closing summary, omitted
+when absent) and optional `formation_handoff` (omitted until a linked close or
+a later supply records it): an object with `group`, the Formation group id, and
+`revision`, its final revision as a number. The additional boolean `seatless_join` reports CLI support for
 joining with a full group ID and author without a seat name. It confers no
 permission to join. A client reads `group show --json -- <id>` and checks the
 exact ID and open state. Only literal true selects the shorter call. An absent
@@ -2087,9 +2089,9 @@ and `newest_handoff` (an active entry id or null). Seats sort by name.
 CLOSED SEATS`, where `SEATS` is the right-aligned number of seats and only
 `TITLE` is cut to a terminal's width (`CLOSED` is `-` while open). Its plain
 line keeps every field: `id title kind project opened closed opener related
-seats summary`, with `seats` as `<name> (<role>): <session> -> <session>
-[handoff: <id or ->]` joined by `; `, and `-` for an empty `related`, `seats`
-or `summary`. Piped output, the brief and `group show` print `s-<n>` for
+seats summary formation-handoff`, with `seats` as `<name> (<role>): <session> -> <session>
+[handoff: <id or ->]` joined by `; `, the last field as `<group>@<revision>`,
+and `-` for an empty `related`, `seats`, `summary` or Formation handoff. Piped output, the brief and `group show` print `s-<n>` for
 cataloged session ids, otherwise their shortest unique prefix (at least eight
 characters; also when the `s-<n>` is another known session's literal id, which
 resolves first). A unique prefix that parses as a numeric alias (`s-<n>`) is
@@ -2131,7 +2133,10 @@ not a timestamp. The plugin prepare output adds `crew` to either CLI response.
 `changed` field. The CLI's `--if-evidence <sha256>` is optional: when present,
 the writer transaction compares the current evidence digest and refuses with
 `group_evidence_changed` if it differs; when absent, it performs no digest
-comparison. Both CLI and plugin apply recheck authorization and commit the
+comparison. `--formation-handoff <group>@<revision>` cannot be combined with a
+summary option, and a malformed one is a usage error. A reference to another
+group, or one that differs from the recorded one, is refused with
+`group_handoff_conflict`. Both CLI and plugin apply recheck authorization and commit the
 close after admitting its success item in the transaction. Drafting happens between evidence
 read and apply, outside that transaction.
 

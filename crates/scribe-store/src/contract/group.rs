@@ -4,6 +4,8 @@
 
 use serde::Serialize;
 use std::collections::BTreeSet;
+use std::fmt;
+use std::str::FromStr;
 
 use crate::{Project, Related, SessionId};
 
@@ -47,6 +49,9 @@ pub struct Group {
     pub related: Vec<Related>,
     /// Named seats with at least one member.
     pub seats: Vec<Seat>,
+    /// The Formation handoff a linked close, or a later supply, recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formation_handoff: Option<FormationHandoff>,
 }
 
 impl Group {
@@ -59,6 +64,67 @@ impl Group {
             .collect()
     }
 }
+
+/// The closing handoff a Formation group froze: the group's id and its final
+/// revision, written `<group>@<revision>`. Formation keeps one per closed
+/// group and changes neither identifier. Scribe stores the pair, and neither
+/// reads what it names nor runs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FormationHandoff {
+    group: String,
+    revision: u64,
+}
+
+impl FormationHandoff {
+    /// The id of the Formation group.
+    #[must_use]
+    pub fn group(&self) -> &str {
+        &self.group
+    }
+}
+
+impl fmt::Display for FormationHandoff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}@{}", self.group, self.revision)
+    }
+}
+
+impl FromStr for FormationHandoff {
+    type Err = InvalidFormationHandoff;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (group, revision) = text.split_once('@').ok_or(InvalidFormationHandoff)?;
+        let named = (1..=96).contains(&group.len())
+            && group
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+        let handoff = Self {
+            group: group.to_owned(),
+            revision: revision.parse().map_err(|_| InvalidFormationHandoff)?,
+        };
+        // One spelling per reference: no sign, leading zero or zero revision.
+        if named && handoff.revision > 0 && handoff.to_string() == text {
+            Ok(handoff)
+        } else {
+            Err(InvalidFormationHandoff)
+        }
+    }
+}
+
+/// The text is not a [`FormationHandoff`].
+#[derive(Debug)]
+pub struct InvalidFormationHandoff;
+
+impl fmt::Display for InvalidFormationHandoff {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(
+            "expected <group>@<revision>: the Formation group id and its final revision, such as \
+             g-12@7",
+        )
+    }
+}
+
+impl std::error::Error for InvalidFormationHandoff {}
 
 /// The transcript chain of one named member.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

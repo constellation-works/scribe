@@ -5,8 +5,9 @@
 use time::OffsetDateTime;
 
 use super::membership::{GroupRows, ReadGroupRows, RowError, Rows, active};
+use crate::driver::sqlite::schema::LINKED_CLOSE_VERSION;
 use crate::driver::sqlite::{OptionalExtension, SqlFailure, SqlResult, db_error, params, stamp};
-use crate::{Error, Related};
+use crate::{Error, FormationHandoff, Related};
 
 const MEMBERS: &str = "SELECT gm.session FROM group_members gm WHERE gm.group_id = ?1
                    AND NOT EXISTS (SELECT 1 FROM sessions s
@@ -23,14 +24,24 @@ pub struct CloseHeader {
     pub title: String,
     /// Its related references, as stored.
     pub related: String,
+    /// The Formation handoff it records, as stored.
+    pub formation_handoff: Option<String>,
 }
 
 impl ReadGroupRows<'_> {
     /// Group `n`'s row as a close reads it.
     pub fn header(&self, count: i64) -> Rows<Option<CloseHeader>> {
+        let handoff = if self.version >= LINKED_CLOSE_VERSION {
+            "formation_handoff"
+        } else {
+            "NULL"
+        };
         self.conn
             .query_row(
-                "SELECT opener, closed IS NULL, substr(title, 1, 500), related FROM groups WHERE id = ?1",
+                &format!(
+                    "SELECT opener, closed IS NULL, substr(title, 1, 500), related, {handoff}
+                     FROM groups WHERE id = ?1"
+                ),
                 [count],
                 |row| {
                     Ok(CloseHeader {
@@ -38,6 +49,7 @@ impl ReadGroupRows<'_> {
                         open: row.get(1)?,
                         title: row.get(2)?,
                         related: row.get(3)?,
+                        formation_handoff: row.get(4)?,
                     })
                 },
             )
@@ -46,14 +58,24 @@ impl ReadGroupRows<'_> {
     }
 
     /// Whether `caller` is the active member of the chain in group `n` that
-    /// contains `opener`.
-    pub fn holds_opener_seat(&self, count: i64, caller: &str, opener: &str) -> Rows<bool> {
+    /// contains `opener`, and every row from `opener`'s to its own continued
+    /// the one before it after a verified clear. A store below version 41
+    /// recorded no such proof.
+    pub fn continues_opener(&self, count: i64, caller: &str, opener: &str) -> Rows<bool> {
+        if self.version < LINKED_CLOSE_VERSION {
+            return Ok(false);
+        }
         self.conn
             .query_row(
                 &format!(
                     "SELECT EXISTS(SELECT 1 FROM group_members m
                  JOIN group_members o ON o.group_id = m.group_id AND o.seat = m.seat
-                 WHERE m.group_id = ?1 AND m.session = ?2 AND o.session = ?3 AND {})",
+                 WHERE m.group_id = ?1 AND m.session = ?2 AND o.session = ?3
+                   AND o.position < m.position AND {}
+                   AND NOT EXISTS (SELECT 1 FROM group_members step
+                       WHERE step.group_id = m.group_id AND step.seat = m.seat
+                         AND step.position > o.position AND step.position <= m.position
+                         AND step.cleared = 0))",
                     active(self.version)
                 ),
                 params![count, caller, opener],
@@ -128,6 +150,23 @@ impl GroupRows<'_> {
             .execute(
                 "UPDATE groups SET closed = ?2, summary = ?3 WHERE id = ?1",
                 params![count, stamp(now), summary],
+            )
+            .map(drop)
+            .map_err(|error| self.fail(error))
+    }
+
+    /// Record `handoff` on group `n`, and close it at `now` if it is open.
+    pub fn set_formation_handoff(
+        &self,
+        count: i64,
+        now: OffsetDateTime,
+        handoff: &FormationHandoff,
+    ) -> Rows<()> {
+        self.conn
+            .execute(
+                "UPDATE groups SET closed = COALESCE(closed, ?2), formation_handoff = ?3
+                 WHERE id = ?1 AND formation_handoff IS NULL",
+                params![count, stamp(now), handoff.to_string()],
             )
             .map(drop)
             .map_err(|error| self.fail(error))

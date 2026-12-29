@@ -37,7 +37,7 @@ pub use turn::{
     claude as claude_turns, codex as codex_turns, codex_messages, group_messages,
     messages as message_turns, past as past_turns,
 };
-pub use verb::{CloseEvidence, LostTurn};
+pub use verb::{CloseEvidence, CloseRecord, LostTurn};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use verb::{CloseGroupOutcome, GroupVerbs};

@@ -43,6 +43,14 @@ To stop saving a chat without closing the group, run `scribe group leave` in it,
 
 On `group close`, the opening session closes its group, and so does the chat that continued it after a clear. Any other session may close it with `--quote` carrying words you typed there that contain the whole group id (`g-1` does not match `g-12`).
 
+If the group belongs to a [Formation](https://github.com/constellation-works/formation) group, close that one first. Then record its handoff, the group ID and the final revision it printed, in place of a summary:
+
+```sh
+scribe group close g-12 --formation-handoff g-12@7
+```
+
+Scribe keeps the two identifiers and does not call Formation. You can add them to a group that is already closed, once: a different handoff is refused.
+
 ## Add past sessions to a group
 
 Type `/scribe group add <slug> <session-id>...` to add only the named sessions to `<slug>`, creating the group when absent. The session where you type the line is included only when its ID is explicitly named. This is a typed line only; there is no terminal command for it.
