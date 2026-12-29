@@ -163,7 +163,7 @@ names. A session in a group must leave before joining another. Peer, scheduled
 and harness prompts cannot give consent. A clear in Claude Code continues a
 membership in a project group too. The group stays open until
 `scribe group close <slug> --summary '<text>'` from its opening session or the
-session that continued it after a clear (see **Close authorization** above).
+session that continued it after a clear.
 
 A quoted close, described in the Close with a quote bullet above, names the
 group's `g-<n>` id, not the slug.
