@@ -23,6 +23,21 @@
 //! runs no line of it; the hook that passes the last such text of a step
 //! tells the agent, once. A `Stop` that may not ask (`continuationActive`)
 //! stops before that text, so the next hook tells it.
+//!
+//! A typed input the log holds shortened is kept the same way: what was cut
+//! out is not known, so no line of it is run and it is not saved. The hook
+//! that passes it says so, once, where the chat is recorded or a scribe line
+//! was in it.
+//!
+//! A transcript that cannot be read is passed over in silence, with no
+//! audit failure, when the chat is not recorded and the prompt asks
+//! nothing of scribe: `PreInvocation` runs at every model step, so telling
+//! such a chat at every step would bury a real failure. A prompt with a
+//! scribe line, and any recorded chat, still hears the reason. When the
+//! named `transcript_full.jsonl` is past the 64 MiB bound and the
+//! `transcript.jsonl` in the same folder passes the same checks within
+//! the bound, that log is read instead; a plain log that fails a check is
+//! refused and never read.
 
 use scribe_tools::marker::control::command_text;
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
@@ -39,10 +54,10 @@ use crate::app::group;
 use crate::app::group::{HookError, LostTurn};
 use crate::app::session::typed;
 use crate::runtime::audit::HookOutcome;
-use crate::runtime::{Ctx, TranscriptState};
+use crate::runtime::{Ctx, Unreadable};
 use crate::store::NewMessage;
+use crate::transcript::Message;
 use crate::transcript::antigravity::{Input, Unproven};
-use crate::transcript::{self, Message};
 use crate::{Label, Provider, SessionId, Speaker};
 
 /// The fields of an Antigravity hook payload scribe uses; the rest
@@ -137,11 +152,42 @@ fn repeated_step(step: u64) -> String {
     )
 }
 
+/// What the user and the agent are told when the cursor passes a typed input
+/// the log holds shortened. It names no text of the chat.
+fn shortened_step(step: u64) -> String {
+    format!(
+        "scribe: the message at step {step} of this chat is not recorded. Antigravity keeps it \
+         shortened in the log Scribe can read, so its text there is not all the user typed. No \
+         approval, instruction or /scribe line in it had an effect. If it mattered, send it \
+         again in shorter messages."
+    )
+}
+
+/// Whether scribe saves this chat's turns now: its switch is on, or it holds
+/// a seat in an open group.
+fn recorded<E: HookPortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    session: &SessionId,
+) -> Result<bool, HookError<E>> {
+    Ok(typed::recorded(ctx.store, provider, session)? || group::records_turns(ctx.store, session)?)
+}
+
+/// Whether the prompt the host claims is the input the log holds shortened
+/// as `kept`: longer, with the same start.
+fn shortens(kept: &Unproven, claimed: &str) -> bool {
+    let (kept_text, claimed) = (kept.text.trim(), claimed.trim());
+    let start: String = kept_text.chars().take(256).collect();
+    kept.shortened && claimed.len() > kept_text.len() && claimed.starts_with(&start)
+}
+
 /// What the hook saves of the texts kept without standing: the user's words
-/// under the save's own exclusions. A saved text proves nothing.
+/// under the save's own exclusions. A saved text proves nothing. A shortened
+/// one is not the user's whole words and is not saved.
 fn kept_messages(session: &SessionId, kept: &[Unproven]) -> Vec<NewMessage> {
     let texts: Vec<Message> = kept
         .iter()
+        .filter(|kept| !kept.shortened)
         .map(|kept| Message {
             uuid: kept.id.clone(),
             role: Speaker::User,
@@ -211,30 +257,26 @@ pub fn run<E: HookPortError>(
             "Antigravity supplied no transcriptPath; recording is unavailable",
         ));
     };
-    match ctx.transcripts.check(provider, path, &id) {
-        Ok(TranscriptState::Present) => {}
-        Ok(TranscriptState::Missing) if !stop && !needs_scribe(claimed) => {
-            return Ok(silent(name, Vec::new()));
+    let checked = match ctx.transcripts.antigravity_hook(path, &id) {
+        Ok(Some(checked)) => checked,
+        unavailable => {
+            // A prompt that asks nothing of Scribe needs no notice unless
+            // the session or its current group seat would record turns.
+            if !needs_scribe(claimed) && !recorded(ctx, provider, &id)? {
+                return Ok(silent(name, Vec::new()));
+            }
+            return Ok(match unavailable.err() {
+                Some(Unreadable::Refused(reason)) => refused(name, &reason),
+                Some(Unreadable::Io(error)) => refused(name, &error.to_string()),
+                None => refused(
+                    name,
+                    "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
+                ),
+            });
         }
-        Ok(TranscriptState::Missing) => {
-            return Ok(refused(
-                name,
-                "waiting for the Antigravity transcript; nothing recorded yet; Stop will retry verified inputs",
-            ));
-        }
-        Err(reason) => return Ok(refused(name, &reason)),
-    }
-    let bytes = ctx
-        .transcripts
-        .read(provider, path)
-        .map_err(|source| HookError::Read {
-            what: path.display().to_string(),
-            source,
-        })?;
-    let log = match transcript::antigravity::read(&bytes) {
-        Ok(log) => log,
-        Err(reason) => return Ok(refused(name, &reason)),
     };
+    let path = checked.path.as_path();
+    let log = checked.log;
     if ctx
         .store
         .read()
@@ -279,28 +321,36 @@ pub fn run<E: HookPortError>(
         .into_iter()
         .chain(typed::whole(ctx, provider, &id, saved()))
         .collect();
-    // The prompt counts only as the log's last typed input.
-    if !stop
-        && inputs
-            .last()
-            .is_none_or(|input| input.text().trim() != claimed.trim())
-    {
+    let unverified = |mut prior: Vec<HookOutcome>| {
         if !needs_scribe(claimed) {
-            return Ok(silent(name, outcomes));
+            return silent(name, prior);
         }
-        let mut out = refused(
-            name,
-            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe",
-        );
-        outcomes.append(&mut out.outcomes);
-        out.outcomes = outcomes;
-        return Ok(out);
+        let reason = if stop {
+            "current input not yet verified in the Antigravity transcript; nothing replayed"
+        } else {
+            "typed input not yet verified in the Antigravity transcript; nothing recorded yet; Stop will retry. Agent or skill-injected text cannot activate scribe"
+        };
+        let mut out = refused(name, reason);
+        prior.append(&mut out.outcomes);
+        out.outcomes = prior;
+        out
+    };
+    // The prompt counts only as the log's last typed input. One the log
+    // holds shortened never gets the same text, so waiting would not help.
+    if !stop
+        && inputs.last().is_none_or(|input| {
+            input.text().trim() != claimed.trim()
+                && !matches!(input, Input::Unproven(kept) if shortens(kept, claimed))
+        })
+    {
+        return Ok(unverified(outcomes));
     }
     let cwd = payload.cwd().unwrap_or_default().to_owned();
     let mut replies = Vec::new();
     let mut contexts = Vec::new();
     let mut block = None;
     let mut notices = Vec::new();
+    let mut told = Vec::new();
     if let Some(last) = inputs.len().checked_sub(1) {
         let _ingestion = ctx.store.lock_codex_ingestion(&id)?;
         let state = ctx.store.read().sessions().control()?;
@@ -320,6 +370,15 @@ pub fn run<E: HookPortError>(
                     return Ok(out);
                 }
             },
+            // A refused startup can leave an old turn at the end of a log
+            // that becomes readable before the current prompt is written.
+            // With no anchor, Stop needs the same match as PreInvocation.
+            None if stop
+                && matches!(inputs[last], Input::Typed(_))
+                && inputs[last].text().trim() != claimed.trim() =>
+            {
+                return Ok(unverified(outcomes));
+            }
             None => last,
         };
         for (index, input) in inputs.iter().enumerate().skip(start) {
@@ -327,12 +386,24 @@ pub fn run<E: HookPortError>(
                 Input::Typed(turn) => turn,
                 // No line of it is run or echoed; the cursor moves past it.
                 Input::Unproven(kept) => {
-                    if log.closes_step(kept) {
+                    let notice = if kept.repeated {
+                        log.closes_step(kept).then(|| repeated_step(kept.step))
+                    } else {
+                        (needs_scribe(&kept.text)
+                            || (index == last && needs_scribe(claimed))
+                            || recorded(ctx, provider, &id)?)
+                        .then(|| shortened_step(kept.step))
+                    };
+                    if let Some(notice) = notice {
                         // A Stop that may not ask leaves it to the next hook.
                         if stop && payload.continuation_active {
                             break;
                         }
-                        notices.push(repeated_step(kept.step));
+                        // The user can send a shortened message again.
+                        if !kept.repeated {
+                            told.push(notice.clone());
+                        }
+                        notices.push(notice);
                     }
                     pass(ctx, provider, &id, &kept.id, &mut outcomes)?;
                     continue;
@@ -395,8 +466,12 @@ pub fn run<E: HookPortError>(
     outcomes.extend(typed::whole(ctx, provider, &id, saved()));
     // A prompt that a Scribe line ends never reaches the agent, so the user
     // reads the notice there.
-    if let Some(reason) = block.as_mut().filter(|_| !notices.is_empty()) {
-        *reason = format!("{reason}\n{}", notices.join("\n"));
+    match block.as_mut() {
+        Some(reason) if !notices.is_empty() => {
+            *reason = format!("{reason}\n{}", notices.join("\n"));
+        }
+        Some(_) => {}
+        None => replies.extend(told),
     }
     contexts.extend(notices.iter().cloned());
     let mut context = (!contexts.is_empty()).then(|| contexts.join("\n"));
@@ -413,8 +488,8 @@ pub fn run<E: HookPortError>(
             },
         )?;
         replies.extend(reply.message);
-        // Only the hand-over and a step written twice ask the agent to
-        // continue.
+        // Only the hand-over and an input without standing that is told ask
+        // the agent to continue.
         let asked: Vec<String> = notices.into_iter().chain(reply.context).collect();
         context = (!asked.is_empty()).then(|| asked.join("\n"));
         outcomes.extend(reply.outcomes);

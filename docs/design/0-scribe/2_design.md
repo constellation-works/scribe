@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-28
+updated_date: 2026-12-29
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -8540,7 +8540,16 @@ cursor stays where it was. A final record with no newline that is not yet JSON
 is one the host is still writing: the read stops before it, and a later hook
 records it. For a rollout read this way, `transcript list` and
 `transcript show` count `bytes` and `project_mentions` over the kept records,
-not the tool output left out. Antigravity logs keep their 64 MiB bound.
+not the tool output left out. Antigravity logs keep their 64 MiB bound:
+a log past it is refused as `Antigravity transcript exceeds 64 MiB`.
+One exception serves the Antigravity lifecycle hooks alone: when the
+`transcript_full.jsonl` a hook names is past the bound and the
+`transcript.jsonl` in the same checked folder is not, the hook reads
+that plain log instead, after the same path, owner and link checks on
+it, and the bound itself does not move. A plain log that fails a check
+is refused and is never read instead. Discovery chooses between the two
+logs by the same bound (**Antigravity transcript provider**), and every
+checked read of a named Antigravity log past the bound stays refused.
 `archived_sessions` remains discoverable for post-archive final passes.
 
 Provider-tagged controls route transcript reads for passes and catalogs.
@@ -8573,8 +8582,10 @@ that setting alone runs those jobs.
 The exact suffix `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
 or `.../transcript_full.jsonl` (the name Antigravity's hooks send in
 `transcriptPath`, with the same row schema) binds the checked file to its
-session. Discovery names one path per conversation: `transcript.jsonl`, else
-`transcript_full.jsonl`. Discovery enumerates only the
+session. Discovery names one path per conversation: `transcript_full.jsonl`,
+else `transcript.jsonl` where the full log is absent or past 64 MiB
+(ORB-42425). A log that fails a check is refused under its own name and the
+other is not read instead. Discovery enumerates only the
 `brain` directory. The configured root and the components beneath it are
 opened without following links, and the transcript's ownership and mode
 are verified on the open handle. Duplicate logs across roots are ambiguous.
@@ -8600,6 +8611,15 @@ agent's in every copy and stays a message under such an id. A session
 record whose last summarised message became a text without standing
 resumes after that text's row. Every other row counts as before, and the
 other refusals of a whole log stay.
+
+`transcript.jsonl` holds a long text with its middle cut out and names
+`content` in the row's `truncated_fields`; `transcript_full.jsonl` cuts
+nothing (ORB-42425). A typed input whose row says so is not the user's whole
+words, so it has no standing either, in the same places as above. Unlike a
+repeated step's text it is not saved. An agent's text that was cut stays the
+agent's message, and a cut in any other field changes nothing. The row counts as
+whole only when the field is absent, or is a list whose every item is a name
+without `content` in it. Anything else is taken for a cut.
 
 Transcript list/show, group join, and the existing typed
 group-add flow can read these logs. The provider has no direct model
@@ -8633,14 +8653,29 @@ them. `PreInvocation`
 never trusts `lastUserInput`: the checked log's last typed turn (a
 top-level `<USER_REQUEST>`) must have the same text, and the log's words
 are what runs. A prompt with a scribe line that the log does not show yet
-is refused and left to `Stop`; one without prints `{}`. The session's
-ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
+is refused and left to `Stop`; one without prints `{}`. A transcript
+that cannot be read is passed over in silence by `PreInvocation` and
+`Stop` alike, with no failure in the audit log, when the chat is not
+recorded and the prompt asks nothing of scribe (no `/scribe` or
+`#scribe` line): `PreInvocation` runs at every model step, so a refusal
+at every step would bury a real failure. A prompt with such a line, and
+any recorded chat, still hears the refusal and is audited for it. This
+includes a missing log and a chat whose turns an open group captures
+even when the session switch is off. A replaced seat holder no longer
+contributes turns to the group.
+
+The session's ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
 invocations it has. On a checked Antigravity `SessionStart`, an absent cursor
 is anchored to the last existing typed turn, or an empty sentinel when the
-transcript is missing or has no typed turns. The sentinel replays from the
-first typed turn; without a start or cursor only the last turn is processed,
-so pre-install history is not replayed. A missing non-empty cursor refuses a
+transcript is missing or has no typed turns. Startup uses the same checked
+log as both later hooks, including the plain log beside an oversized full
+log. A later `Stop` therefore skips commands already present at startup.
+The sentinel replays from the
+first typed turn. Without a cursor only the last turn is considered. Even
+at `Stop` its text must match the current prompt before a command can run,
+so a log that becomes readable after a refused start cannot supply a stale
+command for a different prompt. A missing non-empty cursor refuses a
 rewritten transcript.
 
 The cursor walks every typed input in file order, also a text kept
@@ -8659,6 +8694,16 @@ nobody is told, since nothing was refused. With the chat switched on, the
 hook saves every such text with the chat's messages, as it saves a typed
 turn; a saved text gives no standing. A group member whose capture last
 stored a text that then lost its standing goes on from that text's place.
+
+The cursor also walks a typed input the plain log holds shortened, runs no
+line of it and saves nothing of it. In a recorded chat, or where a scribe
+line is seen in what is left of it or in the prompt the host passes, the
+hook that passes it says once, to the user and the agent, that this step was
+not recorded and to send it again in shorter messages; `Stop`, which has no
+channel to the user, tells the agent. Elsewhere it is passed in silence.
+`PreInvocation` takes such an input for the prompt when `lastUserInput` is
+longer and starts the same, since the two can never be equal; that match
+only decides who is told, never what runs.
 
 Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
