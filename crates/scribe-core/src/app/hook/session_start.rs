@@ -301,7 +301,8 @@ fn deferral_failure(child: &SessionId, err: &crate::Error) -> SeatReply {
 
 /// Seat `child` at its start: keep the membership it has, or continue its one
 /// cleared predecessor's, and say which, and what is saved from then on. The
-/// seat and role are stated on one line, so a role stored before roles were bounded cannot add a line.
+/// seat and role are stated on one line, so a role stored before roles were
+/// bounded cannot add a line.
 #[must_use]
 pub fn seat_at_start<E>(
     ctx: &Ctx<'_, E>,
