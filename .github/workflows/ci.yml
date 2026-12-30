@@ -10,7 +10,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Inspect both sides of the merge diff. Any uncertainty keeps full Linux CI.
+  # Inspect both sides of the merge diff. Any uncertainty keeps both jobs.
   changes:
     if: github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
     permissions:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      docs: ${{ steps.scope.outputs.docs }}
+      scope: ${{ steps.scope.outputs.scope }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
@@ -50,7 +50,7 @@ jobs:
     # per-test timeouts are the inner bound.
     timeout-minutes: 30
     env:
-      DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs == 'true' }}
+      DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.scope == 'prose' }}
       # In CI a missing docs/standards/ vendor is a failure, not a warning.
       # (GitHub also sets CI=true, which makes a missing gate tool fail.)
       STANDARDS_STRICT: "1"
@@ -90,10 +90,16 @@ jobs:
   macos:
     # Keep the check name literal so skipped jobs satisfy branch rules.
     name: ci (macos-latest)
+    needs: changes
+    # A failed or skipped dependency must still allow fallback and manual runs.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.action != 'closed' &&
-       contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+      !cancelled() && github.event.action != 'closed' &&
+      (github.event_name != 'push' || github.ref == 'refs/heads/agent-main') &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.changes.result != 'success' ||
+       (needs.changes.outputs.scope != 'prose' &&
+        (needs.changes.outputs.scope != 'functional' ||
+         contains(github.event.pull_request.labels.*.name, 'mac-ci'))))
     runs-on: macos-latest
     timeout-minutes: 30
     env:

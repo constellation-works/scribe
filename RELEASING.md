@@ -91,7 +91,7 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main` and add the `mac-ci` label. Adding the label alone starts no jobs. Push the version changes with the label in place or reopen the labeled PR. To run immediately, dispatch CI on the PR branch. Wait for successful Linux and macOS checks on the version change before merging. Branch pushes skip macOS. A skipped check never counts as a successful release check.
+Open the release-prep PR against `agent-main` and add the `mac-ci` label. Adding the label alone starts no jobs. Push the version changes with the label in place or reopen the labeled PR. To run immediately, dispatch CI on the PR branch. Wait for successful Linux and macOS checks on the version change before merging. An `agent-main` push can run macOS when scope or previous push coverage is uncertain. A skipped check never counts as a successful release check.
 
 Before tagging the release, dispatch [CI](.github/workflows/ci.yml) on the exact merged commit using a temporary tag. This runs full Linux and macOS checks even when a push ran only documentation checks. The temporary tag pins the commit if `agent-main` advances ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)).
 

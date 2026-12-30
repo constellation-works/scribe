@@ -64,7 +64,7 @@ The tests of one of Scribe's own confined provider runs need a machine that can 
 
 ## GitHub CI behavior
 
-For a pull request or an `agent-main` push, Linux CI skips compilation when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes, the documentation index and Markdown pages directly under `wiki/`. The check inspects both sides of moves and rejects binary files, symlinks and executable modes.
+For a pull request or an `agent-main` push, CI runs documentation checks on Linux and skips macOS, even with the `mac-ci` label, when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes, the documentation index and Markdown pages directly under `wiki/`. The check inspects both sides of moves and rejects binary files, symlinks and executable modes.
 
 This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The full `make structure` gate also runs [the date check](../scripts/check-doc-updated-date.py). Both paths compare the checkout with the pull request base or the branch tip before the push, covering all commits in the push.
 
@@ -77,11 +77,13 @@ The gate checks changed Markdown files at the repository root and under `docs/`,
 - For a new path or a base version missing either date key, the check only flags the legacy keys `created`, `updated` and `last_updated`. A new page with frontmatter but no dates passes.
 - If the same path already had both keys at the base, the check also requires both to remain, preserves `created_date` and rejects an invalid or earlier `updated_date`. When content changes and the base date is before today in UTC, `updated_date` must advance. A same-day edit can keep today's date. The comparison ignores the `updated_date` and `last_validated` frontmatter lines.
 
-A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, dispatch full CI on the exact release commit.
+An `agent-main` push needs a successful run of the same workflow at the previous branch tip to narrow either job. Without that evidence, both jobs run in full for any diff. Both also run in full on a pull request or integration push if the scope job fails, its output is missing or the diff cannot be classified.
 
 The README, guides under `docs/guide/` and tested design inputs still run `make ci`. These inputs include the architecture spec (crate paths), store spec (store-format markers), `catchers.md`, the design overview `2_design.md`, `docs/README.md`, the glossary (provider names) and the design entry template (a `check-gate.sh` fixture).
 
-[CI](../.github/workflows/ci.yml) reports `ci (macos-latest)` as skipped on branch pushes and ordinary pull requests. Add the `mac-ci` label to a release-prep PR or to check a Mac-specific change. Labels alone start no jobs. Push to the labeled PR or reopen it to run both jobs. For an immediate check, dispatch CI on the branch.
+[CI](../.github/workflows/ci.yml) uses `ci (macos-latest)` to check native file handling, process behavior and provider confinement with `sandbox-exec`. For classified functional changes, Linux runs in full and macOS runs only on pull requests labeled `mac-ci`. Other pull requests with functional changes, covered integration pushes and pushes to `main` report the macOS job as skipped.
+
+Add `mac-ci` to a release-prep PR or to check a Mac-specific change. Labels alone start no jobs. Push to the labeled PR or reopen it to apply the label. For immediate full checks on both platforms, dispatch CI on the branch.
 
 For a release, [dispatch CI on a temporary tag](../RELEASING.md#5-merge-the-release-prep-pr) at the exact merged commit and wait for both full jobs to succeed. A skipped macOS job provides no release evidence. The separate release-binary workflow still filters pull requests for packaging inputs, so a source-only change may first run its four-target build matrix at tag time.
 
