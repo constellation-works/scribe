@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -88,7 +88,9 @@ Each row of the log has a step number. If another row repeats a number, Scribe c
 
 The hook that passes the last retained text tells the agent once, giving only the step number. If a `/scribe` line ends the same prompt, you see the notice in the answer. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
 
-If the step also holds a message Antigravity cuts short, in a recorded chat or with a scribe line in the cut text or your submitted prompt, Scribe sends one combined notice instead of two. It tells you and the agent no text of the step counts as typed and the cut text is not recorded: send it again in shorter messages. `Stop` tells only the agent.
+If Antigravity cuts a message short in the repeated step, Scribe combines the two notices when the chat is recorded or a scribe line appears in the cut text or your submitted prompt. No text in that step counts as typed. Scribe does not record the cut text. Send it again in shorter messages.
+
+If a `/scribe` line ends the prompt, you see the combined notice in the answer before the agent can respond. Otherwise, only the agent receives it, through a `PreInvocation` system message or the `Stop` reason.
 
 In a recorded chat, `scribe message list` may still show those texts. Their presence does not establish who typed them. Scribe omits control lines, removes fenced code and excludes empty texts, texts containing finance words and sensitive events.
 
