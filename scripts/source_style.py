@@ -101,19 +101,23 @@ def impl_body(tokens, matching, head, stop):
     A brace group inside the header's angle brackets, such as the const argument
     of `impl Trait<{ 1 + 1 }> for Foo`, belongs to the header, not the body.
     """
+    depth = 0
     index = head
-    indices = []
+    previous = ""
     while index < stop:
-        indices.append(index)
+        text = tokens[index].text
+        if text == "{" and depth == 0:
+            return index
         if index in matching:
             index = matching[index] + 1
-        else:
-            index += 1
-    words = ["" if index in matching else tokens[index].text for index in indices]
-    for offset, _, depth, _ in scan_angles(words, clamp=True):
-        index = indices[offset]
-        if tokens[index].text == "{" and depth == 0:
-            return index
+            previous = ""
+            continue
+        if text == "<":
+            depth += 1
+        elif text == ">" and previous != "-":
+            depth = max(depth - 1, 0)
+        previous = text
+        index += 1
     return None
 
 
@@ -312,7 +316,7 @@ ToString AsRawFd FromRawFd IntoRawFd""".split()
 )
 
 
-def scan_angles(words, clamp=False):
+def scan_angles(words):
     """Yield (index, word, angle depth, nesting) before each word of an impl header.
 
     Angle brackets inside `[...]` or inside a `{...}` const block within
@@ -334,8 +338,6 @@ def scan_angles(words, clamp=False):
             depth += 1
         elif word == ">" and (index == 0 or words[index - 1] != "-"):
             depth -= 1
-            if clamp:
-                depth = max(depth, 0)
 
 
 def impl_header(tokens, item):
