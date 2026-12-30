@@ -9,7 +9,7 @@ Arguments:
 
 Options:
       --author <NAME>      Caller name (1-40 lowercase chars, digits, '.', '_' or '-')
-      --project <PROJECT>  Override project [default: transcript attribution]
+      --project <PROJECT>  Project (omitted: saved choice on retry, else transcript attribution)
   -h, --help               Print help
   -V, --version            Print version
 
