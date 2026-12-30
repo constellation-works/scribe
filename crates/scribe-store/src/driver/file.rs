@@ -151,7 +151,12 @@ pub(crate) fn resolve_root(root: &Path) -> Result<Option<PathBuf>> {
     let resolved = std::fs::canonicalize(root);
     match resolved {
         Ok(real) => Ok(Some(real)),
-        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => match symlink_metadata(root)? {
+            Some(metadata) if metadata.file_type().is_symlink() => Err(Error::Symlink {
+                path: root.to_owned(),
+            }),
+            _ => Ok(None),
+        },
         Err(error) => Err(Error::io("inspect", root, error)),
     }
 }

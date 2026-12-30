@@ -84,6 +84,23 @@ mod private_state {
     }
 
     #[test]
+    fn a_dangling_root_link_is_refused_as_a_symlink() {
+        let dir = crate::testing::private_tempdir();
+        let missing = dir.path().join("missing-target");
+
+        for name in ["root", "sign-in"] {
+            let root = dir.path().join(name);
+            symlink(&missing, &root).unwrap();
+
+            let error = file::prepare_dir(&root).unwrap_err();
+            assert!(
+                matches!(error, Error::Symlink { ref path } if path == &root),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
     fn removal_through_a_linked_subdirectory_is_refused() {
         let dir = crate::testing::private_tempdir();
         let real = dir.path().join("real");
