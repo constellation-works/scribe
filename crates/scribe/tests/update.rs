@@ -573,12 +573,23 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     assert_eq!(report["release"], NEWEST);
     assert_eq!(report["channel"], "installer");
     assert_eq!(report["binary"], "replaced");
-    assert!(
-        report["next"]
-            .to_string()
-            .contains("orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs"),
-        "{report}"
-    );
+    let next = report["next"].as_array().unwrap();
+    let remedy = next
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|step| step.contains("orbit plugin upgrade scribe"))
+        .unwrap();
+    for part in [
+        "outside every repository",
+        "PLUGIN_TMP=\"$(TMPDIR=/tmp mktemp -d)\"",
+        "if git -C \"$PLUGIN_TMP\" rev-parse --git-dir >/dev/null 2>&1;",
+        "else PLUGIN_SRC=\"$PLUGIN_TMP/.orbit-plugin\";",
+        "cp -R <checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\" &&",
+        "orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs; fi",
+    ] {
+        assert!(remedy.contains(part), "{remedy}");
+    }
+    assert!(!remedy.contains("orbit plugin upgrade scribe <checkout>"));
     assert_eq!(report["projects"][0]["provider"], "claude-code");
     assert_eq!(report["projects"][0]["status"], "updated");
     assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());

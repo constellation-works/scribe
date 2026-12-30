@@ -21,9 +21,14 @@ use crate::runtime::error::CommandError;
 /// plugin can refuse a newer Scribe's answers, and summaries then stop.
 const PLUGIN_STEP: &str = concat!(
     "If Orbit writes your summaries, upgrade Scribe's Orbit plugin to this release too. ",
-    "From the Orbit workspace that hosts Scribe's routines, with a checkout of this release ",
-    "outside that workspace: ",
-    "orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs. ",
+    "From the Orbit workspace that hosts Scribe's routines, copy this release's plugin ",
+    "outside every repository, keeping the .orbit-plugin directory name: `",
+    "PLUGIN_TMP=\"$(TMPDIR=/tmp mktemp -d)\"; ",
+    "if git -C \"$PLUGIN_TMP\" rev-parse --git-dir >/dev/null 2>&1; ",
+    "then echo \"$PLUGIN_TMP is inside a repository\" >&2; ",
+    "else PLUGIN_SRC=\"$PLUGIN_TMP/.orbit-plugin\"; ",
+    "cp -R <checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\" && ",
+    "orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs; fi`. ",
     "scribe status shows whether summaries still work.",
 );
 
