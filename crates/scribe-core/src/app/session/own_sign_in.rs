@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SIGN_IN_DIR, SignIn, SignInFile, Store};
+use crate::store::{Error as StoreError, MIN_SECRET_CHARS, SignIn, SignInFile, Store};
 
 #[cfg(test)]
 mod tests;
@@ -103,14 +103,12 @@ fn dir_not_a_directory(file: &Path, error: &StoreError) -> bool {
 /// sign-in's folder where the error is the folder's own, since removing the
 /// file and saving again would leave a link, another user's folder, or a
 /// non-directory entry as it is.
-fn refused_place<'a>(error: &StoreError, file: &'a Path) -> &'a Path {
+fn refused_place<'a>(error: &'a StoreError, file: &'a Path) -> &'a Path {
     if dir_not_a_directory(file, error) {
         return file.parent().unwrap_or(file);
     }
-    if let StoreError::Symlink { path } | StoreError::ForeignOwner { path, .. } = error
-        && path.ends_with(SIGN_IN_DIR)
-    {
-        return file.parent().unwrap_or(file);
+    if let StoreError::Symlink { path } | StoreError::ForeignOwner { path, .. } = error {
+        return path;
     }
     file
 }

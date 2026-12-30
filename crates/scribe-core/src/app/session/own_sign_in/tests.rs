@@ -5,8 +5,138 @@
 )]
 
 use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::path::Path;
 
-use super::{Store, Typed, save_typed_after, usable_sign_in_after};
+use super::{
+    Store, StoreError, Typed, clear_the_place, refused_place, save_typed, save_typed_after,
+    usable_sign_in_after,
+};
+
+#[test]
+fn save_typed_symlink_remedies_name_the_refused_path() {
+    for root_name in ["store", "sign-in"] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join(root_name);
+        let missing = temp.path().join("missing-root-target");
+        symlink(&missing, &root).unwrap();
+
+        let fault = save_typed(
+            &Store::open(&root),
+            Typed::line("a-long-enough-token-for-this-test".into()),
+        )
+        .unwrap_err();
+
+        assert_eq!(fault.code, "signin_link", "{fault:?}");
+        assert!(
+            fault.detail.contains(&root.display().to_string()),
+            "{fault:?}"
+        );
+        let fix = fault.fix.unwrap();
+        assert!(
+            fix.contains(&format!("remove {} yourself", root.display())),
+            "{fix}"
+        );
+        assert!(
+            !fix.contains(
+                &root
+                    .join("sign-in")
+                    .join("claude-code")
+                    .display()
+                    .to_string()
+            ),
+            "{fix}"
+        );
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("store");
+    let sign_in = root.join("sign-in");
+    let target = temp.path().join("sign-in-target");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::create_dir(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
+    symlink(&target, &sign_in).unwrap();
+
+    let fault = save_typed(
+        &Store::open(&root),
+        Typed::line("a-long-enough-token-for-this-test".into()),
+    )
+    .unwrap_err();
+
+    assert_eq!(fault.code, "signin_link", "{fault:?}");
+    assert!(
+        fault.detail.contains(&sign_in.display().to_string()),
+        "{fault:?}"
+    );
+    let fix = fault.fix.unwrap();
+    assert!(
+        fix.contains(&format!("remove {} yourself", sign_in.display())),
+        "{fix}"
+    );
+    assert!(!fix.contains("claude-code"), "{fix}");
+}
+
+#[test]
+fn sign_in_link_and_foreign_owner_paths_remain_exact() {
+    let root = Path::new("/store/sign-in");
+    let file = root.join("sign-in").join("claude-code");
+    let refused = [
+        root.to_path_buf(),
+        root.join("sign-in"),
+        file.clone(),
+        root.join("sign-in").join(".cw-fs-tmp-0123456789abcdef"),
+    ];
+
+    for path in refused {
+        for error in [
+            StoreError::Symlink { path: path.clone() },
+            StoreError::ForeignOwner {
+                path: path.clone(),
+                owner: 1,
+                uid: 2,
+            },
+        ] {
+            let fix = clear_the_place(refused_place(&error, &file));
+            assert!(
+                fix.contains(&format!("remove {} yourself", path.display())),
+                "{fix}"
+            );
+            assert_eq!(refused_place(&error, &file), path, "{error}");
+        }
+    }
+}
+
+#[test]
+fn save_typed_claude_code_symlink_remedy_names_the_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("store");
+    let sign_in = root.join("sign-in");
+    let file = sign_in.join("claude-code");
+    let missing = temp.path().join("missing-sign-in-target");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::create_dir(&sign_in).unwrap();
+    std::fs::set_permissions(&sign_in, std::fs::Permissions::from_mode(0o700)).unwrap();
+    symlink(&missing, &file).unwrap();
+
+    let fault = save_typed(
+        &Store::open(&root),
+        Typed::line("a-long-enough-token-for-this-test".into()),
+    )
+    .unwrap_err();
+
+    assert_eq!(fault.code, "signin_link", "{fault:?}");
+    assert!(
+        fault.detail.contains(&file.display().to_string()),
+        "{fault:?}"
+    );
+    let fix = fault.fix.unwrap();
+    assert!(
+        fix.contains(&format!("remove {} yourself", file.display())),
+        "{fix}"
+    );
+}
 
 #[test]
 fn alias_swap_after_failure_keeps_check_and_save_diagnostics_at_captured_location() {
