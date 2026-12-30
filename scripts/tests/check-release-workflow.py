@@ -807,6 +807,7 @@ class ShellCommand(NamedTuple):
     redirects: tuple
     heredocs: tuple
     sep_after: str
+    raw_words: tuple  # Preserve quoting for shell patterns and reserved words.
 
 
 class JsToken(NamedTuple):
@@ -970,6 +971,7 @@ def parse_shell_commands(text):
     """Parse POSIX shell text into logical ShellCommand items with heredocs attached."""
     commands = []
     words = []
+    raw_words = []
     redirects = []
     pending_heredocs = []
     completed_heredocs = []
@@ -978,17 +980,20 @@ def parse_shell_commands(text):
     length = len(text)
 
     def flush(sep):
-        nonlocal words, redirects, completed_heredocs, expect_redir
-        if words or redirects or completed_heredocs:
+        nonlocal words, raw_words, redirects, completed_heredocs, expect_redir
+        # Preserve a subshell boundary even when there is no preceding command.
+        if words or redirects or completed_heredocs or sep == "(":
             commands.append(
                 ShellCommand(
                     tuple(words),
                     tuple(redirects),
                     tuple(completed_heredocs),
                     sep,
+                    tuple(raw_words),
                 )
             )
             words = []
+            raw_words = []
             redirects = []
             completed_heredocs = []
         expect_redir = False
@@ -1038,7 +1043,9 @@ def parse_shell_commands(text):
             continue
         if text.startswith(";;", index):
             index += 2
-            flush(";;")
+            # An arm terminator can follow the body on a line of its own.
+            flush(";")
+            commands.append(ShellCommand((), (), (), ";;", ()))
             continue
         if char in ";|&":
             index += 1
@@ -1077,59 +1084,91 @@ def parse_shell_commands(text):
                 redirects.append((op, ""))
                 expect_redir = True
             continue
+        start = index
         word, index = _read_shell_word(text, index)
         if expect_redir:
             op, _ = redirects[-1]
             redirects[-1] = (op, word)
             expect_redir = False
             continue
-        if word in ("if", "then", "elif", "else", "do", "{") and not words and not redirects:
-            commands.append(ShellCommand((word,), (), (), ""))
-            continue
-        if word in ("fi", "done", "}") and not words and not redirects:
-            flush(word)
-            continue
+        raw = text[start:index]
         words.append(word)
+        raw_words.append(raw)
+        if len(words) == 1 and raw in ("if", "then", "elif", "else", "do", "{"):
+            flush("")
+        elif len(words) == 3 and raw_words[0] == "case" and raw == "in":
+            # The first pattern may start on the same line as the header.
+            flush("")
     flush("")
     return commands
 
 
+def _shell_closer(commands, cursor, keyword):
+    """Return the closing keyword's index unless a redirect could skip the group."""
+    if cursor < len(commands):
+        cmd = commands[cursor]
+        if cmd.raw_words == (keyword,) and not cmd.redirects:
+            return cursor
+    return None
+
+
+def _shell_case_end(commands, cursor):
+    """Return the matching esac only for exhaustive, terminating status arms."""
+    while cursor < len(commands):
+        pattern = commands[cursor]
+        if pattern.sep_after != ")" or len(pattern.raw_words) != 1:
+            return None
+        default = pattern.raw_words == ("*",)
+        end = _shell_handler_end(commands, cursor + 1, diagnostics=True)
+        if end is None or commands[end].sep_after not in (";", "\n"):
+            return None
+        cursor = end + 1
+        if cursor < len(commands) and commands[cursor].sep_after == ";;":
+            cursor += 1
+        elif not default:
+            return None
+        if default:
+            return _shell_closer(commands, cursor, "esac")
+    return None
+
+
+def _shell_handler_end(commands, cursor, *, diagnostics=False):
+    """Recognize only unconditional stops, optionally after diagnostics in a list."""
+    while cursor < len(commands):
+        cmd = commands[cursor]
+        if (
+            diagnostics
+            and cmd.words
+            and cmd.words[0] in ("echo", "printf")
+            and cmd.sep_after in (";", "\n")
+        ):
+            cursor += 1
+            continue
+        if cmd.raw_words == ("{",):
+            end = _shell_handler_end(commands, cursor + 1, diagnostics=True)
+            if end is None or commands[end].sep_after not in (";", "\n"):
+                return None
+            return _shell_closer(commands, end + 1, "}")
+        if cmd.words == ("case", "$?", "in") and cmd.raw_words[0] == "case":
+            return _shell_case_end(commands, cursor + 1)
+        if not cmd.words or cmd.redirects:
+            return None
+        if cmd.words[0] in ("fail", "die"):
+            return cursor
+        if len(cmd.words) == 2 and cmd.words[0] == "exit":
+            status = cmd.words[1]
+            if re.fullmatch(r"[1-9][0-9]{0,2}", status) and int(status) <= 255:
+                return cursor
+        return None
+    return None
+
+
 def _is_shell_fail_closed(commands, cmd_index):
-    """Return True when commands[cmd_index] fails closed via `|| fail` or `|| { ... exit 1; }`."""
-    cmd = commands[cmd_index]
-    if cmd.sep_after != "||":
-        return False
-    cursor = cmd_index + 1
-    while cursor < len(commands) and commands[cursor].words == ("{",):
-        cursor += 1
-    end_cursor = cursor
-    while end_cursor < len(commands):
-        entry = commands[end_cursor]
-        if entry.words and entry.words[0] in ("fail", "die"):
-            return True
-        if entry.words and entry.words[0] == "exit":
-            if len(entry.words) == 1 or entry.words[1] != "0":
-                return True
-        if entry.words and entry.words[0] == "case":
-            # `|| case $? in ... fail ...` branches fail closed when every branch fails.
-            return any(
-                inner.words and inner.words[0] in ("fail", "exit")
-                for inner in commands[end_cursor + 1 : end_cursor + 8]
-            )
-        if entry.sep_after in ("}", "\n", ";;", "fi", "done", ")"):
-            break
-        end_cursor += 1
-    return False
-
-
-def _is_shell_error_suppressed(commands, cmd_index):
-    """Return True when a command is guarded by `|| true` or `|| :`."""
+    """Require the immediate right side of || to halt on every path."""
     if commands[cmd_index].sep_after != "||":
         return False
-    if cmd_index + 1 >= len(commands):
-        return False
-    next_words = commands[cmd_index + 1].words
-    return bool(next_words) and next_words[0] in ("true", ":")
+    end = _shell_handler_end(commands, cmd_index + 1)
+    return end is not None and commands[end].sep_after in (";", "\n", "")
 
 
 def _find_openssl_verify(commands, key_token, sig_token, manifest_token):
@@ -2111,7 +2150,9 @@ def check_readme_bootstrap(readme_text):
                 "README.md: bootstrap block must verify scribe-checksums.txt.sig with "
                 "openssl against $SCRIBE_BOOTSTRAP_KEY (unsigned digest alone is insufficient)"
             )
-        if _is_shell_error_suppressed(commands, verify_idx):
+        # A standalone verify relies on set -e. An explicit handler must halt.
+        standalone = set_eu_idx < verify_idx and commands[verify_idx].sep_after in (";", "\n")
+        if not standalone and not _is_shell_fail_closed(commands, verify_idx):
             raise AssertionError(
                 "README.md: bootstrap openssl signature verification must not suppress failures"
             )
@@ -2736,6 +2777,7 @@ class DownloadAuthContractTests(unittest.TestCase):
         checksum_compare = (
             '[ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $asset"\n'
         )
+        digest_failure = 'fail "missing signed checksum for $asset"\n'
         # Narrow fixture (STD-04 §R5): only the commands check_install_sh
         # inspects, in order, so negative cases exercise the guard without
         # making live installer indentation part of the contract. The live
@@ -2768,7 +2810,7 @@ class DownloadAuthContractTests(unittest.TestCase):
             "  $2 == asset { digest = $1 }\n"
             '  END { if (bad || digest == "") exit 1; print digest }\n'
             "' \"$scratch/scribe-checksums.txt\") || "
-            'fail "missing signed checksum for $asset"\n'
+            + digest_failure
             + binary_download
             + checksum_compare
             + 'install -m 0755 "$scratch/scribe" "$staged"\n'
@@ -2786,7 +2828,37 @@ class DownloadAuthContractTests(unittest.TestCase):
         self.assertEqual(parse_shell_commands(whitespace_variant), parse_shell_commands(fixture))
         check_install_sh(whitespace_variant, self.signing_pub)
 
+        # Only parse these handlers. No fixture shell code runs.
+        handler = """case $? in
+  1) exit 2 ;;
+  2) echo malformed >&2; exit 2 ;;
+  3) fail "duplicate" ;;
+  4) fail "invalid" ;;
+  *) exit 1 ;;
+esac
+"""
+        self.assertIn(digest_failure, fixture)
+        check_install_sh(fixture.replace(digest_failure, handler), self.signing_pub)
+
+        def digest_mutation(label, replacement):
+            return (
+                label,
+                fixture.replace(digest_failure, replacement),
+                "signed checksum extraction must fail closed",
+            )
+
         mutations = (
+            digest_mutation("continuing middle arm", handler.replace('fail "duplicate"', ":")),
+            digest_mutation("successful default", handler.replace("exit 1", "exit 0")),
+            digest_mutation("no default", handler.replace("  *) exit 1 ;;\n", "")),
+            digest_mutation("literal star", handler.replace("*)", "'*')")),
+            digest_mutation("conditional exit", handler.replace("exit 1", "false && exit 1")),
+            digest_mutation("subshell exit", handler.replace("exit 1", "(exit 1; :)")),
+            digest_mutation(
+                "nested handler can continue",
+                handler.replace("exit 1", "case $? in 5) exit 1 ;; *) : ;; esac"),
+            ),
+            digest_mutation("later unrelated fail", "case $? in *) : ;; esac\n"),
             (
                 "dropped openssl verify",
                 fixture.replace(sig_verify_block, "", 1),
@@ -2972,16 +3044,16 @@ class DownloadAuthContractTests(unittest.TestCase):
             "  ' \"$work/scribe-checksums.txt\" || { echo 'Missing or mismatched signed release "
             "tag' >&2; exit 1; }\n"
         )
-        signed_block = (
+        signed_prefix = (
             "  signed=$(awk -v asset=install.sh '\n"
             "    /^# scribe-release / { next }\n"
             "    NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||\n"
             '      $2 !~ /^[A-Za-z0-9._-]+$/ || $0 != ($1 "  " $2) || seen[$2]++ { bad = 1 }\n'
             "    $2 == asset { digest = $1 }\n"
             '    END { if (bad || digest == "") exit 1; print digest }\n'
-            "  ' \"$work/scribe-checksums.txt\") || { echo 'Invalid signed installer identity' "
-            ">&2; exit 1; }\n"
+            "  ' \"$work/scribe-checksums.txt\") || "
         )
+        signed_block = signed_prefix + "{ echo 'Invalid signed installer identity' >&2; exit 1; }\n"
         cmp_line = (
             '  [ "${actual%% *}" = "$signed" ] || { echo \'Installer signed digest mismatch\' '
             ">&2; exit 1; }\n"
@@ -2989,7 +3061,32 @@ class DownloadAuthContractTests(unittest.TestCase):
         for snippet in (openssl_line, tag_block, signed_block, cmp_line):
             self.assertIn(snippet, self.readme)
 
+        handler = "case $? in 1) exit 1 ;; *) echo invalid >&2; exit 2 ;; esac\n"
+        check_readme_bootstrap(self.readme.replace(signed_block, signed_prefix + handler, 1))
+
         mutations = (
+            (
+                "signed digest default can continue",
+                self.readme.replace(
+                    signed_block, signed_prefix + handler.replace("exit 2", ":"), 1
+                ),
+                "signed digest extraction must fail closed",
+            ),
+            (
+                "signed digest exit outside handler",
+                self.readme.replace(
+                    signed_block, signed_prefix + "{ echo invalid; }; true || exit 1\n", 1
+                ),
+                "signed digest extraction must fail closed",
+            ),
+            (
+                "openssl handler can continue",
+                self.readme.replace(
+                    openssl_line,
+                    openssl_line.rstrip() + " || case $? in 1) : ;; *) exit 1 ;; esac\n",
+                ),
+                "must not suppress failures",
+            ),
             (
                 "unsigned digest only (no openssl, tag, or signed check)",
                 self.readme.replace(openssl_line, "", 1)
