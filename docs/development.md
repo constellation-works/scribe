@@ -66,22 +66,13 @@ For a pull request or an `agent-main` push, Linux CI skips compilation when the 
 
 This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The standalone `doc-updated-date` target enforces STD-09 R29 on covered Markdown files. It compares against the pull request base or the branch tip before the push, so it checks edits across all commits in a push. The full `make structure` gate also runs the target.
 
-A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary.
+A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, dispatch full CI on the exact release commit.
 
 The README, guides under `docs/guide/` and tested design inputs still run `make ci`. These inputs include the architecture spec (crate paths), store spec (store-format markers), `catchers.md`, the design overview `2_design.md`, `docs/README.md`, the glossary (provider names) and the design entry template (a `check-gate.sh` fixture).
 
-On pull requests to any branch, including `agent-main`, [ci.yml](../.github/workflows/ci.yml) uses its `changes` job to classify the whole diff. Prose-only changes count as portable, and so do pure core code and tests that the risk patterns in [ci_portable.py](../.github/ci_portable.py) do not match. Both decisions inspect both sides of a change, so binary or undecodable content in an otherwise eligible Markdown file keeps native CI. Portable changes outside the prose allowlist still run full Linux CI, and the table gives the macOS result for each event.
+[CI](../.github/workflows/ci.yml) reports `ci (macos-latest)` as skipped on branch pushes and ordinary pull requests. Add the `mac-ci` label to a release-prep PR or to check a Mac-specific change. Labels alone start no jobs. Push to the labeled PR or reopen it to run both jobs. For an immediate check, dispatch CI on the branch.
 
-| Event | macOS |
-| --- | --- |
-| Pull request whose `changes` job succeeds and classifies the diff as portable | Skipped |
-| Pull request with a non-portable diff, or whose classification fails or result is missing | Runs |
-| Push to `agent-main` with qualifying prose-only changes and a successful push run at the previous branch tip | Can be skipped |
-| Any other push | Runs. At most one run waits per branch. |
-
-On pushes that require macOS, it runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux runs per commit, and a merged commit may have no completed macOS result if its pending run was replaced.
-
-For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result or its Linux job ran only the documentation checks. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
+For a release, [dispatch CI on a temporary tag](../RELEASING.md#5-merge-the-release-prep-pr) at the exact merged commit and wait for both full jobs to succeed. A skipped macOS job provides no release evidence. The separate release-binary workflow still filters pull requests for packaging inputs, so a source-only change may first run its four-target build matrix at tag time.
 
 To check Windows compilation, open [Windows compile](../.github/workflows/windows-compile.yml) in GitHub Actions and choose **Run workflow**. It runs `cargo check` for all workspace targets on `windows-latest` with `x86_64-pc-windows-msvc`. Download the `windows-compile` artifact from the run summary for the compiler log, even when the check fails. This manual check does not gate pull requests or releases.
 
@@ -119,7 +110,9 @@ The `smoke npm install` workflow runs the first two checks on pull requests that
 
 ## The timer's job with a real service manager
 
-No test of `make ci` loads the timer's job: each asks a stand-in for the service manager. `scripts/timer-real-load.sh target/release/scribe` loads it with the real launchd or systemd, as an installed scribe on a throwaway store with a shell script in the provider's place, and removes everything again. It refuses to start anywhere but a GitHub-hosted runner's own account (`scripts/tests/check-timer-real-load.sh`, part of `make structure`), so do not try it on your machine. The `timer real load` workflow runs it on Linux and macOS for pull requests that change the timer's files, and on request. [The worker's design](design/worker/2_design.md) says what the runs showed.
+No test of `make ci` loads the timer's job: each asks a stand-in for the service manager. `scripts/timer-real-load.sh target/release/scribe` loads it with the real launchd or systemd, as an installed scribe on a throwaway store with a shell script in the provider's place, and removes everything again. It refuses to start anywhere but a GitHub-hosted runner's own account (`scripts/tests/check-timer-real-load.sh`, part of `make structure`), so do not try it on your machine.
+
+For pull requests that change the timer's files, `timer real load` checks Linux and adds macOS with the `mac-ci` label. Manual dispatch runs both. [The worker's design](design/worker/2_design.md) says what the runs showed.
 
 ## Documented command checks
 
