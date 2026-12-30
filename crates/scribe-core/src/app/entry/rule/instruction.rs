@@ -346,8 +346,9 @@ fn locate(spoken: &[Spoken], quote: &str) -> Option<usize> {
 /// The message id of the turn [`check`] would take as the instruction for
 /// `quote`, when it finds one with a nonblank id, whether or not the turn
 /// then passes the other checks. A refusal's audit line records it, so a
-/// stale or mismatched instruction is still traceable to the turn; `None`
-/// only when no typed turn holds the quote.
+/// stale or mismatched instruction is still traceable to the turn. Returns
+/// `None` when no typed turn holds the quote or the latest matching typed
+/// turn has a blank or whitespace-only message id.
 #[must_use]
 pub fn located_message<'a>(spoken: &'a [Spoken], quote: &str) -> Option<&'a str> {
     let typed: Vec<&Spoken> = spoken
