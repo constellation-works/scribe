@@ -5,6 +5,7 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 ## Rules
 
 - Work only within authorized scope. Implementation or a PR request does not authorize merging.
+- When filing a task that depends on rollout proof, identify who can supply it and where the worker can verify an accessible record, or name an operator prerequisite that records it before dependent work; keep rollout gated and give the implementing leaf independently verifiable local evidence. Local-only test criteria need no operator prerequisite.
 - Update the docs a change makes stale in the same PR as the change; stale docs are a review blocker.
 - Edit this file only when a rule, command, or pointer changes; put feature descriptions in the owning design docs.
 - Do not edit `CHANGELOG.md` during task work; the authorized release-preparation process compiles it ([`RELEASING.md`](RELEASING.md)).
