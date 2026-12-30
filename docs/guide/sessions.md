@@ -19,7 +19,7 @@ A **session pass** reads a switched-on session's transcript, writes its catalog 
 
 Running `scribe session pass` by hand settles empty or unchanged windows and points you to the Orbit job when it finds new work. Pass `--session <id>` (repeatable; accepts a unique prefix of at least four characters) to settle a switched-on session even during retry backoff.
 
-When you start `scribe session catalog <id>`, `--project` sets the project for the first record. Scribe’s own worker reads the choice from the saved catalog switch. Retrying `scribe session catalog <id>` with `--project` before the first record exists updates that saved choice; retrying without `--project` keeps it. Once the first record exists, retries keep that record’s project. The Orbit catalog job takes it from the printed `--input project=…` argument. Without an override, both use the transcript attribution shown by `scribe transcript list`.
+When you start `scribe session catalog <id>`, `--project` sets the project for the first record. Scribe’s own worker reads the choice from the saved catalog switch. Retrying `scribe session catalog <id>` with `--project` before the first record exists updates that saved choice; retrying without `--project` keeps it. Once the first record exists, retries keep that record’s project. The printed Orbit catalog job command carries the explicit or saved choice in its `--input project=…` argument. Without an override, both use the transcript attribution shown by `scribe transcript list`.
 
 Hooks save what you type in a recorded Claude Code chat as you go. When a chat ended before a hook saved its last messages, `scribe status` shows it as unfinished. Save them, without a model:
 

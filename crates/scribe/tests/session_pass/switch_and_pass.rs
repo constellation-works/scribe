@@ -844,6 +844,7 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
         }
         let out = setup.run_any(&args, b"");
         assert!(out.status.success(), "{}", text(&out.stderr));
+        text(&out.stderr).to_owned()
     };
 
     for (job, initial, retry_before, saved) in [
@@ -884,6 +885,7 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
         let since = first_switch["since"].clone();
         let cataloged_by = first_switch["cataloged_by"].clone();
 
+        let mut printed_input = None;
         if job {
             let resumed = pass::plugin_tool(
                 &setup.fx,
@@ -896,7 +898,29 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
             assert_eq!(resumed["wrote_switch"], false, "{resumed}");
             assert!(resumed.get("project_changed").is_none());
         } else {
-            catalog(&setup, retry_before);
+            let notice = catalog(&setup, retry_before);
+            let command = notice
+                .split("orbit run job scribe-session-catalog ")
+                .nth(1)
+                .expect("Orbit job command")
+                .split('`')
+                .next()
+                .unwrap();
+            let words: Vec<_> = command.split_whitespace().collect();
+            let mut inputs = serde_json::Map::new();
+            for pair in words
+                .chunks_exact(2)
+                .take_while(|pair| pair[0] == "--input")
+            {
+                let (key, value) = pair[1].split_once('=').unwrap();
+                inputs.insert(key.to_owned(), json!(value));
+            }
+            assert_eq!(
+                inputs.get("project"),
+                saved.map(|project| json!(project)).as_ref(),
+                "{notice}"
+            );
+            printed_input = Some(Value::Object(inputs));
         }
         let resumed_switch = setup.switch_of(NEVER);
         assert_eq!(resumed_switch["since"], since, "{resumed_switch}");
@@ -916,8 +940,40 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
             assert_eq!(setup.control_bytes(), before_retry);
         }
 
-        let pass = setup.pass();
-        assert_eq!(pass["passes"][0]["result"], "written", "{pass}");
+        let pass = if let Some(inputs) = printed_input {
+            let begun = pass::plugin_tool(
+                &setup.fx,
+                &[],
+                "session-catalog-begin",
+                inputs,
+                &pass::claude_config(&setup.fx),
+            )
+            .unwrap();
+            let prepared = plugin_pass(
+                &setup,
+                "prepare",
+                json!({
+                    "sessions": begun["sessions"], "resolve": false, "catalog": begun["catalog"],
+                }),
+            );
+            let answer = setup
+                .fixed_response(&prepared["window_request"], false)
+                .unwrap();
+            let applied = plugin_pass(
+                &setup,
+                "apply",
+                json!({
+                    "basis": prepared["basis"], "cursor": prepared["cursor"], "answer": answer,
+                }),
+            );
+            assert_eq!(applied["status"], "written", "{applied}");
+            None
+        } else {
+            Some(setup.pass())
+        };
+        if let Some(pass) = pass {
+            assert_eq!(pass["passes"][0]["result"], "written", "{pass}");
+        }
         let record = setup
             .record(NEVER)
             .expect("the cataloged chat has a record");
