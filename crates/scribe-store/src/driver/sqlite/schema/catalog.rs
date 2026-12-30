@@ -321,6 +321,15 @@ mod tests {
         }
     }
 
+    /// Project the current fixture onto the columns of the V32 destination.
+    fn session_columns(conn: &cw_sqlite::rusqlite::Connection) -> String {
+        conn.prepare("SELECT * FROM sessions")
+            .unwrap()
+            .column_names()
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     /// Every row of `table` as one text, in key order.
     fn rows(conn: &cw_sqlite::rusqlite::Connection, table: &str) -> Vec<String> {
         let mut select = conn
@@ -376,10 +385,11 @@ mod tests {
         // ATTACH refuses a link anywhere in the name it is given, and macOS temp dirs sit
         // under the `/var` link, so name the resolved source directory.
         let source_root = file::resolve_root(source.path()).unwrap().unwrap();
+        let columns = session_columns(&writer);
         writer
             .execute_batch(&format!(
                 "ATTACH DATABASE '{}' AS source;
-                 INSERT INTO sessions SELECT * FROM source.sessions;
+                 INSERT INTO sessions SELECT {columns} FROM source.sessions;
                  INSERT INTO entries SELECT * FROM source.entries;
                  INSERT INTO messages SELECT * FROM source.messages;
                  DETACH DATABASE source;
@@ -404,10 +414,14 @@ mod tests {
         // Reads never migrate, so this is what the store answered before.
         let before = view(&store);
         let old = cw_sqlite::Db::new(directory.path().join(DB_FILE), &MIGRATIONS[..32]);
-        let kept = {
+        let mut kept = {
             let read = old.read().unwrap();
             KEPT.map(|table| rows(&read, table))
         };
+        // V42 appends the nullable override to every existing session.
+        for row in &mut kept[2] {
+            row.push_str("|Null");
+        }
         assert_eq!(kept[3].len(), 1, "the fixture has coverage");
 
         let writer = sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();

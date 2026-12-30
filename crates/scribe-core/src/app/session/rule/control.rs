@@ -248,6 +248,7 @@ pub fn catalog_on(state: &mut ControlState, session: &SessionId, by: Author, now
             retry_after: None,
             pending_links: Vec::new(),
             cataloged_by: Some(CatalogedBy { at: now, by }),
+            catalog_project: None,
         },
     );
 }
@@ -285,8 +286,14 @@ pub fn switch(
         Switch::On => match current {
             Some(control) if control.on => Change::AlreadyOn(control),
             Some(_) | None => {
-                let (pending_links, cataloged_by) = current
-                    .map(|control| (control.pending_links, control.cataloged_by))
+                let (pending_links, cataloged_by, catalog_project) = current
+                    .map(|control| {
+                        (
+                            control.pending_links,
+                            control.cataloged_by,
+                            control.catalog_project,
+                        )
+                    })
                     .unwrap_or_default();
                 state.sessions.insert(
                     session.clone(),
@@ -296,6 +303,7 @@ pub fn switch(
                         due: true,
                         pending_links,
                         cataloged_by,
+                        catalog_project,
                         ..SessionControl::default()
                     },
                 );

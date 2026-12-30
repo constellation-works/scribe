@@ -5,6 +5,7 @@
 
 mod archive;
 mod catalog;
+mod column;
 mod document;
 pub(crate) mod group;
 mod init_target;
@@ -29,7 +30,7 @@ pub(crate) use group::{ENDED_VERSION, LINKED_CLOSE_VERSION};
 pub(crate) use init_target::INIT_TARGETS_VERSION;
 pub(crate) use message::CATALOG_VERSION;
 pub(crate) use place::PLACES_VERSION;
-pub(crate) use session::UNREAD_VERSION;
+pub(crate) use session::{CATALOG_PROJECT_VERSION, UNREAD_VERSION};
 pub(crate) use summary::{
     PROFILE_VERSION, QUESTIONS_VERSION, REFUSALS_VERSION, SUMMARIES_VERSION, WORKER_VERSION,
 };
@@ -82,4 +83,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::sql(summary::V39),
     Step::function(group::migrate_v40),
     Step::function(group::migrate_v41),
+    Step::function(session::migrate_v42),
 ];

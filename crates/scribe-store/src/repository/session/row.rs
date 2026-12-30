@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::codec::log::check_log;
-use crate::driver::sqlite::schema::UNREAD_VERSION;
+use crate::driver::sqlite::schema::{CATALOG_PROJECT_VERSION, UNREAD_VERSION};
 use crate::driver::sqlite::scope::Scope;
 use crate::driver::sqlite::{
     Col, Conn, OptionalExtension, SqlResult, SqlRow, SqlValue as Sql, columns, db_error, from_sql,
@@ -78,6 +78,7 @@ pub(super) const SWITCH: &[(&str, Col)] = &[
     ("retry_after", Col::Text),
     ("pending_links", Col::Json),
     ("cataloged_by", Col::Json),
+    ("catalog_project", Col::Text),
 ];
 
 /// A segment's metadata, as columns of `segments`; its text is `text`.
@@ -156,7 +157,7 @@ pub(crate) fn read_control(context: ReadContext<'_>) -> Result<Option<ControlSta
         if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
-        control(conn, path).map(Some)
+        control_at(conn, path, version >= CATALOG_PROJECT_VERSION).map(Some)
     })?;
     Ok(found)
 }
@@ -388,7 +389,7 @@ pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
             (Ok(_), None) => Err(bad(String::from("row id is not positive"))),
         });
     }
-    out.control = control(conn, db)?;
+    out.control = control_at(conn, db, version >= CATALOG_PROJECT_VERSION)?;
     out.forgotten = forgotten(conn, version, db)?
         .into_iter()
         .map(|(id, tombstone)| (id, tombstone.at))
@@ -456,10 +457,21 @@ fn lists(
 
 /// Every switch and Codex cursor.
 pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
+    control_at(conn, db, true)
+}
+
+/// Reads can precede migration. Keep the column positions on older snapshots.
+fn control_at(conn: &Conn, db: &Path, has_catalog_project: bool) -> Result<ControlState> {
     let err = |source| db_error("read sessions from", db, source);
     let names: Vec<String> = SWITCH
         .iter()
-        .map(|(name, _)| format!("sw_{name}"))
+        .map(|(name, _)| {
+            if !has_catalog_project && *name == "catalog_project" {
+                String::from("NULL")
+            } else {
+                format!("sw_{name}")
+            }
+        })
         .collect();
     let sql = format!(
         "SELECT id, provider_session, {} FROM sessions WHERE has_switch = 1 ORDER BY id",

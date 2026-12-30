@@ -3,6 +3,8 @@
 
 use cw_sqlite::rusqlite::{self, Transaction};
 
+use super::column::add_column;
+
 pub(crate) const V9: &str = "
 CREATE TABLE groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,17 +181,4 @@ pub(super) fn migrate_v41(tx: &Transaction<'_>) -> rusqlite::Result<()> {
         "cleared",
         "INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0, 1))",
     )
-}
-
-/// Add a column unless a replay after a schema-version reset finds it there.
-fn add_column(tx: &Transaction<'_>, table: &str, name: &str, kind: &str) -> rusqlite::Result<()> {
-    let exists = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
-        [table, name],
-        |row| row.get::<_, bool>(0),
-    )?;
-    if !exists {
-        tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {name} {kind};"))?;
-    }
-    Ok(())
 }

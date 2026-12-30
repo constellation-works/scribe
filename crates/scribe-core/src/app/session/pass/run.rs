@@ -316,7 +316,7 @@ struct Job<'a, E> {
     /// Set for a catalog switch: the project of the first record, and
     /// whether the transcript's last message is at least a day old.
     catalog: Option<CatalogRun>,
-    /// The catalog job's `--project`, used in place of the attribution.
+    /// The first record's project override from the job or saved switch.
     catalog_project: Option<Project>,
     /// Bound to the transcript's provider: the capture exclusions keep only
     /// entries and candidates recorded through this session's provider (and
@@ -1108,7 +1108,10 @@ impl<E: PortError> Job<'_, E> {
         summaries: Option<super::SummaryGate>,
     ) -> Self {
         self.segments = previous.map(|record| record.log.len());
-        self.catalog_project = catalog.and_then(|catalog| catalog.project.clone());
+        self.catalog_project = match catalog {
+            Some(selection) => selection.project.clone(),
+            None => self.switch.catalog_project.clone(),
+        };
         self.summaries = summaries;
         // A run of Scribe's own worker is always bound: its request goes
         // to one provider, whatever the selection says.

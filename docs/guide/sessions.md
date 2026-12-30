@@ -2,7 +2,7 @@
 type: guide
 summary: Catalog a session, run a pass over it, switch it off and on, and carry it on in another with handoff and link controls.
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-30
 reader: someone who wants scribe to keep a record of a chat session
 question: how do I catalog a session, run a pass, deactivate or activate it, and link it to another?
 ---
@@ -19,7 +19,7 @@ A **session pass** reads a switched-on session's transcript, writes its catalog 
 
 Running `scribe session pass` by hand settles empty or unchanged windows and points you to the Orbit job when it finds new work. Pass `--session <id>` (repeatable; accepts a unique prefix of at least four characters) to settle a switched-on session even during retry backoff.
 
-On `scribe session catalog <id>`, `--project` records that project instead of the project attribution `scribe transcript list` would use.
+When you start `scribe session catalog <id>`, `--project` sets the project for the first record. Scribe’s own worker reads the choice from the saved catalog switch. The Orbit catalog job takes it from the printed `--input project=…` argument. Without an override, both use the transcript attribution shown by `scribe transcript list`.
 
 Hooks save what you type in a recorded Claude Code chat as you go. When a chat ended before a hook saved its last messages, `scribe status` shows it as unfinished. Save them, without a model:
 
