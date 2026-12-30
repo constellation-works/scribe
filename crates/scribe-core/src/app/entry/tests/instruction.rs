@@ -66,8 +66,10 @@ fn approve_words_pass_in_his_own_turn() {
     for words in ["approve p-4", "Accept it", "keep p-4", "APPROVE"] {
         assert!(names_act(words, None, Act::Approve, &p4), "{words}");
     }
-    assert!(!names_act("approval later", None, Act::Approve, &p4));
-    assert!(!names_act("keeper", None, Act::Approve, &p4), "whole words");
+    // Lowercasing İ produces a combining dot inside the original token.
+    for words in ["approval later", "keeper", "İAPPROVE"] {
+        assert!(!names_act(words, None, Act::Approve, &p4), "{words}");
+    }
 }
 
 #[test]
@@ -101,7 +103,12 @@ fn a_bare_affirmative_approves_only_after_a_reply_saying_approve_or_accept_next_
             "{yes}: approve is not on the id's line"
         );
     }
-    assert!(!names_act("go", Some("Approve p-4?"), Act::Approve, &p4));
+    for words in ["go", "go right ahead", "go aheadish"] {
+        assert!(
+            !names_act(words, Some("Approve p-4?"), Act::Approve, &p4),
+            "{words}"
+        );
+    }
 }
 
 #[test]

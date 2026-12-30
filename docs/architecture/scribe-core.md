@@ -4,7 +4,7 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-30
 last_validated: 2026-12-30
 ---
 
@@ -27,6 +27,8 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`, `Machine`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
+
+Entry owns instruction authority, act vocabulary, and reply checks. It splits words before lowercasing and passes the prepared tokens to `scribe_tools::text::has_token_phrase`. Memory uses `scribe_tools::text::folded_words` for `next` routing and owns the unordered comparison within each item, the budget, and the masking policy.
 
 ### Crate-root re-exports
 

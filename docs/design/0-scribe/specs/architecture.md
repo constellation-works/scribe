@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 last_validated: 2026-12-18
 ---
 
@@ -468,7 +468,7 @@ memory_refresh.rs                pure memory-refresh request, answer, basis and 
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
 voice.rs                         the user noun and configurable instruction text for model requests
-text/                            tokens, normalization, verbatim comparison, claims, triggers
+text/                            tokens, normalization, whole-word phrase matching, verbatim comparison, claims, triggers
 ```
 
 Invariants:
@@ -486,6 +486,9 @@ Invariants:
   what is refused stay in the app: "is this line a marker" and "read this
   transcript from the cursor" are tools; "may this entry be approved" is an
   app rule.
+- `text` owns lowercase-first word splitting and contiguous whole-word phrase
+  matching. Entry supplies its split-before-lowercasing tokens for instruction
+  checks. Memory supplies its policy for unordered membership in a `next` item.
 - It never names `scribe-core`. It sits below the core because the Stop and
   capture hooks read transcripts, so that code must be reachable from an
   app. Whatever an Orbit activity calls is an ordinary command mapped to an
