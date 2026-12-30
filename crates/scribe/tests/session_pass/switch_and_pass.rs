@@ -815,3 +815,119 @@ fn a_basis_an_earlier_scribe_sealed_is_refused_with_the_prepare_again_route() {
     .unwrap();
     assert_eq!(reply["status"], "written", "{reply}");
 }
+
+/// Without requiring Bubblewrap, verify the exact saved-switch contract the
+/// local worker reads (`catalog: None` passes): retrying `session catalog`
+/// with `--project` before the first record updates `catalog_project` while
+/// keeping `since`, `cataloged_by` and no extra switch audit line; retrying
+/// without `--project` is an idempotent no-op that retains any saved choice;
+/// retrying after the first record leaves `control` and `record.project`
+/// unchanged.
+#[test]
+fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
+    let recent = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let turn = |role: &str, uuid: &str, text: &str| {
+        json!({
+            "type": role,
+            "uuid": uuid,
+            "timestamp": recent,
+            "cwd": "/nonexistent/work/scribe",
+            "message": {"role": role, "content": text},
+        })
+    };
+    let catalog = |setup: &Setup, project: Option<&str>| {
+        let mut args = vec!["session", "catalog", NEVER, "--author", "opus"];
+        if let Some(project) = project {
+            args.extend_from_slice(&["--project", project]);
+        }
+        let out = setup.run_any(&args, b"");
+        assert!(out.status.success(), "{}", text(&out.stderr));
+    };
+
+    for (initial, retry_before, saved_before_record, expected_project) in [
+        (None, Some("override"), json!("override"), "override"),
+        (Some("first"), None, json!("first"), "first"),
+        (Some("first"), Some("second"), json!("second"), "second"),
+        (None, None, Value::Null, "scribe"),
+    ] {
+        let setup = Setup::new();
+        setup.write(
+            NEVER,
+            &[
+                turn("user", "u-1", &format!("Crews. {DEFINED}.")),
+                turn(
+                    "assistant",
+                    "a-1",
+                    "Level 4 crews merge their own pull requests.",
+                ),
+            ],
+        );
+        setup.answer(&answer());
+
+        catalog(&setup, initial);
+        assert!(setup.record(NEVER).is_none());
+        let first_switch = setup.switch_of(NEVER);
+        assert_eq!(first_switch["on"], true, "{first_switch}");
+        assert_eq!(first_switch["due"], true, "{first_switch}");
+        assert_eq!(
+            first_switch["catalog_project"],
+            initial.map_or(Value::Null, |project| json!(project)),
+            "{first_switch}"
+        );
+        let before_retry = setup.control_bytes();
+        let audit_before_retry = setup.audit_lines();
+        let since = first_switch["since"].clone();
+        let cataloged_by = first_switch["cataloged_by"].clone();
+
+        catalog(&setup, retry_before);
+        let resumed_switch = setup.switch_of(NEVER);
+        assert_eq!(resumed_switch["since"], since, "{resumed_switch}");
+        assert_eq!(
+            resumed_switch["cataloged_by"], cataloged_by,
+            "{resumed_switch}"
+        );
+        assert_eq!(
+            resumed_switch["catalog_project"], saved_before_record,
+            "{resumed_switch}"
+        );
+        assert_eq!(setup.audit_lines(), audit_before_retry);
+        if retry_before.is_none() {
+            assert_eq!(setup.control_bytes(), before_retry);
+        }
+
+        let pass = setup.pass();
+        assert_eq!(pass["passes"][0]["result"], "written", "{pass}");
+        let record = setup
+            .record(NEVER)
+            .expect("the cataloged chat has a record");
+        assert_eq!(record["project"], expected_project, "{record}");
+        assert_eq!(record["cataloged_by"], cataloged_by, "{record}");
+        let live_switch = setup.switch_of(NEVER);
+        assert_eq!(live_switch["on"], true, "{live_switch}");
+        assert_eq!(live_switch["due"], true, "{live_switch}");
+
+        setup.append(
+            NEVER,
+            &[
+                turn("user", "u-2", "A second window."),
+                turn("assistant", "a-2", "Noted."),
+            ],
+        );
+        let before_after_retry = setup.control_bytes();
+        let audit_before_after_retry = setup.audit_lines();
+        catalog(&setup, Some("later"));
+        assert_eq!(setup.control_bytes(), before_after_retry);
+        assert_eq!(setup.audit_lines(), audit_before_after_retry);
+
+        let next = setup.pass();
+        assert_eq!(next["passes"][0]["result"], "written", "{next}");
+        let updated = setup
+            .record(NEVER)
+            .expect("the cataloged chat still has a record");
+        assert_eq!(updated["passes"], 2, "{updated}");
+        assert_eq!(updated["project"], expected_project, "{updated}");
+        assert_eq!(updated["cataloged_by"], cataloged_by, "{updated}");
+    }
+}

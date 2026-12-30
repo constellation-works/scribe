@@ -347,11 +347,28 @@ pub fn begin<E: PortError>(
                 let has_record = recorded(ctx, &id)?;
                 match control::catalog_gate(state, &id, has_record) {
                     CatalogGate::Refused => Err(CatalogError::SessionCataloged(id.clone(), writer)),
-                    CatalogGate::Resume(switch) => {
+                    CatalogGate::Resume(mut switch) => {
                         if switch.provider != provider {
                             return Err(CatalogError::Usage(String::from(
                                 "catalog switch belongs to another provider",
                             )));
+                        }
+                        // Before the first record exists, let an explicit
+                        // `--project` update the saved choice for the local
+                        // worker; leave `since`, `cataloged_by` and
+                        // `wrote_switch` unchanged.
+                        if !has_record
+                            && let Some(project) = project
+                            && switch.catalog_project.as_ref() != Some(project)
+                        {
+                            let entry = state.sessions.get_mut(&id).ok_or_else(|| {
+                                CatalogError::Core(crate::Error::SessionNotFound {
+                                    id: id.clone(),
+                                    path: store.root().join("control.json"),
+                                })
+                            })?;
+                            entry.catalog_project = Some(project.clone());
+                            switch.catalog_project = Some(project.clone());
                         }
                         Ok((switch, false))
                     }
