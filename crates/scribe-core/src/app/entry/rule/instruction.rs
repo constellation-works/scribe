@@ -362,10 +362,12 @@ pub fn located_message<'a>(spoken: &'a [Spoken], quote: &str) -> Option<&'a str>
 /// Run §12.2 checks 2 to 5 and §12.5's interactive check over `spoken`, the
 /// session's messages in order. The refusals, in the order checked:
 ///
-/// - `instruction_not_found`: `quote` is in no turn the user plainly typed;
+/// - `instruction_not_found`: `quote` is in no turn the user plainly typed,
+///   or the located turn has no nonblank message id;
 /// - `not_interactive`: the turn's entry point is not an interactive one;
 /// - `instruction_stale`: the turn is not one of their last [`RECENT_TURNS`]
-///   typed turns, or was typed more than [`FRESH_FOR`] before `now`;
+///   typed turns, was timestamped after `now`, or was typed more than
+///   [`FRESH_FOR`] before `now` (exactly [`FRESH_FOR`] old is still fresh);
 /// - `instruction_mismatch`: neither the turn nor the assistant message just
 ///   before it names the target, either holds a negation or exception
 ///   marker anywhere (`has_exception`, conservative by design), or their turn
