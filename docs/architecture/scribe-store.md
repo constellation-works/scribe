@@ -5,7 +5,7 @@ reader: a contributor changing persistence, a record shape, a migration, or lega
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
 updated_date: 2026-12-30
-last_validated: 2026-12-28
+last_validated: 2026-12-30
 ---
 
 # `scribe-store`
@@ -130,7 +130,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 | Group | Exported items |
 |---|---|
 | Contract modules | `entry` (re-exporting its private `entry/record.rs`), `handoff`, `record`, `provider`, `session` (re-exporting `codec::log::{check_log, LogError}`). |
-| Root shapes | `Provider`, `Pickup`, `ClaudeSeen`, `Group`, `LastGroup`, `NewGroup`, `Seat`, `SeatHold`, `MarkRecord`, `MarkState` and codes, plus memory, message, proposal, and tag shapes. |
+| Root shapes | `Provider`, `Pickup`, `ClaudeSeen`, `FormationHandoff`, `Group`, `LastGroup`, `NewGroup`, `Seat`, `SeatHold`, `MarkRecord`, `MarkState` and codes, plus memory, message, proposal, and tag shapes. |
 | Store and utilities | `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `HookRun`, `Running`, `SIGN_IN_DIR`, `SignIn`, `SignInFile`, `Swept`, `WorkerLock`, `WorkerTurn`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`, `output_escapes`. |
 | Errors and IDs | `error`, `Error`, `Result`, `WriteRefusal`, `refusal`, `forgotten_refusal`, `group_number`, `EntryList`, and session/memory read results. |
 
@@ -164,7 +164,7 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 | `crates/scribe-store/src/store/snapshot.rs` | `Store::read`, `Store::read_snapshot` |
 | `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::write_with_cleanup`, `Store::transaction`, `Store::transaction_and_cleanup`, `Store::migration_pending`, `Store::import_file_store` |
 | `crates/scribe-store/src/store/export.rs` | `Store::export`, `Store::hook_runs` |
-| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in`, `Store::save_claude_sign_in`, `Store::forget_claude_sign_in` |
+| `crates/scribe-store/src/store/sign_in.rs` | `Store::claude_sign_in_path`, `Store::claude_sign_in_file`, `Store::claude_sign_in`, `Store::claude_sign_in_with_path`, `Store::save_claude_sign_in`, `Store::save_claude_sign_in_with_path`, `Store::forget_claude_sign_in` |
 | `crates/scribe-store/src/store/worker.rs` | `Store::with_recorded_workdir`, `Store::lock_worker`, `Store::lock_worker_within`, `Store::workdirs_recorded`, `Store::worker_running` |
 | `crates/scribe-store/src/store/seed.rs` | `Store::seed_records` (`test-support` only) |
 
