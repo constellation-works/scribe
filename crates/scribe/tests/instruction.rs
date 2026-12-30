@@ -2,7 +2,7 @@
 //! §12.2, §12.5): `--session` and `--instruction` on `proposal settle` and
 //! `entry retire`, given together or not at all, and each refusal code,
 //! which changes nothing in the store; then what a passing check allows
-//! (§12.1, §12.4): `entry retire` of Daniel's entry, and `entry forget`,
+//! (§12.1, §12.4): `entry retire` of the user's entry, and `entry forget`,
 //! which leaves no store file holding the words forgotten.
 //!
 //! Every run is the built binary with a temp `HOME` and data root; the

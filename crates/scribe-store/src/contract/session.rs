@@ -8,7 +8,7 @@
 //! list (docs/design/0-scribe/2_design.md §3, §5.5; store format 4). Only the
 //! last segment may be open; sealed ones never change. The text is
 //! model-written: `ask` labels it a session summary and never quotes it as
-//! Daniel's words. A record also says whether it is `active` (still
+//! the user's words. A record also says whether it is `active` (still
 //! describes something current, §5.7), apart from its `status`. Pure values
 //! (STD-02 R14) and no I/O (STD-02 R5).
 //!
@@ -16,7 +16,7 @@
 //! refused; never rename or retype a field without a store format bump.
 //!
 //! A record's `links` say how the session relates to other sessions
-//! (`spawned_from`, `continues`), as Daniel asserted them with
+//! (`spawned_from`, `continues`), as the user asserted them with
 //! `/scribe on --from` or `/scribe link`. A link is stored once, on the
 //! child; a parent's children are derived at read time (the session app's
 //! `children`) and the parent record is never rewritten for them. Its
@@ -58,9 +58,9 @@ pub const SEGMENT_HEADING_CHARS: usize = 80;
 pub enum ActiveRoute {
     /// The session's last message is older than the configured limit.
     Age,
-    /// A later entry Daniel wrote says the session's feature was removed or replaced.
+    /// A later entry the user wrote says the session's feature was removed or replaced.
     Removed,
-    /// `session activate` or `session deactivate`, by an agent or Daniel.
+    /// `session activate` or `session deactivate`, by an agent or the user.
     Manual,
 }
 
@@ -385,14 +385,14 @@ pub struct Segment {
     pub text: String,
 }
 
-/// A phrase Daniel coined or defined in a session, kept in his exact words
-/// so `ask` can find where he said it.
+/// A phrase the user coined or defined in a session, kept in their exact words
+/// so `ask` can find where they said it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Term {
-    /// The phrase, as Daniel writes it (`graduate to level 4`).
+    /// The phrase, as the user writes it (`graduate to level 4`).
     pub term: String,
-    /// A verbatim span of Daniel's own turn that defines or first uses it.
+    /// A verbatim span of the user's turn that defines or first uses it.
     pub said: String,
     /// The uuid of that turn's message.
     pub message: String,
@@ -517,10 +517,10 @@ pub struct SessionRecord {
     pub topics: Topics,
     /// References the session mentions, model-extracted.
     pub related: Vec<Related>,
-    /// How this session relates to others, as Daniel asserted it; each
+    /// How this session relates to others, as the user asserted it; each
     /// link is stored here, on the child, only.
     pub links: Vec<SessionLink>,
-    /// Phrases Daniel coined or defined in the session, in his words.
+    /// Phrases the user coined or defined in the session, in their words.
     pub terms: Vec<Term>,
     /// The tool, such as `claude-code`.
     pub provider: Label,
@@ -539,7 +539,7 @@ pub struct SessionRecord {
     /// When the session started; it also names the `<yyyy>/<mm>` directory.
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
-    /// When Daniel switched cataloging on.
+    /// When the operator switched cataloging on.
     #[serde(with = "time::serde::rfc3339")]
     pub on_since: OffsetDateTime,
     /// The uuid of the last transcript message folded in.

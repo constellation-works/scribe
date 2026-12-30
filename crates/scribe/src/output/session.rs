@@ -914,7 +914,7 @@ fn session_detail(out: &mut Detail, session_payload: &SessionPayload) -> fmt::Re
         "through",
         session_payload.scribed_through.as_deref().unwrap_or("-"),
     )?;
-    // One line per term: the phrase, then Daniel's defining words.
+    // One line per term: the phrase, then the user's defining words.
     let terms: Vec<String> = session_payload
         .terms
         .iter()

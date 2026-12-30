@@ -77,7 +77,7 @@ pub struct Linked {
 
 /// When the `Stop` hook looks at a session: when its last pass ran (the
 /// record's `updated`, else when it was switched on) and how many of
-/// Daniel's turns arrived since.
+/// the user's turns arrived since.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Since {
     /// When the last pass ran.
@@ -511,7 +511,7 @@ pub fn due(state: &ControlState) -> Vec<(SessionId, SessionControl)> {
         .collect()
 }
 
-/// The sessions `ids` names, for a pass Daniel asks for by id, oldest id
+/// The sessions `ids` names, for a pass the user asks for by id, oldest id
 /// first and each once, whether or not `due` is set: a pass whose `due` was
 /// cleared can be run again. A session that is off or has no switch is
 /// never passed, so the first such id is the `Err`.

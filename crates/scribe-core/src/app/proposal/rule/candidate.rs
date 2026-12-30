@@ -99,7 +99,7 @@ pub(crate) fn fire(tag: &TagDef, own: &str) -> Option<trigger::Fired> {
     trigger::first_fired(triggers, &own_lines(own))
 }
 
-/// Whether Daniel marked the supplied turn (2_design.md
+/// Whether the user marked the supplied turn (2_design.md
 /// §5.3, §14.7): a `#scribe` marker inside a sentence, as
 /// [`scribe_tools::marker::marks`] finds it (refused markers included, and
 /// since §14.6 every line-start form but a settling command), or a line
@@ -247,7 +247,7 @@ fn outcome_in_bounds(answer: &EntryCandidateAnswer) -> bool {
 /// the idea became a task in the session (its id appears in the
 /// conversation, at least three characters), so no entry is written. A
 /// `parked` reason that is not a
-/// verbatim span of Daniel's own words in the named turn, or a `task` id
+/// verbatim span of the user's words in the named turn, or a `task` id
 /// the conversation never writes, leaves the idea `open`.
 fn checked_outcome(
     answer: &EntryCandidateAnswer,
@@ -441,7 +441,7 @@ pub fn candidate_exclusions(
 /// model to leave out (2_design.md §11.6): the lexical check cannot match a
 /// short typed idea against the long raw paragraph it summarizes, so the
 /// model sees what is already recorded. Each is its content and, for a
-/// stated entry, Daniel's words; ranked by words shared with the window,
+/// stated entry, the user's words; ranked by words shared with the window,
 /// then newest first; at most [`WRITE_EXCLUSIONS`] of
 /// [`WRITE_EXCLUSION_CHARS`] characters each (4,000 in all). Empty when no
 /// write tag fires or no write slot is left.

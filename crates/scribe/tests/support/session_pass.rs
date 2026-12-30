@@ -55,7 +55,7 @@ impl Fixture {
     }
 }
 
-/// Marks claim `n` approved by Daniel without writing its entry: the
+/// Marks claim `n` approved by the user without writing its entry: the
 /// journal an approval leaves durable before the entry is written.
 pub(super) fn approve_claim_in_db(root: &std::path::Path, count: i64) {
     support::sql(
@@ -260,10 +260,10 @@ pub(super) fn type_settlement(setup: &Setup, prompt: &str) -> Output {
     setup.hook("user-prompt-submit", &payload)
 }
 
-/// Daniel types `prompt`, holding one `#scribe` marker, as turn `uuid` of
+/// The user types `prompt`, holding one `#scribe` marker, as turn `uuid` of
 /// the `ON` session; the Stop after the reply hands it to the agent
 /// (2_design.md §14), and the agent records it as the command it was
-/// handed says: an entry under `tag` stating `said`, with `quote` as his
+/// handed says: an entry under `tag` stating `said`, with `quote` as their
 /// words. Returns the new entry's id.
 pub(super) fn mark(
     setup: &Setup,

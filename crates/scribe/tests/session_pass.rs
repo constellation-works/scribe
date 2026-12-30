@@ -124,8 +124,8 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
 #[test]
 fn a_stored_assistant_finding_candidate_still_approves_into_one_agent_entry() {
     // The pass no longer opens assistant-turn candidates (capture rules read
-    // Daniel's turns only), but one opened before, in a format-10 store,
-    // still settles: approval writes the agent's entry, never Daniel's.
+    // the user's turns only), but one opened before, in a format-10 store,
+    // still settles: approval writes the agent's entry, never the user's.
     let quote = "Measured: the reviewer mix alone predicts a 7-point first-pass gap.";
     let setup = setup_stored_assistant_finding_candidate(quote);
     let ps = proposals(&setup);
@@ -262,9 +262,9 @@ fn entry_show_refuses_inconsistent_assistant_entry_shapes() {
 
 #[test]
 fn pass_opens_no_candidate_from_an_assistant_turn() {
-    // Daniel's turn fires a trigger, so claims are requested, but a claim
+    // The user's turn fires a trigger, so claims are requested, but a claim
     // on an assistant turn (a measured result or a future consideration) is
-    // refused: no tag's capture rules read assistant turns, while Daniel's
+    // refused: no tag's capture rules read assistant turns, while the user's
     // turns are still read.
     for (tag, quote) in [
         (
@@ -295,7 +295,7 @@ fn pass_opens_no_candidate_from_an_assistant_turn() {
         assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1", "{tag}");
     }
 
-    // Daniel's own firing turn in the same conversation still opens a claim.
+    // The user's own firing turn in the same conversation still opens a claim.
     let setup = Setup::new();
     let daniel_quote = "Always measure before you change the mix.";
     setup.write(

@@ -8,7 +8,7 @@ use crate::entry::EntryId;
 use crate::record::{Author, Related};
 
 /// A consumer's note on an action entry: it picked the entry up, with the
-/// record it made (`result`), or, with `rejected`, that Daniel rejected
+/// record it made (`result`), or, with `rejected`, that the user rejected
 /// that result. Persisted in `pickups.json` (format 8).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +23,6 @@ pub struct Pickup {
     /// What the consumer made of it (`task:<id>`), or `null`.
     #[serde(deserialize_with = "crate::record::nullable")]
     pub result: Option<Related>,
-    /// Daniel rejected the result.
+    /// The user rejected the result.
     pub rejected: bool,
 }

@@ -203,7 +203,7 @@ fn an_instructed_rejection_keeps_the_claim_from_being_proposed_again() {
     setup.scribe("/scribe on");
     setup.run(&["session", "pass", "--session", ON], b"");
     assert_eq!(proposals(&setup)["total"], 1);
-    // Daniel's instruction, typed in the aide's interactive session after
+    // The user's instruction, typed in the aide's interactive session after
     // the pass opened the claim (2_design.md §12.2).
     let aide = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e61";
     let words = "reject p-1, it was a one-off";

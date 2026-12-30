@@ -304,7 +304,7 @@ fn queued_line(uuid: &str, attachment: serde_json::Value, extra: serde_json::Val
     line.to_string()
 }
 
-/// The attachment of a message Daniel typed in the desktop app.
+/// The attachment of a message the user typed in the desktop app.
 fn typed_queued(prompt: &str) -> serde_json::Value {
     json!({"type": "queued_command", "prompt": prompt,
         "origin": {"kind": "human"}, "humanTurn": true})

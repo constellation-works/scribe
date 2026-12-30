@@ -322,7 +322,7 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
         scores.windows(2).all(|pair| pair[0] >= pair[1]),
         "not best first: {scores:?}"
     );
-    // Daniel's active entry outranks the session units saying the same.
+    // The user's active entry outranks the session units saying the same.
     assert_eq!(hits[0]["cite"], "decisions-2");
     assert_eq!(hits[0]["kind"], "entry");
     assert_eq!(hits[0]["author"]["kind"], "user");

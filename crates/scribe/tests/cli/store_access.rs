@@ -76,7 +76,7 @@ fn a_corrupt_record_is_skipped_with_a_warning_naming_the_file() {
     // docs/design/0-scribe/4_decisions.md, "One malformed record makes its
     // file corrupt": a list goes on without it; showing it fails.
     let fx = Fixture::seeded();
-    // Hand-edited rows: an author that is no author, and Daniel's entry
+    // Hand-edited rows: an author that is no author, and the user's entry
     // without the turn it cites.
     support::sql(
         &fx.root(),

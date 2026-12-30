@@ -76,7 +76,7 @@ impl Setup {
         .into_bytes()
     }
 
-    /// Run the hook: Daniel's echo and the agent's context.
+    /// Run the hook: the user's echo and the agent's context.
     fn run(&self, prompt: &str) -> (String, String) {
         let output = run(&self.input(prompt), &self.ctx).unwrap();
         let Output::Hook(reply) = output else {

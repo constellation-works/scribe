@@ -57,7 +57,7 @@ fn a_pass_claim_carries_a_context_and_subject_and_a_line_or_an_empty_subject_ope
     assert!(prompt.contains("context (a paragraph of"), "{prompt}");
 
     // `proposal list` and `proposal show` read the context first and
-    // Daniel's words after it; `proposal show --json` carries it.
+    // the user's words after it; `proposal show --json` carries it.
     let plain = setup.fx.check(Cli(&["proposal", "list"]), Text);
     assert!(
         plain.contains(&format!("\t{context} | The user's words: \"{quote}\"\t")),

@@ -17,7 +17,7 @@ use crate::{AuthorName, Provider, Related, WriteRefusal};
 pub trait PickupVerbs {
     /// Record that the consumer `author` picked up the action entry `id`
     /// (an id or a unique prefix), with the record it made, or with
-    /// `rejected`, that Daniel rejected that result. The same note again
+    /// `rejected`, that the user rejected that result. The same note again
     /// changes nothing. Refused for an entry under a tag that is not an
     /// action tag; for an agent-written entry still inside its cancel
     /// window; and, unless `rejected`, for an entry that is not active (a

@@ -40,7 +40,7 @@ pub enum Switch {
         /// Whether to switch the session on as well.
         on: bool,
     },
-    /// Catalog a past session by name as Daniel (`/scribe catalog <id>`):
+    /// Catalog a past session by name as the user (`/scribe catalog <id>`):
     /// the id, or a unique prefix of it, of the session to catalog.
     Catalog(SessionId),
     /// Resume from an active continue handoff by entry id or unique prefix.

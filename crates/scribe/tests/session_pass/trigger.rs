@@ -134,9 +134,9 @@ fn pasted_markers_exclude_the_entire_turn_for_both_capture_routes() {
 
 #[test]
 fn a_marked_turn_supplies_no_written_idea_and_an_unmarked_one_is_written() {
-    // §14.7: a turn Daniel marked with `#scribe` (inside a sentence, or a
+    // §14.7: a turn the user marked with `#scribe` (inside a sentence, or a
     // line that opens with it) is cataloged at Stop, so the pass skips the
-    // whole turn, even its unmarked lines. His unmarked turn is captured.
+    // whole turn, even its unmarked lines. Their unmarked turn is captured.
     let setup = Setup::new();
     setup.config(support::IDEA_CATCHER);
     let inline = "What if we sharded the audit log by month? #scribe";

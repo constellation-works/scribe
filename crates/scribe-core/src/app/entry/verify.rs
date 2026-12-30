@@ -332,7 +332,7 @@ fn not_found(flag: &str) -> crate::Error {
     }
 }
 
-/// The words of each turn the provider's origin checks admit as Daniel's,
+/// The words of each turn the provider's origin checks admit as the user's,
 /// pasted text in place: the text a pasted span of a quote may come from.
 /// A Claude turn the harness or an agent originated, or one wrapped as a
 /// harness message, has none; code fences and blockquotes stay out, and

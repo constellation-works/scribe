@@ -178,7 +178,7 @@ pub(super) const MODES: &[(&str, &[&str])] = &[
 /// shipped program reads.
 const UPDATE_ENV: &str = "UPDATE_GOLDENS";
 
-/// Daniel's turn the stated-claim goldens quote, verbatim.
+/// The user's turn the stated-claim goldens quote, verbatim.
 const STATED_QUOTE: &str = concat!(
     "ok that makes sense. then let's keep the whole history in an append-only log, not one ",
     "rewritten outcome.",
@@ -202,7 +202,7 @@ const CONTEXT: &str = concat!(
 const CONTEXT_QUOTE: &str =
     "no, keep every window as its own segment so the start of the session is never rewritten.";
 
-/// Daniel's instruction that approved `p-5` in the instructed goldens.
+/// The user's instruction that approved `p-5` in the instructed goldens.
 pub(super) const INSTRUCTED_WORDS: &str = "approve p-5, that is how session records should work";
 
 /// His instruction that rejected `p-6`.
@@ -211,7 +211,7 @@ pub(super) const REJECTED_WORDS: &str = "reject p-6, the popup can list more";
 /// The interactive session he typed it in.
 pub(super) const INSTRUCTED_SESSION: &str = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03";
 
-/// Daniel's turn the captured-idea goldens quote, verbatim.
+/// The user's turn the captured-idea goldens quote, verbatim.
 const CAPTURED_QUOTE: &str = concat!(
     "what if we cached the routing table per host? not now though, let's park it until the ",
     "drains are quiet.",
@@ -238,11 +238,11 @@ impl Fixture {
 /// Which of the three stated-claim stores [`stated_records`] builds.
 #[derive(Clone, Copy, PartialEq)]
 enum Stated {
-    /// `p-5` approved by Daniel, `p-6` open.
+    /// `p-5` approved by the user, `p-6` open.
     Plain,
     /// [`Stated::Plain`] plus an open claim `p-7` carrying a context paragraph.
     Context,
-    /// [`Stated::Plain`], with both claims settled by an agent on Daniel's
+    /// [`Stated::Plain`], with both claims settled by an agent on the user's
     /// checked instruction.
     Instructed,
 }
@@ -519,8 +519,8 @@ pub(super) fn context_fixture() -> Fixture {
     stated_store(Stated::Context)
 }
 
-/// [`stated_fixture`], with `p-5` approved by the agent `opus` on Daniel's
-/// checked instruction rather than by him typing it, and `p-6` rejected on
+/// [`stated_fixture`], with `p-5` approved by the agent `opus` on the user's
+/// checked instruction rather than by the user typing it, and `p-6` rejected on
 /// the same instruction (2_design.md §12.3).
 pub(super) fn instructed_fixture() -> Fixture {
     stated_store(Stated::Instructed)
@@ -579,7 +579,7 @@ outcome: {outcome}
 }
 
 /// A store holding an idea the session pass captured itself (`idea-1`,
-/// parked in Daniel's words) and one he typed with `#scribe idea:`
+/// parked in the user's words) and one they typed with `#scribe idea:`
 /// (`idea-2`) (2_design.md §11.6).
 pub(super) fn captured_fixture() -> Fixture {
     let fx = Fixture::seeded();

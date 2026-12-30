@@ -1,5 +1,5 @@
 //! `transcript list` and `transcript show` (2_design.md §5.8): uncataloged
-//! transcripts only, filters, a read-only root, and Daniel's first turns.
+//! transcripts only, filters, a read-only root, and the user's first turns.
 
 use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;

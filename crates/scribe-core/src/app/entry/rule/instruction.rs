@@ -1,19 +1,19 @@
-//! The instruction check: whether a write an agent runs on Daniel's word is
-//! backed by a turn he typed in an interactive session, recently, naming the
+//! The instruction check: whether a write an agent runs on the user's word is
+//! backed by a turn they typed in an interactive session, recently, naming the
 //! target and the act (docs/design/0-scribe/2_design.md §12.2, §12.5).
 //!
 //! The CLI finds the session's transcript and reads it through the
 //! provenance check (§4.1), before it takes the store lock; this module gets
 //! the bytes and decides, with model-free word lists and no I/O (STD-02 R5).
 //! [`claude_conversation`] and [`codex_conversation`] turn a transcript into
-//! [`Spoken`] messages, marking the turns Daniel plainly typed and whether
+//! [`Spoken`] messages, marking the turns the user plainly typed and whether
 //! the harness recorded an interactive entry point for them; [`check`] runs
 //! checks 2 to 5 of §12.2 and the interactive check of §12.5 over them.
 //!
 //! It is an accident guard (STD-05 R5), like every provenance check in
 //! scribe: it stops an agent acting on its own, a stale or misread
 //! instruction and an instruction meant for another record. A process
-//! running as Daniel can write a transcript file, and the word lists do not
+//! running as the operator can write a transcript file, and the word lists do not
 //! understand meaning.
 
 use scribe_store::digest::prompt_sha256;
@@ -39,7 +39,7 @@ pub const RECENT_TURNS: usize = 3;
 /// How old the instruction turn may be when the command runs (§12.2 check 3).
 pub const FRESH_FOR: time::Duration = time::Duration::minutes(30);
 
-/// Codex `session_meta.payload.source` values of a session Daniel types
+/// Codex `session_meta.payload.source` values of a session the user types
 /// into: the terminal UI (`cli`) and the IDE or desktop app (`vscode`).
 /// `exec` (`codex exec`, the non-interactive route) and a subagent's source
 /// are refused (§12.5).
@@ -53,7 +53,7 @@ pub const AFFIRMATIVES: &[&str] = &["yes", "ok", "okay", "go ahead", "do it"];
 /// when they sit on the same line as the target's id.
 pub const APPROVE_IN_REPLY: &[&str] = &["approve", "accept"];
 
-/// The act a write performs on Daniel's word.
+/// The act a write performs on the user's word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     /// `proposal settle --approve`.
@@ -107,10 +107,10 @@ impl fmt::Display for Act {
 pub struct Spoken {
     /// The message as the conversation holds it.
     pub message: Message,
-    /// For a user turn Daniel plainly typed (§4.1's origin guard), his own
-    /// words: the text he pasted kept in place, code fences and blockquotes
+    /// For a turn the user plainly typed (§4.1's origin guard), their own
+    /// words: the text they pasted kept in place, code fences and blockquotes
     /// left out. `None`
-    /// for an assistant message and for a user turn that is not his.
+    /// for an assistant message and for a user turn that is not theirs.
     pub typed: Option<String>,
     /// The harness entry point the transcript records for this message, as
     /// the refusal names it.
@@ -332,8 +332,8 @@ fn quote_line(text: &str, quote: &str) -> u32 {
         .saturating_add(1)
 }
 
-/// The latest turn Daniel plainly typed that holds `quote` (§12.2 check 2),
-/// as its rank among his typed turns of `spoken`.
+/// The latest turn the user plainly typed that holds `quote` (§12.2 check 2),
+/// as its rank among their typed turns of `spoken`.
 fn locate(spoken: &[Spoken], quote: &str) -> Option<usize> {
     spoken
         .iter()
@@ -362,13 +362,13 @@ pub fn located_message<'a>(spoken: &'a [Spoken], quote: &str) -> Option<&'a str>
 /// Run §12.2 checks 2 to 5 and §12.5's interactive check over `spoken`, the
 /// session's messages in order. The refusals, in the order checked:
 ///
-/// - `instruction_not_found`: `quote` is in no turn Daniel plainly typed;
+/// - `instruction_not_found`: `quote` is in no turn the user plainly typed;
 /// - `not_interactive`: the turn's entry point is not an interactive one;
-/// - `instruction_stale`: the turn is not one of his last [`RECENT_TURNS`]
+/// - `instruction_stale`: the turn is not one of their last [`RECENT_TURNS`]
 ///   typed turns, or was typed more than [`FRESH_FOR`] before `now`;
 /// - `instruction_mismatch`: neither the turn nor the assistant message just
 ///   before it names the target, either holds a negation or exception
-///   marker anywhere (`has_exception`, conservative by design), or his turn
+///   marker anywhere (`has_exception`, conservative by design), or their turn
 ///   does not name the act.
 ///
 /// # Errors
@@ -657,7 +657,7 @@ fn claude_session_lines(bytes: &[u8], session: &SessionId) -> Vec<u8> {
 }
 
 /// A Claude Code transcript as the check reads it: the conversation
-/// ([`transcript::parse`]), each user turn marked as Daniel's when
+/// ([`transcript::parse`]), each user turn marked as typed when
 /// [`transcript::user_turn`] keeps it and §4.1's origin guard
 /// ([`origin::OriginClaims`]) passes its line's origin fields and
 /// text, and each message's `entrypoint` checked against
@@ -745,7 +745,7 @@ fn claude_claims(bytes: &[u8]) -> BTreeMap<String, Claims> {
 /// its `session_meta.payload.source`: [`CODEX_INTERACTIVE_SOURCES`] pass,
 /// and any other source (`exec`, a subagent's) is refused
 /// `not_interactive` before the rollout is parsed. The typed turns are
-/// those [`crate::codex::parse`] attributes to Daniel by the host's content
+/// those [`crate::codex::parse`] attributes to the user by the host's content
 /// provenance.
 ///
 /// # Errors

@@ -43,20 +43,20 @@ const MARKERS: [&str; 23] = [
     "without",
 ];
 
-/// A checked claim on its way to the store: the candidate and Daniel's own
+/// A checked claim on its way to the store: the candidate and the user's own
 /// words of the turn it cites, against which the store repeats the trigger
 /// match under its lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassClaim {
     /// The candidate, with the admission the pass computed.
     pub candidate: EntryCandidate,
-    /// Daniel's own words of the cited turn (pasted blocks left out).
+    /// The user's words from the cited turn (pasted blocks left out).
     pub turn: String,
     /// Under a `write` tag, the idea's checked outcome (`open` or `parked`;
     /// an idea that became a task in the session is not drafted); `None`
     /// under a `propose` tag.
     pub outcome: Option<Outcome>,
-    /// For a `parked` outcome, Daniel's own words of the turn its reason is
+    /// For a `parked` outcome, the user's words from the turn its reason is
     /// in, against which the store repeats the verbatim check.
     pub outcome_turn: Option<String>,
 }
@@ -70,7 +70,7 @@ pub fn own_lines(text: &str) -> String {
 
 /// [`own_lines`], but a line that opens with `#scribe` is kept when
 /// `keep` says so: an annotation's check keeps a line-start marker, whose
-/// words are Daniel's (2_design.md §14.6).
+/// words are the user's (2_design.md §14.6).
 pub(crate) fn own_lines_where(text: &str, keep: impl Fn(&str) -> bool) -> String {
     let mut fence = Fence::default();
     let mut own = String::new();
@@ -90,7 +90,7 @@ pub(crate) fn own_lines_where(text: &str, keep: impl Fn(&str) -> bool) -> String
     own
 }
 
-/// Whether `quote` is Daniel's own span of `text`: verbatim, and outside
+/// Whether `quote` is the user's own span of `text`: verbatim, and outside
 /// fenced, indented and blockquoted material and marked instructions.
 pub fn own_span(text: &str, quote: &str) -> bool {
     verbatim::contains(text, quote) && text.contains(quote) && own_lines(text).contains(quote)
@@ -190,7 +190,7 @@ pub(crate) fn covers_statement(existing: &str, new: &str) -> bool {
 
 /// The oldest active entry of `tag` and `project` that already says
 /// `statement` ([`entry_says`]: its content or, for an approved pass
-/// statement, Daniel's quote), if any. Retired, superseded and forgotten entries do
+/// statement, the user's quote), if any. Retired, superseded and forgotten entries do
 /// not cover a new line. Comparison is [`covers_statement`].
 #[must_use]
 pub fn covering_entry<'a>(
@@ -213,7 +213,7 @@ pub fn covering_entry<'a>(
 }
 
 /// Whether any of the `existing` texts already says any of the `new`
-/// ones, by [`covers_statement`]. A pass claim says two things, Daniel's
+/// ones, by [`covers_statement`]. A pass claim says two things, the user's
 /// quote and scribe's statement of it, and an approved one keeps both
 /// (content and `quote`), so the duplicate checks compare every pair
 /// (2_design.md §11.1).
@@ -225,7 +225,7 @@ pub fn claim_covers(existing: &[&str], new: &[&str]) -> bool {
 }
 
 /// What an entry says, for the claim duplicate checks: its content and, for
-/// an approved pass statement, Daniel's quote beside it.
+/// an approved pass statement, the user's quote beside it.
 pub fn entry_says(entry: &Entry) -> Vec<&str> {
     let mut texts = vec![entry.content.as_str()];
     if entry.stated_by.is_some()

@@ -472,7 +472,7 @@ fn entry_plain(
     entry: &EntryPayload,
 ) -> fmt::Result {
     writeln!(out, "{}", plain_line(&entry_row(entry, Mode::Plain, now)))?;
-    // Scribe's statement is the row's content; Daniel's own words
+    // Scribe's statement is the row's content; the user's words
     // follow on their line, with whose statement it is.
     if let (Some(by), Some(quote)) = (&entry.stated_by, &entry.quote) {
         writeln!(out, "stated_by\t{}\t{}", author(by), one_line(quote))?;

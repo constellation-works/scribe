@@ -81,7 +81,7 @@ fn record(text: &str, words: &str) -> crate::SessionRecord {
     record
 }
 
-/// Daniel's entry `n`, typed in `session`.
+/// The user's entry `n`, typed in `session`.
 fn entry(count: u32, session: &str, words: &str) -> Entry {
     let mut entry = scribe_store::fixture::entry(&format!("preferences-{count}"), T0);
     entry.content = words.to_owned();

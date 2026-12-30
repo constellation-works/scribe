@@ -1,4 +1,4 @@
-//! Entries: Daniel's marked words and explicitly authored agent notes.
+//! Entries: the user's marked words and explicitly authored agent notes.
 //!
 //! An entry is one file, `entries/<tag>/<id>.md`: YAML frontmatter holding
 //! the fields below and a body that is [`Entry::content`], verbatim
@@ -231,7 +231,7 @@ pub enum EntryStatus {
     Active,
     /// A newer entry replaced it (`superseded_by` names it).
     Superseded,
-    /// Hidden by Daniel or by an approved stale proposal.
+    /// Hidden by the user or by an approved stale proposal.
     Retired,
     /// Blanked for good: `said` and `content` are empty, and `evidence`,
     /// `as_of`, `quote`, `window` and `retirement_reason` are cleared; id and
@@ -286,9 +286,9 @@ impl fmt::Display for EntryStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Speaker {
-    /// Daniel.
+    /// The user.
     User,
-    /// The assistant; `ask` never presents these words as Daniel's.
+    /// The assistant; `ask` never presents these words as the user's.
     Assistant,
 }
 
@@ -364,7 +364,7 @@ impl Cite {
     }
 }
 
-/// Daniel's checked typed instruction that authorized an agent to settle a
+/// The user's checked typed instruction that authorized an agent to settle a
 /// claim or retire or forget an entry (docs/design/0-scribe/2_design.md §12.3, §12.7).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -418,7 +418,7 @@ pub struct Entry {
     /// tell which turns the entry was still active for.
     #[serde(with = "time::serde::rfc3339::option")]
     pub inactive_since: Option<OffsetDateTime>,
-    /// The full `#scribe` line exactly as Daniel typed it, or a candidate
+    /// The full `#scribe` line exactly as the user typed it, or a candidate
     /// approval's canonical command; empty once forgotten.
     pub said: String,
     /// Where `content` came from.
@@ -435,8 +435,8 @@ pub struct Entry {
     /// When it is due for review, from the tag's `stale_after_days`.
     #[serde(with = "nullable_date")]
     pub review_after: Option<Date>,
-    /// An agent entry's quote of Daniel's correction that prompted it,
-    /// verbatim from one of Daniel's typed turns in the session the entry names
+    /// An agent entry's quote of the user's correction that prompted it,
+    /// verbatim from one of the user's typed turns in the session the entry names
     /// (format 8); `null` otherwise.
     #[serde(deserialize_with = "nullable")]
     pub quote: Option<String>,
@@ -462,8 +462,8 @@ pub struct Entry {
     /// `null` evidence pointer.
     #[serde(with = "nullable_date")]
     pub as_of: Option<Date>,
-    /// The agent that approved this candidate on Daniel's checked instruction
-    /// (format 13); `null` when Daniel typed `#scribe approve` or for direct entries.
+    /// The agent that approved this candidate on the user's checked instruction
+    /// (format 13); `null` when the user typed `#scribe approve` or for direct entries.
     #[serde(deserialize_with = "nullable")]
     pub approved_by: Option<Author>,
     /// The checked instruction on which `approved_by` approved this
@@ -487,7 +487,7 @@ pub struct Entry {
     #[serde(deserialize_with = "nullable")]
     pub stated_by: Option<Author>,
     /// Where an idea the session pass captured stands (format 16): `open`,
-    /// `parked` with Daniel's own words setting it aside, or `task` with
+    /// `parked` with the user's words setting it aside, or `task` with
     /// the task it became. Set only on an entry the pass wrote itself
     /// (`author` `{kind: scribe, name: session-pass}`); `null` for every
     /// other entry.
@@ -542,8 +542,8 @@ impl Entry {
 pub struct Outcome {
     /// `open`, `parked` or `task`.
     pub state: OutcomeState,
-    /// For `parked`, Daniel's own words setting the idea aside, verbatim
-    /// from one of his turns in the cited session; `null` otherwise and
+    /// For `parked`, the user's words setting the idea aside, verbatim
+    /// from one of their turns in the cited session; `null` otherwise and
     /// once the entry is forgotten.
     #[serde(deserialize_with = "nullable")]
     pub reason: Option<String>,
@@ -592,7 +592,7 @@ impl Outcome {
 pub enum OutcomeState {
     /// Nothing has settled it.
     Open,
-    /// Daniel set it aside, in his words.
+    /// The user set it aside in their own words.
     Parked,
     /// It became a task.
     Task,
@@ -728,7 +728,7 @@ impl EntryFilter {
 
 /// An entry before the store gives it an id: what `#scribe` capture builds
 /// from one instruction (`capture::draft`). New entries are always `active`,
-/// replace nothing, are `updated` when `created`, and are Daniel's: a typed
+/// replace nothing, are `updated` when `created`, and are the user's: a typed
 /// `#scribe` line is the only way to write one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewEntry {
@@ -758,8 +758,8 @@ pub struct NewEntry {
     pub review_after: Option<Date>,
     /// The chat before the line, under an action tag only.
     pub window: Option<Window>,
-    /// Daniel's verbatim words when `content` is scribe's statement of
-    /// his turn (an annotation, 2_design.md §14.4); `None` otherwise.
+    /// The user's verbatim words when `content` is scribe's statement of
+    /// their turn (an annotation, 2_design.md §14.4); `None` otherwise.
     pub quote: Option<String>,
     /// Who wrote `content` when it is not his own words; `None` otherwise.
     pub stated_by: Option<Author>,
@@ -821,7 +821,7 @@ pub struct AgentEntry {
     pub related: Vec<Related>,
     /// Host supplied by composition.
     pub host: Label,
-    /// Daniel's correction that prompted it, verbatim; required under a
+    /// The user's correction that prompted it, verbatim; required under a
     /// tag configured with `require_quote`, refused under a memory tag.
     pub quote: Option<String>,
     /// The provider whose transcript `quote` was found in, which becomes the
