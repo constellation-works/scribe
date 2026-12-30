@@ -8738,9 +8738,9 @@ stored a text that then lost its standing goes on from that text's place.
 The cursor also walks a typed input the plain log holds shortened, runs no
 line of it and saves nothing of it. In a recorded chat, or where a scribe
 line is seen in what is left of it or in the prompt the host passes, the
-hook that passes it says once, to the user and the agent, that this step was
-not recorded and to send it again in shorter messages; `Stop`, which has no
-channel to the user, tells the agent. Elsewhere it is passed in silence.
+hook that passes it gives one notice that the step was not recorded and
+asks for shorter messages. It uses the same channels as the combined
+notice below. Elsewhere it passes the input in silence.
 `PreInvocation` takes such an input for the prompt when `lastUserInput` is
 longer and starts the same, since the two can never be equal; that match
 only decides who is told, never what runs. A shortened input of a repeated
@@ -8757,8 +8757,9 @@ recorded, and says to send what mattered again in shorter messages.
 `HookReply.context` for an ordinary `PreInvocation`. With no `block`,
 `emit_antigravity` ignores `message` and sends only `context` to the agent
 as a `systemMessage`. If a `/scribe` line ends the prompt, the handler
-appends the notice to `block` instead. The emitter sends that answer to
-the user and terminates before any model turn. For `Stop`, the handler
+keeps the notice in `context` and appends it to `block` in place of
+`message`. The emitter sends only the blocked answer to the user and
+terminates before any model turn. For `Stop`, the handler
 puts the notice in `context` alone and the emitter sends it to the agent
 as the continuation reason.
 
