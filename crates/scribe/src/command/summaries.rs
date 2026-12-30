@@ -498,8 +498,8 @@ fn off_notice(provider: &str, reader: &Result<Option<Provider>, String>) -> Stri
         ),
         Err(why) => format!(
             "its chats are no longer summarised, but Scribe could not check whether another \
-             provider still reads some of their text for your weekly profile ({why}). Run \
-             `scribe summary profile --writer none` to stop profile reads"
+             provider still reads some of their text for your weekly profile ({why}). Repair \
+             the store before relying on the profile setting"
         ),
     };
     format!(
