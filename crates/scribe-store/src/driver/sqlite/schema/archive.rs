@@ -1,5 +1,4 @@
-//! The archive family's steps: the pending archive forgets, the issue
-//! erasure guard and the archive tables.
+//! Schema steps supporting durable archive storage and erasure.
 
 /// Version 6: durable post-commit archive-erasure obligations for forgotten
 /// entries (STD-03 R8–R9). Holds only the entry id, a per-obligation salt
