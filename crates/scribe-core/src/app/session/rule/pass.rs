@@ -82,7 +82,7 @@ pub struct PassMeta {
     pub cwd: String,
     /// The transcript's first message.
     pub started: OffsetDateTime,
-    /// When cataloging was last switched on.
+    /// The switch's `since` timestamp, or the pass time if absent.
     pub on_since: OffsetDateTime,
     /// The last message folded in: the window's last.
     pub through: Option<String>,
