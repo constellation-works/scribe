@@ -52,7 +52,9 @@ Each Makefile target covers one slice of CI:
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
 
-`make check-bin` builds only the `scribe` binary target, with production features, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. The gates that compile scribe also build test targets, where those dev-dependency features are on: `make ci-lint` (`clippy --all-targets`), `make test` and `make goldens`. `make ci-fast` builds no scribe crate. Without this check, binary code that names something public only under `test-support` passes `ci-lint`, `test` and `goldens` and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
+`make check-bin` builds only the `scribe` binary target, with production features, so the dev-dependencies stay out and their `test-support` features are not unified into `scribe-core`. The gates that compile scribe also build test targets, where those dev-dependency features are on: `make ci-lint` (`clippy --all-targets`), `make test` and `make goldens`. `make ci-fast` builds no scribe crate.
+
+Without this check, binary code that names something public only under `test-support` passes `ci-lint`, `test` and `goldens` and fails first at a release build or `cargo install`. CI reaches it through `make ci` (`.github/test-cost.sh` runs that target), so no workflow change is needed.
 
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
 
@@ -64,7 +66,11 @@ The tests of one of Scribe's own confined provider runs need a machine that can 
 
 For a pull request or an `agent-main` push, Linux CI skips compilation when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes, the documentation index and Markdown pages directly under `wiki/`. The check inspects both sides of moves and rejects binary files, symlinks and executable modes.
 
-This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The full `make structure` gate also runs [the date check](../scripts/check-doc-updated-date.py). In CI it compares the checkout with the pull request base or the branch tip before the push, covering all commits in the push. It checks changed Markdown files at the repository root and under `docs/`, excluding vendored `docs/standards/`. Files under `wiki/` are outside its scope.
+This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The full `make structure` gate also runs [the date check](../scripts/check-doc-updated-date.py). Both paths compare the checkout with the pull request base or the branch tip before the push, covering all commits in the push.
+
+A manual run or a push that creates a branch has no previous tip, so a clean checkout uses the merge base with `agent-main`. That comparison is empty when the checkout is already at the integration tip.
+
+The gate checks changed Markdown files at the repository root and under `docs/`, excluding vendored `docs/standards/`. Files under `wiki/` are outside its scope.
 
 [STD-09 §R29](standards/STD-09-project-docs/STD-09.md) requires both `created_date` and `updated_date` in `YYYY-MM-DD` format on every project document with YAML frontmatter. Add both when creating a page. The target enforces only part of this rule.
 
@@ -125,7 +131,9 @@ Every line starting with `scribe ` in the root [README](../README.md), [guide](g
 
 ## How the structure fixtures work
 
-`make ci-fast` runs `make structure`, which executes fixture test scripts without building the Scribe crates. The `scripts/check-script-style.py` gate checks script style not covered by the formatters: one-letter names (STD-12 R2), blank lines around Python functions and classes and before shell functions (R4), and the 100-character width rule (R5). For R5, a line consisting of one string literal or a comment holding one URL is exempt. Python in a shell script's heredoc is checked as Python for these rules when a Python command on the same line reads a quoted delimiter, such as `<<'PY'`.
+`make ci-fast` runs `make structure`, which executes fixture test scripts without building the Scribe crates. The `scripts/check-script-style.py` gate checks script style not covered by the formatters: one-letter names (STD-12 R2), blank lines around Python functions and classes and before shell functions (R4), and the 100-character width rule (R5).
+
+For R5, a line consisting of one string literal or a comment holding one URL is exempt. Python in a shell script's heredoc is checked as Python for these rules when a Python command on the same line reads a quoted delimiter, such as `<<'PY'`.
 
 ### Gate fixtures (`scripts/tests/check-gate.sh`)
 
