@@ -149,8 +149,9 @@ from that step. Earlier actions stand.
 
 The hook reports the repeated step once when it passes the last retained
 text. It combines that notice with shortening guidance when replay encounters
-a shortened input of that step in a recorded chat, or with a scribe line in
-the shortened text or, for the current input, the claimed prompt.
+a shortened input of that step in a recorded chat or with a Scribe line in its
+retained text. A Scribe line in the claimed prompt also counts when that prompt
+corresponds to the last user input in the log and that input is shortened.
 
 The hook also checks earlier inputs of the closing step skipped before the
 replay boundary, without replaying their lines. A skipped cut qualifies in a

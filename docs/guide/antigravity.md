@@ -88,7 +88,7 @@ Each row of the log has a step number. If another row repeats a number, Scribe c
 
 The hook that passes the last retained text reports the step number once. If `PreInvocation` returns a blocking answer, you see the notice in that answer. Otherwise, a `PreInvocation` notice goes only to the agent as a system message, including when `/scribe continue <handoff-id>` succeeds; a `Stop` notice goes to the agent as a continuation reason. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
 
-If Antigravity cuts a message short in the repeated step, Scribe includes advice to send it again in shorter messages when the chat is recorded or the cut text contains a scribe line. For the current message, a scribe line in your submitted prompt also counts. Scribe never records the cut text.
+If Antigravity cuts a message short in the repeated step, Scribe includes advice to send it again in shorter messages when the chat is recorded or the cut text contains a Scribe line. A Scribe line in your submitted prompt also counts if the prompt corresponds to the last user input in the log and that input is shortened. An earlier cut qualifies through the recorded chat or its own retained text. Scribe never records the cut text.
 
 The hook combines the notices when the pass that closes the repeated step encounters a qualifying shortened input of that step. If Scribe starts mid-chat, the notice can also cover a cut earlier in the same step: with no cursor, Scribe checks that step without replaying old commands; with a cursor on a later turn, it includes the advice on the first repeat. If the cursor is on a cut message already reported, a later plain copy gets only the repeated-step notice. A later copy that is itself shortened and qualifies for advice produces the combined notice.
 
@@ -100,7 +100,7 @@ In a recorded chat, `scribe message list` may still show those texts. Their pres
 
 Once a chat's `transcript_full.jsonl` is over 64 MiB, Scribe reads `transcript.jsonl` beside it. Antigravity cuts the middle out of long texts there, at about 4,000 characters. Scribe does not take such a message as typed by you: a `/scribe` line, an approval, an instruction or a `#scribe` marker in it does nothing, an agent cannot quote it, and it is not saved.
 
-In a recorded chat, or when the message has a Scribe line, Scribe says so once and names the step. Send the message again in shorter parts if it mattered.
+In a recorded chat, or when the retained text has a Scribe line, Scribe says so once and names the step. A Scribe line in your submitted prompt also counts when the last user input in the log is the shortened version of that prompt. Send the message again in shorter parts if it mattered.
 
 ### Orbit jobs and settings
 

@@ -289,30 +289,39 @@ fn a_terminating_prompt_shows_the_combined_notice_and_unrelated_cases_keep_their
         }
     }
 
-    // Unrecorded chat with a repeated+shortened step and no scribe line keeps
-    // the repeated-step-only notice (no resend-shorter guidance). The empty
-    // log's SessionStart anchors the cursor before step 1, so the run visits
-    // the shortened row 0 instead of skipping it as history before scribe.
-    let fixture = support::Fixture::new();
-    let mut agy = Agy::new(&fixture);
-    agy.write();
-    assert_eq!(
-        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
-        json!({})
-    );
-    assert_eq!(cursor(&fixture), "");
-    agy.typed(&long("Please read this.", "Nothing here."));
-    agy.typed_at(1, "Ship them later.");
-    agy.write_plain();
-    agy.write_oversize_full();
-    let reply = Agy::hook(
-        &fixture,
-        "user-prompt-submit",
-        &agy.invocation("Ship them later.", 1),
-    );
-    let told = injected_system(&reply);
-    assert_eq!(told.matches(TWICE).count(), 1, "{told}");
-    assert!(!told.contains(CUT), "{told}");
+    // Anchor the unrecorded chat before step 1 so replay visits the cut.
+    // Both prompts leave the earlier cut with only the repeated-step notice.
+    for later_status in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.write();
+        assert_eq!(
+            Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+            json!({})
+        );
+        assert_eq!(cursor(&fixture), "");
+        agy.typed(&long("Please read this.", "Nothing here."));
+        agy.typed_at(1, "Ship them later.");
+        let prompt = if later_status {
+            agy.typed("/scribe status");
+            "/scribe status"
+        } else {
+            "Ship them later."
+        };
+        agy.write_plain();
+        agy.write_oversize_full();
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(prompt, 1));
+        let told = if later_status {
+            assert_eq!(reply["terminationBehavior"], "terminate", "{reply}");
+            let shown = user_message(&reply);
+            assert!(shown.contains("scribe: off"), "{shown}");
+            shown
+        } else {
+            injected_system(&reply)
+        };
+        assert_eq!(told.matches(TWICE).count(), 1, "{prompt}: {told}");
+        assert!(!told.contains(CUT), "{prompt}: {told}");
+    }
 
     // Paired positive control, shortened first: the same anchored unrecorded
     // chat, but row 0 holds a scribe line, so the single notice combines the

@@ -26,14 +26,15 @@
 //!
 //! A typed input the log holds shortened is kept the same way: what was cut
 //! out is not known, so no line of it is run and it is not saved. The hook
-//! that passes it says so, once, where the chat is recorded or a scribe line
-//! was in it.
+//! that passes it says so once if the chat is recorded or the retained
+//! text contains a Scribe line. A Scribe line in the claimed prompt also
+//! counts when that prompt corresponds to the last user input in the log
+//! and that input is shortened.
 //!
 //! When a repeated step closes, the hook combines its notice with any
 //! qualifying shortening, including one skipped before the replay boundary
 //! ([`skipped_shortening`]). A skipped input qualifies if the chat is
-//! recorded or the retained text contains a scribe line. Only the current
-//! input can also qualify through the claimed prompt.
+//! recorded or the retained text contains a Scribe line.
 //! `repeated_and_shortened_step` says no text of the step counts as typed
 //! from now on, the shortened text is not recorded, and what mattered is
 //! to be sent again in shorter messages. `PreInvocation` populates both
