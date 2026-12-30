@@ -18,6 +18,22 @@ use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};
 
+#[track_caller]
+fn assert_migrate_help(fx: &Fixture, clauses: &[&str]) {
+    let out = fx.check(Cli(&["store", "migrate", "--help"]), Success);
+    // The help golden checks layout. Here the clauses must agree with the outcomes below.
+    let help = text(&out.stdout)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for clause in clauses {
+        assert!(
+            help.contains(clause),
+            "store migrate --help must document the observed outcome: {clause:?}"
+        );
+    }
+}
+
 fn now_file(fx: &Fixture, stem: &str, extra: &str, body: &str) -> std::path::PathBuf {
     let now = fx.root().join("memory/now");
     fx.create_private_dir_all(&now);
@@ -140,7 +156,9 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
         support::command::Input::Prepared(fx.cmd(&args).current_dir(&cwd)),
         Success,
     );
-    assert_eq!(json(&out)["legacy_now"], 2);
+    let moved = json(&out);
+    assert_eq!(moved["legacy_now"], 2);
+    assert_eq!(moved["archives"], 0, "{moved}");
     assert!(!legacy.exists());
     assert!(!other.exists());
     for (file, original) in verified {
@@ -206,6 +224,13 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     let err: Value = serde_json::from_slice(&again.stderr).unwrap();
     assert_eq!(err["code"], "migrate_blocked");
     assert_eq!(support::snapshot(&fx.root()), before);
+    assert_migrate_help(
+        &fx,
+        &[
+            "moves unverified now items to memory history",
+            "With no archive pending, these two memory steps can run while sessions are switched on.",
+        ],
+    );
 }
 
 #[test]
@@ -247,7 +272,21 @@ fn migrate_completes_an_open_journal_alone_and_reports_no_legacy_now_items() {
     let again = fx.check(&["migrate", "--json"], Code(1));
     let err: Value = serde_json::from_slice(&again.stderr).unwrap();
     assert_eq!(err["code"], "migrate_blocked", "{err}");
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to migrate"),
+        "{err}"
+    );
     assert_eq!(support::snapshot(&fx.root()), before);
+    assert_migrate_help(
+        &fx,
+        &[
+            "An open memory journal alone completes and reports zero legacy now items.",
+            "The command is refused (migrate_blocked) when there is no work pending:",
+        ],
+    );
 }
 
 #[test]
@@ -257,6 +296,13 @@ fn migrate_refuses_while_a_session_is_on_then_imports_the_archive() {
     let out = fx.check(&["migrate", "--json"], Code(1));
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "migrate_blocked", "{err}");
+    assert!(
+        err["error"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("session {ON} is switched on")),
+        "{err}"
+    );
     assert!(
         fx.root()
             .join(ARCHIVE)
@@ -292,6 +338,10 @@ fn migrate_refuses_while_a_session_is_on_then_imports_the_archive() {
     let again = fx.check(&["migrate", "--json"], Code(1));
     let err: Value = serde_json::from_slice(&again.stderr).unwrap();
     assert_eq!(err["code"], "migrate_blocked", "{err}");
+    assert_migrate_help(
+        &fx,
+        &["Importing archives is refused (migrate_blocked) while a session is switched on"],
+    );
 }
 
 #[test]
