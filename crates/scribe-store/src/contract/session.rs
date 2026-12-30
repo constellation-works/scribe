@@ -539,7 +539,10 @@ pub struct SessionRecord {
     /// When the session started; it also names the `<yyyy>/<mm>` directory.
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
-    /// When the operator switched cataloging on.
+    /// The switch's `since` timestamp, or the pass time if absent.
+    /// A normal pass can use the time of `/scribe on`. A catalog pass
+    /// can use the time the user ran `/scribe catalog <id>` or an agent
+    /// started `session catalog`. A retry preserves the saved `since` value.
     #[serde(with = "time::serde::rfc3339")]
     pub on_since: OffsetDateTime,
     /// The uuid of the last transcript message folded in.
