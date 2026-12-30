@@ -43,14 +43,15 @@ const MARKERS: [&str; 23] = [
     "without",
 ];
 
-/// A checked claim on its way to the store: the candidate and the user's own
-/// words of the turn it cites, against which the store repeats the trigger
+/// A checked claim on its way to the store: the candidate and the cited
+/// admitted speaker's turn text, against which the store repeats the trigger
 /// match under its lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassClaim {
     /// The candidate, with the admission the pass computed.
     pub candidate: EntryCandidate,
-    /// The user's words from the cited turn (pasted blocks left out).
+    /// For a user turn, the user's words with pasted blocks separated; for an
+    /// admitted assistant turn, the trimmed assistant text.
     pub turn: String,
     /// Under a `write` tag, the idea's checked outcome (`open` or `parked`;
     /// an idea that became a task in the session is not drafted); `None`

@@ -441,7 +441,8 @@ pub fn candidate_exclusions(
 /// model to leave out (2_design.md §11.6): the lexical check cannot match a
 /// short typed idea against the long raw paragraph it summarizes, so the
 /// model sees what is already recorded. Each is its content and, for a
-/// stated entry, the user's words; ranked by words shared with the window,
+/// stated entry, the quoted user's or assistant's words with the speaker
+/// identified; ranked by words shared with the window,
 /// then newest first; at most [`WRITE_EXCLUSIONS`] of
 /// [`WRITE_EXCLUSION_CHARS`] characters each (4,000 in all). Empty when no
 /// write tag fires or no write slot is left.
