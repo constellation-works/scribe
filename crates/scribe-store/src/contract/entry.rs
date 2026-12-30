@@ -288,7 +288,7 @@ impl fmt::Display for EntryStatus {
 pub enum Speaker {
     /// The user.
     User,
-    /// The assistant; `ask` never presents these words as the user's.
+    /// The assistant; these words are not the user's.
     Assistant,
 }
 

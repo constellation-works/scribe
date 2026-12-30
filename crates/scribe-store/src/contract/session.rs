@@ -385,8 +385,8 @@ pub struct Segment {
     pub text: String,
 }
 
-/// A phrase the user coined or defined in a session, kept in their exact words
-/// so `ask` can find where they said it.
+/// A phrase the user coined or defined in a session, kept in their exact
+/// words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Term {
