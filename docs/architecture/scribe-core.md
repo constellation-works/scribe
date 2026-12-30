@@ -5,7 +5,7 @@ reader: a contributor adding or changing a subject app, runtime port, host setti
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
 updated_date: 2026-12-28
-last_validated: 2026-12-28
+last_validated: 2026-12-30
 ---
 
 # `scribe-core`
