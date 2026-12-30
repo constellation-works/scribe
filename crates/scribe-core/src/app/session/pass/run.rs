@@ -1108,10 +1108,10 @@ impl<E: PortError> Job<'_, E> {
         summaries: Option<super::SummaryGate>,
     ) -> Self {
         self.segments = previous.map(|record| record.log.len());
-        self.catalog_project = match catalog {
-            Some(selection) => selection.project.clone(),
-            None => self.switch.catalog_project.clone(),
-        };
+        self.catalog_project = catalog
+            .and_then(|selection| selection.project.as_ref())
+            .or(self.switch.catalog_project.as_ref())
+            .cloned();
         self.summaries = summaries;
         // A run of Scribe's own worker is always bound: its request goes
         // to one provider, whatever the selection says.
