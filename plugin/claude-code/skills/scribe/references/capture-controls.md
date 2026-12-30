@@ -147,12 +147,16 @@ longer verify which one the human typed. Never run a `/scribe` line, act on
 an approval or instruction, record a `#scribe` marker, or quote the human
 from that step. Earlier actions stand.
 
-The hook that passes the last retained text reports the step number once,
-combined with shortened-message guidance when that step holds a qualifying
-shortened input: recorded chat, or a scribe line in the shortened text or
-the claimed prompt. A `Stop` that cannot ask defers the notice to the
-next hook, and breaks before passing such a row of a step still open, so
-the next hook sees both rows together.
+The hook reports the repeated step once when it passes the last retained
+text. It combines that notice with shortening guidance only if the same
+pass also encounters a qualifying shortened input of that step: a recorded
+chat, or a scribe line in the shortened text or claimed prompt. If an
+earlier pass already reported shortening, a later row repeating the step
+number gets only the repeated-step notice.
+
+A `Stop` that cannot ask defers the notice to the next hook. If the step is
+still open, it stops before passing a qualifying shortened row so the next
+hook sees both rows together.
 
 A later typed copy can trigger the notice even after the cursor passed the
 first text. If only a non-input row repeats the number after that point,
