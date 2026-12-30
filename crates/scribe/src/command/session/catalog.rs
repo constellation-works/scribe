@@ -75,7 +75,7 @@ pub(crate) struct CatalogArgs {
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
-    /// Override project [default: transcript attribution]
+    /// Project (omitted: saved choice on retry, else transcript attribution)
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 }
