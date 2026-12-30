@@ -13,6 +13,8 @@
 
 use scribe_tools::text::{Fence, output_escapes};
 
+use crate::app::entry;
+
 /// The longest subject, in characters as the brief prints them: a `<` or
 /// `>` counts as the four of its escape.
 pub const SUBJECT_CHARS: usize = 100;
@@ -35,7 +37,7 @@ pub(super) fn one_line(text: &str) -> String {
 /// first sentence under `## State`. `None` when the body has no such
 /// heading or no words under it.
 pub(super) fn subject(content: &str) -> Option<String> {
-    let state = crate::app::entry::state_section(content)?;
+    let state = entry::state_section(content)?;
     let opening = one_line(&opening(state).replace('`', ""));
     let line = cut(sentence(&opening));
     (!line.is_empty()).then_some(line)

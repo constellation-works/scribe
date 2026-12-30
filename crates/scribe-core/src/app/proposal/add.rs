@@ -20,7 +20,7 @@ pub fn add<E>(
 ) -> Result<(Proposal, bool), WriteError<E>> {
     check_agent_author(&input.author)?;
     let needs_newer = input.kind == ProposalKind::Supersedes;
-    crate::app::entry::check_reason(input.reason)?;
+    entry::check_reason(input.reason)?;
     if needs_newer != input.newer.is_some() {
         return Err(WriteError::Core(crate::Error::AgentWrite {
             kind: WriteRefusal::ProposalInvalid,

@@ -3,14 +3,13 @@ use scribe_core::app::proposal::Outcome;
 use scribe_core::composition::Context;
 
 use crate::command::{DateArgs, ListNotice, list_output};
-use crate::output::{Output, ProposalPayload, Record, Records};
+use crate::output::{EntryPayload, Output, ProposalPayload, Record, Records};
 
 /// The output of `outcome`; a list echoes `dates` as criteria.
 pub(super) fn output(outcome: Outcome, dates: Option<&DateArgs>, ctx: &Context) -> Output {
     match outcome {
         Outcome::EntryWritten(written) => {
-            let payload = crate::output::EntryPayload::from(&written.entry)
-                .with_action(written.action.as_ref());
+            let payload = EntryPayload::from(&written.entry).with_action(written.action.as_ref());
             Output::written(Record::Entry(Box::new(payload)), written.changed)
         }
         Outcome::Listed { filter, proposals } => list(&filter, &proposals, dates, ctx),

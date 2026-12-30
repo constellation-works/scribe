@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Provider;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 
 pub use release::Version;
@@ -48,7 +48,7 @@ impl Command<'_> {
             Self::Update { check: true, .. } => None,
             Self::Update { check: false, .. } => Some(AuditMeta {
                 command: "update",
-                mode: crate::runtime::audit::Mode::Stepwise,
+                mode: Mode::Stepwise,
             }),
         }
     }

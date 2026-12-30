@@ -6,8 +6,9 @@ mod cites {
     use crate::MarkVerbs;
     use crate::entry::{Cite, ContentFrom, EntryId, NewEntry};
     use crate::error::Error;
-    use crate::store::Store;
+    use crate::record::Topics;
     use crate::store::tests::private_tempdir;
+    use crate::store::{MarkChange, Store};
     use crate::testing::StoreTestInternals;
     use crate::testing::ViewTestReads;
 
@@ -16,7 +17,7 @@ mod cites {
         NewEntry {
             tag: tag.parse().unwrap(),
             project: "scribe".parse().unwrap(),
-            topics: crate::record::Topics::default(),
+            topics: Topics::default(),
             related: Vec::new(),
             provider: String::from("claude-code").try_into().unwrap(),
             host: String::from("host").try_into().unwrap(),
@@ -68,7 +69,7 @@ mod cites {
                             prompt_sha256: "a".repeat(64),
                             marker: 1,
                         },
-                        crate::store::MarkChange::Refused(crate::store::AGENT_HANDOFF),
+                        MarkChange::Refused(crate::store::AGENT_HANDOFF),
                     )],
                     datetime!(2026-11-02 19:06:00 UTC),
                 )
@@ -335,10 +336,11 @@ use std::path::Path;
 
 use super::{Seed, entry_text, private_tempdir, seed};
 use crate::TagVerbs;
+use crate::control::Switch;
 use crate::entry::{EntryFilter, EntryStatus};
-use crate::session::SessionFilter;
-use crate::store::Store;
-use crate::store::db;
+use crate::record::Author;
+use crate::session::{ControlState, SessionFilter};
+use crate::store::{Redactor, Store, codec, db};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
@@ -348,7 +350,7 @@ use crate::{PassVerbs, SessionVerbs};
 /// write changed nothing.
 fn stored(store: &Store, id: &crate::session::SessionId) -> Vec<u8> {
     let record = store.session(id).unwrap().record;
-    crate::store::codec::encode_session(Path::new("record"), &record).unwrap()
+    codec::encode_session(Path::new("record"), &record).unwrap()
 }
 
 /// Write `text` at `rel` under `root`, creating owner-only directories.
@@ -452,13 +454,8 @@ fn a_corrupt_entry_is_skipped_in_a_list_and_refused_by_show() {
 fn a_session_is_shown_with_its_switch() {
     let dir = private_tempdir();
     let at = time::macros::datetime!(2026-11-01 09:00 UTC);
-    let mut control = crate::session::ControlState::default();
-    crate::control::switch(
-        &mut control,
-        &"s-1".parse().unwrap(),
-        &crate::control::Switch::On,
-        at,
-    );
+    let mut control = ControlState::default();
+    crate::control::switch(&mut control, &"s-1".parse().unwrap(), &Switch::On, at);
     control
         .sessions
         .get_mut(&"s-1".parse().unwrap())
@@ -557,8 +554,7 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
 
     let mut record = scribe_store::fixture::session("s-1", t0);
     record.summary = String::from("the token is s3cr3t-value-123 here");
-    let redactor =
-        crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
+    let redactor = Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
     let written = store
         .settle_pass(&id, Some(record.clone()), false, None, &redactor)
         .unwrap()
@@ -588,7 +584,7 @@ fn a_link_is_kept_on_the_switch_until_the_first_record_then_on_the_record() {
     store
         .update_control(|state| control::switch(state, &parent, &Switch::On, t0))
         .unwrap();
-    let redactor = crate::store::Redactor::new([]);
+    let redactor = Redactor::new([]);
     store
         .settle_pass(
             &parent,
@@ -746,7 +742,7 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
     let store = Store::open(&root);
     let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
-    let none = crate::store::Redactor::new([]);
+    let none = Redactor::new([]);
     store
         .settle_pass(
             &id,
@@ -758,10 +754,9 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
         .unwrap();
     let before = store.session(&id).unwrap().record;
 
-    let redactor =
-        crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
+    let redactor = Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
     let off = SetActive::Deactivate {
-        by: crate::record::Author::agent("opus".parse().unwrap()),
+        by: Author::agent("opus".parse().unwrap()),
         route: ActiveRoute::Manual,
         reason: String::from("removed; token s3cr3t-value-123"),
         cite: None,
@@ -802,7 +797,7 @@ fn set_active_many_isolates_a_corrupt_record_and_continues() {
     let root = dir.path().join("root");
     let store = Store::open(&root);
     let now = time::macros::datetime!(2026-11-10 10:00 UTC);
-    let redactor = crate::store::Redactor::new([]);
+    let redactor = Redactor::new([]);
     for id in ["s-1", "s-2", "s-3"] {
         let id: SessionId = id.parse().unwrap();
         store
@@ -816,7 +811,7 @@ fn set_active_many_isolates_a_corrupt_record_and_continues() {
             .unwrap();
     }
     // A row that no longer decodes: its project is not a label.
-    crate::store::db::execute(
+    db::execute(
         &root,
         "UPDATE sessions SET project = '' WHERE provider_session = 's-2'",
     )

@@ -14,7 +14,7 @@ mod update;
 mod verb;
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
@@ -61,11 +61,11 @@ impl Command {
             Self::List | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "entry tag add",
-                mode: crate::runtime::audit::Mode::Single,
+                mode: Mode::Single,
             }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "entry tag update",
-                mode: crate::runtime::audit::Mode::Items,
+                mode: Mode::Items,
             }),
         }
     }

@@ -1,5 +1,8 @@
 //! `scribe proposal list`. Read-only: no lock, no audit, no write.
 
+use crate::app::entry;
+use crate::runtime::error::ReadError;
+
 /// What `proposal list` reads: the filter as typed, its `--entry` and
 /// `--since`/`--until` still to resolve and check.
 pub struct ListInput<'i> {
@@ -23,17 +26,13 @@ pub struct ListInput<'i> {
 pub fn list<E>(
     ctx: &crate::runtime::Ctx<'_, E>,
     input: ListInput<'_>,
-) -> std::result::Result<
-    (crate::ProposalFilter, Vec<crate::Proposal>),
-    crate::runtime::error::ReadError<E>,
-> {
+) -> std::result::Result<(crate::ProposalFilter, Vec<crate::Proposal>), ReadError<E>> {
     let mut filter = input.filter;
     filter.entry = match input.entry {
-        Some(id) => Some(crate::app::entry::resolve_entry(ctx.store, id)?.id),
+        Some(id) => Some(entry::resolve_entry(ctx.store, id)?.id),
         None => None,
     };
-    filter.dates = crate::DateRange::checked(input.since, input.until)
-        .map_err(crate::runtime::error::ReadError::Usage)?;
+    filter.dates = crate::DateRange::checked(input.since, input.until).map_err(ReadError::Usage)?;
     let mut proposals: Vec<_> = ctx
         .store
         .read()

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use super::{LoadedSessions, Sessions};
+use crate::entry::Entry;
 use crate::error::refusal;
 use crate::repository::Access;
 use crate::repository::id::resolve;
@@ -116,7 +117,7 @@ impl<A: Access> Sessions<'_, A> {
                     entry.status == crate::EntryStatus::Active
                         && entry.tag.as_str() == crate::handoff::HANDOFF_TAG
                 })
-                .flat_map(crate::entry::Entry::session_ids)
+                .flat_map(Entry::session_ids)
                 .collect()
         } else {
             Vec::new()

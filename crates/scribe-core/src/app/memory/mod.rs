@@ -18,8 +18,8 @@ mod window;
 mod writer;
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
-use crate::runtime::error::CommandError;
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
+use crate::runtime::error::{ANTIGRAVITY_ORBIT_JOBS, CommandError};
 use crate::runtime::{Ctx, PortError};
 use crate::store::NowItem;
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
@@ -126,12 +126,12 @@ impl Command {
         Some(AuditMeta {
             command,
             mode: match self {
-                Self::Refresh | Self::Prepare { .. } => crate::runtime::audit::Mode::Stepwise,
-                Self::Forget { .. } => crate::runtime::audit::Mode::Single,
+                Self::Refresh | Self::Prepare { .. } => Mode::Stepwise,
+                Self::Forget { .. } => Mode::Single,
                 Self::Ack { .. }
                 | Self::Restore { .. }
                 | Self::Apply { .. }
-                | Self::Show { .. } => crate::runtime::audit::Mode::Items,
+                | Self::Show { .. } => Mode::Items,
             },
         })
     }
@@ -257,8 +257,8 @@ impl<E> From<crate::Error> for Error<E> {
 }
 
 /// `scribe memory`'s errors, each the variant it was before the flow moved.
-impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
-    fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
+impl From<Error<CommandError>> for CommandError {
+    fn from(err: Error<CommandError>) -> Self {
         match err {
             Error::Core(source) => Self::Core(source),
             Error::Port(error) => error,
@@ -312,9 +312,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
             // has nothing to do.
             && !ctx.store().read().sessions().summaries_set()?
         {
-            return Err(CommandError::Usage(
-                crate::runtime::error::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
-            ));
+            return Err(CommandError::Usage(ANTIGRAVITY_ORBIT_JOBS.to_owned()));
         }
         if matches!(command, Command::Prepare { .. } | Command::Refresh) {
             let ((ready, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {

@@ -13,7 +13,7 @@ use crate::output::common::table::short_time;
 use crate::output::search::{self, Page};
 use crate::output::session::{HandoffPayload, SessionHandoffsPayload};
 use crate::output::tag::TagPayload;
-use crate::output::{HitPayload, Record, Records, list, show};
+use crate::output::{HitPayload, MemoryRulesPayload, Record, Records, list, show};
 
 #[test]
 fn the_short_time_is_the_clock_for_today_and_the_day_and_clock_for_an_earlier_day() {
@@ -915,7 +915,7 @@ fn proposal_list_shares_reason_and_admitted_and_keeps_its_continuation_rows() {
 /// `memory rules` as a terminal `width` columns wide draws it: stdout and
 /// stderr.
 fn rules_at(width: usize) -> (String, String) {
-    let record = Record::MemoryRules(Box::new(crate::output::MemoryRulesPayload::new()));
+    let record = Record::MemoryRules(Box::new(MemoryRulesPayload::new()));
     let mut sink = sink_at(Mode::Table, Some(width));
     show(&mut sink, &ShortIds::default(), NOW, &record).unwrap();
     sink.finish().unwrap();
@@ -962,7 +962,7 @@ fn memory_rules_fits_80_columns_cutting_value_and_meaning_and_leaving_out_meanin
     // Piped, nothing is left out or cut.
     let piped = render_show(
         Mode::Table,
-        &Record::MemoryRules(Box::new(crate::output::MemoryRulesPayload::new())),
+        &Record::MemoryRules(Box::new(MemoryRulesPayload::new())),
     );
     assert_eq!(headers(&piped), ["RULE", "VALUE", "ORIGIN", "MEANING"]);
     assert!(!piped.contains('…'), "{piped}");

@@ -3,6 +3,7 @@ use scribe_core::app::proposal::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::output;
+use crate::command::instruction::InstructionArgs;
 use crate::error::CliError;
 use crate::output::Output;
 use crate::output::{ProposalPayload, Record};
@@ -21,7 +22,7 @@ pub(crate) struct SupersedeArgs {
     #[arg(long)]
     reason: String,
     #[command(flatten)]
-    instruction: crate::command::instruction::InstructionArgs,
+    instruction: InstructionArgs,
 }
 
 pub(super) fn run(args: SupersedeArgs, ctx: &Context) -> Result<Output, CliError> {

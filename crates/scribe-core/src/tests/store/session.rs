@@ -18,6 +18,7 @@ use crate::entry::{Cite, Speaker};
 use crate::error::Error;
 use crate::memory::{Checked, Draft, ElementKind, NowKind};
 use crate::message::NewMessage;
+use crate::record::nullable_date;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::session::{SessionFilter, SessionId, SessionRecord};
 use crate::store::memory::CRASH_AFTER_COMMIT;
@@ -329,7 +330,7 @@ fn draft(title: &str) -> Draft {
             text: format!("{title}, as the user said."),
             quote: TURN.to_owned(),
             message: String::from("u-1"),
-            date: Some(crate::record::nullable_date::format(day)),
+            date: Some(nullable_date::format(day)),
             now_kind: NowKind::Event,
             update: None,
             completes: None,

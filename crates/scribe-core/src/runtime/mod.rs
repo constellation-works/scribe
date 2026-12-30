@@ -19,6 +19,7 @@ use time::{OffsetDateTime, UtcOffset};
 
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
+use crate::transcript::antigravity::HookLog;
 use crate::{Config, Project, Provider, Redactor, SessionId, Store};
 
 #[cfg(unix)]
@@ -143,7 +144,7 @@ pub trait Transcripts {
         &self,
         path: &Path,
         session: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable>;
+    ) -> Result<Option<HookLog>, Unreadable>;
 
     /// The provenance check of `path` as `session`'s `provider` transcript.
     ///

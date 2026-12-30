@@ -29,6 +29,7 @@ use crate::runtime::{
 };
 use crate::session::{ControlState, SessionControl};
 use crate::testing::{Seed, private_tempdir, seed};
+use crate::transcript::antigravity::HookLog;
 use crate::{ClaudeCapturePosition, Label, Project, Provider, SessionId, Store};
 
 /// Why the fake refuses a transcript: chat text that no audit line may hold.
@@ -105,11 +106,7 @@ impl Transcripts for ChangingTranscripts<'_> {
         ])
     }
 
-    fn antigravity_hook(
-        &self,
-        _: &Path,
-        _: &SessionId,
-    ) -> Result<Option<crate::transcript::antigravity::HookLog>, Unreadable> {
+    fn antigravity_hook(&self, _: &Path, _: &SessionId) -> Result<Option<HookLog>, Unreadable> {
         unreachable!("the typed-message sweep runs no Antigravity hook")
     }
 

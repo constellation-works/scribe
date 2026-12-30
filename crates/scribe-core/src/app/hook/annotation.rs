@@ -38,6 +38,7 @@ use std::path::Path;
 
 use super::reply::{chain, quote};
 use super::rule::Turn;
+use crate::app::entry;
 use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::mark;
@@ -195,7 +196,7 @@ pub fn run<E: PortError>(
     // shares (§4.1): the line's origin claims, then his words (a slash
     // command's args, not its harness tags) free of agent wrappers.
     let typed: BTreeSet<String> = if codex_cwd.is_none() {
-        crate::app::entry::claude_conversation_raw_typed(&bytes)
+        entry::claude_conversation_raw_typed(&bytes)
             .into_iter()
             .filter(|spoken| spoken.typed.is_some())
             .map(|spoken| spoken.message.uuid)

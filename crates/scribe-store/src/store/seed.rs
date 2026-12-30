@@ -12,6 +12,7 @@ use crate::codec;
 use crate::driver::sqlite;
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
+use crate::repository::{document, session};
 use crate::session::{SessionControl, SessionId};
 
 /// A current-format JSON document a test stages: the proposals, or the
@@ -51,11 +52,11 @@ impl Store {
                         .find_map(|line| line.strip_prefix("id: "))
                         .ok_or_else(|| Error::corrupt(path, "a session record without an id"))?;
                     let record = codec::decode_session(path, text.as_bytes(), id.trim())?;
-                    crate::repository::session::put_record(conn, path, &record)?;
+                    session::put_record(conn, path, &record)?;
                 } else {
                     let entry = codec::decode_entry(path, text.as_bytes())?;
                     let fail = |error| sqlite::db_error("seed", path, error);
-                    crate::repository::document::put_entry(conn, path, &entry, false, fail)?;
+                    document::put_entry(conn, path, &entry, false, fail)?;
                 }
             }
             Ok(())
@@ -76,21 +77,21 @@ fn seed_document(conn: &sqlite::Conn, path: &Path, text: &str) -> Result<()> {
         ));
     }
     if let Some(proposals) = doc.proposals {
-        let before = crate::repository::document::claims(conn, path)?;
+        let before = document::claims(conn, path)?;
         let mut after = before.clone();
         after.extend(proposals);
         codec::check_proposals(path, &after)?;
         let fail = |error| sqlite::db_error("seed", path, error);
-        crate::repository::document::put_claims(conn, path, &before, &after, fail)?;
+        document::put_claims(conn, path, &before, &after, fail)?;
     }
     if doc.sessions.is_some() || doc.codex_cursors.is_some() {
-        let before = crate::repository::session::control(conn, path)?;
+        let before = session::control(conn, path)?;
         let mut after = before.clone();
         after.sessions.extend(doc.sessions.unwrap_or_default());
         after
             .codex_cursors
             .extend(doc.codex_cursors.unwrap_or_default());
-        crate::repository::session::put_control(conn, path, &before, &after)?;
+        session::put_control(conn, path, &before, &after)?;
     }
     Ok(())
 }

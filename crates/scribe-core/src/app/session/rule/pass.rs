@@ -46,6 +46,7 @@ use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::app::proposal::candidate;
+use crate::config::voice::Voice;
 use crate::{Label, Project, Provider};
 use crate::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
@@ -118,7 +119,7 @@ pub struct RequestInput<'a> {
     /// Whether this window closes the session.
     pub final_pass: bool,
     /// The user's name and `[instructions] session`.
-    pub voice: crate::config::voice::Voice,
+    pub voice: Voice,
 }
 
 /// The latest records of the sessions `links` point at, as pass context,

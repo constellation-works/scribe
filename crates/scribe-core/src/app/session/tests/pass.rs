@@ -8,7 +8,9 @@ use crate::models::{
 };
 use crate::pass::{self, Invalid, PassMeta, WINDOW_CHARS};
 use crate::session::{SegmentOrigin, SegmentState, SessionStatus};
+use crate::tag::TagTable;
 use crate::transcript::Message;
+use crate::voice::Voice;
 
 const ASSISTANT: &str = "A graduated crew is one that has passed three reviews without a repair.";
 
@@ -193,7 +195,7 @@ fn check(answer: SessionAnswer, conversation: &[PassMessage]) -> Result<pass::Di
         topics: Vec::new(),
         terms: Vec::new(),
         final_pass: false,
-        voice: crate::voice::Voice::default(),
+        voice: Voice::default(),
     });
     pass::check(answer, conversation, &request)
 }
@@ -427,7 +429,7 @@ fn the_request_carries_the_previous_record_the_window_and_what_to_reuse() {
         topics: vec![String::from("ci")],
         terms: vec![String::from("graduate to level 4")],
         final_pass: true,
-        voice: crate::voice::Voice::default(),
+        voice: Voice::default(),
     });
     let prompt = request.prompt();
     for part in [
@@ -460,7 +462,7 @@ fn overflow_request(last: &str, window: &[&str]) -> SessionWindowInput {
         topics: Vec::new(),
         terms: Vec::new(),
         final_pass: false,
-        voice: crate::voice::Voice::default(),
+        voice: Voice::default(),
     })
 }
 
@@ -601,12 +603,8 @@ fn candidate_verification_rechecks_the_complete_turn_including_paste() {
         claim("plain", pasted),
         claim("plain", quote),
     ];
-    let drafts = pass::candidate_drafts(
-        &claims,
-        &turns,
-        &session("s-1", T0),
-        &crate::tag::TagTable::defaults(),
-    );
+    let drafts =
+        pass::candidate_drafts(&claims, &turns, &session("s-1", T0), &TagTable::defaults());
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].candidate.quote, quote);
     assert_eq!(drafts[0].candidate.cite.message.as_deref(), Some("plain"));
@@ -632,7 +630,7 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
         topics: Vec::new(),
         terms: Vec::new(),
         final_pass: false,
-        voice: crate::voice::Voice::default(),
+        voice: Voice::default(),
     });
     request.candidate_limit = 3;
     request.candidate_turns = (1..=5)

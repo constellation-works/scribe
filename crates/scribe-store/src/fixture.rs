@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 
 use crate::entry::{Cite, ContentFrom, Entry, EntryStatus};
+use crate::record::{Author, Topics};
 use crate::session::{Segment, SegmentOrigin, SegmentState, SessionRecord, SessionStatus};
 
 /// The fixtures' reference instant.
@@ -24,11 +25,11 @@ pub fn entry(id: &str, created: OffsetDateTime) -> Entry {
         tag,
         status: EntryStatus::Active,
         project: "scribe".parse().unwrap(),
-        topics: crate::record::Topics::default(),
+        topics: Topics::default(),
         related: Vec::new(),
         provider: String::from("claude-code").try_into().unwrap(),
         host: String::from("host").try_into().unwrap(),
-        author: crate::record::Author::user(),
+        author: Author::user(),
         updated_by: None,
         created,
         updated: created,
@@ -73,7 +74,7 @@ pub fn session(id: &str, started: OffsetDateTime) -> SessionRecord {
         cataloged_by: None,
         rebuilt_by: None,
         project: "scribe".parse().unwrap(),
-        topics: crate::record::Topics::default(),
+        topics: Topics::default(),
         related: Vec::new(),
         links: Vec::new(),
         terms: Vec::new(),
@@ -107,7 +108,7 @@ pub fn segment(count: u32, state: SegmentState, at: OffsetDateTime, text: &str) 
         state,
         windows: std::num::NonZeroU32::MIN,
         origin: SegmentOrigin::Pass,
-        topics: crate::record::Topics::default(),
+        topics: Topics::default(),
         related: Vec::new(),
         text: text.to_owned(),
     }

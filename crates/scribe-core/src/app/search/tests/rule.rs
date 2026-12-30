@@ -9,11 +9,12 @@ use time::Duration;
 use crate::app::search::rule::{
     self as search, Corpus, RecordKind, SNIPPET_CHARS, SearchError, SearchQuery,
 };
-use crate::entry::{Entry, EntryStatus};
+use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker};
 use crate::record::{Author, DateRange};
 use crate::session::{SegmentState, SessionRecord};
 use crate::tag::TagTable;
 use crate::text::tokens;
+use crate::voice::UserName;
 
 fn query(terms: &str) -> SearchQuery {
     SearchQuery {
@@ -43,7 +44,7 @@ fn run(query: &SearchQuery, entries: &[Entry], sessions: &[SessionRecord]) -> se
             sessions,
             messages: &[],
             tags: &tags,
-            user: &crate::voice::UserName::default(),
+            user: &UserName::default(),
         },
     )
     .unwrap()
@@ -334,7 +335,7 @@ fn terms_with_no_searchable_word_are_refused() {
             sessions: &[],
             messages: &[],
             tags: &tags,
-            user: &crate::voice::UserName::default(),
+            user: &UserName::default(),
         },
     )
     .unwrap_err();
@@ -370,8 +371,8 @@ fn approved_assistant_context_entry_snippet_labels_statement_and_assistant_words
     let mut entry = noted("notes-1", context);
     entry.author = Author::assistant();
     entry.said = String::from("#scribe approve p-1");
-    entry.content_from = crate::entry::ContentFrom::Message {
-        role: crate::entry::Speaker::Assistant,
+    entry.content_from = ContentFrom::Message {
+        role: Speaker::Assistant,
         message: String::from("a-1"),
         at: T0,
     };
@@ -398,7 +399,7 @@ fn spoken_instruction_entry_snippet_labels_agents_statement_and_users_words() {
     let mut entry = noted("preferences-1", statement);
     entry.author = Author::agent("opus".parse().unwrap());
     entry.said.clear();
-    entry.content_from = crate::entry::ContentFrom::Agent;
+    entry.content_from = ContentFrom::Agent;
     entry.cite = None;
     entry.quote = Some(quote.to_owned());
     entry.stated_by = Some(Author::agent("opus".parse().unwrap()));

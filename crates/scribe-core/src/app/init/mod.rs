@@ -13,8 +13,9 @@ mod install;
 use std::path::Path;
 
 use crate::Provider;
+use crate::app::session;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line, Mode};
 use crate::runtime::error::CommandError;
 
 pub use install::{InitFile, InitReport, integration_hooks};
@@ -45,7 +46,7 @@ impl Command<'_> {
         match self {
             Self::Init { .. } => Some(AuditMeta {
                 command: "init",
-                mode: crate::runtime::audit::Mode::Stepwise,
+                mode: Mode::Stepwise,
             }),
         }
     }
@@ -143,7 +144,7 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
     // `scribe update` runs this command of the new binary in each project.
     // It is the first run of that binary, and so where the timer's job is
     // brought up to it. After init's own work, which it can never undo.
-    report.timer = crate::app::session::refresh_timer(ctx);
+    report.timer = session::refresh_timer(ctx);
     Ok(Outcome::Initialized(report))
 }
 

@@ -7,7 +7,9 @@ use scribe_tools::session_distill::{
 };
 use std::collections::BTreeSet;
 
+use crate::app::entry;
 use crate::claim::{PassClaim, claim_covers, own_lines, own_span, statement_tokens};
+use crate::config::voice::UserName;
 use crate::{
     Admitted, Cite, Entry, EntryCandidate, EntryStatus, Outcome, OutcomeState, Project, Proposal,
     SUBJECT_CHARS, SessionRecord, Speaker, TagName, transcript, trigger,
@@ -48,7 +50,7 @@ pub fn capture_request(
     for message in messages {
         // The pass never reads handoff text into claims, even under an
         // assistant or both catcher (2_design.md §16).
-        if message.role == Speaker::Assistant && crate::app::entry::is_handoff(&message.text) {
+        if message.role == Speaker::Assistant && entry::is_handoff(&message.text) {
             continue;
         }
         for tag in tags.tags() {
@@ -122,7 +124,7 @@ pub(crate) fn is_marked(own: &str) -> bool {
 /// it again under its lock.
 #[must_use]
 pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) -> Option<Admitted> {
-    if speaker == Speaker::Assistant && crate::app::entry::is_handoff(own) {
+    if speaker == Speaker::Assistant && entry::is_handoff(own) {
         return None;
     }
     let def = tags.get(tag)?;
@@ -138,7 +140,7 @@ pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) ->
             .capture
             .criteria
             .as_ref()
-            .map(|rule| crate::config::voice::UserName::default().fill(&rule.value)),
+            .map(|rule| UserName::default().fill(&rule.value)),
     })
 }
 
@@ -478,8 +480,8 @@ pub fn write_exclusions(
                 && written.contains(&entry.tag.as_str())
         })
         .map(|entry| {
-            let text = match crate::app::entry::stated_quote(entry) {
-                Some(quote) => match crate::app::entry::speaker_of(entry) {
+            let text = match entry::stated_quote(entry) {
+                Some(quote) => match entry::speaker_of(entry) {
                     Speaker::User => format!("{} (the user's words: {quote:?})", entry.content),
                     Speaker::Assistant => {
                         format!("{} (the assistant's words: {quote:?})", entry.content)

@@ -15,7 +15,7 @@ use super::{
     SessionStartInput, StopInput, refused, run,
 };
 use crate::composition::Context;
-use crate::runtime::audit::{AuditMeta, AuditSubject};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Mode};
 use crate::runtime::error::CommandError;
 use crate::{Provider, SessionId};
 
@@ -79,7 +79,7 @@ impl Event<'_> {
         };
         Some(AuditMeta {
             command: event.command(),
-            mode: crate::runtime::audit::Mode::Hook,
+            mode: Mode::Hook,
         })
     }
 

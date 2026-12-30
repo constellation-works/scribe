@@ -9,19 +9,23 @@ use super::{Seed, private_tempdir, seed};
 use crate::MemoryVerbs;
 use crate::ProposalVerbs;
 use crate::app::memory::{
-    ApplyRefreshOutcome, ApplyRefreshRequest, Command as MemoryCommand, Error as MemoryError,
-    Outcome as MemoryOutcome, PreparedRefresh, RefreshWritten, WindowMemory as PassMemory,
-    WindowMemoryTestWrites,
+    self, ApplyRefreshOutcome, ApplyRefreshRequest, Caller, Command as MemoryCommand,
+    Error as MemoryError, Outcome as MemoryOutcome, PreparedRefresh, RefreshWritten,
+    WindowMemory as PassMemory, WindowMemoryTestWrites,
 };
-use crate::app::store::{Command as StoreCommand, Outcome as StoreOutcome};
+use crate::app::store::{self, Command as StoreCommand, Outcome as StoreOutcome};
 use crate::composition::Context;
+use crate::consistency::Settle;
+use crate::entry::Speaker;
 use crate::error::Error;
-use crate::memory::{Checked, Draft, ElementKind, NowKind, profile};
+use crate::memory::{Checked, Draft, ElementKind, Guard, NowKind, profile};
 use crate::models::{ProfileAnswer, ProfileMilestoneAnswer};
+use crate::record::nullable_date;
 use crate::runtime::Clock;
+use crate::runtime::error::CommandError;
 use crate::session::{SessionId, SessionRecord};
 use crate::store::memory::CRASH_AFTER_COMMIT;
-use crate::store::{Redactor, Store, db};
+use crate::store::{CloseOutcome, Redactor, Store, db};
 use crate::testing::StoreTestInternals;
 
 const TURN: &str = "My sister's wedding is on december 12 and I'm still on the seating.";
@@ -57,10 +61,9 @@ fn record(count: u32, at: OffsetDateTime) -> SessionRecord {
 
 fn draft(title: &str, date: Option<Date>) -> Draft {
     let turn = match date {
-        Some(date) if date != date!(2026 - 12 - 12) => format!(
-            "My event is on {}.",
-            crate::record::nullable_date::format(date)
-        ),
+        Some(date) if date != date!(2026 - 12 - 12) => {
+            format!("My event is on {}.", nullable_date::format(date))
+        }
         _ => TURN.to_owned(),
     };
     Draft {
@@ -70,7 +73,7 @@ fn draft(title: &str, date: Option<Date>) -> Draft {
             text: format!("{title}, as the user said."),
             quote: turn.clone(),
             message: String::from("u-1"),
-            date: date.map(crate::record::nullable_date::format),
+            date: date.map(nullable_date::format),
             now_kind: NowKind::Event,
             update: None,
             completes: None,
@@ -280,7 +283,7 @@ fn now_migration_replays_a_committed_removal_without_archiving_twice() {
     fs::write(&file, legacy.join("\n")).unwrap();
 
     let ctx = Context::at(root.clone(), None);
-    let migrate = || crate::app::store::exec(&ctx, StoreCommand::Migrate);
+    let migrate = || store::exec(&ctx, StoreCommand::Migrate);
     CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.set(true));
     assert!(migrate().is_err());
     assert!(file.exists());
@@ -360,13 +363,9 @@ fn prepare_at(store: &Store, now: OffsetDateTime) -> PreparedRefresh {
     let mut ctx = host.core();
     let clock = FixedClock(now);
     ctx.clock = &clock;
-    let MemoryOutcome::Prepared(prepared) = crate::app::memory::run(
-        &ctx,
-        MemoryCommand::Prepare {
-            by: crate::app::memory::Caller::Hand,
-        },
-    )
-    .unwrap() else {
+    let MemoryOutcome::Prepared(prepared) =
+        memory::run(&ctx, MemoryCommand::Prepare { by: Caller::Hand }).unwrap()
+    else {
         panic!("expected prepared");
     };
     *prepared
@@ -378,7 +377,7 @@ fn apply_at(
     answer: ProfileAnswer,
     allow_retry: bool,
     now: OffsetDateTime,
-) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::error::CommandError>> {
+) -> std::result::Result<ApplyRefreshOutcome, MemoryError<CommandError>> {
     apply_request(store, request_for(prepared, answer, allow_retry), now)
 }
 
@@ -403,16 +402,16 @@ fn apply_request(
     store: &Store,
     request: ApplyRefreshRequest,
     now: OffsetDateTime,
-) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::error::CommandError>> {
+) -> std::result::Result<ApplyRefreshOutcome, MemoryError<CommandError>> {
     let host = Context::at(store.root().to_path_buf(), None);
     let mut ctx = host.core();
     let clock = FixedClock(now);
     ctx.clock = &clock;
-    let MemoryOutcome::Applied(outcome) = crate::app::memory::run(
+    let MemoryOutcome::Applied(outcome) = memory::run(
         &ctx,
         MemoryCommand::Apply {
             request: Box::new(request),
-            by: crate::app::memory::Caller::Hand,
+            by: Caller::Hand,
         },
     )?
     else {
@@ -535,9 +534,9 @@ fn a_refresh_resumes_from_its_cursor_keeps_pinned_and_is_idempotent() {
                 allow_retry: false,
             },
             &redactor,
-            &crate::memory::Guard::default(),
+            &Guard::default(),
             now,
-            crate::app::memory::Caller::Hand,
+            Caller::Hand,
         )
         .unwrap();
     assert_eq!(again.revision, None);
@@ -564,7 +563,7 @@ fn a_refresh_reads_kept_turns_but_not_turns_stored_only_for_a_group() {
     let turn = |message: &str, text: &str| crate::message::NewMessage {
         session: session.clone(),
         message: message.to_owned(),
-        role: crate::entry::Speaker::User,
+        role: Speaker::User,
         at: T0,
         source_order: None,
         text: text.to_owned(),
@@ -704,10 +703,7 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
 }
 
 fn refused_code(
-    result: std::result::Result<
-        ApplyRefreshOutcome,
-        MemoryError<crate::runtime::error::CommandError>,
-    >,
+    result: std::result::Result<ApplyRefreshOutcome, MemoryError<CommandError>>,
 ) -> &'static str {
     match result {
         Err(MemoryError::Core(err)) => err.code(),
@@ -897,7 +893,7 @@ fn a_refresh_that_needs_orbit_keeps_its_format_twenty_four_archive() {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     let host = Context::at(store.root().to_path_buf(), None);
-    let err = crate::app::memory::exec(&host, MemoryCommand::Refresh)
+    let err = memory::exec(&host, MemoryCommand::Refresh)
         .err()
         .expect("a new session needs a model run");
     assert!(err.to_string().contains("scribe-memory-refresh"), "{err}");
@@ -962,7 +958,7 @@ fn format_twenty_four_items_are_counted_then_archived_by_the_next_write() {
         cwd: String::from("/work"),
     };
     store
-        .settle(&crate::consistency::Settle::ForgetSession(id(1)), &cite, T0)
+        .settle(&Settle::ForgetSession(id(1)), &cite, T0)
         .unwrap();
     assert_eq!(
         archived("the release ships on december 1"),
@@ -1090,7 +1086,7 @@ fn closing_is_journaled_cited_and_excluded_from_context() {
     let mut close = draft("", None);
     close.checked.kind = ElementKind::Close;
     close.checked.update = Some("2026-12-12-sister-s-wedding".parse().unwrap());
-    close.checked.outcome = Some(crate::store::CloseOutcome::Happened);
+    close.checked.outcome = Some(CloseOutcome::Happened);
     close.checked.quote = "The wedding happened".into();
     close.turn = close.checked.quote.clone();
     close.at = at;
@@ -1123,8 +1119,8 @@ fn close_item(store: &Store, stem: &str, outcome: crate::store::CloseOutcome, co
     close.checked.update = Some(stem.parse().unwrap());
     close.checked.outcome = Some(outcome);
     close.checked.quote = match outcome {
-        crate::store::CloseOutcome::Happened => "It happened",
-        crate::store::CloseOutcome::Cancelled => "The visit is called off",
+        CloseOutcome::Happened => "It happened",
+        CloseOutcome::Cancelled => "The visit is called off",
     }
     .into();
     close.turn = close.checked.quote.clone();
@@ -1164,15 +1160,10 @@ fn the_first_refresh_after_a_close_settles_the_item_and_never_promotes_a_cancell
     close_item(
         &store,
         "2026-12-12-sister-s-wedding",
-        crate::store::CloseOutcome::Happened,
+        CloseOutcome::Happened,
         2,
     );
-    close_item(
-        &store,
-        "2026-12-13-dentist",
-        crate::store::CloseOutcome::Cancelled,
-        3,
-    );
+    close_item(&store, "2026-12-13-dentist", CloseOutcome::Cancelled, 3);
     let prepared = prepare_at(&store, now);
     let passed: Vec<&str> = prepared
         .passed_stems
@@ -1266,18 +1257,8 @@ fn prepared_outcomes_survive_when_closing_sessions_are_outside_the_batch() {
             &record(1, T0),
         )
         .unwrap();
-    close_item(
-        &store,
-        "2026-12-12-wedding",
-        crate::store::CloseOutcome::Happened,
-        41,
-    );
-    close_item(
-        &store,
-        "2026-12-13-dentist",
-        crate::store::CloseOutcome::Cancelled,
-        42,
-    );
+    close_item(&store, "2026-12-12-wedding", CloseOutcome::Happened, 41);
+    close_item(&store, "2026-12-13-dentist", CloseOutcome::Cancelled, 42);
 
     let prepared = prepare_at(&store, time::macros::datetime!(2026-12-13 08:00 UTC));
     assert_eq!(prepared.session_ids.len(), 40);
@@ -1316,14 +1297,14 @@ fn an_apply_naming_the_user_outside_pinned_is_refused() {
         .unwrap();
     let now = T0 + Duration::days(25);
     let prepared = prepare_at(&store, now);
-    let guard = crate::memory::Guard::new(["Daniel Smith"], time::UtcOffset::UTC);
+    let guard = Guard::new(["Daniel Smith"], time::UtcOffset::UTC);
     let write = |answer: ProfileAnswer| {
         store.write_refresh_prepared(
             &request_for(&prepared, answer, false),
             &Redactor::default(),
             &guard,
             now,
-            crate::app::memory::Caller::Hand,
+            Caller::Hand,
         )
     };
     let code = |result: crate::Result<RefreshWritten>| match result {

@@ -20,6 +20,7 @@ use super::common::table::{
     Cell, Result, cut, due_role, joined, left, list_shorts, list_timestamp, one_line, or_dash,
     plain_line, right, shown_id, table, timestamp, yes_no,
 };
+use crate::error::CliError;
 
 pub(crate) use scribe_core::app::session::{PassPayload, PassReport};
 
@@ -480,14 +481,14 @@ pub(crate) fn pass_failure(report: &PassReport) -> Option<crate::error::CliError
         .collect();
     (!failed.is_empty()).then(|| {
         if report.catalog {
-            return crate::error::CliError::PassFailed(format!(
+            return CliError::PassFailed(format!(
                 "{} session catalog(s) failed: {}; the switch stays due; {}",
                 failed.len(),
                 failed.join(", "),
                 report.writer.catalog_retry()
             ));
         }
-        crate::error::CliError::PassFailed(format!(
+        CliError::PassFailed(format!(
             "{} session pass(es) failed: {}; {}",
             failed.len(),
             failed.join(", "),

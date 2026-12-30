@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::app::session::TimerState;
 use crate::{Error, Provider, Result};
 
 /// Receipt format this binary writes. Format 2 adds `skill_files`.
@@ -47,7 +48,7 @@ pub struct InitReport {
     /// it again because the one installed was another version's (worker
     /// design §2). Absent when the job was left as it is.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub timer: Option<crate::app::session::TimerState>,
+    pub timer: Option<TimerState>,
 }
 
 #[derive(Serialize, Deserialize)]
