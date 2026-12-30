@@ -148,11 +148,14 @@ an approval or instruction, record a `#scribe` marker, or quote the human
 from that step. Earlier actions stand.
 
 The hook reports the repeated step once when it passes the last retained
-text. It combines that notice with shortening guidance only if the same
+text. It combines that notice with shortening guidance if the same
 pass also encounters a qualifying shortened input of that step: a recorded
-chat, or a scribe line in the shortened text or claimed prompt. If an
-earlier pass already reported shortening, a later row repeating the step
-number gets only the repeated-step notice.
+chat, or a scribe line in the shortened text or claimed prompt. Starting
+mid-chat can also include a qualifying cut from skipped history of the step.
+
+If an earlier pass already reported shortening, a later non-qualifying copy gets
+only the repeated-step notice. A later copy that is itself shortened and
+qualifies for advice produces the combined notice when it closes the step.
 
 A `Stop` that cannot ask defers the notice to the next hook. If the step is
 still open, it stops before passing a qualifying shortened row so the next

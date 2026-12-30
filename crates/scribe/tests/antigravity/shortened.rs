@@ -355,27 +355,30 @@ fn a_terminating_prompt_shows_the_combined_notice_and_unrelated_cases_keep_their
     assert_eq!(told.matches(CUT).count(), 1, "{told}");
     assert!(marks_json(&fixture).is_empty());
 
-    // A shortened text passed earlier is not given the shortening notice again
-    // when a second, non-shortened row later repeats its step number.
-    let fixture = support::Fixture::new();
-    let mut agy = chat_with_a_handled_turn(&fixture);
-    let whole = long("Ship the widgets.", "Nothing here.");
-    agy.typed(&whole);
-    agy.write_plain();
-    agy.write_oversize_full();
-    let first = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(&whole, 1));
-    assert!(injected_system(&first).contains(CUT), "{first}");
-    assert!(!injected_system(&first).contains(TWICE), "{first}");
-    agy.typed_at(5, "Ship them later.");
-    agy.write_plain();
-    let second = Agy::hook(
-        &fixture,
-        "user-prompt-submit",
-        &agy.invocation("Ship them later.", 1),
-    );
-    let told = injected_system(&second);
-    assert_eq!(told.matches(TWICE).count(), 1, "{told}");
-    assert!(!told.contains(CUT), "{told}");
+    // A later copy of an already reported cut gets shortening advice only
+    // when that copy is itself shortened and qualifies in the recorded chat.
+    for shortened in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = chat_with_a_handled_turn(&fixture);
+        let whole = long("Ship the widgets.", "Nothing here.");
+        agy.typed(&whole);
+        agy.write_plain();
+        agy.write_oversize_full();
+        let first = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(&whole, 1));
+        assert!(injected_system(&first).contains(CUT), "{first}");
+        assert!(!injected_system(&first).contains(TWICE), "{first}");
+        let copy = if shortened {
+            long("Ship them later.", "Nothing here.")
+        } else {
+            "Ship them later.".to_owned()
+        };
+        agy.typed_at(5, &copy);
+        agy.write_plain();
+        let second = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(&copy, 1));
+        let told = injected_system(&second);
+        assert_eq!(told.matches(TWICE).count(), 1, "{shortened}: {told}");
+        assert_eq!(told.matches(CUT).count(), usize::from(shortened), "{told}");
+    }
 }
 
 #[test]
