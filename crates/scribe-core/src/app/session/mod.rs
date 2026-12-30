@@ -292,9 +292,9 @@ impl Audited for Outcome {
                 .as_ref()
                 .map(pass_payload_lines)
                 .unwrap_or_default(),
-            // A switch written is one line; a resumed one writes nothing.
+            // Audit a new switch or a changed project once. A no-op has no item.
             Self::CatalogBegun(begun) => {
-                if begun.wrote_switch {
+                if begun.wrote_switch || begun.project_changed {
                     vec![Line::success(Some(format!("session:{}", begun.session)))]
                 } else {
                     Vec::new()

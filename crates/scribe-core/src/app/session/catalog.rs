@@ -53,6 +53,9 @@ pub struct CatalogBegun {
     pub sessions: Vec<SessionId>,
     /// Whether this call switched it on.
     pub wrote_switch: bool,
+    /// A retry changed the saved project without switching the session on.
+    #[serde(skip)]
+    pub(super) project_changed: bool,
     /// The pass selection's catalog mode.
     pub catalog: CatalogSelection,
 }
@@ -126,6 +129,8 @@ pub struct Begun {
     pub switch: SessionControl,
     /// Whether this run switched it on.
     pub wrote_switch: bool,
+    /// A retry changed the project on an existing switch.
+    project_changed: bool,
     /// The transcript, as checked and read.
     pub bytes: Vec<u8>,
     /// Who writes the provider's windows, read before the switch was
@@ -192,14 +197,18 @@ pub fn run<E: PortError>(
         notices: vec![writer.catalog_begun(provider, &job_input)],
         catalog: true,
         switch_written: begun.wrote_switch,
-        persisted_targets: Vec::new(),
+        persisted_targets: if begun.project_changed {
+            vec![format!("session:{}", begun.id)]
+        } else {
+            Vec::new()
+        },
         memory_targets: Vec::new(),
         writer,
     })
 }
 
-/// The job's `begin`: the same switch write, idempotent when it resumes a
-/// catalog switch.
+/// The job's `begin`: the same switch write, including any change to a
+/// pending project before the first record.
 ///
 /// # Errors
 ///
@@ -222,6 +231,7 @@ pub fn begin_job<E: PortError>(
         session: begun.id.clone(),
         sessions: vec![begun.id],
         wrote_switch: begun.wrote_switch,
+        project_changed: begun.project_changed,
         catalog: CatalogSelection {
             author: input.author,
             project: input.project,
@@ -341,39 +351,51 @@ pub fn begin<E: PortError>(
         .map_err(CatalogError::Port)?;
     // Read before the write: it only words a refusal.
     let writer = Writer::of(ctx, provider)?;
-    let (switch, wrote_switch) = store.write(|tx| {
+    let (switch, wrote_switch, project_changed) = store.write(|tx| {
         tx.sessions()
             .change_control(|state| -> Result<_, CatalogError<E>> {
                 let has_record = recorded(ctx, &id)?;
-                match control::catalog_gate(state, &id, has_record) {
-                    CatalogGate::Refused => Err(CatalogError::SessionCataloged(id.clone(), writer)),
+                let started = match control::catalog_gate(state, &id, has_record) {
+                    CatalogGate::Refused => {
+                        return Err(CatalogError::SessionCataloged(id.clone(), writer));
+                    }
                     CatalogGate::Resume(switch) => {
                         if switch.provider != provider {
                             return Err(CatalogError::Usage(String::from(
                                 "catalog switch belongs to another provider",
                             )));
                         }
-                        Ok((switch, false))
+                        if has_record
+                            || project.is_none()
+                            || switch.catalog_project.as_ref() == project
+                        {
+                            return Ok((switch, false, false));
+                        }
+                        false
                     }
                     CatalogGate::Start => {
                         control::catalog_on(state, &id, by, ctx.clock.now());
-                        let switch = state.sessions.get_mut(&id).ok_or_else(|| {
-                            CatalogError::Core(crate::Error::SessionNotFound {
-                                id: id.clone(),
-                                path: store.root().join("control.json"),
-                            })
-                        })?;
-                        switch.provider = provider;
-                        switch.catalog_project = project.cloned();
-                        Ok((switch.clone(), true))
+                        true
                     }
+                };
+                let switch = state.sessions.get_mut(&id).ok_or_else(|| {
+                    CatalogError::Core(crate::Error::SessionNotFound {
+                        id: id.clone(),
+                        path: store.root().join("control.json"),
+                    })
+                })?;
+                if started {
+                    switch.provider = provider;
                 }
+                switch.catalog_project = project.cloned();
+                Ok((switch.clone(), started, !started))
             })
     })??;
     Ok(Begun {
         id,
         switch,
         wrote_switch,
+        project_changed,
         bytes,
         writer,
     })

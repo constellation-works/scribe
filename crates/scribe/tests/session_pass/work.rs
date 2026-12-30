@@ -2261,9 +2261,11 @@ fn the_worker_masks_its_sign_in_wherever_a_chat_quotes_it() {
 /// keeps who cataloged it.
 #[test]
 fn the_worker_writes_the_windows_of_a_cataloged_chat() {
-    for (extra, expected) in [
-        (&[][..], "scribe"),
-        (&["--project", "override"][..], "override"),
+    for (initial, retry, expected) in [
+        (None, None, "scribe"),
+        (Some("override"), None, "override"),
+        (None, Some("override"), "override"),
+        (Some("first"), Some("second"), "second"),
     ] {
         let setup = Setup::new();
         if !work_ready(&setup) {
@@ -2271,11 +2273,19 @@ fn the_worker_writes_the_windows_of_a_cataloged_chat() {
         }
         set_summaries(&setup, &["on"]);
         provider(&setup, &printed(&work_answer()));
-        let mut args = vec!["session", "catalog", NEVER, "--author", "opus"];
-        args.extend_from_slice(extra);
-        let begun = setup.run_any(&args, b"");
-        assert!(begun.status.success(), "{}", text(&begun.stderr));
-        assert!(text(&begun.stderr).contains("run scribe summary run"));
+        let catalog = |project: Option<&str>| {
+            let mut args = vec!["session", "catalog", NEVER, "--author", "opus"];
+            if let Some(project) = project {
+                args.extend_from_slice(&["--project", project]);
+            }
+            let begun = setup.run_any(&args, b"");
+            assert!(begun.status.success(), "{}", text(&begun.stderr));
+            assert!(text(&begun.stderr).contains("run scribe summary run"));
+        };
+        catalog(initial);
+        if retry.is_some() {
+            catalog(retry);
+        }
 
         let report = work(&setup);
 
