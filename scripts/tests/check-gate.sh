@@ -1357,6 +1357,8 @@ impl Record {
         0
     }
 
+    pub fn generic_array<T: Trait<[u8; 1 < 2]>>(&self) {}
+
     pub(crate) fn peek<'a>(&'a self) -> &'a Self {
         self
     }
