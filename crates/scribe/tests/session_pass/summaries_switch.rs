@@ -692,12 +692,30 @@ fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
                     !reads,
                     "{case}: {said}"
                 );
+                if reads {
+                    let attempt = switched(&setup, &["summary", "profile", "--writer", "none"]);
+                    assert!(
+                        attempt.status.success(),
+                        "{case}: {}",
+                        text(&attempt.stderr)
+                    );
+                }
             }
             None => {
                 assert!(said.contains("could not check"), "{case}: {said}");
                 assert!(
-                    said.contains("scribe summary profile --writer none"),
+                    said.contains("Repair the store before relying on the profile setting"),
                     "{case}: {said}"
+                );
+                assert!(
+                    !said.contains("scribe summary profile --writer none"),
+                    "{case}: {said}"
+                );
+                let attempt = switched(&setup, &["summary", "profile", "--writer", "none"]);
+                assert!(
+                    !attempt.status.success(),
+                    "{case}: {}",
+                    text(&attempt.stderr)
                 );
                 assert!(
                     !said.contains("nothing more is prepared or sent"),
