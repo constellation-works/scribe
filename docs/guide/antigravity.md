@@ -88,7 +88,7 @@ Each row of the log has a step number. If another row repeats a number, Scribe c
 
 The hook that passes the last retained text tells the agent once, giving only the step number. If a `/scribe` line ends the same prompt, you see the notice in the answer. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
 
-If Antigravity cuts a message short in the repeated step, Scribe combines the two notices when the chat is recorded or a scribe line appears in the cut text or your submitted prompt. No text in that step counts as typed. Scribe does not record the cut text. Send it again in shorter messages.
+If Antigravity cuts a message short in the repeated step, Scribe combines the notices only when the hook encounters that qualifying shortened message as it closes the repeated step: the chat is recorded, or a scribe line appears in the cut text or your submitted prompt. If the hook already passed the shortened message and told you about it in an earlier pass, a later row repeating the step number gets only the repeated-step notice. No text in that step counts as typed. Scribe does not record the cut text. Send it again in shorter messages.
 
 If a `/scribe` line ends the prompt, you see the combined notice in the answer before the agent can respond. Otherwise, only the agent receives it, through a `PreInvocation` system message or the `Stop` reason.
 
