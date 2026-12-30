@@ -7,7 +7,7 @@
 //! `## Log`, of numbered segments whose metadata is the frontmatter's `log`
 //! list (docs/design/0-scribe/2_design.md §3, §5.5; store format 4). Only the
 //! last segment may be open; sealed ones never change. The text is
-//! model-written: `ask` labels it a session summary and never quotes it as
+//! model-written: `search` labels it a session summary and does not quote it as
 //! the user's words. A record also says whether it is `active` (still
 //! describes something current, §5.7), apart from its `status`. Pure values
 //! (STD-02 R14) and no I/O (STD-02 R5).
@@ -496,7 +496,8 @@ pub struct SessionRecord {
     /// Whether more passes will update it.
     pub status: SessionStatus,
     /// Whether its content still describes something current; an inactive
-    /// session is hidden from lists and `ask` by default, never removed.
+    /// session is hidden from session lists and `search` by default, never
+    /// removed. `search --include-hidden` includes it.
     pub active: bool,
     /// Exempts the session from automatic deactivation.
     pub keep_active: bool,
