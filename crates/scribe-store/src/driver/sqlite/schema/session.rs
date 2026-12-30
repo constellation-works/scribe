@@ -1,6 +1,10 @@
 //! The session family's steps: sessions, segments, links, terms, Codex
 //! cursors, rebuild checkpoints and `record_kinds`.
 
+use cw_sqlite::rusqlite::{self, Transaction};
+
+use super::column::add_column;
+
 /// Version 3 (phase 6): sessions, their segments, links and terms, the
 /// switch fields `control.json` held, Codex cursors, rebuild checkpoints,
 /// and which record kinds have moved in from files.
@@ -169,3 +173,12 @@ CREATE TABLE IF NOT EXISTS session_unread (
 /// The schema version that created `session_unread`: in a database below it
 /// no ended chat was found unread.
 pub(crate) const UNREAD_VERSION: u32 = 38;
+
+/// First schema with a project on the catalog switch.
+pub(crate) const CATALOG_PROJECT_VERSION: u32 = 42;
+
+/// The project requested for a catalog's first record. Earlier switches
+/// have no override and keep using transcript attribution.
+pub(super) fn migrate_v42(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    add_column(tx, "sessions", "sw_catalog_project", "TEXT")
+}

@@ -1,6 +1,6 @@
 //! `scribe session catalog` (2_design.md §19.3.3): switch one past session
-//! on with `cataloged_by`. Its windows run as the `scribe-session-catalog`
-//! Orbit job, which begins with the same switch write.
+//! on with `cataloged_by`. The worker reads the switch. The Orbit catalog
+//! job also carries its selection in the job inputs.
 
 use scribe_tools::text::replay_word;
 use serde::{Deserialize, Serialize};
@@ -177,7 +177,13 @@ pub fn run<E: PortError>(
         return Err(CatalogError::Usage(ANTIGRAVITY_ORBIT_JOBS.to_owned()));
     }
     check_agent_author(author)?;
-    let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
+    let begun = begin(
+        ctx,
+        provider,
+        id,
+        Author::agent(author.clone()),
+        project.as_ref(),
+    )?;
     let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
     let writer = begun.writer;
     Ok(PassReport {
@@ -210,6 +216,7 @@ pub fn begin_job<E: PortError>(
         provider,
         &input.session,
         Author::agent(input.author.clone()),
+        input.project.as_ref(),
     )?;
     Ok(CatalogBegun {
         session: begun.id.clone(),
@@ -321,6 +328,7 @@ pub fn begin<E: PortError>(
     provider: Provider,
     input: &SessionId,
     by: Author,
+    project: Option<&Project>,
 ) -> Result<Begun, CatalogError<E>> {
     let id = resolve_transcript(ctx, provider, input)?;
     refuse_forgotten(ctx.store, &id)?;
@@ -356,6 +364,7 @@ pub fn begin<E: PortError>(
                             })
                         })?;
                         switch.provider = provider;
+                        switch.catalog_project = project.cloned();
                         Ok((switch.clone(), true))
                     }
                 }

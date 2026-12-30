@@ -87,6 +87,10 @@ fn phase_seven_store_loads_and_exports_unchanged() {
         );
         compare_tree(&fixture.join(name), &target);
     }
+    assert_eq!(
+        count("SELECT count(*) FROM pragma_table_info('sessions') WHERE name='sw_catalog_project'"),
+        0
+    );
     // Writing to the pre-change fixture migrates it cleanly through cw-sqlite
     // with no manual step and preserves existing records.
     store
@@ -107,6 +111,10 @@ fn phase_seven_store_loads_and_exports_unchanged() {
     assert_eq!(store.read().sessions().loaded().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
+    assert_eq!(
+        count("SELECT count(*) FROM sessions WHERE sw_catalog_project IS NULL"),
+        1
+    );
     assert_eq!(
         count("SELECT count(*) FROM sqlite_master WHERE name='audit'"),
         0

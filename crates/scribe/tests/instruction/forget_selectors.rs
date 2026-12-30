@@ -10,7 +10,7 @@ fn seed_forget_session(fx: &Fixture, id: &str, title: &str, topics: &str, segmen
         .unwrap();
     let record = format!(
         "---
-format: 35
+format: 36
 kind: session
 id: {id}
 status: final
@@ -60,7 +60,7 @@ fn seed_forget_entry(fx: &Fixture, id: &str, content: &str) {
     let sha = "0".repeat(64);
     let record = format!(
         "---
-format: 35
+format: 36
 kind: entry
 id: {id}
 tag: {tag}

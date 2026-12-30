@@ -512,7 +512,7 @@ pub(crate) fn begin<E: PortError>(
     input: &SessionId,
     by: Author,
 ) -> Result<Begun, CatalogError<E>> {
-    catalog::begin(ctx, provider, input, by)
+    catalog::begin(ctx, provider, input, by, None)
 }
 
 /// [`begin`] for the binary's tests.
@@ -527,7 +527,7 @@ pub fn begin_catalog(
     input: &SessionId,
     by: Author,
 ) -> Result<Begun, CommandError> {
-    Ok(catalog::begin(&ctx.core(), provider, input, by)?)
+    Ok(catalog::begin(&ctx.core(), provider, input, by, None)?)
 }
 
 /// Link `session` to another, under the store lock, stamping `provider`.

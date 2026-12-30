@@ -2261,22 +2261,30 @@ fn the_worker_masks_its_sign_in_wherever_a_chat_quotes_it() {
 /// keeps who cataloged it.
 #[test]
 fn the_worker_writes_the_windows_of_a_cataloged_chat() {
-    let setup = Setup::new();
-    if !work_ready(&setup) {
-        return;
+    for (extra, expected) in [
+        (&[][..], "scribe"),
+        (&["--project", "override"][..], "override"),
+    ] {
+        let setup = Setup::new();
+        if !work_ready(&setup) {
+            return;
+        }
+        set_summaries(&setup, &["on"]);
+        provider(&setup, &printed(&work_answer()));
+        let mut args = vec!["session", "catalog", NEVER, "--author", "opus"];
+        args.extend_from_slice(extra);
+        let begun = setup.run_any(&args, b"");
+        assert!(begun.status.success(), "{}", text(&begun.stderr));
+        assert!(text(&begun.stderr).contains("run scribe summary run"));
+
+        let report = work(&setup);
+
+        assert_eq!(report["failed"], 0, "{report}");
+        let record = setup
+            .record(NEVER)
+            .expect("the cataloged chat has a record");
+        assert_eq!(record["cataloged_by"]["by"]["name"], "opus", "{record}");
+        assert_eq!(setup.switch_of(NEVER)["due"], false);
+        assert_eq!(record["project"], expected, "{record}");
     }
-    set_summaries(&setup, &["on"]);
-    provider(&setup, &printed(&work_answer()));
-    let begun = setup.run_any(&["session", "catalog", NEVER, "--author", "opus"], b"");
-    assert!(begun.status.success(), "{}", text(&begun.stderr));
-    assert!(text(&begun.stderr).contains("run scribe summary run"));
-
-    let report = work(&setup);
-
-    assert_eq!(report["failed"], 0, "{report}");
-    let record = setup
-        .record(NEVER)
-        .expect("the cataloged chat has a record");
-    assert_eq!(record["cataloged_by"]["by"]["name"], "opus", "{record}");
-    assert_eq!(setup.switch_of(NEVER)["due"], false);
 }

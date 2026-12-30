@@ -97,8 +97,12 @@ fn a_no_reports_a_switch_nobody_set_as_never_set() {
     assert_eq!(stands, "on");
     assert!(said[1].contains("stay on"), "{said:?}");
 
-    std::fs::write(dir.path().join("root/scribe.db"), "not a database").unwrap();
-    assert!(unchanged(&ctx).is_err());
+    // A valid WAL can still supply page one after the main file is
+    // overwritten. Stage the unreadable store without any sidecars.
+    let broken = private_tempdir();
+    std::fs::write(broken.path().join("scribe.db"), "not a database").unwrap();
+    let broken_ctx = Context::at(broken.path().to_owned(), None);
+    assert!(unchanged(&broken_ctx).is_err());
 }
 
 /// An off that could not remove a run's working folder says so in one line

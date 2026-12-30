@@ -214,7 +214,7 @@ pub(super) fn open_proposal(fixture: &Fixture) {
     support::seed_records(
         &fixture.root(),
         &[r#"{
-  "format": 35,
+  "format": 36,
   "proposals": [
     {
       "id": "p-1",

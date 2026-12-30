@@ -697,6 +697,9 @@ pub struct SessionControl {
     /// onto its record; `null` for a `/scribe on` switch.
     #[serde(deserialize_with = "nullable")]
     pub cataloged_by: Option<CatalogedBy>,
+    /// Explicit project for the catalog's first record, absent on older switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_project: Option<Project>,
 }
 
 /// A session's latest failed pass: its stable error code and when it

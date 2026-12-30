@@ -716,7 +716,7 @@ pub fn session_text(
     let active = if active { "true" } else { "false" };
     format!(
         "---
-format: 35
+format: 36
 kind: session
 id: {id}
 status: open
@@ -767,7 +767,7 @@ Recorded work.
 pub fn entry_text(count: usize, content: &str) -> String {
     format!(
         "---
-format: 35
+format: 36
 kind: entry
 id: preferences-{count}
 tag: preferences
@@ -848,7 +848,7 @@ pub fn seed_open_claims(root: &Path, first: u64, count: u64, tag: &str) {
         .collect();
     seed_records(
         root,
-        &[&serde_json::json!({"format": 35, "proposals": proposals}).to_string()],
+        &[&serde_json::json!({"format": 36, "proposals": proposals}).to_string()],
     );
 }
 

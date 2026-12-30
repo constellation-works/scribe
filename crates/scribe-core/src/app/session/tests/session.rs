@@ -129,6 +129,7 @@ fn on(due: bool) -> SessionControl {
         retry_after: None,
         pending_links: Vec::new(),
         cataloged_by: None,
+        catalog_project: None,
     }
 }
 

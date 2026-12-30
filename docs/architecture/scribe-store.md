@@ -4,7 +4,7 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-30
 last_validated: 2026-12-28
 ---
 
@@ -107,13 +107,18 @@ reserve message keys, and session erasure keeps the session tombstone.
 removed `scribe context`, and V33, which drops it with the stemmed message index
 and rewrites the message triggers to keep only coverage and the generation.
 
+`driver/sqlite/schema/session.rs` adds the catalog project override in V42.
+`repository/session/row.rs` reads a missing override as null on earlier
+schemas. The first write migrates the table. Export format 36 includes the
+new column in JSONL and an explicit override in the control document.
+
 ### Upgrade boundary
 
 Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `repository/`, `legacy/`, and `store/`, keeping a scoped STD-02 R44 deviation for live archive erasure in `legacy/forget.rs`.
 
 | Area | How it works |
 |---|---|
-| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, `init_target.rs`, `place.rs`, and `summary.rs`. Writers apply pending steps on open; readers refuse newer versions. |
+| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, `archive.rs`, `init_target.rs`, `place.rs`, and `summary.rs`. The group and session migrations share the replay check in `column.rs`. Writers apply pending steps on open. Readers refuse newer versions. |
 | Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`) checks for unmigrated file stores before a writer is opened (`refuse_before_write`, via `Store::preflight_write` and `Store::begin`) and at write start (`import_at_write`), and via `Snapshot`'s `NoDatabase` port. |
 | Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables, queues their removal via `request_after_commit`, and `Store::after_commit` removes the files after commit. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |

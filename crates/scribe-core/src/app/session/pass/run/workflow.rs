@@ -2287,6 +2287,7 @@ mod guard_tests {
             retry_after: None,
             pending_links: Vec::new(),
             cataloged_by: None,
+            catalog_project: None,
         };
         let config = Config::default();
         let redactor = Redactor::default();
