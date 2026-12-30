@@ -940,6 +940,25 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
         assert_eq!(setup.control_bytes(), before_after_retry);
         assert_eq!(setup.audit_lines(), audit_before_after_retry);
 
+        // SQLite's skipped row has a synthetic path, while its provider id
+        // still identifies the record whose first pass already succeeded.
+        support::sql(
+            &setup.fx.root(),
+            &format!("UPDATE sessions SET created = 'invalid' WHERE provider_session = '{NEVER}'"),
+        );
+        assert!(setup.record(NEVER).is_none(), "record must be unreadable");
+        let before_unreadable_retry = setup.control_bytes();
+        let audit_before_unreadable_retry = setup.audit_lines();
+        catalog(&setup, Some("later"));
+        assert_eq!(setup.control_bytes(), before_unreadable_retry);
+        assert_eq!(setup.audit_lines(), audit_before_unreadable_retry);
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE sessions SET created = '2026-01-01T00:00:00Z' WHERE provider_session = '{NEVER}'"
+            ),
+        );
+
         let next = setup.pass();
         assert_eq!(next["passes"][0]["result"], "written", "{next}");
         let updated = setup

@@ -412,8 +412,6 @@ fn recorded<E>(ctx: &Ctx<'_, E>, id: &SessionId) -> Result<bool, crate::Error> {
         None,
     )?;
     let parsed = found.listing.items.iter().any(|record| &record.id == id);
-    let skipped = found.skipped.iter().any(|skipped| {
-        skipped.path.file_stem().and_then(|stem| stem.to_str()) == Some(id.as_str())
-    });
+    let skipped = found.skipped_sessions.contains(id);
     Ok(parsed || skipped)
 }
