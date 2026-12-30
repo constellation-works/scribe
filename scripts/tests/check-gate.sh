@@ -149,6 +149,13 @@ stale_date="docs/example.md: stale updated_date"
 ci_date_expect push "$push_base" fail "push with stale first edit" "$stale_date"
 ci_date_expect push invalid fail "invalid push base" \
   "DOC_UPDATED_DATE_BASE must name a nonzero commit SHA"
+invalid_base="DOC_UPDATED_DATE_BASE must name a nonzero commit SHA"
+ci_date_expect push "" fail "push with empty base" "$invalid_base"
+ci_date_expect pull_request "" fail "pull request with empty base" "$invalid_base"
+ci_date_expect pull_request "$(printf '%040d' 0)" fail "pull request with zero base" \
+  "$invalid_base"
+ci_date_expect workflow_dispatch "$(printf '%040d' 0)" fail "manual run with zero base" \
+  "$invalid_base"
 
 # With no prior tip, compare a branch ahead of agent-main to its merge base.
 git -C "$date_tree" update-ref refs/remotes/origin/agent-main "$push_base"
