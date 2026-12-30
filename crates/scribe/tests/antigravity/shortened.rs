@@ -92,9 +92,30 @@ fn an_unrecorded_chat_hears_of_a_shortened_message_only_with_a_scribe_line() {
     }
 }
 
+/// A recorded chat opened mid-conversation, with an earlier cut at step 5.
+/// Replaying the intervening turn to find the cut would switch the chat off.
+fn skip_cut_at_startup(fixture: &support::Fixture, agy: &mut Agy, anchor: bool) {
+    support::sql(
+        &fixture.root(),
+        &format!("DELETE FROM codex_cursors WHERE session = '{ID}'"),
+    );
+    agy.typed("/scribe off");
+    if anchor {
+        agy.write_plain();
+        agy.write_oversize_full();
+        Agy::hook(fixture, "session-start", &agy.payload("SessionStart", ""));
+    }
+}
+
 #[test]
 fn a_shortened_text_of_a_step_written_twice_is_not_saved_either() {
-    for order in ["shortened_first", "short_first", "blank_duplicate"] {
+    for (order, deferred_cursor) in [
+        ("shortened_first", json!("antigravity-3")),
+        ("no_cursor", Value::Null),
+        ("anchored_later", json!("antigravity-6")),
+        ("short_first", json!("antigravity-5")),
+        ("blank_duplicate", json!("antigravity-3")),
+    ] {
         for stop in [false, true] {
             let case = format!("{order}, stop={stop}");
             let fixture = support::Fixture::new();
@@ -102,8 +123,12 @@ fn a_shortened_text_of_a_step_written_twice_is_not_saved_either() {
             let mut agy = chat_with_a_handled_turn(&fixture);
             let whole = long("/scribe off", "#scribe reject p-1");
             let last_input = match order {
-                "shortened_first" => {
+                "shortened_first" | "no_cursor" | "anchored_later" => {
                     agy.typed(&whole);
+                    if order != "shortened_first" {
+                        skip_cut_at_startup(&fixture, &mut agy, order == "anchored_later");
+                        assert_eq!(cursor(&fixture), deferred_cursor, "{case}");
+                    }
                     agy.typed_at(5, "Ship them later.");
                     "Ship them later."
                 }
@@ -124,17 +149,16 @@ fn a_shortened_text_of_a_step_written_twice_is_not_saved_either() {
 
             let told = if stop {
                 // A Stop that may not ask leaves the combined notice to the
-                // next hook, keeping the cursor before the qualifying input.
+                // next hook, stopping before the row that would give notice.
                 let continuing = Agy::hook(&fixture, "stop", &agy.stop(last_input, true));
                 assert_eq!(continuing, json!({}), "{case}: {continuing}");
-                if order == "shortened_first" || order == "blank_duplicate" {
-                    assert_eq!(cursor(&fixture), "antigravity-3", "{case}");
-                } else {
-                    assert_eq!(cursor(&fixture), "antigravity-5", "{case}");
-                }
+                assert_eq!(cursor(&fixture), deferred_cursor, "{case}");
                 let reply = Agy::hook(&fixture, "stop", &agy.stop(last_input, false));
-                assert_eq!(reply["decision"], "continue", "{case}: {reply}");
-                assert!(reply.get("injectSteps").is_none(), "{case}: {reply}");
+                assert_eq!(
+                    reply,
+                    json!({"decision": "continue", "reason": reply["reason"]}),
+                    "{case}"
+                );
                 reply["reason"].as_str().unwrap().to_owned()
             } else {
                 let reply = Agy::hook(
@@ -142,25 +166,32 @@ fn a_shortened_text_of_a_step_written_twice_is_not_saved_either() {
                     "user-prompt-submit",
                     &agy.invocation(last_input, 1),
                 );
-                assert!(
-                    reply.get("terminationBehavior").is_none(),
-                    "{case}: {reply}"
+                let notice = injected_system(&reply);
+                assert_eq!(
+                    reply,
+                    json!({"injectSteps": [{"systemMessage": {"systemMessage": notice}}]}),
+                    "{case}"
                 );
-                injected_system(&reply).to_owned()
+                notice.to_owned()
             };
 
             assert_eq!(told.matches("scribe:").count(), 1, "{case}: {told}");
             assert!(told.contains("step 5 of this chat"), "{case}: {told}");
             assert_eq!(told.matches(TWICE).count(), 1, "{case}: {told}");
             assert_eq!(told.matches(CUT).count(), 1, "{case}: {told}");
-            for secret in ["/scribe off", "#scribe reject p-1", "widget"] {
+            for secret in [
+                "/scribe off",
+                "#scribe reject p-1",
+                "widget",
+                "Ship them later.",
+            ] {
                 assert!(!told.contains(secret), "{case}: {told}");
             }
             assert_eq!(is_on(&fixture), true, "{case}");
             assert_eq!(proposal_state(&fixture), "open", "{case}");
             let ids: Vec<String> = saved(&fixture).into_iter().map(|(id, _)| id).collect();
             match order {
-                "shortened_first" => {
+                "shortened_first" | "no_cursor" | "anchored_later" => {
                     assert!(
                         !ids.contains(&"antigravity-5".to_owned()),
                         "{case}: {ids:?}"
@@ -209,25 +240,54 @@ fn a_shortened_text_of_a_step_written_twice_is_not_saved_either() {
 fn a_terminating_prompt_shows_the_combined_notice_and_unrelated_cases_keep_their_behavior() {
     // A terminating /scribe line after a repeated+shortened step carries the
     // single combined notice in the user-visible errorMessage.
-    let fixture = support::Fixture::new();
-    let mut agy = chat_with_a_handled_turn(&fixture);
-    agy.typed(&long("/scribe off", "Nothing here."));
-    agy.typed_at(5, "Ship them later.");
-    agy.reply("Still here.");
-    agy.typed("/scribe status");
-    agy.write_plain();
-    agy.write_oversize_full();
-    let status = Agy::hook(
-        &fixture,
-        "user-prompt-submit",
-        &agy.invocation("/scribe status", 1),
-    );
-    assert_eq!(status["terminationBehavior"], "terminate", "{status}");
-    let shown = user_message(&status);
-    assert!(shown.contains("scribe: on"), "{shown}");
-    assert_eq!(shown.matches(TWICE).count(), 1, "{shown}");
-    assert_eq!(shown.matches(CUT).count(), 1, "{shown}");
-    assert_eq!(is_on(&fixture), true);
+    for anchored_later in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = chat_with_a_handled_turn(&fixture);
+        agy.typed(&long("/scribe off", "Nothing here."));
+        if anchored_later {
+            skip_cut_at_startup(&fixture, &mut agy, true);
+        }
+        agy.typed_at(5, "Ship them later.");
+        agy.reply("Still here.");
+        agy.typed("/scribe status");
+        agy.write_plain();
+        agy.write_oversize_full();
+        let status = Agy::hook(
+            &fixture,
+            "user-prompt-submit",
+            &agy.invocation("/scribe status", 1),
+        );
+        let shown = user_message(&status);
+        assert_eq!(
+            status,
+            json!({
+                "terminationBehavior": "terminate",
+                "injectSteps": [{"errorMessage": {"userMessage": shown}}],
+            })
+        );
+        assert!(shown.contains("scribe: on"), "{shown}");
+        assert_eq!(shown.matches(TWICE).count(), 1, "{shown}");
+        assert_eq!(shown.matches(CUT).count(), 1, "{shown}");
+        for secret in ["/scribe off", "widget", "Ship them later."] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert_eq!(is_on(&fixture), true);
+
+        if anchored_later {
+            // A third row after the cursor moved to the status turn
+            // must not reopen the combined notice.
+            agy.typed_at(5, "Another copy.");
+            agy.write_plain();
+            let third = Agy::hook(
+                &fixture,
+                "user-prompt-submit",
+                &agy.invocation("Another copy.", 1),
+            );
+            let told = injected_system(&third);
+            assert_eq!(told.matches(TWICE).count(), 1, "{told}");
+            assert!(!told.contains(CUT), "{told}");
+        }
+    }
 
     // Unrecorded chat with a repeated+shortened step and no scribe line keeps
     // the repeated-step-only notice (no resend-shorter guidance). The empty
