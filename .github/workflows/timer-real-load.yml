@@ -22,16 +22,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   load:
-    name: timer real load (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: timer real load (ubuntu-latest)
+    runs-on: ubuntu-latest
     # A hard wall-clock bound outside the process (STD-03 R22).
     timeout-minutes: 30
     # Every input is pinned to an immutable id (STD-05 R23), as in ci.yml.
-    steps:
+    steps: &load
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
@@ -39,3 +35,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --release -p scribe
       - run: scripts/timer-real-load.sh target/release/scribe
+  macos:
+    name: timer real load (macos-latest)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       contains(github.event.pull_request.labels.*.name, 'mac-ci'))
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps: *load

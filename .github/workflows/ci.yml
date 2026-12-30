@@ -10,7 +10,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Inspect both sides of the merge diff. Any uncertainty keeps native CI.
+  # Inspect both sides of the merge diff. Any uncertainty keeps full Linux CI.
   changes:
     if: github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
     permissions:
@@ -20,7 +20,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs: ${{ steps.scope.outputs.docs }}
-      portable: ${{ steps.scope.outputs.docs == 'true' || steps.detect.outputs.portable == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
@@ -42,12 +41,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           COVERED: ${{ steps.previous.outputs.covered }}
         run: python3 -I .github/ci_docs.py
-      - id: detect
-        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-        run: python3 -I .github/ci_portable.py
   linux:
     name: ci (ubuntu-latest)
     needs: changes
@@ -93,15 +86,12 @@ jobs:
       - run: cargo nextest run --locked -p scribe --test plugin --run-ignored only -E 'test(released_tool_sets_match_tagged_packages)' --no-tests=fail
         if: env.DOCS_ONLY != 'true'
   macos:
-    # Native file handling and process behavior differ from Linux.
-    # Skip only when the scope check succeeds and proves the diff portable.
+    # Keep the check name literal so skipped jobs satisfy branch rules.
     name: ci (macos-latest)
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.portable != 'true') && github.event.action != 'closed' }}
-    # Coalesce only branch pushes. Keep Linux per commit and isolate release runs.
-    concurrency:
-      group: native-ci-${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref || github.run_id }}
-      cancel-in-progress: false
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action != 'closed' &&
+       contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 30
     env:

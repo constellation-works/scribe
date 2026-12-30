@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 last_validated: 2026-12-13
 ---
 
@@ -91,13 +91,9 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main` and merge it. Before tagging, the exact merged commit on `agent-main` needs two completed, green results: `ci (ubuntu-latest)` from a full run, not the documentation-only subset, and `ci (macos-latest)`. A result for the pull request's head commit counts only when that commit is the merged commit. Do not tag before both are complete and green.
+Open the release-prep PR against `agent-main` and add the `mac-ci` label. Adding the label alone starts no jobs. Push the version changes with the label in place or reopen the labeled PR. To run immediately, dispatch CI on the PR branch. Wait for successful Linux and macOS checks on the version change before merging. Branch pushes skip macOS. A skipped check never counts as a successful release check.
 
-The pull request's own `ci (macos-latest)` job may be skipped. The `changes` job skips it on a pull request to any branch, including `agent-main`, only when that job succeeds and its `portable` output is `true`. That output is `true` when the `scope` step's `docs` output is `true`, which holds when the whole diff qualifies under the docs allowlist of [ci_docs.py](.github/ci_docs.py), including Markdown directly under `wiki/` such as `wiki/Home.md`. Otherwise every changed path must be portable under the `detect` step in [ci.yml](.github/workflows/ci.yml): Markdown at the repository root, directly under `npm/`, or anywhere under `docs/`, or a core source or test Rust file that `detect` admits, with no risky term. A pull request that pairs a `wiki/` page with any path outside the `ci_docs.py` allowlist fails the `scope` check, and `detect` does not admit `wiki/` pages, so its macOS job runs. A release-prep pull request that changes a version file from step 3, such as `Cargo.toml`, `Cargo.lock`, `npm/package.json` or a plugin manifest, is outside both allowlists, so its macOS job runs. A skipped pull-request macOS job does not stand in for the merged commit's result.
-
-A push to `agent-main` skips `ci (macos-latest)` only when all of these hold: the `changes` job succeeds; the previous `agent-main` tip has a successful push run of `ci.yml`, which the `previous` step checks; and every changed path is a prose document accepted by the docs allowlist of [ci_docs.py](.github/ci_docs.py) and is not in that script's `TESTED` set. The allowlist covers `docs/design/**/*.md`, `docs/INDEX.md`, `docs/README.md`, `docs/development.md` and Markdown directly under `wiki/` (`wiki/[\w.-]+\.md`, such as `wiki/Home.md`); `docs/README.md` is in `TESTED`, so it cannot qualify. Push runs never reach the `detect` step, so the Markdown and Rust allowlists do not apply to them: a push that changes `RELEASING.md`, `CHANGELOG.md` or any Rust file runs macOS. The same push also narrows Linux to the documentation checks when its diff qualifies, which does not verify the build or tests. After merge, the macOS job for a branch push shares the `native-ci-<ref>` concurrency group, which keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, so a later green branch run does not prove macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
-
-If the merged commit has no completed macOS result, or its Linux job ran only the documentation checks, dispatch CI against a temporary tag pointing to that SHA. A manual run bypasses the change classifier, so both jobs run their full checks on the pinned commit. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
+Before tagging the release, dispatch [CI](.github/workflows/ci.yml) on the exact merged commit using a temporary tag. This runs full Linux and macOS checks even when a push ran only documentation checks. The temporary tag pins the commit if `agent-main` advances ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)).
 
 ```sh
 set -eu
