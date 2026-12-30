@@ -189,7 +189,8 @@ pub fn run<E: PortError>(
         Author::agent(author.clone()),
         project.as_ref(),
     )?;
-    let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
+    let job_project = project.as_ref().or(begun.switch.catalog_project.as_ref());
+    let job_input = catalog_job_input(&begun.id, author, job_project, provider);
     let writer = begun.writer;
     Ok(PassReport {
         passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],
