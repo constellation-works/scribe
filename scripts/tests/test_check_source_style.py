@@ -173,5 +173,95 @@ class DelimiterErrorTests(unittest.TestCase):
                     layout_tokens(source)
 
 
+class CountingTokens:
+    """Sequence wrapper that counts indexed token reads and tracks the furthest index."""
+
+    def __init__(self, tokens):
+        self._tokens = tokens
+        self.reads = 0
+        self.max_index = -1
+        self.negative_index = False
+
+    def __len__(self):
+        return len(self._tokens)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return self._tokens[index]
+        if index < 0:
+            self.negative_index = True
+        self.reads += 1
+        if index > self.max_index:
+            self.max_index = index
+        return self._tokens[index]
+
+
+class ImplBodyScanBoundTests(unittest.TestCase):
+    """Unit-only seam test verifying impl_body stops at the current impl body."""
+
+    def test_impl_body_does_not_prescan_subsequent_items(self):
+        """Distinct invariant: impl_body reads no tokens past the current impl's body brace.
+
+        STD-04 R23 admission: deterministic indexed-access seam over `impl_body`
+        with `stop = len(tokens)`; the shell wrapper `check-source-style.sh`
+        cannot observe token read bounds without timing or load.
+        """
+        trailing = (
+            "\n\n".join(f"struct S{number};\n\nimpl S{number} {{}}" for number in range(6)) + "\n"
+        )
+        cases = (
+            ("ordinary impl", "impl Record {}", "Record"),
+            (
+                "braced const-generic trait impl",
+                "impl Trait<{ 1 + 1 }> for Foo {}",
+                "Foo",
+            ),
+            (
+                "braced const-generic inherent impl",
+                "impl Foo<{ 1 + 1 }> {}",
+                ">",
+            ),
+            (
+                "return-arrow generic bound impl",
+                "impl<F: Fn() -> i32> Foo<F> {}",
+                ">",
+            ),
+        )
+        for label, header, before_brace in cases:
+            with self.subTest(label=label):
+                alone_tokens, alone_matching = layout_tokens(f"{header}\n")
+                later_tokens, later_matching = layout_tokens(f"{header}\n\n{trailing}")
+                counted_alone = CountingTokens(alone_tokens)
+                counted_later = CountingTokens(later_tokens)
+
+                body_alone = style.impl_body(counted_alone, alone_matching, 1, len(counted_alone))
+                body_later = style.impl_body(counted_later, later_matching, 1, len(counted_later))
+
+                self.assertEqual(body_alone, body_later)
+                self.assertIsNotNone(body_alone)
+                self.assertEqual(alone_tokens[body_alone].text, "{")
+                self.assertEqual(alone_tokens[body_alone - 1].text, before_brace)
+                self.assertEqual(counted_later.reads, counted_alone.reads)
+                self.assertEqual(counted_later.max_index, body_later)
+                self.assertFalse(counted_later.negative_index)
+
+    def test_impl_body_edge_cases(self):
+        """Distinct invariant: impl_body handles missing bodies and head=0 without wraparound.
+
+        STD-04 R23 admission: pure edge-case seam not reachable as a valid module
+        through `check-source-style.sh`.
+        """
+        cases = (
+            ("no body brace", "impl Record", 1, None),
+            ("leading angle at head=0", "> Record {}", 0, 2),
+        )
+        for label, source, head, expected in cases:
+            with self.subTest(label=label):
+                tokens, matching = layout_tokens(source)
+                counted = CountingTokens(tokens)
+                self.assertEqual(style.impl_body(counted, matching, head, len(counted)), expected)
+                self.assertFalse(counted.negative_index)
+
+
 if __name__ == "__main__":
     unittest.main()
