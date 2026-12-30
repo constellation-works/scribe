@@ -539,7 +539,10 @@ pub struct SessionRecord {
     /// When the session started; it also names the `<yyyy>/<mm>` directory.
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
-    /// When the operator switched cataloging on.
+    /// The switch's `since`: when cataloging was last turned on, by
+    /// `/scribe on` for a normal pass or by an agent-started
+    /// `session catalog` for a catalog pass; the pass time when the
+    /// switch carries no `since`.
     #[serde(with = "time::serde::rfc3339")]
     pub on_since: OffsetDateTime,
     /// The uuid of the last transcript message folded in.
