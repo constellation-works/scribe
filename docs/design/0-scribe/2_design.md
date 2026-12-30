@@ -8751,10 +8751,24 @@ only decides who is told, never what runs. A shortened input of a repeated
 step that has not closed yet gets no notice of its own in that pass; it is
 held for the step's closing notice below.
 
-When the last text of a repeated step closes and that pass also passed a
-qualifying shortened input of the step (recorded chat, or a scribe line in
-the shortened text or the claimed prompt), `repeated_and_shortened_step`
-sends one combined notice instead of the two: it names the step, says no
+At the last text of a repeated step, the hook checks for a qualifying
+shortened input of that step. It remembers cuts encountered during replay.
+It also checks the skipped inputs of that step without moving the cursor
+back or applying their lines. A skipped cut qualifies in a recorded chat
+or if its retained text contains a scribe line. The claimed prompt can
+qualify only the current input.
+
+Without a cursor, any qualifying cut of the closing step counts. With a
+cursor, the first repeat can include a cut strictly before the cursor.
+If the cursor is on the cut itself, startup and a hook that already gave
+the advice leave the same ID, so the hook keeps the repeated-step notice
+alone. If two texts of the step already lie at or before the cursor, a
+later copy does not bring back their advice. The cursor records position
+only. After an intervening turn the first repeat can therefore include
+advice also given when the cut stood alone.
+
+For a qualifying cut, `repeated_and_shortened_step`
+sends one combined notice. It names the step, says no
 text of the step counts as typed from now on and the shortened text is not
 recorded, and says to send what mattered again in shorter messages.
 `antigravity::run` puts the notice in both `HookReply.message` and

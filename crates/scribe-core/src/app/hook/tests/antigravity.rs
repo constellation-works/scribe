@@ -146,11 +146,19 @@ fn repeated_shortened_step_channels_match_pre_invocation_and_stop() {
     let session: SessionId = "c0ffee00-2222-4333-8444-555555555555".parse().unwrap();
     let host_label = Label::sanitized("test-host", "host");
 
-    for (stop, recorded, first_text, expect_combined) in [
-        (false, true, "/scribe off", true),
-        (true, true, "/scribe off", true),
-        (false, false, "/scribe off", true),
-        (false, false, "Plain text.", false),
+    let before = Some("antigravity-3");
+    for (stop, recorded, first_text, cursor, expect_combined) in [
+        (false, true, "/scribe off", before, true),
+        (true, true, "/scribe off", before, true),
+        (false, false, "/scribe off", before, true),
+        (false, false, "Plain text.", before, false),
+        (false, true, "Plain text.", None, true),
+        (true, true, "Plain text.", None, true),
+        (false, false, "Plain text.", None, false),
+        (false, false, "/scribe off", None, true),
+        // The cursor alone cannot distinguish startup on the cut row
+        // from a hook that already gave the shortening notice there.
+        (false, true, "Plain text.", Some("antigravity-5"), false),
     ] {
         let rows = [
             serde_json::json!({
@@ -176,7 +184,8 @@ fn repeated_shortened_step_channels_match_pre_invocation_and_stop() {
                 "content": "<USER_REQUEST>Ship them later.</USER_REQUEST>"
             }),
         ];
-        let case = format!("stop={stop}, recorded={recorded}, first_text={first_text}");
+        let case =
+            format!("stop={stop}, recorded={recorded}, first_text={first_text}, cursor={cursor:?}");
         let dir = private_tempdir();
         let root = dir.path().join("store");
         let mut control = ControlState::default();
@@ -191,9 +200,11 @@ fn repeated_shortened_step_channels_match_pre_invocation_and_stop() {
                 },
             );
         }
-        control
-            .codex_cursors
-            .insert(session.clone(), String::from("antigravity-3"));
+        if let Some(cursor) = cursor {
+            control
+                .codex_cursors
+                .insert(session.clone(), cursor.to_owned());
+        }
         seed(
             &root,
             &Seed {
@@ -244,6 +255,7 @@ fn repeated_shortened_step_channels_match_pre_invocation_and_stop() {
             "{case}: {context}"
         );
         assert!(!context.contains(first_text), "{case}: {context}");
+        assert!(!context.contains("Ship them later."), "{case}: {context}");
         if expect_combined && !stop {
             assert_eq!(reply.message.as_deref(), Some(context.as_str()), "{case}");
         } else {

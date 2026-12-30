@@ -29,10 +29,11 @@
 //! that passes it says so, once, where the chat is recorded or a scribe line
 //! was in it.
 //!
-//! When a repeated step closes and the pass that closes it also passed a
-//! qualifying shortened input of that step (the chat is recorded, or a
-//! scribe line was in the shortened text or the claimed prompt), the hook
-//! sends one combined notice instead of the two:
+//! When a repeated step closes, the hook combines its notice with any
+//! qualifying shortening, including one skipped before the replay boundary
+//! ([`skipped_shortening`]). A skipped input qualifies if the chat is
+//! recorded or the retained text contains a scribe line. Only the current
+//! input can also qualify through the claimed prompt.
 //! `repeated_and_shortened_step` says no text of the step counts as typed
 //! from now on, the shortened text is not recorded, and what mattered is
 //! to be sent again in shorter messages. `PreInvocation` populates both
@@ -207,6 +208,35 @@ fn shortens(kept: &Unproven, claimed: &str) -> bool {
     let (kept_text, claimed) = (kept.text.trim(), claimed.trim());
     let start: String = kept_text.chars().take(256).collect();
     kept.shortened && claimed.len() > kept_text.len() && claimed.starts_with(&start)
+}
+
+/// Consult only the closing step's skipped inputs. With no cursor the
+/// entire prefix is history. With a cursor, include an earlier cut in
+/// the first repeat, but never reopen a step already repeated before the
+/// cursor or a cut at the cursor itself. A startup anchor there looks
+/// exactly like a hook that just gave the shortening notice.
+fn skipped_shortening<E: HookPortError>(
+    skipped: &[Input<'_>],
+    cursor: Option<&str>,
+    step: u64,
+    recorded: impl FnOnce() -> Result<bool, HookError<E>>,
+) -> Result<bool, HookError<E>> {
+    let rows = skipped.iter().filter_map(|input| match input {
+        Input::Unproven(row) if row.step == step => Some(*row),
+        Input::Typed(_) | Input::Unproven(_) => None,
+    });
+    let mut shortened = false;
+    let mut has_line = false;
+    for (index, row) in rows.enumerate() {
+        if cursor.is_some_and(|id| row.id == id || index > 0) {
+            return Ok(false);
+        }
+        if row.shortened {
+            shortened = true;
+            has_line |= needs_scribe(&row.text);
+        }
+    }
+    Ok(shortened && (has_line || recorded()?))
 }
 
 /// What the hook saves of the texts kept without standing: the user's words
@@ -385,8 +415,9 @@ pub fn run<E: HookPortError>(
         let state = ctx.store.read().sessions().control()?;
         // Without a cursor only the current turn is processed: history from
         // before scribe was installed is never replayed.
-        let start = match state.codex_cursors.get(&id) {
-            Some(cursor) if cursor.is_empty() => 0,
+        let cursor = state.codex_cursors.get(&id).map(String::as_str);
+        let start = match cursor {
+            Some("") => 0,
             Some(cursor) => match inputs.iter().position(|input| input.id() == cursor) {
                 Some(count) => count + 1,
                 None => {
@@ -431,7 +462,11 @@ pub fn run<E: HookPortError>(
                                 break;
                             }
                             None
-                        } else if shortened_steps.remove(&kept.step) {
+                        } else if shortened_steps.remove(&kept.step)
+                            || skipped_shortening(&inputs[..start], cursor, kept.step, || {
+                                recorded(ctx, provider, &id)
+                            })?
+                        {
                             Some((true, repeated_and_shortened_step(kept.step)))
                         } else {
                             Some((false, repeated_step(kept.step)))
