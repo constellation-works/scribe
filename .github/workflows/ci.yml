@@ -78,8 +78,10 @@ jobs:
         with: { tool: "cargo-nextest@0.9.152,cargo-deny@0.19.9,shfmt@3.15.0,uv@0.13.12" }
       - run: bash .github/test-cost.sh
         if: env.DOCS_ONLY != 'true'
-        # ruff is not an install-action tool; uv fetches this exact version from PyPI.
-        env: { RUFF: "uvx ruff@0.17.6" }
+        env:
+          DOC_UPDATED_DATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # ruff is not an install-action tool; uv fetches this exact version from PyPI.
+          RUFF: "uvx ruff@0.17.6"
       # `make ci` runs the default selection, which reports the tagged-package
       # check as ignored. This leg runs it, and a selection that matches no test
       # fails (STD-04 §R8, §R10).

@@ -30,6 +30,8 @@ expect() {
 }
 
 # The date guard compares real Git trees with a fixed UTC day.
+# Full CI exports a SHA from the outer checkout, absent in the fixture.
+unset DOC_UPDATED_DATE_BASE
 date_tree="$work/doc-dates"
 mkdir -p "$date_tree/docs"
 git -C "$date_tree" init -q
@@ -53,7 +55,7 @@ date_expect() { # date_expect <pass|fail> <description> [diagnostic]
   local got=pass
   case_count=$((case_count + 1))
   local date_args=(--today "${date_today:-2026-01-03}")
-  if [[ -z "${DOC_UPDATED_DATE_BASE:-}" ]]; then
+  if [[ -z "${DOC_UPDATED_DATE_BASE+x}" ]]; then
     date_args+=(--base HEAD)
   fi
   (cd "$date_tree" && python3 -I "$GATES/check-doc-updated-date.py" \
@@ -119,22 +121,45 @@ git -C "$date_tree" checkout -- docs/standards/example/STD.md
 printf '%s\n' '---' 'type: guide' '---' 'No dates.' >"$date_tree/docs/no-dates.md"
 date_expect pass "document without date frontmatter"
 
-# On a push the remote tracking ref already names HEAD. The first commit
-# in a two-commit push edits a dated document and the second adds another.
+# Check the full CI step itself. The docs-only step also sets this variable.
+case_count=$((case_count + 1))
+full_step=$(sed -n '/^      - run: bash \.github\/test-cost\.sh$/,/^      - /p' \
+  "$REPO_ROOT/.github/workflows/ci.yml")
+event_base='${{ github.event.pull_request.base.sha || github.event.before }}'
+if ! grep -Fxq "          DOC_UPDATED_DATE_BASE: $event_base" <<<"$full_step"; then
+  echo "check-gate: FAIL: full CI must pass the event base to the date guard" >&2
+  fail=1
+fi
+
+ci_date_expect() { # ci_date_expect <event> <base> <pass|fail> <description> [diagnostic]
+  CI=true GITHUB_EVENT_NAME="$1" GITHUB_BASE_REF="" DOC_UPDATED_DATE_BASE="$2" \
+    date_today=2026-01-04 date_expect "${@:3}"
+}
+
+# The first commit edits a dated document. The Rust change in the second
+# forces full CI, where the remote tracking ref already names HEAD.
 push_base=$(git -C "$date_tree" rev-parse HEAD)
 printf 'Earlier edit.\n' >>"$date_tree/docs/example.md"
 git -C "$date_tree" commit -qm edit -- docs/example.md
+printf 'fn main() {}\n' >"$date_tree/build.rs"
 git -C "$date_tree" add .
 git -C "$date_tree" commit -qm second
 git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
-CI=true GITHUB_BASE_REF="" DOC_UPDATED_DATE_BASE="$push_base" date_today=2026-01-04 \
-  date_expect fail "push with stale first edit" "docs/example.md: stale updated_date"
+stale_date="docs/example.md: stale updated_date"
+ci_date_expect push "$push_base" fail "push with stale first edit" "$stale_date"
+ci_date_expect push invalid fail "invalid push base" \
+  "DOC_UPDATED_DATE_BASE must name a nonzero commit SHA"
+
+# With no prior tip, compare a branch ahead of agent-main to its merge base.
+git -C "$date_tree" update-ref refs/remotes/origin/agent-main "$push_base"
+ci_date_expect push "$(printf '%040d' 0)" fail "new branch" "$stale_date"
+ci_date_expect workflow_dispatch "" fail "manual run" "$stale_date"
+
 sed -i.bak 's/updated_date: 2026-01-03/updated_date: 2026-01-04/' "$date_tree/docs/example.md"
 git -C "$date_tree" add .
 git -C "$date_tree" commit -qm corrected
 git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
-CI=true GITHUB_BASE_REF="" DOC_UPDATED_DATE_BASE="$push_base" date_today=2026-01-04 \
-  date_expect pass "push with current date"
+ci_date_expect push "$push_base" pass "push with current date"
 
 # --- check-architecture-map.sh: STD-02 R43 survives a non-bash invocation --
 architecture_map_tree() { # architecture_map_tree <root>
