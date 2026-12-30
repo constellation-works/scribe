@@ -178,7 +178,7 @@ pub(crate) fn finish<T: RenderOutput>(
         output.after_emit()
     });
     result.map_err(|err| {
-        report_error(console.is_json(), &err);
+        report_error(console.terminal, &err);
         ExitCode::from(err.exit_code())
     })
 }
@@ -215,7 +215,7 @@ pub(crate) fn try_handle_completions(
         Ok(()) => Some(ExitCode::SUCCESS),
         Err(error) => {
             let err = CliError::Output(io_error(error));
-            report_error(terminal.mode() == Mode::Json, &err);
+            report_error(terminal, &err);
             Some(ExitCode::from(err.exit_code()))
         }
     }
@@ -338,17 +338,19 @@ fn usage_message(err: &clap::Error, rendered: &str) -> String {
 }
 
 /// Report an error on stderr: one JSON object in JSON mode, else one
-/// `error: <message>` line with the cause chain folded in (STD-01 R19).
-fn report_error(json: bool, err: &CliError) {
+/// `error: <message>` line with the cause chain folded in (STD-01 R19),
+/// sent through the sink so control characters in human output are escaped.
+fn report_error(terminal: Terminal, err: &CliError) {
     let mut message = format_chain(err);
     if let Some(hint) = err.hint() {
         message.push_str("; ");
         message.push_str(hint);
     }
-    if json {
+    if terminal.mode() == Mode::Json {
         write_json_error(&message, err.code());
     } else {
-        let _ = writeln!(stderr_lock(), "error: {message}");
+        let text = format!("error: {message}");
+        Sink::stdio(terminal).notice_lines(text.split('\n'));
     }
 }
 

@@ -392,6 +392,17 @@ fn an_ended_transcript_is_cataloged_final_and_off_with_no_entries() {
     let control = view.control.unwrap();
     assert!(!control.on && !control.due);
     assert!(control.cataloged_by.is_some());
+    assert!(
+        setup
+            .ctx
+            .store()
+            .list_entries(&scribe_core::EntryFilter::default())
+            .unwrap()
+            .listing
+            .items
+            .is_empty(),
+        "catalog writes no entries to the store"
+    );
     assert!(!setup.ctx.store().root().join("entries").exists());
 
     let again = setup.run(&fake(Ok(answer())), None).unwrap_err();

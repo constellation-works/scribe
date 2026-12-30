@@ -115,7 +115,7 @@ fn an_off_that_left_a_working_folder_says_so() {
             false,
             false,
             folder_left,
-            None,
+            Ok(None),
             &work::Switched {
                 provider: "claude-code",
                 summaries: "off",
@@ -430,7 +430,7 @@ fn an_unusable_sign_in_without_a_fix_has_no_trailing_separator() {
             true,
             false,
             false,
-            None,
+            Ok(None),
             &work::Switched {
                 provider: "claude-code",
                 summaries: "on",

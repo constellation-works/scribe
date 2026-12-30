@@ -10,7 +10,8 @@
 //! `cataloged_by`.
 //! The transcript's age is its last message, not the file's mtime: a day
 //! old, the last window marks the record final and the switch off; newer,
-//! the switch stays on and due. No entries are written.
+//! the switch stays on and due. The CLI switch writes no entries; its
+//! windows can save entries through a configured write catcher.
 //!
 //! Who cataloged it is a channel, like every `author`. The CLI records
 //! `kind: agent` under the caller's `--author` and refuses the reserved
@@ -49,7 +50,8 @@ already has a record or a /scribe on switch, unless its catalog switch is
 still on and due; that run resumes even with a partial record. A transcript
 whose last message is at least a day old is marked final and switched off;
 a newer one stays on and due. A failed catalog stays due; run the job again
-to resume, or let the next session pass finish it. Writes no entries.
+to resume, or let the next session pass finish it. The CLI switch writes no
+entries; its windows can save entries through a configured write catcher.
 
 A new catalog is recorded as kind agent under --author; the reserved names
 user (and its name in older stores), scribe, consistency, session-pass and

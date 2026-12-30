@@ -14,7 +14,7 @@ pub(crate) type Timestamp = OffsetDateTime;
 /// Who wrote a record or a change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct AuthorPayload {
-    /// `daniel`, `agent` or `scribe`.
+    /// `user`, `agent` or `scribe`.
     pub(crate) kind: &'static str,
     pub(crate) name: String,
 }

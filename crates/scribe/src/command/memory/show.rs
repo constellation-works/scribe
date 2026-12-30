@@ -8,9 +8,10 @@ use crate::output::Output;
 
 pub(super) const SHOW_EXAMPLES: &str = "\
 With no id, prints the memory block the session-start brief embeds:
-Profile, Now (every item, nearest date first) and Milestones (the last
-five, newest first). With an id (profile, or a now or milestone file
-stem), prints that file. --revision prints one stored profile revision.
+Profile, Now (open items through two days past due, date ascending with
+a stem tie break) and Milestones (the last five, newest first). With an
+id (profile, or a now or milestone file stem), prints that file.
+--revision prints one stored profile revision.
 
 Examples:
   scribe memory show

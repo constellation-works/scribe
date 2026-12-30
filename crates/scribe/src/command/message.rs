@@ -183,7 +183,7 @@ fn list(args: List, ctx: &Context) -> Result<Output, CliError> {
             next: next
                 .into_iter()
                 .collect::<Option<Vec<_>>>()
-                .filter(|_| page.remaining_pages > 0)
+                .filter(|_| page.remaining_pages > 0 && page.range[1] % limit == 0)
                 .map(|next| format!("{} --page {}", next.join(" "), page.range[1] / limit + 1)),
         }),
         page: Box::new(page),

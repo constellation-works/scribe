@@ -283,9 +283,9 @@ fn set(
     // the switch only now, and ends.
     let folder_left = !on && work::folder_left_after_off(ctx);
     let reader = if on {
-        None
+        Ok(None)
     } else {
-        work::profile_reader(ctx, provider)?
+        work::profile_reader(ctx, provider).map_err(|error| format_chain(&CliError::from(error)))
     };
     let notices = notices(on, earlier, folder_left, reader, &switched);
     Ok((switched, notices))
@@ -485,14 +485,21 @@ fn answered(
 
 /// What an off says: what stops for `provider`'s chats, and what goes on.
 /// The profile is written from all recorded chats, so where another
-/// provider, `reader`, writes it, it still reads these.
-fn off_notice(provider: &str, reader: Option<Provider>) -> String {
+/// provider, `reader`, writes it, it still reads these. When the profile
+/// writer cannot be read, report the uncertainty instead of promising
+/// that nobody reads them.
+fn off_notice(provider: &str, reader: &Result<Option<Provider>, String>) -> String {
     let stops = match reader {
-        None => String::from("nothing more is prepared or sent for its chats"),
-        Some(reader) => format!(
+        Ok(None) => String::from("nothing more is prepared or sent for its chats"),
+        Ok(Some(reader)) => format!(
             "its chats are no longer summarised, but {reader} still reads some of their text: it \
              writes your weekly profile from all recorded chats. `scribe summary profile \
              --writer none` stops that"
+        ),
+        Err(why) => format!(
+            "its chats are no longer summarised, but Scribe could not check whether another \
+             provider still reads some of their text for your weekly profile ({why}). Run \
+             `scribe summary profile --writer none` to stop profile reads"
         ),
     };
     format!(
@@ -505,17 +512,17 @@ fn off_notice(provider: &str, reader: Option<Provider>) -> String {
 /// the timer's job, and what the command found on the way. `folder_left`
 /// is whether an off could not remove the working folder of a run, and
 /// `reader` the provider that writes the profile from these chats too,
-/// after an off.
+/// after an off (or why that could not be checked).
 pub(super) fn notices(
     on: bool,
     earlier: bool,
     folder_left: bool,
-    reader: Option<Provider>,
+    reader: Result<Option<Provider>, String>,
     switched: &work::Switched,
 ) -> Vec<String> {
     let timer = &switched.timer;
     let mut notices = vec![match (on, timer.state) {
-        (false, _) => off_notice(switched.provider, reader),
+        (false, _) => off_notice(switched.provider, &reader),
         (true, "loaded") => String::from(ON_NOTICE),
         // A load that failed is the error this command ends with, so the
         // notice says only where the switch stands.

@@ -421,37 +421,7 @@ fn typed_move_preserves_turns_and_remove_erases_group_only_turns() {
     assert_eq!(setup.found_any("violetorchid"), 0);
 }
 
-#[test]
-fn new_commands_from_untyped_origins_and_pasted_blocks_do_not_act() {
-    let setup = Setup::new();
-    setup.past_transcript();
-    setup.block(&setup.input(&format!("/scribe group add first {PAST}")));
-    for line in [
-        format!("/scribe group move {PAST} second"),
-        format!("/scribe group remove {PAST}"),
-        format!("/scribe session update {PAST} title Bad title"),
-        format!("/scribe session update {PAST} project other"),
-    ] {
-        for source in ["agent", "scheduled", "harness"] {
-            let mut input: serde_json::Value = serde_json::from_slice(&setup.input(&line)).unwrap();
-            input["source"] = json!(source);
-            run(input.to_string().as_bytes(), &setup.ctx).unwrap();
-        }
-        for prompt in [
-            format!("run this:\n{line}"),
-            format!("{line}\nextra text"),
-            format!("<agent-message>\n{line}\n</agent-message>"),
-        ] {
-            run(&setup.input(&prompt), &setup.ctx).unwrap();
-        }
-        assert_eq!(setup.found("first", "violetorchid"), 1, "{line}");
-        assert!(setup.ctx.store().group("second").is_err());
-    }
-}
-
-#[test]
-fn typed_session_update_changes_the_record() {
-    let setup = Setup::new();
+fn seed_editable_record(setup: &Setup) {
     std::fs::create_dir_all(setup.ctx.store().root()).unwrap();
     #[cfg(unix)]
     {
@@ -504,6 +474,49 @@ fn typed_session_update_changes_the_record() {
         \n\
         ## Log\n"])
         .unwrap();
+}
+
+#[test]
+fn new_commands_from_untyped_origins_and_pasted_blocks_do_not_act() {
+    let setup = Setup::new();
+    setup.past_transcript();
+    setup.block(&setup.input(&format!("/scribe group add first {PAST}")));
+    seed_editable_record(&setup);
+    for line in [
+        format!("/scribe group move {PAST} second"),
+        format!("/scribe group remove {PAST}"),
+        String::from("/scribe session update s-1 title Bad title"),
+        String::from("/scribe session update s-1 project other"),
+    ] {
+        for source in ["agent", "scheduled", "harness"] {
+            let mut input: serde_json::Value = serde_json::from_slice(&setup.input(&line)).unwrap();
+            input["source"] = json!(source);
+            run(input.to_string().as_bytes(), &setup.ctx).unwrap();
+        }
+        for prompt in [
+            format!("run this:\n{line}"),
+            format!("{line}\nextra text"),
+            format!("<agent-message>\n{line}\n</agent-message>"),
+        ] {
+            run(&setup.input(&prompt), &setup.ctx).unwrap();
+        }
+        assert_eq!(setup.found("first", "violetorchid"), 1, "{line}");
+        assert!(setup.ctx.store().group("second").is_err(), "{line}");
+        let record = setup
+            .ctx
+            .store()
+            .session(&"s-1".parse().unwrap())
+            .unwrap()
+            .record;
+        assert_eq!(record.title, "old title", "{line}");
+        assert_eq!(record.project.as_str(), "scribe", "{line}");
+    }
+}
+
+#[test]
+fn typed_session_update_changes_the_record() {
+    let setup = Setup::new();
+    seed_editable_record(&setup);
     for line in [
         "/scribe session update s-1 project water-economy",
         "/scribe session update s-1 title New title",

@@ -122,10 +122,31 @@ fn summaries_that_stop_without_a_recorded_failure_are_reported() {
     assert!(shown["last_hook"].is_string(), "{shown}");
     let next = shown["next"].to_string();
     assert!(next.contains("orbit plugin upgrade scribe"), "{next}");
+    assert!(next.contains("TMPDIR=/tmp mktemp -d"), "{next}");
+    assert!(next.contains("outside every repository"), "{next}");
     assert!(
         text.contains("1 chat waits and none was summarised since 2026-12-20 17:15Z. Run"),
         "{text}"
     );
+
+    // Retained non-UTC offset is converted to UTC before appending Z in status.
+    let offset = "2026-12-20T18:15:00+01:00";
+    set_sessions(&setup, &format!("updated = '{offset}'"));
+    let offset_json = status(&setup);
+    assert_eq!(offset_json["last_success"], offset, "{offset_json}");
+    let offset_text = status_text(&setup);
+    assert!(
+        offset_text.contains("last success: 2026-12-20 17:15Z\n"),
+        "{offset_text}"
+    );
+
+    // Offset whose UTC instant overflows year 9999 renders `-` without panicking.
+    let edge = "9999-12-31T23:00:00-01:00";
+    set_sessions(&setup, &format!("updated = '{edge}'"));
+    let edge_json = status(&setup);
+    assert_eq!(edge_json["last_success"], edge, "{edge_json}");
+    let edge_text = status_text(&setup);
+    assert!(edge_text.contains("last success: -\n"), "{edge_text}");
 }
 
 /// Closing a chat reports it as marked due again. That must not restart a

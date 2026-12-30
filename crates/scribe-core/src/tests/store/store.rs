@@ -568,7 +568,19 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
     let view = store.session(&id).unwrap();
     assert_eq!(view.record, written);
     assert!(!view.control.unwrap().due);
-    assert!(!root.join("entries").exists(), "a pass writes no entries");
+    assert!(
+        store
+            .list_entries(&EntryFilter::default())
+            .unwrap()
+            .listing
+            .items
+            .is_empty(),
+        "a pass writes no entries to the store"
+    );
+    assert!(
+        !root.join("entries").exists(),
+        "a pass writes no legacy entries directory"
+    );
 }
 
 #[test]

@@ -1,30 +1,27 @@
-//! The `hook` noun: the entry points Claude Code's hooks run, each reading
-//! the hook's JSON on stdin (docs/design/0-scribe/2_design.md §1, §4). One
-//! file per event:
+//! The `hook` noun: the CLI entry points provider hooks run, each reading
+//! the hook's JSON on stdin and dispatching into `scribe_core::app::hook`
+//! (docs/design/0-scribe/2_design.md §1, §4). One module per event in
+//! `crates/scribe-core/src/app/hook/`:
 //!
 //! - `user_prompt_submit.rs`: echo the `#scribe` markers of a typed prompt
-//!   and apply its settling commands; a prompt whose first line
-//!   is `/scribe on|off|status|link|catalog` goes to `scribe_command.rs`
-//!   instead, which switches cataloging and blocks the prompt (§5.1, §5.8);
-//! - `stop.rs`: after a reply, catalog the `#scribe` markers the user typed
-//!   through `annotation.rs` (§14), fill in message ids, and mark a
-//!   switched-on session's pass due by minutes or turns (§5.2);
+//!   and apply its settling commands; a prompt whose first line is
+//!   `/scribe on|off|status|link|catalog|group|session|continue` goes to
+//!   `scribe_command.rs` instead (§5.1, §5.8), and `#scribe
+//!   approve|reject|retire|forget` lines go to `proposal_command.rs`
+//!   (§3, §7);
+//! - `stop.rs`: after a reply, hand the `#scribe` markers the user typed
+//!   back to the agent without calling a model (§14), fill in message ids,
+//!   and mark a switched-on session's pass due by minutes or turns (§5.2);
 //! - `session_end.rs`: mark a switched-on session's last pass due and final;
 //! - `session_start.rs`: tell the user how many proposals are open (§7),
 //!   how many action entries no consumer has picked up (§4.6), and the
 //!   `/scribe on --from <id>` command when this session may continue a
 //!   recorded one (§5.4).
 //!
-//! A `#scribe approve|reject|retire|forget` line goes from
-//! `user_prompt_submit.rs` to `proposal_command.rs`, which settles a
-//! proposal or hides or blanks an entry (§3, §7).
-//!
-//! `payload.rs` holds the stdin shapes and the transcript provenance check;
-//! `project.rs` finds the repository a session's cwd belongs to (both also
-//! serve `session pass`). These are the only commands that write entries or
-//! `control.json`, and the only ones that settle proposals; every one that
-//! writes is audited, and none calls a model
-//! except Stop's annotation call in `annotation.rs`.
+//! `payload.rs` decodes the stdin shapes and `group_add.rs` reads past
+//! transcripts for `/scribe group add`. Mutating events are audited via
+//! `Event` in `scribe_core::app::hook::stdin`; none of the hooks calls a
+//! model. Session switches and records live in the SQLite store.
 
 mod group_add;
 pub(super) mod payload;
