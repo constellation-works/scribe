@@ -140,7 +140,7 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     );
     assert!(!support::has_control(&setup.fx.root()));
 
-    // Typed by Daniel in another session: the switch is written as his,
+    // The switch credits the user who typed this in another session,
     // and no window runs in the hook. Claude Code omits `provider`.
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
     let claude_job = format!("--input session={NEVER} --input author=<name>");
@@ -172,7 +172,7 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert_eq!(setup.audit_lines(), audited);
 
     // The next session pass runs its windows as a catalog and keeps
-    // Daniel's attribution; the transcript is days old, so it ends final
+    // the user's attribution; the transcript is days old, so it ends final
     // and off.
     let pass = setup.pass();
     assert_eq!(pass["passes"][0]["result"], "written", "{pass}");

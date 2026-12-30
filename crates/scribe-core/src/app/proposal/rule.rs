@@ -389,7 +389,7 @@ pub fn written_from(entry: &Entry, draft: &EntryCandidate) -> bool {
 
 /// A written claim's outcome, checked again under the lock: `None` when
 /// the claim carries none (it was drafted for a `propose` tag). A `parked`
-/// reason must still be a verbatim span of Daniel's own words of its turn
+/// reason must still be a verbatim span of the user's words in that turn
 /// and need no redaction; otherwise the idea is written `open`.
 pub fn checked_outcome(claim: &PassClaim, mask: &dyn Fn(&str) -> String) -> Option<Outcome> {
     let outcome = claim.outcome.clone()?;

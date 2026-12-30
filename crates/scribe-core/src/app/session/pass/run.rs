@@ -413,7 +413,7 @@ impl<E: PortError> Job<'_, E> {
             final_pass,
             voice: self.config.voice(ModelUse::Session),
         });
-        // The trigger gate (2_design.md §11.2): no Daniel turn in the
+        // The trigger gate (2_design.md §11.2): no user turn in the
         // window fires a capture tag's trigger, no claim is requested.
         // Check the complete original turn, including paste and text beyond a
         // window cut, before considering its own words for triggers.

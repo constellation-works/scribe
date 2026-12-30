@@ -113,7 +113,7 @@ pub(crate) const OPENAI_API_KEY: EnvVar = EnvVar::global(
 const DEFAULT_REDACT_ENV: [EnvVar; 3] =
     [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, OPENAI_API_KEY];
 
-/// Claude Code `entrypoint` values of a session Daniel types into: the
+/// Claude Code `entrypoint` values of a session the user types into: the
 /// terminal (`cli`) and the desktop app (`claude-desktop`). `sdk-cli` is
 /// `claude -p` and the Agent SDK, which every Orbit run, routine and drain
 /// uses; it and every other value are refused (§12.5).

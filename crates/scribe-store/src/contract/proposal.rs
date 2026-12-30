@@ -1,5 +1,5 @@
 //! Proposals from the consistency routine and opted-in session passes, held until
-//! Daniel settles each with `#scribe approve` or `#scribe reject`
+//! the user settles each with `#scribe approve` or `#scribe reject`
 //! (docs/design/0-scribe/2_design.md §7). Nothing changes on an entry until a
 //! proposal is approved. Pure values (STD-02 R14) and no I/O (STD-02 R5).
 //!
@@ -26,7 +26,7 @@ pub const CONTEXT_SENTENCES: usize = 2;
 /// The longest subject a pass claim carries, in characters (2_design.md §11.1).
 pub const SUBJECT_CHARS: usize = 80;
 
-/// How the `said` of an entry approved on Daniel's instruction begins: the
+/// How the `said` of an entry approved on the user's instruction begins: the
 /// canonical `proposal settle` command, where a typed approval's begins
 /// `#scribe approve p-` (2_design.md §12.3).
 pub const INSTRUCTED_SAID_PREFIX: &str = "scribe proposal settle p-";
@@ -90,7 +90,7 @@ pub enum ProposalKind {
     Supersedes,
     /// The older entry is past its `review_after` and would be retired.
     Stale,
-    /// Daniel's unmarked words, awaiting his approval as a new entry.
+    /// The user's unmarked words, awaiting their approval as a new entry.
     Candidate,
 }
 
@@ -106,11 +106,11 @@ impl ProposalKind {
     }
 }
 
-/// Whether Daniel has settled it.
+/// Whether the user has settled it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProposalState {
-    /// Waiting for Daniel.
+    /// Waiting for the user.
     Open,
     /// Applied.
     Approved,
@@ -166,10 +166,10 @@ pub struct Proposal {
     /// When the routine opened it.
     #[serde(with = "time::serde::rfc3339")]
     pub opened_at: OffsetDateTime,
-    /// When Daniel settled it.
+    /// When the user settled it.
     #[serde(with = "time::serde::rfc3339::option")]
     pub settled_at: Option<OffsetDateTime>,
-    /// The turn Daniel settled it in.
+    /// The turn the user settled it in.
     #[serde(deserialize_with = "nullable")]
     pub settled_by: Option<Cite>,
     /// Who opened it: `{kind: scribe, name: consistency}` for the routine.
@@ -181,27 +181,27 @@ pub struct Proposal {
     #[serde(deserialize_with = "nullable")]
     pub settled_author: Option<Author>,
     /// Why scribe itself closed it, such as `tag_retired`; `null` when
-    /// Daniel or an agent settled it, or it is open (format 11).
+    /// the user or an agent settled it, or it is open (format 11).
     #[serde(deserialize_with = "nullable")]
     pub closed_reason: Option<ClosedReason>,
-    /// Daniel's checked instruction that settled this candidate proposal
-    /// (format 13); `null` when Daniel or scribe settled it, or while open.
+    /// The user's checked instruction that settled this candidate proposal
+    /// (format 13); `null` when the user or scribe settled it, or while open.
     #[serde(deserialize_with = "nullable")]
     pub instruction: Option<Instruction>,
 }
 
-/// Why a proposal was closed without Daniel's `#scribe` turn (2_design.md §11.3, §12.4).
+/// Why a proposal was closed without the user's `#scribe` turn (2_design.md §11.3, §12.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClosedReason {
     /// Its candidate's tag is no longer in the tag table.
     TagRetired,
-    /// An agent rejected it on Daniel's checked instruction (§12.4).
+    /// An agent rejected it on the user's checked instruction (§12.4).
     Instructed,
     /// An approved candidate whose reserved entry was never written, closed
     /// because an active entry now covers its statement (format 15). The
     /// approval's settlement, and its instruction when an agent approved it
-    /// on Daniel's word, are kept as they were: nobody rejected it.
+    /// on the user's word, are kept as they were: nobody rejected it.
     Covered,
     /// Its source was erased by a typed session forget.
     Withdrawn,
@@ -237,19 +237,19 @@ pub struct Admitted {
     pub criteria: Option<String>,
 }
 
-/// Checked words offered by a session pass: Daniel's unmarked statement, or
+/// Checked words offered by a session pass: the user's unmarked statement, or
 /// an assistant turn's measured result or open item (format 10). Metadata
 /// is derived from the transcript and session, never supplied by the model.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EntryCandidate {
-    /// Suggested canonical tag: a memory tag for Daniel's words, or the
+    /// Suggested canonical tag: a memory tag for the user's words, or the
     /// fitting tag (`finding`, `remind`, `idea`, ...) for an
     /// assistant turn.
     pub tag: TagName,
     /// Whose turn `quote` is verbatim from. Approval of a `user` candidate
-    /// writes Daniel's entry; approval of an `assistant` candidate writes
-    /// an agent-authored entry, never one attributed to Daniel.
+    /// writes the user's entry; approval of an `assistant` candidate writes
+    /// an agent-authored entry, never one attributed to the user.
     pub role: Speaker,
     /// Exact span of that turn, at most 400 characters.
     pub quote: String,

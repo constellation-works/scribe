@@ -3,15 +3,15 @@
 //!
 //! [`lines`] reads a prompt line by line. A line is a `#scribe` line when it
 //! starts with `#scribe` (after optional leading whitespace) and is not inside
-//! a code fence or a blockquote, the markup he writes to mention text rather
-//! than say it. Text he pastes is his: a `<pasted_content>` block's lines are
-//! read like the rest of his turn, its tags left out (4_decisions.md, "Text
-//! Daniel pastes into his own turn is his"). A bare `#decision` or any other
+//! a code fence or a blockquote, the markup they write to mention text rather
+//! than say it. Text they paste is theirs: a `<pasted_content>` block's lines are
+//! read like the rest of their turn, its tags left out (4_decisions.md,
+//! the decision on pasted text). A bare `#decision` or any other
 //! hashtag is not one.
 //!
 //! Since §14 step 2 a `#scribe` line records nothing here: like a marker
 //! inside a sentence it marks the turn, and the same turn's `Stop` catalogs
-//! it with a statement and his quoted words (`crate::annotation`). The
+//! it with a statement and their quoted words (`crate::annotation`). The
 //! grammar of forms 1 to 3 and the referent call are gone. Only form 4 is
 //! parsed here, a whole line, model-free:
 //!
@@ -65,8 +65,8 @@ const PREPOSITIONS: [&str; 3] = ["to", "in", "under"];
 const DETERMINERS: [&str; 2] = ["my", "the"];
 
 /// Built-in settings commands whose args are a value Claude Code writes into a
-/// setting (`/model claude-haiku-5-5`), not words Daniel says. Their args are
-/// never his turn: a typed `/model` and one the desktop app writes when another
+/// setting (`/model claude-haiku-5-5`), not words the user says. Their args are
+/// never their turn: a typed `/model` and one the desktop app writes when another
 /// session changes the model leave the same line, so origin cannot tell them
 /// apart.
 const SETTINGS_COMMANDS: &[&str] = &[
@@ -225,7 +225,7 @@ impl MarkProblem {
         }
     }
 
-    /// Why, for Daniel's echo.
+    /// Why, for the user's echo.
     #[must_use]
     pub fn message(&self) -> String {
         match self {
@@ -655,9 +655,9 @@ pub fn marks(text: &str) -> Vec<Mark> {
     found
 }
 
-/// The args of a slash command Daniel typed, when `text` is one: the text
+/// The args of a slash command the user typed, when `text` is one: the text
 /// inside its `<command-args>` tag, trimmed. Claude Code writes the command's
-/// name and args as tags, but the args are his own words. `/clear` and
+/// name and args as tags, but the args are their own words. `/clear` and
 /// `/compact`, a settings command ([`SETTINGS_COMMANDS`]), a command with no
 /// args and a `/scribe` control line give none.
 #[must_use]
@@ -685,8 +685,8 @@ fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
 }
 
 /// The markers of a typed turn as the transcript holds it (§14.1): [`marks`]
-/// of its text, or, for a slash command Daniel typed, of the command's args,
-/// which are his words ([`slash_command_args`], §4.1). An args
+/// of its text, or, for a slash command the user typed, of the command's args,
+/// which are their words ([`slash_command_args`], §4.1). An args
 /// marker keeps the line number of the turn's whole text, so its cite and the
 /// lines an older store recorded verbatim agree with the prompt the line is
 /// in.

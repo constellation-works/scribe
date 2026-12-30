@@ -195,7 +195,7 @@ fn a_finding_records_its_pointer_as_of_date_and_agent_author() {
     assert_eq!(added["action"], serde_json::Value::Null, "no worker");
 
     // Search returns it as that agent's claim as of its date, with the
-    // pointer — never as Daniel's words.
+    // pointer — never as the user's words.
     let found = json(
         &fx.check(
             Cli(&["search", "reviewer mix predicts gap", "--json"]),

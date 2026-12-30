@@ -18,7 +18,7 @@
 //!   user), an agent entry's tag, quote, evidence and handoff fields, and
 //!   decision and open-item records (2_design.md §18).
 //! - The instruction check ([`instruction`]): whether a write an agent runs
-//!   on Daniel's word is backed by a turn he typed (§12.2, §12.5). The
+//!   on the user's word is backed by a turn they typed (§12.2, §12.5). The
 //!   entry, proposal and group apps use it; entry is the lowest.
 //! - Which typed turns are kept in `scribe.db` ([`message`]): the
 //!   instruction check's group capture and the session pass both use it.
@@ -124,15 +124,15 @@ impl fmt::Display for SettleRefusal {
 /// The result of settling a proposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Settled {
-    /// An approved candidate creates a new entry: Daniel-authored for a
-    /// candidate from his own turn, agent-authored for one from an
+    /// An approved candidate creates a new entry: user-authored for a
+    /// candidate from their own turn, agent-authored for one from an
     /// assistant turn.
     Recorded {
         /// The approved candidate proposal.
         proposal: ProposalId,
         /// The new entry, under its reserved id.
         entry: EntryId,
-        /// Whether the entry is the assistant's (`true`) or Daniel's.
+        /// Whether the entry is the assistant's (`true`) or the user's.
         agent_authored: bool,
     },
     /// The proposal was approved and its older entry changed.
@@ -186,10 +186,10 @@ pub struct ActionState {
     /// How long ago it was created.
     pub age: Duration,
     /// When its cancel window ends: `created` + `CANCEL_WINDOW` for an
-    /// agent-written entry; `None` for Daniel's own entries.
+    /// agent-written entry; `None` for the user's own entries.
     pub cancel_window_ends: Option<OffsetDateTime>,
     /// Whether an intake may take it now: past its cancel window (always,
-    /// for Daniel's).
+    /// for the user's).
     pub past_cancel_window: bool,
     /// Whether any consumer recorded a pickup.
     pub picked_up: bool,
@@ -236,7 +236,7 @@ pub fn forget(
     {
         instruction.quote = None;
     }
-    // A parked idea's reason is Daniel's words; its state stays.
+    // A parked idea's reason is the user's words; its state stays.
     if let Some(outcome) = &mut entry.outcome {
         outcome.reason = None;
     }
@@ -334,10 +334,10 @@ pub fn stuck(
     counts
 }
 
-/// Whether `quote` is a verbatim span ([`verbatim::contains`]) of Daniel's
+/// Whether `quote` is a verbatim span ([`verbatim::contains`]) of the user's
 /// own words in one of the typed turns of `messages`: user turns only, the
-/// text he pasted, harness wrappers and `/scribe` lines left out. Pasted
-/// text is his only in a turn whose provider provenance is verified, which
+/// text they pasted, harness wrappers and `/scribe` lines left out. Pasted
+/// text is theirs only in a turn whose provider provenance is verified, which
 /// the messages alone cannot show: the transcript check
 /// (`verify::quote`) asks for that separately.
 #[must_use]

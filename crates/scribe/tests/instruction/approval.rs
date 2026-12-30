@@ -158,7 +158,7 @@ fn an_instructed_rejection_writes_no_entry_and_closes_the_claim_instructed() {
 #[test]
 fn an_instruction_does_not_settle_a_proposal_about_daniels_entry() {
     let fx = Fixture::seeded();
-    // The seeded `p-1` proposes that Daniel's `decisions-2` supersede his
+    // The seeded `p-1` proposes that the user's `decisions-2` supersede their
     // `decisions-1`.
     let words = "approve p-1 please";
     claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);

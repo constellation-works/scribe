@@ -66,8 +66,8 @@ impl CandidateEntry for Proposal {
             entry.stated_by = Some(Author::session_pass());
         }
         if candidate.role == Speaker::Assistant {
-            // The assistant's own words, kept on Daniel's typed approval:
-            // an agent-authored entry, never attributed to Daniel. A
+            // The assistant's own words, kept on the user's typed approval:
+            // an agent-authored entry, never attributed to the user. A
             // finding keeps its evidence pointer (the cited session when
             // the candidate named none) and the turn's date as as-of.
             entry.author = Author::assistant();
@@ -80,7 +80,7 @@ impl CandidateEntry for Proposal {
             }
         }
         if let Some(instruction) = &self.instruction {
-            // Approved by an agent on Daniel's checked instruction
+            // Approved by an agent on the user's checked instruction
             // (2_design.md §12.3): the entry stays whoever's words it holds,
             // and records who approved it, on which instruction, and the
             // command run. Rebuilt from the proposal, so a recovery writes

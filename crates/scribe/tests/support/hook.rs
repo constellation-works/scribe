@@ -517,7 +517,7 @@ pub(super) fn start_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Val
 }
 
 /// A Claude desktop transcript of a session that was never switched on: a
-/// slash-command turn whose args carry a marker, then a line Daniel typed
+/// slash-command turn whose args carry a marker, then a line the user typed
 /// while the agent was busy (a `queued_command` attachment), both marked.
 pub(super) fn typed_forms_transcript(claude: &Claude, slash: &str, queued: &str) {
     let at = now_rfc3339();

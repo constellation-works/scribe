@@ -639,7 +639,7 @@ fn a_slash_scribe_on_that_lands_while_the_catalog_waits_for_the_lock_is_not_over
     let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
 
     let (switched, begun) = std::thread::scope(|scope| {
-        // Daniel's `/scribe on` holds the store lock; the catalog starts
+        // The user's `/scribe on` holds the store lock; the catalog starts
         // while it is held and can only gate once it is released.
         let on = scope.spawn(move || {
             store

@@ -29,7 +29,7 @@ pub struct ProposalSettleInput<'i> {
 /// then the author, the reason and the proposal are checked; the instruction
 /// is checked before the store lock, so a refusal changes nothing. A passing
 /// check lets settle accept a candidate (2_design.md §12.1); a proposal about
-/// Daniel's entry stays his.
+/// The user retains authorship of the entry.
 ///
 /// # Errors
 ///

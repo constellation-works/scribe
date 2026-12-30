@@ -13,7 +13,7 @@ use crate::runtime::{Ctx, PortError};
 /// `entry retire` on the agent's reason, and on the user's instruction when
 /// one is given. The instruction's session is noted first; the instruction
 /// is checked before the store lock, so a refusal changes nothing. A passing
-/// check lets retire accept Daniel's entry (2_design.md §12.1).
+/// check lets retire accept the user's entry (2_design.md §12.1).
 ///
 /// # Errors
 ///

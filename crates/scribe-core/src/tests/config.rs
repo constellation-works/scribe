@@ -485,7 +485,7 @@ fn a_shipped_word_yields_to_config_and_two_config_entries_do_not() {
     .unwrap_err();
     assert!(err.message.contains("'pref'"), "{err}");
 
-    // Daniel's Mac file: the preferences block repeats the shipped aliases,
+    // The operator's macOS preferences repeat the shipped aliases,
     // and remind is an extra action tag. The effective table matches a
     // preferences tag that still carries every shipped field.
     let mac = Config::parse(

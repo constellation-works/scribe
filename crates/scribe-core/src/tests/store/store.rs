@@ -425,7 +425,7 @@ fn a_corrupt_entry_is_skipped_in_a_list_and_refused_by_show() {
             ..Seed::default()
         },
     );
-    // A hand-edited row: Daniel's entry without the turn it cites.
+    // A hand-edited row: the user's entry without the turn it cites.
     db::execute(
         dir.path(),
         "UPDATE entries SET cite = NULL WHERE id = 'preferences-2'",
@@ -1158,7 +1158,7 @@ fn typed_forget_clears_instruction_quotes_on_disk_and_keeps_metadata() {
         at: datetime!(2026-11-02 09:00 UTC),
         quote: Some(String::from(secret_quote)),
     };
-    // Daniel's typed approval of a pass claim, settled on an instruction.
+    // The user's typed approval of a pass claim, settled on an instruction.
     let mut entry = scribe_store::fixture::entry("preferences-1", t0);
     entry.said = String::from("#scribe approve p-1");
     entry.content = String::from("I prefer secret phrase XYZ123");

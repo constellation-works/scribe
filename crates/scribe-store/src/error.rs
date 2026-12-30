@@ -454,10 +454,10 @@ pub enum WriteRefusal {
     IdAmbiguous,
     /// Invalid id syntax, retaining the CLI usage-error contract.
     InvalidId,
-    /// `quote_required`: an agent entry under a tag that requires Daniel's
+    /// `quote_required`: an agent entry under a tag that requires the user's
     /// quote came without one, or without the session to check it in.
     QuoteRequired,
-    /// `quote_not_found`: the quote is not verbatim in Daniel's typed turns
+    /// `quote_not_found`: the quote is not verbatim in the user's typed turns
     /// of the session named, or that transcript cannot be read here.
     QuoteNotFound,
     /// `not_action_tag`: a quote or a pickup on a tag that is not an action
@@ -474,7 +474,7 @@ pub enum WriteRefusal {
     /// maximum of findings.
     FindingCap,
     /// `instruction_not_found`: the session's transcript is not on this
-    /// host or not readable, or `--instruction` is in no turn Daniel
+    /// host or not readable, or `--instruction` is in no turn the user
     /// plainly typed in it (docs/design/0-scribe/2_design.md §12.2).
     InstructionNotFound,
     /// `instruction_stale`: the instruction turn is not one of his last
@@ -485,7 +485,7 @@ pub enum WriteRefusal {
     /// a negation or exception marker ("don't", "not", "never", "but",
     /// "only", ...).
     InstructionMismatch,
-    /// `not_interactive`: the instruction's session is not one Daniel
+    /// `not_interactive`: the instruction's session is not one the user
     /// types into (§12.5).
     NotInteractive,
     /// `already_covered`: an active entry of the same tag and project

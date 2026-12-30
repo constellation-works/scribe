@@ -79,7 +79,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
         ],
         Success,
     );
-    // A null cite cannot masquerade as Daniel's typed words.
+    // A null cite cannot masquerade as the user's typed words.
     support::sql(
         &fx.root(),
         "UPDATE entries SET author = '{\"kind\":\"daniel\"}' WHERE id = 'preferences-1'",

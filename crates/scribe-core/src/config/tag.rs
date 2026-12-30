@@ -36,7 +36,7 @@ pub(super) struct RawTag {
 
 impl RawTag {
     fn into_def(self, name: String, text: &str) -> Result<DeclaredTag, ConfigError> {
-        // An alias is a word Daniel types, so its case folds; a name is also
+        // An alias is a word the user types, so its case folds; a name is also
         // the entries directory, so it must already be lowercase.
         let word = |key: String, value: String| {
             TagName::try_from(value).map_err(|error| ConfigError {
@@ -323,7 +323,7 @@ fn claimer<'a>(word: &str, declared: &'a [DeclaredTag]) -> Option<&'a str> {
     })
 }
 
-/// Two of Daniel's own entries claiming one word is `config_invalid`. The
+/// Two of the user's own entries claiming one word is `config_invalid`. The
 /// message matches [`TagError::Ambiguous`], and the earlier tag is the one
 /// earlier by name, as [`TagTable::new`] orders them.
 fn refuse_config_collisions(declared: &[DeclaredTag]) -> Result<(), ConfigError> {
@@ -366,10 +366,10 @@ fn strip_claimed_aliases(
         });
 }
 
-/// Shipped tags, then Daniel's. A config claim of a shipped name drops that
+/// Shipped tags, then the operator's. A config claim of a shipped name drops that
 /// tag; a claim of a shipped alias drops only the alias. Either way the
-/// warning names both tags. A shipped tag he declared keeps the fields he
-/// did not set, minus aliases another of his entries claimed.
+/// warning names both tags. A shipped tag keeps the fields the operator
+/// did not set, minus aliases another configuration entry claimed.
 fn merge_with_shipped(declared: Vec<DeclaredTag>) -> Result<(TagTable, Vec<String>), ConfigError> {
     refuse_config_collisions(&declared)?;
     let mut warnings: Vec<String> = Vec::new();

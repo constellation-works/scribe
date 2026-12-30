@@ -14,7 +14,7 @@ fn session() -> SessionId {
     "s-1".parse().unwrap()
 }
 
-/// A typed turn of Daniel's (`user`) or an assistant message, `ago`
+/// A typed user turn (`user`) or an assistant message, `ago`
 /// minutes before [`T0`], interactive.
 fn said(uuid: &str, role: Speaker, text: &str, ago: i64) -> Spoken {
     Spoken {
@@ -237,14 +237,14 @@ fn claude_line(uuid: &str, role: &str, text: &str, extra: serde_json::Value) -> 
     format!("{line}\n")
 }
 
-/// The desktop app's origin fields on a turn Daniel typed.
+/// The desktop app's origin fields on a turn the user typed.
 fn desktop_human() -> serde_json::Value {
     json!({"entrypoint": "claude-desktop", "origin": {"kind": "human"},
         "promptSource": "sdk", "turnOrigin": "human"})
 }
 
-/// A slash command Daniel typed, as the desktop app stores it: its name and
-/// args in tags, the args being his words.
+/// A slash command the user typed, as the desktop app stores it: its name and
+/// args in tags, the args being their words.
 fn slash(uuid: &str, args: &str, extra: serde_json::Value) -> String {
     let text = format!(
         "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>{args}</command-args>"

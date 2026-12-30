@@ -346,8 +346,8 @@ fn claude_member_capture_preserves_provenance_and_record_boundaries_across_appen
 #[test]
 fn a_text_refused_typed_form_keeps_its_first_copy_verdict_across_captures() {
     // The slash command's args are an agent wrapper, so its text refuses it while
-    // its line's claims read as Daniel's. An edited copy with the same uuid,
-    // captured later, must not become his turn: a full replay of both copies
+    // its line's claims read as the user's. An edited copy with the same uuid,
+    // captured later, must not become their turn: a full replay of both copies
     // stores nothing, and the incremental captures must match it.
     let refused = || {
         json!({"sessionId": SESSION_B, "uuid": "typed", "type": "user",

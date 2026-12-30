@@ -192,8 +192,8 @@ pub fn run<E: PortError>(
         (None, Some(indices)) => raw_lines(&bytes, &candidates, &messages, indices),
         _ => BTreeMap::new(),
     };
-    // The Claude user turns Daniel typed, by the rule every typed-turn reader
-    // shares (§4.1): the line's origin claims, then his words (a slash
+    // The turns the user typed in Claude Code, by the rule every typed-turn reader
+    // shares (§4.1): the line's origin claims, then their words (a slash
     // command's args, not its harness tags) free of agent wrappers.
     let typed: BTreeSet<String> = if codex_cwd.is_none() {
         entry::claude_conversation_raw_typed(&bytes)

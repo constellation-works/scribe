@@ -2,7 +2,7 @@
 fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli() {
     let setup = Setup::new();
     // Configure a wildcard trigger so `admitted.matched` carries words from
-    // Daniel's turn that must be erased on `#scribe forget`.
+    // the user's turn that must be erased on `#scribe forget`.
     setup.config("[tags.preferences.capture]\ntriggers = [\"always * checked\"]\n");
     let candidate_quote = "I always keep secret-matched-word checked before merging.";
     setup.write(

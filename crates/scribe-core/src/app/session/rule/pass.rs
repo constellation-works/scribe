@@ -8,7 +8,7 @@
 //!    transcript's messages from the first one (the whole session, not only
 //!    those since `on_since`), synthetic turns
 //!    (`<task-notification>`, command echoes, `/scribe` itself) dropped and
-//!    pasted blocks set apart from Daniel's own words;
+//!    pasted blocks set apart from the user's words;
 //! 2. [`window_with_limits`](scribe_tools::window::window_with_limits): the
 //!    next consecutive messages after the record's `scribed_through`, masked
 //!    by the store's redactor and then held within the configured message
@@ -20,13 +20,13 @@
 //! 4. [`check`]: the answer's budgets and shape, with [`repair`] available
 //!    after the caller's one retry for bounded prose and start misses;
 //!    every term kept only when
-//!    its `said` is a verbatim span of one of Daniel's own turns;
+//!    its `said` is a verbatim span of one of the user's turns;
 //! 5. [`record`]: the new record, `scribed_through` advanced.
 //!
 //! A window rewrites the header and open segment, then appends up to three
 //! new segments. Sealed text is never sent to the model or rewritten.
 //!
-//! Claims pass two gates (§11.2): a model-free trigger match on Daniel's
+//! Claims pass two gates (§11.2): a model-free trigger match on the user's
 //! turns before the call ([`capture_request`]: no trigger fires, no claim
 //! is requested) and the tag's criteria, judged by the model; the store
 //! repeats the trigger match under its lock. A claim under a `propose` tag

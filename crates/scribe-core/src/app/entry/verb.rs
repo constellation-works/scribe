@@ -76,7 +76,7 @@ pub trait EntryVerbs {
     ) -> Result<(Entry, bool)>;
 
     /// Retire an entry, preserving the reason and author. An agent's note
-    /// retires on the agent's word; Daniel's entry only on his checked
+    /// retires on the agent's word; the user's entry only on their checked
     /// `instruction` (docs/design/0-scribe/2_design.md §12.1), which the entry
     /// then records in `removal_instruction` with its quote redacted, apart
     /// from the `instruction` an agent approved it on. Retiring keeps the
@@ -91,14 +91,14 @@ pub trait EntryVerbs {
         redactor: &Redactor,
     ) -> Result<(Entry, bool)>;
 
-    /// Forget an entry for good on Daniel's checked `instruction`
+    /// Forget an entry for good on the user's checked `instruction`
     /// (docs/design/0-scribe/2_design.md §12.4): its text and evidence are
     /// blanked with every proposal quote, candidate quote and reason about it
     /// ([`super::rule::forget`]). The entry keeps its id, tag, dates
     /// and author, records the agent in `updated_by` and the instruction's
     /// session and message ids in `removal_instruction`, apart from any
     /// approval's `instruction`, but not its quote, which may repeat the words
-    /// he wants gone. The database keeps the entry row. Any matching legacy
+    /// they want gone. The database keeps the entry row. Any matching legacy
     /// files are erased after commit, and a repeat can finish interrupted
     /// archive cleanup.
     fn forget_entry(
@@ -302,7 +302,7 @@ impl EntryVerbs for Store {
             let mut entry = tx.entries().resolve(id)?;
             let before = entry.clone();
             // Any agent may edit an agent note while it is active (author names
-            // are attribution, not ownership); a Daniel entry keeps the
+            // are attribution, not ownership); a user entry keeps the
             // metadata-only rule below.
             if entry.author.kind == AuthorKind::Agent && entry.status != EntryStatus::Active {
                 return Err(refusal(

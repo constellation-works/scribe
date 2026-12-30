@@ -227,7 +227,7 @@ fn an_assistant_turn_never_produces_an_idea_entry() {
             "a-1",
             "The assistant suggests a per-host cache."
         ),
-        // Named under Daniel's firing turn, but the words are the assistant's.
+        // Named under the user's firing turn, but the words are the assistant's.
         idea_claim(
             suggestion,
             "u-1",
@@ -307,8 +307,8 @@ fn a_fourth_idea_in_one_pass_is_not_written_and_proposals_keep_their_own_slots()
 
 #[test]
 fn ideas_an_earlier_window_drafted_but_did_not_write_leave_later_windows_their_slots() {
-    // One message per window. In each of the first three, Daniel's idea
-    // became a task in his own turn, so the drafted idea writes nothing;
+    // One message per window. In each of the first three, the user's idea
+    // became a task in their own turn, so the drafted idea writes nothing;
     // the fourth window's idea must still be requested and written, since
     // only ideas the store wrote spend the pass's three write slots.
     let setup = Setup::new();

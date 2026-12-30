@@ -1,7 +1,7 @@
 //! Session pass prepare and apply with fixed answers (2_design.md §5.3): one record per
 //! due session, `scribed_through` advanced, no entries, the previous record
 //! kept when the answer is invalid, terms kept only when verbatim from
-//! Daniel's turns, and a session never switched on never read.
+//! the user's turns, and a session never switched on never read.
 
 use scribe_core::PassVerbs;
 use scribe_core::app::session::{

@@ -478,7 +478,7 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
 
 #[test]
 fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
-    // Settling is Daniel's, typed in a prompt (#scribe approve|reject|
+    // The user settles proposals in a prompt (#scribe approve|reject|
     // retire|forget): the tools are the routine and workflow tools only,
     // and the no-arg tools take no input.
     let manifest = manifest();

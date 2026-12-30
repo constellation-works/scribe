@@ -89,7 +89,7 @@ pub enum LostMark {
 }
 
 /// The session's messages as a pass reads them, in transcript order.
-/// Daniel's turns are [`user_turn`].
+/// The user's turns are [`user_turn`].
 #[must_use]
 pub fn conversation(messages: &[Message]) -> Vec<PassMessage> {
     messages
@@ -117,7 +117,7 @@ pub fn conversation(messages: &[Message]) -> Vec<PassMessage> {
         .collect()
 }
 
-/// How many of Daniel's turns the conversation holds after the message
+/// How many of the user's turns the conversation holds after the message
 /// `through` (all of them when `through` is `None` or not found).
 #[must_use]
 pub fn user_turns_after(conversation: &[PassMessage], through: Option<&str>) -> u32 {

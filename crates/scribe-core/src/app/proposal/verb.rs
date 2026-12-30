@@ -64,10 +64,10 @@ pub trait ProposalVerbs {
     ) -> Result<(Proposal, bool)>;
 
     /// Change an open agent proposal's reason or settle an agent entry's
-    /// proposal. With Daniel's checked `instruction` (2_design.md §12.1,
+    /// proposal. With the user's checked `instruction` (2_design.md §12.1,
     /// §12.3), an approve or reject also settles a session-pass candidate
     /// (`settle_candidate_on_instruction`); nothing else widens: a
-    /// proposal about his entry is still his to settle.
+    /// proposal about a user entry still requires the user to settle it.
     fn change_agent_proposal(
         &self,
         input: ProposalChangeInput<'_>,
@@ -294,7 +294,7 @@ impl ProposalVerbs for Store {
             }
             // The settler's `--reason` replaces the proposal's reason below,
             // so it may only do so on an agent-opened proposal: a reason
-            // Daniel or scribe wrote stays as written, and settling without
+            // the user or scribe wrote stays as written, and settling without
             // `--reason` (or repeating theirs) keeps it.
             if reason_changed && proposal.author.kind != AuthorKind::Agent {
                 return Err(refusal(
@@ -550,10 +550,10 @@ pub enum SessionForgetOutcome {
     },
 }
 
-/// Settle candidate `proposals[i]` on Daniel's checked `instructed`
+/// Settle candidate `proposals[i]` on the user's checked `instructed`
 /// (2_design.md §12.3). The caller holds the lock. The candidate must be
 /// open; the same instruction again changes nothing. An approval writes
-/// the reserved entry as a typed approval does (his for a claim from his
+/// the reserved entry as a typed approval does (the user's for a user
 /// turn, the assistant's for one from an assistant turn), with
 /// `approved_by` the agent; a claim an active entry already covers is
 /// closed `rejected` with `closed_reason: covered` and writes none. A

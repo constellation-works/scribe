@@ -354,10 +354,10 @@ impl CaptureRules {
 /// (docs/design/0-scribe/2_design.md §4.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionTag {
-    /// An agent's entry must quote Daniel's correction, found verbatim in
-    /// one of Daniel's typed turns of the session it names (`standard`).
+    /// An agent's entry must quote the user's correction, found verbatim in
+    /// one of the user's typed turns of the session it names (`standard`).
     pub require_quote: bool,
-    /// Agents ask Daniel before writing an entry here, instead of writing it
+    /// Agents ask the user before writing an entry here, instead of writing it
     /// unasked.
     pub ask_first: bool,
 }

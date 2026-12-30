@@ -168,13 +168,13 @@ fn valid_author_provenance(entry: &Entry, body: &str) -> bool {
             entry.cite.is_some()
                 && entry.content_from != crate::ContentFrom::Agent
                 && match &entry.stated_by {
-                    // Daniel's own words: no separate quote.
+                    // The user's words need no separate quote.
                     None => entry.quote.is_none(),
-                    // Scribe's statement of Daniel's turn (format 14): an
-                    // approved pass claim from his message, his words in
+                    // Scribe's statement of the user's turn (format 14): an
+                    // approved pass claim from their message, their words in
                     // `quote` until the entry is forgotten.
-                    // Scribe's statement of a turn he marked with
-                    // `#scribe` (format 22): his words in `quote` and the
+                    // Scribe's statement of a turn they marked with
+                    // `#scribe` (format 22): their words in `quote` and the
                     // marked line in `said` until the entry is forgotten.
                     Some(by) if *by == Author::annotation() => {
                         matches!(

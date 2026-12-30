@@ -89,7 +89,7 @@ fn delayed_answer_does_not_replace_a_later_repetition_of_the_choice() {
         )
     };
     assert!(answer("Choose A", &original).status.success());
-    // Daniel types A again in the original session, after B was typed.
+    // The user types A again in the original session, after B was typed.
     decision_transcript_timed(
         &fx,
         DECISION_SESSION,

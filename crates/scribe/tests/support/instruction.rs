@@ -14,15 +14,15 @@ pub(super) const CODEX_SESSION: &str = "11111111-2222-4333-8444-555555555555";
 
 pub(super) const STORED_SESSION: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 
-/// Daniel's superseded entry `decisions-1` in the seeded store, word for
+/// The user's superseded entry `decisions-1` in the seeded store, word for
 /// word, which the open proposal `p-1` quotes.
 pub(super) const DECISION: &str = "merge agent PRs with a merge commit";
 
-/// Daniel's active entry `preferences-1` in the seeded store, word for word.
+/// The user's active entry `preferences-1` in the seeded store, word for word.
 pub(super) const PREFERENCE: &str = "short commit subjects, imperative mood";
 
-/// Daniel's claim the session pass opened as `p-1` (reserving
-/// `preferences-1`): scribe's statement of his turn, his words in `quote`.
+/// The user's claim the session pass opened as `p-1` (reserving
+/// `preferences-1`): scribe's statement of their turn, their words in `quote`.
 pub(super) const CLAIM_QUOTE: &str = "I prefer reviews that name the file and line.";
 
 pub(super) const CLAIM_STATEMENT: &str = "Daniel prefers reviews that name the file and line.";
@@ -103,7 +103,7 @@ pub(super) fn claude(fx: &Fixture, entrypoint: Option<&str>, turns: &[Turn<'_>])
     path
 }
 
-/// A Codex rollout recorded with `source`, holding Daniel's typed `turns`
+/// A Codex rollout recorded with `source`, holding the user's typed `turns`
 /// `(id, text, minutes before now)`, private to this user; returns its path.
 pub(super) fn codex(fx: &Fixture, source: &str, turns: &[(&str, &str, i64)]) -> PathBuf {
     let dir = fx.home().join(".codex/sessions/2026/11/21");
@@ -274,7 +274,7 @@ pub(super) fn settle<'a>(id: &'a str, act: &'a str, instruction: &'a str) -> Vec
 }
 
 /// A store holding only two open session-pass candidates: `p-1` from
-/// Daniel's turn and `p-2` from an assistant's, in another session.
+/// the user's turn and `p-2` from an assistant's, in another session.
 pub(super) fn store_with_candidates() -> Fixture {
     store_with_candidates_opened_at("2026-11-15T00:01:00Z")
 }

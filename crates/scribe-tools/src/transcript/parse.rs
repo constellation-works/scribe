@@ -8,7 +8,7 @@
 //! line left with no text (a tool result) is not a message. Sidechain lines
 //! (a subagent's) and meta lines (`isMeta`, the harness's own) are not the
 //! conversation and are dropped too. Every user line, a slash command's args
-//! and a queued message Daniel typed mid-turn included, is kept only when
+//! and a queued message the user typed mid-turn included, is kept only when
 //! the origin guard passes it (§4.1). A line that does not parse, or has a
 //! shape this build does not know, is skipped: the file is Claude Code's,
 //! and a new line type must not break capture. A uuid names one message:
@@ -17,7 +17,7 @@
 //! earlier line already used is a replay and only its first copy is kept.
 //!
 //! Bytes in, messages out: no I/O (STD-02 R5). A survey of the same bytes
-//! counts Daniel's turns the way a pass does, for `transcript list`.
+//! counts the user's turns the way a pass does, for `transcript list`.
 
 use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -94,7 +94,7 @@ pub const FIRST_TURNS: usize = 5;
 /// A transcript whose last message is at least this old has ended.
 pub const ENDED_AFTER: time::Duration = time::Duration::hours(24);
 
-/// User turns Claude Code writes itself, not Daniel. A turn whose text
+/// User turns Claude Code writes itself, not the user. A turn whose text
 /// starts with one of these tags is dropped, the same rule a pass uses,
 /// except a slash command's args ([`slash_command_args`]).
 const SYNTHETIC: &[&str] = &[
@@ -112,10 +112,10 @@ const SYNTHETIC: &[&str] = &[
     "<user-prompt-submit-hook>",
 ];
 
-/// Blocks the harness puts before Daniel's typed words in his own turn: the
-/// page he is viewing, his editor selection or open file, and a reminder. On
-/// a line claimed plainly as his, a leading run of them is cut from the turn
-/// before the origin guard reads it, and none of their text is his.
+/// Blocks the harness puts before the user's typed words in their own turn: the
+/// page they view, their editor selection or open file, and a reminder. On
+/// a line claimed plainly as theirs, a leading run of them is cut from the turn
+/// before the origin guard reads it, and the blocks contribute no user text.
 const CONTEXT_BLOCKS: &[&str] = &[
     "artifact-view-context",
     "ide_selection",
@@ -163,7 +163,7 @@ struct Analysis {
 }
 
 /// An `attachment` line, read only for the kind this module keeps: a message
-/// Daniel typed while the agent was busy (`queued_command`).
+/// the user typed while the agent was busy (`queued_command`).
 #[derive(Deserialize)]
 struct RawQueued<'a> {
     #[serde(rename = "isSidechain", default)]
@@ -192,7 +192,7 @@ struct RawAttachment<'a> {
     origin: Option<serde_json::Value>,
 }
 
-/// One of Daniel's turns: the words he typed, and the blocks he pasted
+/// One of the user's turns: the words they typed, and the blocks they pasted
 /// into it, kept apart for the session record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserTurn {
@@ -232,7 +232,7 @@ pub struct Survey {
     pub ended: Option<OffsetDateTime>,
     /// The file's length.
     pub bytes: u64,
-    /// Daniel's turns ([`user_turn`]).
+    /// The user's turns ([`user_turn`]).
     pub user_turns: u32,
     /// His first turn, cut to [`PROMPT_CHARS`]. Empty when he has none.
     pub first_prompt: String,
@@ -728,8 +728,8 @@ fn message_from(line: &RawLine<'_>) -> Option<Message> {
     })
 }
 
-/// The message Daniel typed while the agent was busy, when `line` is a
-/// `queued_command` attachment Claude Code marks as his: `humanTurn` true,
+/// The message the user typed while the agent was busy, when `line` is a
+/// `queued_command` attachment Claude Code marks as theirs: `humanTurn` true,
 /// `origin.kind` `human`, and neither meta nor sidechain. Its words are the
 /// attachment's `prompt`. Claude Code keeps no `user` line for it. The origin
 /// guard still reads the line's claims before a check accepts the message.
@@ -863,9 +863,9 @@ fn opening<'a>(text: &'a str, name: &str) -> Option<&'a str> {
         .filter(|open| open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()))
 }
 
-/// Daniel's turn, or `None` when `message` is not one: an assistant line,
+/// The user's turn, or `None` when `message` is not one: an assistant line,
 /// a synthetic tag, a `/scribe` control line, or a turn with no words. A
-/// slash command he typed is his turn in its args ([`slash_command_args`]).
+/// typed slash command contributes only its arguments ([`slash_command_args`]).
 #[must_use]
 pub fn user_turn(message: &Message) -> Option<UserTurn> {
     if message.role != Speaker::User {
@@ -892,7 +892,7 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
     })
 }
 
-/// Daniel's turns, in transcript order.
+/// The user's turns, in transcript order.
 #[must_use]
 pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
     messages.iter().filter_map(user_turn).collect()

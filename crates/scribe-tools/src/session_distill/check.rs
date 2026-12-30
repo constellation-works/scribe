@@ -95,7 +95,7 @@ pub struct Distilled {
     pub related: Vec<Related>,
     /// Terms whose `said` passed the verbatim check.
     pub terms: Vec<Term>,
-    /// Terms dropped: not verbatim from one of Daniel's turns, or over a
+    /// Terms dropped: not verbatim from one of the user's turns, or over a
     /// length limit.
     pub dropped_terms: usize,
     /// Deterministic repairs made after the model retry; no model prose.
@@ -128,7 +128,7 @@ enum Rules {
 }
 
 /// Check `answer` against the budgets and shape, and keep each term only
-/// when its `said` is a verbatim span of one of Daniel's own turns in
+/// when its `said` is a verbatim span of one of the user's turns in
 /// `conversation` (never an assistant turn or a pasted block). A bad
 /// budget, title, section or topic refuses the whole answer; a bad
 /// reference or term is dropped and the rest kept.
@@ -381,7 +381,7 @@ fn check_new_segments(
     Ok(new)
 }
 
-/// Each term whose `said` is verbatim from the named turn of Daniel, without
+/// Each term whose `said` is verbatim from the named turn by the user, without
 /// repeats, and how many were dropped.
 fn verified_terms(terms: Vec<TermAnswer>, conversation: &[PassMessage]) -> (Vec<Term>, usize) {
     let mut kept: Vec<Term> = Vec::new();
@@ -497,7 +497,7 @@ fn section(name: &'static str, text: &str, max: usize) -> Result<String, Invalid
     Ok(text)
 }
 
-/// The term, only if its named message is Daniel's own turn and holds `said`.
+/// The term, only if its named message is the user's turn and holds `said`.
 fn verified_term(
     term: &str,
     said: &str,

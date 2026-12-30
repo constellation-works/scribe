@@ -17,7 +17,7 @@ const ASSISTANT: &str = "A graduated crew is one that has passed three reviews w
 const DEFINED: &str =
     "by a resident orchestrator I mean one agent that stays up and owns the backlog";
 
-/// A session: Daniel defines a term, the assistant defines another, a pasted
+/// A session: the user defines a term, the assistant defines another, a pasted
 /// log, and the synthetic turns Claude Code writes.
 fn transcript() -> Vec<Message> {
     vec![
@@ -146,7 +146,7 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     assert_eq!(cut.messages[0].text.chars().count(), WINDOW_CHARS);
 
     // Even tiny bounds and cuts between own/pasted text stay within the
-    // Unicode-character budget, without attributing pasted words to Daniel.
+    // Unicode-character budget, without attributing pasted words to the user.
     let pasted = vec![PassMessage {
         text: "é".repeat(50),
         pasted: vec!["pasted".repeat(30)],
@@ -213,9 +213,9 @@ fn a_term_is_kept_only_when_said_is_verbatim_from_daniels_own_turn() {
     let conversation = pass::conversation(&transcript());
     let mut session_answer = answer();
     session_answer.terms = vec![
-        // Daniel's words in the named turn.
+        // The user's words in the named turn.
         term("resident orchestrator", DEFINED, "u-1"),
-        // The assistant's words: never Daniel's.
+        // The assistant's words: never the user's.
         term(
             "graduated crew",
             "A graduated crew is one that has passed three reviews",
@@ -687,7 +687,7 @@ fn user_line(uuid: &str, text: &str, extra: serde_json::Value) -> String {
     line.to_string()
 }
 
-/// A slash command Daniel typed: its args are his words, its tags are not.
+/// A slash command the user typed: its args are their words, its tags are not.
 fn slash_line(uuid: &str, args: &str, extra: serde_json::Value) -> String {
     let text = format!(
         "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>{args}</command-args>"

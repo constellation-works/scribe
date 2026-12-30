@@ -1,13 +1,13 @@
 //! The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 //! turn, or one Claude Code transcript line, was written by an agent or the
-//! harness rather than plainly typed by Daniel. Transcript parsing and
+//! harness rather than plainly typed by the user. Transcript parsing and
 //! `#scribe` capture both apply it; it is re-exported from
 //! scribe-core's `capture`, which first owned it. Pure functions over text and
 //! JSON values; no I/O (STD-02 R5).
 
 use serde::Deserialize;
 
-/// Origin values that mean Daniel typed the prompt himself.
+/// Origin values that mean the user typed the prompt directly.
 const PLAIN_SOURCES: &[&str] = &[
     "typed",
     "user",
@@ -22,9 +22,9 @@ const PLAIN_SOURCES: &[&str] = &[
 ];
 
 /// Opening tags of agent- or system-written user turns. A prompt carrying
-/// one of these anywhere is not Daniel's typing, however a `#scribe` line
+/// one of these anywhere is not the user's typing, however a `#scribe` line
 /// sits inside it.
-/// The wrapper the harness puts around text he pastes into his own turn.
+/// The wrapper the harness puts around text they paste into their own turn.
 const PASTED_OPEN: &str = "<pasted-content";
 
 const AGENT_WRAPPERS: &[&str] = &[
@@ -87,7 +87,7 @@ impl OriginClaims {
         })
     }
 
-    /// Whether a claim says plainly that Daniel typed the turn: a `turnOrigin`
+    /// Whether a claim says plainly that the user typed the turn: a `turnOrigin`
     /// or `origin.kind` in the plain set. A missing field or bare
     /// `promptSource` says nothing of the kind.
     #[must_use]
@@ -311,13 +311,13 @@ pub(crate) fn line_claims(line: &[u8]) -> Option<OriginClaims> {
 
 /// The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 /// turn was written by an agent or the harness, not plainly typed by
-/// Daniel. `origins` are the turn's origin claims where the harness gives
+/// the user. `origins` are the turn's origin claims where the harness gives
 /// them (`source`, `prompt_source`, `origin`, `prompt_origin`, `turn_origin`);
 /// `prompt` is its text. A non-plain origin value, an agent wrapper anywhere in
 /// the prompt, or a prompt opening with a markup tag (a plainly typed prompt
-/// does not open that way) is not his. A prompt opening with the harness's
-/// `<pasted_content>` wrapper is: text he pastes is his. An accident guard
-/// (STD-05 R5): a process running as Daniel can still forge a plain turn.
+/// does not open that way) is not theirs. A prompt opening with the harness's
+/// `<pasted_content>` wrapper is: text they paste is theirs. An accident guard
+/// (STD-05 R5): a process running as the operator can still forge a plain turn.
 #[must_use]
 pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
     if origins.iter().any(|source| !is_plain_or_empty(source)) {
