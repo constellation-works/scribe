@@ -183,11 +183,11 @@ pub struct PassReport {
     /// This report is `session catalog`. Not part of the JSON contract.
     #[serde(skip)]
     pub catalog: bool,
-    /// The catalog switch was written this run: one extra success audit line.
+    /// This run started the catalog switch. A retry leaves this false.
     #[serde(skip)]
     pub switch_written: bool,
-    /// Open candidate proposals closed during this pass because their tag is
-    /// retired, and ideas the pass wrote itself: one success audit line each.
+    /// One audit item per retired-tag proposal closed, idea written or
+    /// session whose pending catalog project changed.
     #[serde(skip)]
     pub persisted_targets: Vec<String>,
     /// `memory:<id>` once per item created or occurrence added: one success
