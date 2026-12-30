@@ -3,7 +3,7 @@ type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
 updated_date: 2026-12-30
-last_validated: 2026-11-29
+last_validated: 2026-12-30
 ---
 
 # Spec: Output contract
@@ -69,11 +69,13 @@ view prints is one short UTC form: `HH:MM` for a time on the invocation's UTC
 day and `MM-DD HH:MM` for any other day (`09:05`, `11-22 23:59`), both read in
 UTC. That covers the timestamp cells of a list table (`entry list` `created`,
 `session list` `updated` (flat, `--tree` or `--include-inactive`),
-`proposal list` `opened_at`, `scribe search` `updated`, `transcript list`
+`proposal list` `opened_at`, `transcript list`
 `started` and `ended`, `group list` `opened` and `closed`, and `entry mark`
 `at`) and every time in a `show` or write detail view (`session show`,
 `group show` and the other records, including the times inside a field's
-text such as an entry's `from` and `cite`). A time outside the supported
+text such as an entry's `from` and `cite`). `scribe search` is no longer a
+table; its terminal listing prints a UTC calendar day (`2 Nov 2026`,
+[specs/terminal-tables.md §3.2](terminal-tables.md#32-search)). A time outside the supported
 range shows `-`. Table mode is the default on a terminal and `--format table`
 selects it on a pipe too. Plain and JSON output keep the full RFC 3339
 instant, in lists and in `show` alike: plain is the piped form of
@@ -317,8 +319,7 @@ The `related` array can contain `doc:<repo>/<path>#<anchor>` and canonical
 `proposal:p-<n>` references. A proposal reference is retained even when its
 target is missing; it does not create or settle a proposal. Missing targets
 produce no startup review cue, as specified in [claim review](./preference-claim-review.md).
-When `decisions` resolves to the shipped `decision` tag, `ask --tag decisions`
-also includes entries filed under the historical `decisions` name.
+(`ask` was removed in [ORB-27911].)
 
 **Session** (`sessions[]`, `session show`): `id` (the provider's session
 id), (phase 6) `short_id` (`s-<n>`, or `null` for a session with no number;
@@ -696,8 +697,9 @@ breaking change and shows up as a golden diff.
 
 (S11) Every command that takes an entry, proposal or session id (`entry
 show|update|retire|answer|close`, `proposal add --older|--newer`, `proposal
-update|settle`, `proposal list --entry`, `session show|deactivate|activate|rebuild`
-and `session pass --session`) also takes a unique prefix of it of at least
+settle`, `proposal list --entry`, `session show|deactivate|activate`
+and `session pass --session`; `proposal update` and `session rebuild` were
+removed in [ORB-38974] and [ORB-38973]) also takes a unique prefix of it of at least
 four characters. An exact id wins over a prefix; several matches are
 `id_ambiguous` (exit 2); an input that is not an id and is shorter than
 four characters is `usage_error` (exit 2); none is the noun's not-found
@@ -792,7 +794,7 @@ for and the `list` command that shows the existing ids.
 ## Hook replies
 
 `scribe hook <event>` writes Claude Code hook JSON, the same in every mode
-(`--json` and `--plain` change nothing): one compact line,
+(`--json` and `--format` change nothing): one compact line,
 `{"systemMessage": "...", "hookSpecificOutput": {"hookEventName":
 "UserPromptSubmit", "additionalContext": "..."}}`, or nothing at all when
 there is nothing to say (a prompt without `#scribe`, a `Stop` with
@@ -871,10 +873,12 @@ provider. A child without a switch inherits its parent's on/off state, while
 an existing child switch keeps its state; the continues link retains that
 provider.
 It
-exits 0 whenever the payload parsed, including when every line was refused
-or the store could not be used, so the prompt is never blocked; a payload
-that is not valid JSON, lacks a field or has an invalid `session_id` exits 1
-with `hook_payload_invalid`.
+exits 0 whenever the payload parsed and the command's kit audit start (when
+audited) was admitted, including when every line was refused or a non-audit
+store operation failed, so the prompt is never blocked; a kit audit-admission
+failure exits 1 with `audit_start_failed`, and a payload that is not valid
+JSON, lacks a field or has an invalid `session_id` exits 1 with
+`hook_payload_invalid`.
 The `UserPromptSubmit` reply has one echo line per settling line (form 4,
 a whole line; 2_design.md §4.4), then the marker echoes below. A settling line
 echoes `scribe: approved p-<n> — <older> is superseded by <newer>; scribe
@@ -903,8 +907,8 @@ checkpoint; the provider transcript was left untouched` on a repair, or
 change writes one audit line whose `target` is the proposal or entry id (a
 session forget's is `s-<n>`); a
 refusal one line with `target` `session:<id>` and its code. A hook that saved
-typed messages writes one line with `target` `messages:<id>`; a repeat or an
-already-covered approval none. The hooks of a prompt (a `/scribe` line that
+typed messages writes one line with `target` `messages:<id>`; a repeat writes
+none. The hooks of a prompt (a `/scribe` line that
 does not switch the chat off included), of a turn's end and of a chat's end
 save; one whose save failed writes that line as a failure, with
 `transcript_changed`, `provenance_failed` (no second line where the hook
@@ -1224,8 +1228,9 @@ segment index and action, such as `window 1: repaired next: cut at bullet
 boundary (budget 1000 characters)` or `window 2: repaired new segment 1
 starts_at: continued the open segment`. They contain no model prose or
 message ids. They accumulate in persisted-window order, including progress
-before a later failure; failed/unwritten repairs are not reported. Rebuild
-reports only repairs persisted by this invocation, not earlier checkpoints.
+before a later failure; failed/unwritten repairs are not reported. (Historically,
+the removed `session rebuild` command of [ORB-38973] also reported only repairs
+persisted by its own invocation.)
 Each warning also prints on stderr in every CLI mode as `warning: session
 <id>: <warning>`; the plugin reply includes the same `warnings` array.
 Plain and table
@@ -2137,7 +2142,8 @@ the `messages` query.
 The group integration fixture checks a
 turn whose JSON tuple is `["22222222-2222-4222-8222-222222222222", "u",
 "... sprucechecklist ..."]`: the middle value is the provider message id,
-not a timestamp. The plugin prepare output adds `crew` to either CLI response.
+not a timestamp. (`group close` is CLI-only; the former plugin group prepare
+and apply tools were removed in [ORB-38975].)
 
 `group close --json` prints the updated group record, without a separate
 `changed` field. The CLI's `--if-evidence <sha256>` is optional: when present,
@@ -2146,9 +2152,9 @@ the writer transaction compares the current evidence digest and refuses with
 comparison. `--formation-handoff <group>@<revision>` cannot be combined with a
 summary option, and a malformed one is a usage error. A reference to another
 group, or one that differs from the recorded one, is refused with
-`group_handoff_conflict`. Both CLI and plugin apply recheck authorization and commit the
+`group_handoff_conflict`. `group close` rechecks authorization and commits the
 close after admitting its success item in the transaction. Drafting happens between evidence
-read and apply, outside that transaction.
+read and close, outside that transaction.
 
 ## Provider-bound session crews
 

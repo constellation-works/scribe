@@ -238,8 +238,15 @@ pub struct SessionWindowInput {
     /// Bounded relevant statements already recorded or proposed, never to repeat.
     pub candidate_exclusions: Vec<String>,
     /// Maximum claims under `write` tags (2_design.md §11.6) in this
-    /// window, apart from `candidate_limit`; zero disables them.
+    /// window, apart from `candidate_limit`; zero disables them. Kept for
+    /// callers that read a single allowance; `write_limits` carries each
+    /// firing `write` tag's independent allowance.
     pub write_limit: usize,
+    /// Remaining claims allowed in this window for each firing `write` tag
+    /// (2_design.md §11.6, §15.2), apart from `candidate_limit`. Empty when
+    /// no `write` tag fires, or for callers that only set `write_limit`.
+    #[serde(default)]
+    pub write_limits: std::collections::BTreeMap<String, usize>,
     /// Bounded active entries of the firing `write` tags in this project,
     /// never to write again, even when phrased differently.
     pub write_exclusions: Vec<String>,
@@ -263,6 +270,22 @@ pub struct SessionWindowInput {
     /// Who the prompt names and the configured instruction text.
     #[serde(flatten)]
     pub voice: Voice,
+}
+
+impl SessionWindowInput {
+    /// Remaining write claims allowed in this window for `tag`.
+    ///
+    /// Uses `write_limits[tag]` when per-tag limits are populated, and falls
+    /// back to `write_limit` when `write_limits` is empty (legacy or
+    /// single-limit requests).
+    #[must_use]
+    pub fn write_limit_for(&self, tag: &str) -> usize {
+        if self.write_limits.is_empty() {
+            self.write_limit
+        } else {
+            self.write_limits.get(tag).copied().unwrap_or(0)
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -524,32 +547,53 @@ impl SessionWindowInput {
                 .iter()
                 .any(|rule| rule.tag == tag && rule.writes)
         };
-        let written = self
+        let proposed = self
             .candidate_turns
             .iter()
-            .filter(|turn| writes(&turn.tag))
+            .filter(|turn| !writes(&turn.tag))
             .count();
-        let proposed = self.candidate_turns.len() - written;
         let propose_limit = if proposed == 0 {
             0
         } else {
             self.candidate_limit
         };
-        let write_limit = if written == 0 { 0 } else { self.write_limit };
-        if propose_limit == 0 && write_limit == 0 {
+        let active_write_limits: Vec<(&str, usize)> = self
+            .candidate_rules
+            .iter()
+            .filter(|rule| {
+                rule.writes && self.candidate_turns.iter().any(|turn| turn.tag == rule.tag)
+            })
+            .filter_map(|rule| {
+                let limit = self.write_limit_for(&rule.tag);
+                (limit > 0).then_some((rule.tag.as_str(), limit))
+            })
+            .collect();
+        if propose_limit == 0 && active_write_limits.is_empty() {
             out.push_str("\nReturn candidates: [] (none are requested in this window).\n");
             return;
         }
+        let write_allowance = match active_write_limits.as_slice() {
+            [] => String::from("at most 0 under written tags"),
+            [(tag, limit)] => format!("at most {limit} under written tags ({tag}: {limit})"),
+            many => {
+                let listed = many
+                    .iter()
+                    .map(|(tag, limit)| format!("{tag}: {limit}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("per written tag ({listed})")
+            }
+        };
         let _ = writeln!(
             out,
             "\nReturn candidates: at most {propose_limit} in this window under proposed tags \
-             and at most {write_limit} under written tags, from these turns only, \
+             and {write_allowance}, from these turns only, \
              each under the tag named beside it (one of the tag's trigger phrases occurs in \
              the turn; the trigger is a word, not a meaning):"
         );
         for turn in &self.candidate_turns {
             let (route, limit) = if writes(&turn.tag) {
-                ("written", write_limit)
+                ("written", self.write_limit_for(&turn.tag))
             } else {
                 ("proposed", propose_limit)
             };
@@ -613,7 +657,7 @@ impl SessionWindowInput {
              Already recorded or proposed: {:?}",
             self.candidate_exclusions
         );
-        if write_limit > 0 {
+        if !active_write_limits.is_empty() {
             let _ = writeln!(
                 out,
                 "A candidate under a written tag becomes an entry at once, with no approval. \

@@ -233,7 +233,8 @@ impl PassVerbs for Store {
         drafts: &[pass::PassClaim],
         redactor: &Redactor,
     ) -> Result<ClaimsWritten> {
-        self.write(|tx| open_candidates(tx, record, drafts, redactor))
+        let prior = std::collections::BTreeMap::new();
+        self.write(|tx| open_candidates(tx, record, drafts, &prior, redactor))
     }
 }
 
@@ -241,6 +242,9 @@ impl PassVerbs for Store {
 pub struct PassWindow<'a> {
     /// Claims to open.
     pub candidates: &'a [pass::PassClaim],
+    /// Committed entries already written under each `write` tag in earlier
+    /// windows of this session run.
+    pub written_by_tag: &'a std::collections::BTreeMap<String, usize>,
     /// The window's memory, planned and committed with the record.
     pub memory: Option<&'a WindowMemory>,
     /// The window's messages, upserted with the record.
@@ -465,7 +469,13 @@ fn write_pass_candidates(
                 }
             }
             if let Some(window) = &parts.window {
-                claims = open_candidates(tx, record, window.candidates, redactor)?;
+                claims = open_candidates(
+                    tx,
+                    record,
+                    window.candidates,
+                    window.written_by_tag,
+                    redactor,
+                )?;
             }
         }
         // The closures, written entries, record, messages, memory rows and
@@ -583,6 +593,7 @@ fn open_candidates(
     tx: &Tx<'_>,
     record: &SessionRecord,
     drafts: &[pass::PassClaim],
+    prior_written: &std::collections::BTreeMap<String, usize>,
     redactor: &Redactor,
 ) -> Result<ClaimsWritten> {
     if !tx
@@ -648,11 +659,18 @@ fn open_candidates(
         let tag = config.tags.get(&claim.candidate.tag);
         let writes = tag.is_some_and(|tag| tag.capture.writes());
         if writes {
-            // The bound on collected entries applies per tag (§15.2).
-            let collected = written
-                .iter()
-                .filter(|id| id.tag() == &claim.candidate.tag)
-                .count();
+            // The bound on collected entries applies per tag across the
+            // session run (§15.2).
+            let prior = prior_written
+                .get(claim.candidate.tag.as_str())
+                .copied()
+                .unwrap_or(0);
+            let collected = prior.saturating_add(
+                written
+                    .iter()
+                    .filter(|id| id.tag() == &claim.candidate.tag)
+                    .count(),
+            );
             if collected >= MAX_COLLECTED {
                 continue;
             }

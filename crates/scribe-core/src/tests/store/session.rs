@@ -367,6 +367,7 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &Default::default(),
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
                 coverage: None,
@@ -390,6 +391,7 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &Default::default(),
                 memory: Some(&memory(Vec::new())),
                 messages: &[],
                 coverage: None,
@@ -426,6 +428,7 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &Default::default(),
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
                 coverage: None,
@@ -470,6 +473,7 @@ fn session_forget_removes_every_memory_item_it_is_a_source_of_shared_or_not() {
                 PassWrite::Settle(false),
                 PassWindow {
                     candidates: &[],
+                    written_by_tag: &Default::default(),
                     memory: Some(&memory(drafts)),
                     messages: &[],
                     coverage: None,

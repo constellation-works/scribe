@@ -2,7 +2,7 @@
 type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 last_validated: 2026-12-30
 ---
 
@@ -10,7 +10,7 @@ last_validated: 2026-12-30
 
 Scribe splits its code across four crates—CLI surface, subject apps, persistence, and stateless tools—with imports allowed only downward from `scribe` toward `scribe-store`.
 
-Every CLI command and provider hook parses input in `scribe`, calls one `exec` function in a `scribe-core` app (a folder owning one user-facing subject such as `message` for evidence inspection), and renders what comes back. Persisted data lives in `scribe-store`, organized as one repository (a record-family handle) per record kind.
+Every CLI command and provider hook parses input in `scribe`, calls an `exec` function in a `scribe-core` app (a folder owning one user-facing subject such as `message` for evidence inspection), and renders what comes back (`init` is the one staged exception: it calls `init::exec` via `init::run`, settles its audit, and then runs `work::exec` for summaries, including on a recorded decline). Persisted data lives in `scribe-store`, organized as one repository (a record-family handle) per record kind.
 
 ## Layering rules
 

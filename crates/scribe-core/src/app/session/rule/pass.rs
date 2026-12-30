@@ -198,6 +198,7 @@ pub fn request(input: RequestInput<'_>) -> SessionWindowInput {
         candidate_rules: Vec::new(),
         candidate_exclusions: Vec::new(),
         write_limit: 0,
+        write_limits: std::collections::BTreeMap::new(),
         write_exclusions: Vec::new(),
         memory: false,
         memory_limit: 0,

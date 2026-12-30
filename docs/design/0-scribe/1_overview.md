@@ -3,8 +3,8 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-28
-last_validated: 2026-12-12
+updated_date: 2026-12-30
+last_validated: 2026-12-30
 status: Draft
 stage: building
 next: S7 discussions unfiled
@@ -164,11 +164,11 @@ Two things the principle asks for that no task covers yet:
 | Part | Does | Model |
 |---|---|---|
 | `#scribe` marker | The prompt hook marks a typed turn. At Stop, an unresolved marker is handed to the main agent, which records it through the CLI with a checked quote, or records nothing when the line marks nothing. On Claude Code and Codex a refused marker's reason reaches Daniel as a `systemMessage` at prompt time (the agent gets the same echo through `additionalContext`); on Antigravity the reason reaches only the agent at prompt time, and a refused Stop prints `{}` and never asks to continue. | Main agent |
-| `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Orbit job's crew |
+| `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Orbit job's crew while the provider's summary switch was never set; Scribe's confined worker (`scribe summary run`, Claude Code) when summaries are on; none when off (`scribe status --check` also makes one confined provider check) |
 | `scribe search` | Ranks entries, session headers and log segments. `--kind message` searches stored turns. Search reads the local store and makes no model or Orbit call. | None |
 | `entry`, `proposal`, `memory`, `group` and `brief` | Read and manage entries (including decisions and open items), proposals, memory, session groups and the session-start page. | Depends on the command |
-| Orbit plugin | Its jobs call the plugin's prepare/apply tools; the manifest sets every tool's `mcp_scope` to `none`. | Orbit runner |
-| Backfill by name | `scribe transcript list --since 2026-12-01` lists uncataloged provider transcripts whose span reaches that day or later (`--since` is required). Daniel catalogs his pick by typing `/scribe catalog <id>` in a Claude Code or Antigravity prompt, which records him as the author. An agent catalogs one with `scribe session catalog <id> --author <NAME>`; the CLI requires the author name. | Orbit job's crew |
+| Orbit plugin | Its jobs call the plugin's prepare/apply tools; the manifest sets every tool's `mcp_scope` to `none`. | Orbit runner (while the provider's summary switch was never set) |
+| Backfill by name | `scribe transcript list --since 2026-12-01` lists uncataloged provider transcripts whose span reaches that day or later (`--since` is required). Daniel catalogs his pick by typing `/scribe catalog <id>` in a Claude Code or Antigravity prompt, which records him as the author. An agent catalogs one with `scribe session catalog <id> --author <NAME>`; the CLI requires the author name. | Orbit job's crew while the provider's summary switch was never set; Scribe's confined worker (`scribe summary run`, Claude Code) when summaries are on; none when off |
 
 When an entry attributes words to Daniel, it cites his typed turn and keeps
 the checked quote; agent-authored records identify their author. The plugin
@@ -181,8 +181,10 @@ session is hidden rather than removed.
 ### Out of scope
 
 - Binding anything Daniel did not mark: no inference of **preferences**
-  from behaviour, and no tag entries from session passes; a preference
-  binds agents only once he approves it.
+  from behaviour, and session passes write no entries except through
+  explicitly configured `route = "write"` catchers (collectors,
+  [specs/catchers.md](./specs/catchers.md)); a preference binds agents only
+  once he approves it.
 
   Amended 2026-11-21 ([ORB-26219]) for **descriptive memory only**: the
   session pass writes memory items (`profile`, `projects`, `working`, `now`,
@@ -250,7 +252,7 @@ product. Where it is heading is in [3_vision.md](./3_vision.md).
 
 Feature folders:
 
-- [Worker](../worker/1_overview.md) (proposed) lets Scribe save typed messages by
+- [Worker](../worker/1_overview.md) (accepted, building) lets Scribe save typed messages by
   hook and run its own confined summaries, without Orbit.
 - [Context catalog](../_archived/context-catalog/1_overview.md) (removed in 0.9.0):
   `scribe context` and its index of references. Search found more.

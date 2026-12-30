@@ -3,7 +3,7 @@ type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
 updated_date: 2026-12-30
-last_validated: 2026-11-26
+last_validated: 2026-12-30
 ---
 
 # Spec: Store
@@ -128,7 +128,7 @@ other future-slice markers describe work outside this slice.
 
 ## Why This Exists
 
-Hooks in concurrent sessions write to one store that `ask` and the CLI read
+Hooks in concurrent sessions write to one store that the CLI reads
 from any workspace. Without these rules two writers could lose one another's
 work, a crash could leave unparseable state, and a hand edit or another
 user's file could pass for one of Daniel's records.
@@ -744,11 +744,14 @@ steps (ORB-28143).
 ### Documents in scribe.db (phase 7)
 
 - **Where they are read from.** With `record_kinds` rows for every kind,
-  entries, claims, agent tags, marks, pickups and the audit log are
-  queries, and `entries/`, `proposals.json`, `tags.json`, `marks.json`,
-  `pickups.json` and `audit.jsonl` are not read. Without them, phases 6–7
+  entries, claims, agent tags, marks and pickups are
+  queries against `scribe.db`, and `entries/`, `proposals.json`, `tags.json`,
+  `marks.json` and `pickups.json` are not read. Without them, phases 6–7
   read the files as before; since phase 8 a root that still holds those
-  records in files is `store_corrupt`. A row is checked as its file was
+  records in files is `store_corrupt`. The live audit log is the kit's
+  write-ahead `<root>/audit.jsonl` (`cw_app::AuditLog`; schema 21 dropped the
+  SQLite audit table in [ORB-28629]), and `scribe export` reads it through
+  `cw_app::AuditLog`. A row is checked as its file was
   (an entry's id and tag agree, a claim's fields agree with its state), and
   one that does not read is skipped and reported as a file was.
 - **One write, one transaction.** The store lock is retired. Each
@@ -987,7 +990,7 @@ once the instruction's quote is forgotten) instead of `#scribe approve
 p-<n>`; the command without `approved_by`, or in a file older than format
 15, is `store_corrupt`.
 
-Format 17 adds `removal_instruction` (`{session, message, at, quote}` or
+Format 18 adds `removal_instruction` (`{session, message, at, quote}` or
 `null`): the checked instruction that retired or forgot the entry, its quote
 redacted, `null` once forgotten. `instruction` is from format 18 only the
 instruction `approved_by` approved on: an `instruction` without `approved_by`,
@@ -1222,9 +1225,14 @@ session's final pass keeps none and drops the session's rows. A file whose
 bytes would not change is not written. The window's `signal` (0–3, how
 much it says about who the user is) is kept in `pass_signals`.
 
-**The refresh** (§15.6, the `scribe-memory-refresh` Orbit job, weekly;
-`scribe memory refresh` runs only its deterministic part and names the job
-when a rebuild is due). Prepare reads, under the lock, the sessions after
+**The refresh** (§15.6; while no provider's summary switch is set, the
+`scribe-memory-refresh` Orbit job runs weekly; once any provider's summary
+switch is set, even `off`, routine `prepare` returns `nothing_new: true`
+before reading config, redactor or inputs, routine `apply` refuses any held
+result with `summaries_changed`, manual `scribe memory refresh` points to
+`scribe memory prepare` / `apply`, and an eligible local worker writes the
+weekly profile after its session windows, [ORB-41072]). Prepare reads, under
+the lock, the sessions after
 `profile_cursor` in `(updated, id)` order, active only, at most 40 (the rest
 are its `backlog`, taken by later runs);
 each with its summary and goals, cut at 1,500 characters, and the three
@@ -1236,9 +1244,10 @@ their 14 days and the closed ones, the milestones and the preference entries, an
 basis (the latest revision, the profile file's hash, the cursor and the
 `now` stems). With no session after the cursor, no hand edit and no passed
 item it returns `nothing_new` and the job runs no later step and writes
-nothing. Otherwise the job runs the `scribe_profile_refresh` activity on the
-crew prepare returns from the plugin key `profile_refresh_crew` (default
-`haiku`), once and without the lock.
+nothing. Otherwise the Orbit job runs the `scribe_profile_refresh` activity on
+the crew prepare returns from the plugin key `profile_refresh_crew` (default
+`haiku`), once and without the lock (or Scribe's own worker runs the same
+request through its confined provider call when eligible).
 Apply then writes under the lock only if nothing changed meanwhile (the
 basis; else `memory_changed`). It appends a final newline to the answer if
 needed before validating it. The whole document must have the seven
@@ -1302,14 +1311,16 @@ editing it outside Pinned.
 
 ## JSON documents
 
-- `control.json` is the format stamp. Before the sessions moved (phase 6) it
-  also held the switches and Codex cursors: `{"sessions": {"<session-id>":
-  {"provider", "on", "since", "due", "final", "consecutive_failures",
-  "retry_after", "pending_links", "cataloged_by"}}, "codex_cursors": {...}}`
-  (through phase 7 an older file upgraded on read). Once the sessions moved, a switch is a
-  row of `sessions` (its `sw_*` columns) and a cursor a row of
-  `codex_cursors`, both in `scribe.db`, and the file holds only
-  `{"format": 28, "sessions": {}, "codex_cursors": {}}`. A switch has the
+- `control.json` is an empty compatibility stamp on disk once sessions live in
+  `scribe.db`, holding `{"format": <!-- current-stamp -->36, "sessions": {}, "codex_cursors": {}}`,
+  distinct from a `scribe export --as markdown` file, which writes the live
+  switches and cursors at format <!-- current-format -->36. Before the
+  sessions moved (phase 6), it also held the live switches and Codex cursors:
+  `{"sessions": {"<session-id>": {"provider", "on", "since", "due", "final",
+  "consecutive_failures", "retry_after", "pending_links", "cataloged_by"}},
+  "codex_cursors": {...}}` (through phase 7 an older file upgraded on read).
+  Once the sessions moved, a switch is a row of `sessions` (its `sw_*`
+  columns) and a cursor a row of `codex_cursors`, both in `scribe.db`. A switch has the
   same fields in either home. `pending_links` holds `{type, session}` links
   established before the session had a record; the pass that writes
   the record moves them onto it, then clears them, in one locked call.
@@ -1321,7 +1332,10 @@ editing it outside Pinned.
   `retry_after` set and the failure count unchanged: it waits, and has not
   failed. Success or switching off resets both retry fields. Explicit `--session` bypasses
   the delay.
-- `proposals.json` (written at format 22; through phase 7 an older file upgraded on read): `{"proposals": [{"id": "p-<n>", "kind":
+- `proposals.json` (exported at format <!-- current-format -->36; on disk
+  after phase 7 an empty compatibility stamp at format
+  <!-- current-stamp -->36 because live claims sit in `scribe.db`; through
+  phase 7 an older file upgraded on read): `{"proposals": [{"id": "p-<n>", "kind":
   "supersedes"|"stale", "older", "newer", "reason", "quotes": [{"entry",
   "text"}], "state": "open"|"approved"|"rejected", "opened_at",
   "settled_at", "settled_by"}]}`. `newer`, `settled_at` and `settled_by`
@@ -1377,7 +1391,10 @@ editing it outside Pinned.
   row after it) is `null` or `{at, by}`;
   `/scribe on` keeps it. *(S14)* `session catalog` sets it and the pass
   copies it onto the record.
-- (S12) `tags.json` (written at format 22; introduced at format 5): `{"tags": [{"name",
+- (S12) `tags.json` (exported at format <!-- current-format -->36; on disk
+  after phase 7 an empty compatibility stamp at format
+  <!-- current-stamp -->36 because live store tags sit in `scribe.db`;
+  introduced at format 5): `{"tags": [{"name",
   "aliases", "description", "stale_after_days", "author", "updated_by", "created",
   "updated"}]}`, sorted by name; `name` and aliases as for config tags,
   `description` accepts 1–300 characters before redaction, `stale_after_days` a positive
@@ -1404,7 +1421,10 @@ editing it outside Pinned.
   outcome but `pending` is final: the marker is never handed over again. An
   outcome whose fields disagree is `store_corrupt`. Written by the Stop hook
   under the lock (`Store::record_marks`). Absent is no marks.
-- `pickups.json` (written at format 22; introduced at format 8, no older form): `{"pickups": [{"entry", "author",
+- `pickups.json` (exported at format <!-- current-format -->36; on disk after
+  phase 7 an empty compatibility stamp at format <!-- current-stamp -->36
+  because live pickups sit in `scribe.db`; introduced at format 8, no older
+  form): `{"pickups": [{"entry", "author",
   "at", "result", "rejected"}]}`, oldest first: a consumer's note that it
   picked up the action entry `entry` (`author` of kind `agent`, `result` a
   reference or `null`), or with `rejected: true`, that the human rejected
@@ -1505,8 +1525,9 @@ key changes a stored record.
 The shipped tags are `decision` (aliases `decisions`, `dec`), `open-item`
 (aliases `open-items`, `item`), `handoff` (non-action, `require_quote`, no capture
 rules; 2_design.md §16), `preferences` (aliases `preference`, `pref`; stale
-after 180 days) and the action tag `standard` (`require_quote`); `preferences`
-and `standard` are catchers
+after 180 days), the action tag `standard` (`require_quote`), and the action
+tag `rule` (alias `rules`, `require_quote`); `preferences`, `standard` and
+`rule` are catchers
 ([specs/catchers.md](catchers.md)). Decisions and open items are memory tags
 written through `entry add`. The marker hook refuses them and the pass never
 mines them. `idea` stopped shipping in phase 2. A
@@ -1529,8 +1550,7 @@ readable (`tag list`, `entry list` and `scribe search` still run). Omitting
 entries claim is `config_invalid`. An entry under a tag no config or
 `tags.json` names (such as an entry with the historical tag name `decisions`,
 `remind` or `finding` from
-before that tag stopped shipping) stays listed, shown, searched, cited by
-`ask` and settled. `ask_first` on a tag whose effective
+before that tag stopped shipping) stays listed, shown, searched and settled. `ask_first` on a tag whose effective
 action status is false is `config_invalid`; that status comes from configured
 `action`, or from the shipped tag when `action` is unset (so `[tags.standard]`
 inherits `action = true`). `require_quote` is accepted on any tag (action or
@@ -1547,11 +1567,12 @@ read `daily_limit` once the worker's switch was set, and a refused config
 stops neither: they print everything else, and status names the config as
 its problem ([worker design §3](../../worker/2_design.md#3-one-run)).
 
-`tag list` reports every configured tag and every directory under
-`entries/` with its entry count; a directory no configured tag names is
-listed with `configured: false`. *(format 5, S12)* The tag table is the
-config's tags, already merged with the shipped set, merged again with
-`tags.json`; config tags win
+`tag list` reports every configured tag (config merged with the shipped set
+and store tags) and every tag that has actual entries in the store, with its
+entry count; a tag present only on stored entries and not in config or the
+store tag table is listed with `configured: false`. *(format 5, S12)* The tag table is the
+config's tags, already merged with the shipped set, merged again with store
+tags (`tags` rows in `scribe.db`; `tags.json` before phase 7); config tags win
 ([2_design.md §3](../2_design.md#3-storage)). A store tag's word a config
 tag claims is dropped with a warning naming both, and so is a shipped name
 or alias a config entry claims. Both lines go to stderr; the command still
@@ -1561,14 +1582,15 @@ exits 0.
 
 - **Reads write nothing.** Read-only commands take no lock, create no
   directory or audit line, and work on a read-only root.
-- **Capture** (S2). `Store::capture` takes the drafts of one prompt, and
-  in its write's transaction finds an entry with the same `cite` session,
-  `prompt_sha256` and `line` before writing; a match is returned as it is
-  and nothing is written. A new entry gets the next number of its tag:
-  one more than the largest number among the tag's parsed entries and the
-  stems of its corrupt files, so a number is never reused while its file
-  exists. The root and `entries/<tag>/` are created `0700` when absent and
-  a new file is `0600`; writing over an existing entry file is refused.
+- **Capture** (S2; live entries in `scribe.db` since phase 7, [ORB-26656]).
+  `Store::capture` takes the drafts of one prompt, and in its write's
+  transaction finds an entry with the same `cite` session, `prompt_sha256`
+  and `line` before writing; a match is returned as it is and nothing is
+  written. A new entry gets the next number of its tag: one more than the
+  largest number among the tag's entries and reserved candidate ids, and is
+  inserted into `scribe.db` (refusing an existing id). (Before phase 7,
+  entries lived as `0600` files under `0700` `entries/<tag>/`; `scribe export
+  --as markdown` still writes that layout.)
 - **Cite fill** (S2). `Store::has_unfilled_cites` reads only.
   `Store::fill_cite_messages` rewrites, in its write's transaction, each entry of the
   session whose `cite.message` is `null` and for which the caller finds a
@@ -1580,17 +1602,19 @@ exits 0.
   twice, `off` for a session that is not on, and a `Stop` or `SessionEnd`
   for a session never switched on write nothing. An off session can hold a switch with a pending
   `continues` link after restoring a handoff.
-- **Session records** (S4). `Store::settle_pass` writes a session record
-  (redacted, `sessions/<yyyy>/<mm>/` from its `started`, created `0700`)
+- **Session records** (S4; live sessions in `scribe.db` since phase 6,
+  [ORB-26655]). `Store::settle_pass` writes a redacted session record into
+  `scribe.db` (before phase 6, `sessions/<yyyy>/<mm>/` files; `scribe export
+  --as markdown` still exports to that dated path from `started`)
   and settles its switch (`due` cleared, `final` too when the final pass
-  ran; a `final` set while a non-final pass ran is kept) in one locked
-  call. Before each window's write (a `checkpoint_pass` or the final
-  `settle_pass`), the pass compares, under the same lock, the `updated`
-  revision of the record it loaded with the record on disk; on a mismatch
+  ran; a `final` set while a non-final pass ran is kept) in one transaction.
+  Before each window's write (a `checkpoint_pass` or the final
+  `settle_pass`), the pass compares, in the same transaction, the `updated`
+  revision of the record it loaded with the stored record; on a mismatch
   it refuses that write with `record_changed`, writes nothing, leaves the
-  record on disk unchanged and keeps the session due, so the next run
-  starts from the record on disk. A session with no record loaded expects
-  no record on disk. A link keeps `updated`, so a record linked while the
+  stored record unchanged and keeps the session due, so the next run
+  starts from the stored record. A session with no record loaded expects
+  no stored record. A link keeps `updated`, so a record linked while the
   model ran still matches and its links are merged as before. Each window rewrites the header and open segment, appends up to
   three new segments, and derives message ranges and dates from the new
   segments' `starts_at` ids. A segment seals when another starts, after
@@ -1604,22 +1628,27 @@ exits 0.
   shape rules must pass on the uncut answer, and the repaired answer is
   revalidated before redaction and writing. Unrepairable answers fail with
   `session_answer_invalid`. `active`, `keep_active`, `active_change` and
-  `cataloged_by` are carried from the record on
-  disk. `Store::checkpoint_pass` writes intermediate windows with the same
-  lock, redaction and atomic replacement, keeping `due` set. An explicit
+  `cataloged_by` are carried from the stored record.
+  `Store::checkpoint_pass` writes intermediate windows in the same
+  transaction with redaction, keeping `due` set. An explicit
   pass starting while not due publishes that obligation before its first
   intermediate checkpoint. A crash after the last record write but before
   settling leaves it due; the next pass sees nothing new and settles it.
   With no record `settle_pass` only settles. A failure is recorded through
-  `update_control` under the lock. A pass never writes an entry.
-- **Proposals** (S6). `Store::open_proposals` numbers new proposals
+  `update_control` in a write transaction. A pass writes no entry except
+  through an explicitly configured `route = "write"` catcher (collector,
+  [specs/catchers.md](catchers.md)), authored by `scribe:session-pass`.
+- **Proposals** (S6; live claims in `scribe.db` since phase 7, [ORB-26656]).
+  `Store::open_proposals` numbers new proposals
   `p-<max+1>` in its write's transaction, skipping any whose pair or stale entry already
   has a proposal in any state or whose entries are no longer all `active`,
-  redacts them, and replaces `proposals.json` only when one opened.
+  redacts them, and updates the `claims` table only when one opened (before
+  phase 7, `proposals.json`).
   `Store::settle` applies one `#scribe approve|reject|retire|forget` in
-  one transaction with the claim, each entry it changed and the command's
-  audit line (phase 7), so an approved claim never leaves its older entry
-  `active`. `Store::reapply_approved` repaired a store a format-26 build left
+  one transaction with the claim and each entry it changed, admitting its kit
+  audit start before commit (so a failed admission prevents the commit and an
+  approved claim never leaves its older entry `active`), with outcome
+  settlement after output. `Store::reapply_approved` repaired a store a format-26 build left
   that way as the consistency scan's first step until 0.8.0 removed the scan.
   Repeating an approval still repairs an approved candidate whose reserved
   entry was never written, creating that entry (or closing the candidate as
@@ -1627,7 +1656,7 @@ exits 0.
   non-candidate case: an already-approved `supersedes` or `stale` proposal
   reports `already approved` and leaves its older entry `active`, and no
   current command re-applies it. A forget blanks the entry's `said` and body and, in
-  `proposals.json`, the `text` of its quotes and the `reason` of every
+  the stored claims (`claims` table; `proposals.json` before phase 7), the `text` of its quotes and the `reason` of every
   proposal about it, and clears `instruction.quote` and
   `removal_instruction.quote` to `null` on the entry and `instruction.quote`
   on every proposal about it while keeping each instruction's `session`,
@@ -1949,43 +1978,25 @@ exits 0.
   name with no value in the writer's environment refuses the write
   (`redact_env_unset`) before anything is stored; already-stored records
   are not rewritten.
-- **Audit.** Lines are appended in one write in its write's transaction and `fsync`ed;
-  never rewritten. A line is `{"format": 5, "at", "command", "status",
-  "target", "error_code", "author", "instruction_session",
-  "instruction_message", "issue", "duration_ms"}`: ids and codes, no argument
-  values or error text. `target` is the resolved id of the record a write names,
-  on refusal as well as success (`null` when it does not resolve). `author` is
-  the `--author` name of a command that takes one, on every line it writes
-  (STD-05 R2: a self-reported identity, kept in its own field); `null`
-  otherwise. `instruction_session` is the `--session` of a write run on
-  Daniel's instruction (`proposal settle`, `entry retire`, `entry forget`)
-  and `instruction_message` the uuid of his turn once the check found it,
-  else `null`; never the instruction's words. `issue` is `null` except on
-  an issue write (`issue add|occur|update|move`) or a `#scribe forget` of an
-  issue or occurrence, or a fire of the `issue` trigger in `hook
-  user-prompt-submit`, where it is `{verb, id, occurrence, session,
-  request_message, moved_to, trigger, request_sha256}`: the verb (`add`,
-  `occur`, `update`, `move`, `forget` or `fire`), the issue (a move's
-  source), the occurrence written, moved or forgotten (`null` for a whole
-  issue, an update or a fire), the request's session (`--related
-  session:<id>`, or the session the forget line or the firing turn was
-  typed in), the uuid of Daniel's turn holding the request once the quote
-  check found it (`null` for a forget and a fire: at `UserPromptSubmit` the
-  turn has no uuid yet), a move's `issue-<n>#<m>` target, and (format 5)
-  the fire's trigger phrase as configured and `request_sha256`, the sha256
-  of the request turn: the fire's prompt, or, on an `add` or `occur`, the
-  whole text and each text block of the turn the quote check found (empty
-  otherwise). `issue stats` matches a fire to a write by session and a
-  shared hash. One line per write, forget or fire, ids, hashes and the
-  configured phrase only. A format-1 line, with no `author`, a format-2
-  line, with neither instruction id, a format-3 line, with no `issue`, and
-  a format-4 line, with no `trigger` or `request_sha256`, still read. A line
-  that cannot be written is a warning and never changes the command's
-  result. `issue stats` read the log without the lock and skipped a line
-  that did not parse (a torn last line), counting it; a line of a newer
-  format refuses the read (`store_too_new`). Phase 2 removes `issue stats`
-  and the `fire`, and writes `issue: null` on every line; earlier lines
-  with an `issue` object still read, as history nothing counts.
+- **Audit.** Since [ORB-28629] (schema 21, format 32), command audit uses the
+  kit's write-ahead log (`cw_app::AuditLog`) at `<root>/audit.jsonl` (not a
+  table inside `scribe.db`). Lines hold ids and stable error codes only, never
+  argument values, content or model text. For a single mutation, the kit
+  admits a start record before dispatch; for an itemized command or atomic
+  hook event, Scribe admits the ordered start records inside the SQLite write
+  transaction before commit. A failed start admission prevents the write and
+  fails the command with `audit_start_failed` (even for hooks). After output
+  flushes, `scribe_core::after_output` settles the admitted starts with their
+  outcomes; a post-output settlement failure warns without undoing the
+  committed write, and any unmatched start reads as `unknown`. `scribe export`
+  reads the logical audit records through `cw_app::AuditLog` (paired by ID).
+  *Historical pre-kit audit (before ORB-28629):* formats 1–5 wrote single
+  append-only lines (`{"format": 5, "at", "command", "status", "target",
+  "error_code", "author", "instruction_session", "instruction_message",
+  "issue", "duration_ms"}`) directly into `audit.jsonl` or phase 7's SQLite
+  audit table, warning on append failure without blocking the command;
+  archived pre-SQLite `audit.jsonl` lines stay in `archive_records` and remain
+  subject to forget. Phase 2 removed `issue stats` and `issue` fire entries.
 
 ## Known gaps
 

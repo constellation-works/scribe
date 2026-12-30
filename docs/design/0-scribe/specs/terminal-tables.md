@@ -2,8 +2,8 @@
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 created_date: 2026-11-28
-updated_date: 2026-12-28
-last_validated: 2026-12-04
+updated_date: 2026-12-30
+last_validated: 2026-12-30
 ---
 
 # Spec: Terminal tables
@@ -63,7 +63,8 @@ columns:
 5. **`search` cites a session by its display id** (`s-46`), as its plain form
    does today. Its terminal listing of section 3.2 prints the same cite, never
    the full provider id. `session list` and `transcript list` keep the
-   eight-character id they show.
+   shortest unique prefix of at least eight characters (lengthening when
+   needed for uniqueness or to avoid matching a numeric `s-<n>` alias).
 6. **A detail value is wrapped at word boundaries** under its own start. If
    the label leaves fewer than eight columns, the value starts on the next
    line without an indent. A value that is a list of records prints one record
@@ -103,7 +104,8 @@ The optional columns of each list, first to go on the left:
   ([section 3.2](#32-search)).
 - **`tag list`:** `tag list --json` carries every optional column, and
   `tag show` prints the action and the route. `tag show` does not change.
-- **`memory rules`** is a table of six fixed rules, not a list of records.
+- **`memory rules`** is a table of seven fixed rules (including
+  `now_shown_days`), not a list of records.
   `VALUE` is prose: the `user_says` phrases make it 73 columns, so `RULE`
   and `VALUE` alone are 90 and fixed columns cannot fit 80. `MEANING` is
   prose too. Both are cut to one width and `--json` carries them whole.

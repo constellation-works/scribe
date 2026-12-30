@@ -3,13 +3,15 @@ type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
 updated_date: 2026-12-30
-last_validated: 2026-12-18
+last_validated: 2026-12-30
 ---
 
 # Spec: Architecture
 
 Scribe is a CLI over one store. Every command and hook parses its input, calls
-one `exec` in `scribe-core`, and renders what comes back. Everything about one
+an `exec` in `scribe-core`, and renders what comes back (`init` is the one
+staged command: it calls `init::exec` via `init::run`, settles its audit, and
+then calls `work::exec` for summaries, including on a recorded decline). Everything about one
 subject (`group`, `entry`, `session`) is in one app folder in the core and one
 repository in the store. Scribe starts a model in two commands only, `scribe summary run`
 and `scribe status --check`, both in the `work` app ([model calls](#model-calls)).
@@ -118,6 +120,11 @@ A command handler does three things and nothing else:
 2. call `scribe_core::app::<app>::exec`;
 3. turn the `Outcome` into an output payload.
 
+`init` is the one staged exception: `init::run` calls `init::exec`, settles its
+audit after printing (or before the single JSON report), and then
+`summaries::after_init` calls `work::exec` for summaries, including on a
+recorded decline (`docs/architecture/scribe.md`).
+
 Invariants:
 
 - No handler opens the store, resolves a path, reads a transcript, reads an
@@ -131,11 +138,11 @@ Invariants:
   is a tool and not part of the `hook` app.
 - The binary declares no audit. Each app declares its own (see
   [Apps](#apps)).
-- Every top-level command maps to exactly one app:
+- Every top-level command maps to its owning app(s):
 
 | Command | App |
 |---|---|
-| `entry` | `entry` |
+| `entry` | `entry` (`supersede` -> `proposal`, `tag` -> `tag`) |
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session`, except `status --check`, which runs the `work` app's check |
@@ -149,12 +156,13 @@ Invariants:
 | `message` | `message` |
 | `brief` | `brief` |
 | `hook` | `hook` |
-| `init` | `init` |
+| `init` | `init`, then `work` for summaries (`init::run`, then `summaries::after_init` -> `work::exec`, including on a recorded decline) |
 | `update` | `update` |
 | `store`, `export` | `store` (both act on the one store resource; see the amendment below) |
 
-Every top-level command except `plugin` maps to one app. `status --check` is the
-one path that calls another, `work`.
+Every top-level command except `plugin` maps to one app, apart from `entry`
+(`supersede`/`tag` subcommands), `status --check` (`work`), and staged `init`
+(`init` then `work` for summaries).
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
@@ -639,7 +647,8 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   active in the helpers;
 - `std::process::Command::{output,status,spawn}` are banned in production code.
   A child runs only through `cw_supervise::run::Run::run`, in `app/update/child.rs`
-  (`scribe update`) and `app/work/call.rs` (the worker's provider calls).
+  (`scribe update`), `app/work/call.rs` (the worker's provider calls) and
+  `app/session/timer/manage.rs` (the timer's service-manager requests).
 - `std::process::exit` (also denied outside `main` by the independent
   `clippy::exit` lint, including in modules with disallowed-method expectations;
   the disallowed-path lint covers `main`, so commands exit through normal

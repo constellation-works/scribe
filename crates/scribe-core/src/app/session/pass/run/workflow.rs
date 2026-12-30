@@ -192,6 +192,8 @@ struct CursorFields<'a> {
 struct Tally {
     candidates: usize,
     writes: usize,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    written_by_tag: std::collections::BTreeMap<String, usize>,
     memory: usize,
     windows: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,7 +204,8 @@ impl Tally {
     fn after<E>(job: &Job<'_, E>) -> Self {
         Self {
             candidates: job.candidate_slots,
-            writes: job.write_slots,
+            writes: pass::MAX_COLLECTED,
+            written_by_tag: job.written_by_tag.clone(),
             memory: job.memory.slots,
             windows: job.windows,
             guard: job.guard.clone(),
@@ -215,6 +218,7 @@ impl Default for Tally {
         Self {
             candidates: pass::MAX_CANDIDATES,
             writes: pass::MAX_COLLECTED,
+            written_by_tag: std::collections::BTreeMap::new(),
             memory: memory::MAX_PER_PASS,
             windows: 0,
             guard: None,
@@ -2224,7 +2228,11 @@ fn new_job<'a, E>(
         id,
         switch,
         candidate_slots: tally.candidates.min(pass::MAX_CANDIDATES),
-        write_slots: tally.writes.min(pass::MAX_COLLECTED),
+        written_by_tag: tally
+            .written_by_tag
+            .iter()
+            .map(|(tag, count)| (tag.clone(), (*count).min(pass::MAX_COLLECTED)))
+            .collect(),
         memory: MemoryTally {
             slots: tally.memory.min(memory::MAX_PER_PASS),
             ..MemoryTally::default()
@@ -2295,12 +2303,21 @@ mod guard_tests {
         let mut cursor = Cursor::default();
         let mut first = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
         let original = first.guard("");
+        first.written_by_tag.insert(String::from("orbit"), 3);
         cursor.tally = Tally::after(&first);
         let serialized = serde_json::to_string(&cursor).unwrap();
+        // Tampering with per-tag write counts breaks the cursor seal.
+        let mut tampered: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+        tampered["tally"]["written_by_tag"]["orbit"] = json!(0);
+        let tampered: Cursor = serde_json::from_value(tampered).unwrap();
+        assert!(tampered.checked::<CommandError>().is_err());
+
         let mut cursor: Cursor = serde_json::from_str(&serialized).unwrap();
         cursor = cursor.checked::<CommandError>().unwrap();
         locale.0.set(true);
         let mut second = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        assert_eq!(second.write_slots_for("orbit"), 0);
+        assert_eq!(second.write_slots_for("todo"), pass::MAX_COLLECTED);
         let reused = second.guard("");
         assert_eq!(reused, original);
         assert!(memory::named("Zelda appointment", "the user", &reused));
@@ -2311,6 +2328,8 @@ mod guard_tests {
         );
         cursor.advance();
         let mut fresh = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        assert_eq!(fresh.write_slots_for("orbit"), pass::MAX_COLLECTED);
+        assert!(fresh.written_by_tag.is_empty());
         let fresh = fresh.guard("");
         assert!(!memory::named("Zelda appointment", "the user", &fresh));
         assert_eq!(

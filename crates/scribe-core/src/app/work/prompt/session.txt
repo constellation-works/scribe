@@ -24,7 +24,9 @@ would exceed that target. Sealed segments may never be changed. Honor
 request.final_pass when summarizing the session's outcome.
 
 Candidates may come only from request.candidate_turns under the indicated tag
-and its candidate_rules. Use the appropriate candidate_limit or write_limit.
+and its candidate_rules. Respect request.candidate_limit across proposed tags
+and request.write_limits per written tag (falling back to request.write_limit
+when write_limits is absent or empty).
 Honor candidate_exclusions and write_exclusions, including paraphrases of
 previously recorded claims. Each claim uses an exact 8–400 character quote,
 its original message id, a subject of up to 80 characters, and two to four

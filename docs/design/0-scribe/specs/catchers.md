@@ -2,8 +2,8 @@
 type: design
 summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences, standard and rule catchers, and example catchers (orbit, todo, issue, idea) that are config only"
 created_date: 2026-11-21
-updated_date: 2026-12-11
-last_validated: 2026-12-09
+updated_date: 2026-12-30
+last_validated: 2026-12-30
 ---
 
 # Spec: Catchers
@@ -84,7 +84,10 @@ from, route"). Other values outside the table above are refused as
      the session writes nothing.
 
 A typed `#scribe` marker is the user's own consent to one entry, so it
-opens no claim under any route, and may name any tag, catcher or not.
+opens no claim under any route, and may name any tag, catcher or not, except
+markers resolving to the shipped `decision` or `open-item` tags (and their
+aliases), which the marker hook refuses as `unknown_tag` and directs to
+`scribe entry add` (unless config declares a tag of its own under that name).
 
 ## The shipped catchers
 

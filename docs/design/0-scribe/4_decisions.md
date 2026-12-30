@@ -2,8 +2,8 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-29
-last_validated: 2026-11-02
+updated_date: 2026-12-30
+last_validated: 2026-12-30
 status: Draft
 feature: 0-scribe
 doc_role: decisions
@@ -902,7 +902,8 @@ harder to read.
 ## Mutating commands are audited through one guard
 
 **Recorded:** 2026-09-26
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::AuditGuard`; `crates/scribe-core/src/app/entry/mod.rs::Command` (app audit declaration)
+**Superseded by:** [Command audit moves to the kit’s write-ahead log](#command-audit-moves-to-the-kits-write-ahead-log) (2026-11-29, [ORB-28629])
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::AuditGuard` (historical; replaced by `cw_app::AuditLog` in [ORB-28629]); `crates/scribe-core/src/app/entry/mod.rs::Command` (app audit declaration)
 
 ### Context
 
@@ -1275,7 +1276,7 @@ skipped, each with a warning. Under `CI=true` any missing tool fails.
 
 ### Consequences
 
-- A fresh clone passes `make ci` with only cargo installed.
+- A fresh clone passes `make ci` with cargo (including `rustfmt` and `clippy`) installed.
 - Cost: a local green `make ci` without those tools is weaker than CI's.
 
 ### Alternative
@@ -1947,7 +1948,7 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 ## The routine tools start no unit after a deadline and audit inside the call
 
 **Recorded:** 2026-11 · [ORB-21795]
-**Code anchors:** `crates/scribe-core/src/runtime/mod.rs::RunLimits`; `crates/scribe-core/src/runtime/audit.rs::AuditGuard`
+**Code anchors:** `crates/scribe-core/src/runtime/mod.rs::RunLimits` (historical; deleted in [ORB-30525]); `crates/scribe-core/src/runtime/audit.rs::AuditGuard` (historical; replaced by `cw_app::AuditLog` in [ORB-28629])
 
 **Superseded by:** [Session passes run as an Orbit job, not an in-process model call](#session-passes-run-as-an-orbit-job-not-an-in-process-model-call) (in part)
 
@@ -3276,8 +3277,9 @@ The owner runs the read surface on the Mac over SSH, with no copy:
 `ssh <mac> scribe entry list --tag <tag> --after <cursor> --window --json`
 for new entries (the cursor is the newest `created` it has seen), and
 `ssh <mac> scribe entry pickup <id> --author <intake> [--result <ref>]
-[--rejected]` to note what it did. Both are ordinary CLI calls, audited on
-the Mac, and the store stays single-writer on its own host. scribe adds no
+[--rejected]` to note what it did. Both are ordinary CLI calls; `entry list`
+is read-only and only `entry pickup` is audited on the Mac, and the store
+stays single-writer on its own host. scribe adds no
 network code and never calls Orbit.
 
 ### Consequences
@@ -3716,7 +3718,7 @@ Alternatives considered:
 
 **Recorded:** 2026-11-21 · [ORB-26219] · **Overridable by Daniel** · steps (a) built (ORB-26258, store format 19), (b) built (ORB-26259, store format 20) and (c) built (ORB-26260, store format 21)
 **Reverses:** [1_overview.md, Out of scope](./1_overview.md#out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
-**Code anchors:** `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-core/src/app/consistency/scan.rs`; `crates/scribe-core/src/app/hook/session_start.rs`
+**Code anchors:** `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-core/src/app/consistency/scan.rs` (historical; removed in [ORB-38979]); `crates/scribe-core/src/app/hook/session_start.rs`
 
 **Superseded by:** [Memory has a personal base from every typed session and a work layer from on sessions](#memory-has-a-personal-base-from-every-typed-session-and-a-work-layer-from-on-sessions) (in part, points 2 and 9)
 
@@ -5005,7 +5007,7 @@ for a 30-day window (`crates/scribe-core/src/config.rs`).
 
 ## Typed project-group consent
 
-**Code anchors:** `crates/scribe/src/command/hook/group_add.rs`, `crates/scribe/src/command/hook/group_turn.rs`
+**Code anchors:** `crates/scribe/src/command/hook/group_add.rs`, `crates/scribe-core/src/app/group/turn.rs::typed_turns` (the earlier `command/hook/group_turn.rs` forwarder was removed in [ORB-41987])
 
 Daniel asked to keep project sessions together: “I would like to keep different groups by projects. I have an on-going water-economy project, and I want all the sessions stored there.” On 2026-11-23, when offered a typed `/scribe group <slug>` that creates and enrols, terminal group commands, and retained membership after refresh, he answered “sounds good” (chief's chat, ORB-26869). The typed line itself consents to creation and membership; agent `group open` still requires a verbatim quote. Non-typed prompts do not consent. Daniel also answered “No, one group” to membership in two groups; a session already in a group must leave before joining another.
 
@@ -5091,8 +5093,9 @@ deletion has no CLI route.
 ## The current holder of the opener's seat may close a group
 
 **Recorded:** 2026-11-23 · [ORB-27567] · **Overridable by Daniel**
-**Superseded in part:** by "A linked close records Formation's handoff, and only a proved clear passes the close on" (2026-12-29).
+**Superseded by:** [A linked close records Formation's handoff, and only a proved clear passes the close on](#a-linked-close-records-formations-handoff-and-only-a-proved-clear-passes-the-close-on) (in part, 2026-12-29, [ORB-42772])
 **Code anchors:** `crates/scribe-core/src/app/group/rule.rs::GroupCloser`; `crates/scribe-core/src/app/group/verb/close.rs`.
+**Principles:** CP-1 over CP-4: keep closing gated by consent-checked membership rather than opening an unauthenticated terminal close, while unblocking groups whose opener transcript had been replaced on its seat.
 
 ### Context
 
@@ -5324,7 +5327,7 @@ adds a seat change solely to close a group whose opener has ended.
 ## A member is captured from the start of its own session
 
 **Recorded:** 2026-11-23 · [ORB-27633] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/app/group/verb/capture.rs::backfill_group_turns`.
+**Code anchors:** `crates/scribe-core/src/app/group/verb.rs::open_group`, `crates/scribe-core/src/app/group/verb.rs::join_group`, `crates/scribe-core/src/app/group/turn.rs::typed_turns` (the separate `group/verb/capture.rs::backfill_group_turns` path was removed in [ORB-38975]).
 
 ### Context
 
@@ -5456,7 +5459,7 @@ chat.
 
 **Code anchors:** `crates/scribe-store/src/contract/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
 
-Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters, extended when it parses as a numeric alias (`s-<n>`) until it no longer parses as an alias, or the full provider id is reached, because row numbers resolve before prefixes. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
+Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists (unless another known session's literal id equals that `s-<n>`, which resolves first; [ORB-36347]); otherwise they use the shortest unique prefix of at least eight characters, extended when it parses as a numeric alias (`s-<n>`) until it no longer parses as an alias, or the full provider id is reached, because row numbers resolve before prefixes. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
 
 Alternative: show the first n letters of the provider id, which is what Daniel
 first asked. Not chosen: Daniel accepted the `s-<n>` alias instead.
@@ -5634,7 +5637,7 @@ Keep the model-backed `ask`, Orbit task adapter and tmux popup. That retains the
 **Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model config and routing)
 
 **Recorded:** 2026-11-24 · [ORB-27911] · **Daniel's direction**
-**Code anchors:** `crates/scribe-core/src/app/hook/annotation.rs` (`run`, `hints`); `crates/scribe-core/src/app/consistency/scan.rs` (`run`); `crates/scribe-core/src/app/consistency/rule.rs` (`stale_candidates`)
+**Code anchors:** `crates/scribe-core/src/app/hook/annotation.rs` (`run`, `hints`); `crates/scribe-core/src/app/consistency/scan.rs` (`run`, historical; removed in [ORB-38979]); `crates/scribe-core/src/app/consistency/rule.rs` (`stale_candidates`, historical; removed in [ORB-38979])
 
 Supersedes [Removal of the feature is the main deactivation route; age is a generous backstop](#removal-of-the-feature-is-the-main-deactivation-route-age-is-a-generous-backstop)
 and [Removal evidence is Daniel-authored entries only](#removal-evidence-is-daniel-authored-entries-only),
@@ -6638,65 +6641,13 @@ absence of a success.
 - Cost: plugins up to 0.8.1 still refuse an added field, so Scribe and its
   plugin are upgraded together.
 
-## Task References
-
-- [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.
-- [ORB-31052] — added the npm proxy for the release binaries.
-- [ORB-13117] — built the Rust CLI template this project was created from.
-- [ORB-13134] — brought the template to STD-01..03 v2 and STD-04/05 v1.
-- [ORB-21753] — S1: built the domain, the frontmatter store and the read-only CLI.
-- [ORB-21764] — S2: built `#scribe` capture (no model) and the Claude Code package.
-- [ORB-21760] — the operator's live check of the S2 package.
-- [ORB-21778] — S3: referents (form 3), the `Models` port and `ClaudeCliModels`.
-- [ORB-21784] — S4: `/scribe on|off|status`, session-pass cadence and session records.
-- [ORB-21787] — S5: the Orbit plugin tree and `ask`.
-- [ORB-21795] — S6: the consistency routine, the settling verbs and the routines.
-- [ORB-23849] — session links (`spawned_from`, `continues`) between session records.
-- [ORB-23892] — session records with a log, the `active` flag, the CLI agent
-  surface and skill, the tmux popup and backfill by name (designed).
-- [ORB-24006] — store state refuses any group or other mode bit; the
-  redaction script takes its key on stdin.
-- [ORB-24003] — `rebuilt_by` on session records (format 6) and the author and
-  resolved target on audit lines, including refusals (audit format 2).
-- [ORB-24030] — host-controlled identity: Daniel's writes only through his
-  typed prompt, agent author names as attribution only.
-- [ORB-25080] — `#scribe/global` records a typed line with `project: global`.
-- [ORB-26204] — an agent Daniel instructs settles claims and deletes
-  records through the CLI (proposed).
-- [ORB-26240] — the personal memory base and the per-session work layer,
-  `people`, recurring dates and light catalog entries (proposed).
-- [ORB-26349] — extended the duplicate check's negation markers, and made
-  Stop recovery decide coverage as of the turn.
-- [ORB-26360] — entry `inactive_since` (format 12), whole-second Stop
-  coverage, and the coverage check for resolved referents.
-- [ORB-26640] — proposed tags as catchers, the fixed three-part memory and
-  one SQLite store, with the four decisions of the accepted proposal.
-- [ORB-28904] — recorded the store file adapter's scoped STD-02 §R6 deviation.
-- [ORB-28889] — recorded the provider spawn adapter's statement-scoped STD-02 §R6 deviation.
-- [ORB-28142] — ran the session pass as an Orbit job of prepare, apply and fail steps.
-- [ORB-20383] — removed the `orbit run agent` command, the `orbit.agent.invoke` tool and the worker behind them from Orbit.
-- [ORB-29305] — brought the entries to STD-06@3 §R10 and §R11: `Cost:` lines, alternatives, and `**Superseded by:**` title links.
-- [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
-- [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
-- [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
-- [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
-- [ORB-33326] — defined the follow-up design distinguishing same-kind recurrence from broader applicability on `f02-planner-hold`, evaluated the recorded datasets, and gated any prompt change on an approved plan and bounded 22-fixture replay.
-- [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
-- [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
-- [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
-- [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
-- [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
-- [ORB-42669] — approved building the session-label design under which this capture change lands.
-- [ORB-42771] — captured a group member until it leaves, moving capture on only on a verified clear, with the predecessor's end stored.
-- [ORB-42772] — closed a linked group with one reference to Formation's handoff, and passed the close on only over proved clears.
-
-> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
-
 ## Antigravity is a transcript-only provider
 
 **Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model config and routing)
 
-**Recorded:** 2026-11-28 · ORB-29933 (ORB-30023 settlement, option A)
+**Recorded:** 2026-11-28 · [ORB-29933] ([ORB-30023] settlement, option A)
+**Code anchors:** `crates/scribe-tools/src/transcript/antigravity.rs`; `crates/scribe-core/src/app/session/catalog.rs`
+**Principles:** CP-1 over CP-4: keep Antigravity transcript-only rather than silently routing its transcripts to another provider's CLI transport.
 
 Antigravity joins Claude Code and Codex as a local transcript source. The
 checked conversation path and host-attributed typed inputs preserve the
@@ -6709,6 +6660,18 @@ or in model config refuses the request before spawning a model process
 or resolving model credentials. In particular, an Antigravity-origin
 request cannot silently select the Claude CLI. The native Antigravity
 plugin owns lifecycle hooks (ORB-29934).
+
+### Alternatives
+
+- **Fall back to Claude CLI for Antigravity model work.** Rejected: it would
+  send Antigravity transcripts to another provider silently and hide
+  provider-selection mistakes.
+
+### Consequences
+
+- Cost: Antigravity chats cannot be summarised through a direct local CLI
+  model transport and depend on configured Orbit jobs until a native worker
+  path exists.
 
 ## Scribe prepares and verifies model work that Orbit runs
 
@@ -6788,7 +6751,9 @@ command or passes `--json`; stderr names what was left out.
 
 ## An entry ID wider than the terminal is cut (STD-01@6 §R37)
 
-**Recorded:** 2026-11-29 · ORB-30443
+**Recorded:** 2026-11-29 · [ORB-30443]
+**Code anchors:** `crates/scribe/src/output/entry.rs`
+**Principles:** CP-3 over CP-1: keep the table's no-wrap terminal fit invariant at impossible narrow widths while preserving full IDs in plain and JSON output.
 
 STD-01@6 §R37 requires both fitting the terminal and never cutting a fixed
 cell. When an entry ID alone exceeds the terminal width, both cannot hold.
@@ -6797,10 +6762,12 @@ ID is cut to the available width with an ellipsis. This is a deviation from
 §R37's fixed-cell rule only for this extreme entry-list case. At a width
 that fits the ID it remains whole; plain and JSON retain the complete ID.
 The alternative is to print a row wider than the terminal, contradicting
-the previously approved no-wrap behavior. The cost is that a user at such
-a narrow width cannot copy the full ID from the table; widening the terminal
-or using plain or JSON output recovers it. Reassess if the shared table kit
-and the standard settle this impossible-width case differently.
+the previously approved no-wrap behavior.
+
+Cost: a user at such a narrow width cannot copy the full ID from the table;
+widening the terminal or using plain or JSON output recovers it. Reassess if
+the shared table kit and the standard settle this impossible-width case
+differently.
 
 ## Human views print one short UTC time; piped output keeps the full instant (STD-01@5 §R38, §R9)
 
@@ -6840,7 +6807,9 @@ the earlier-day form; a unit test with a fixed clock covers the other.
 
 ## Command audit moves to the kit’s write-ahead log
 
-**Recorded:** 2026-11-29 · ORB-28629 · decisions 49 and 50.
+**Recorded:** 2026-11-29 · [ORB-28629] · decisions 49 and 50.
+**Code anchors:** `crates/scribe-core/src/composition/execute.rs`; `crates/scribe-store/src/store/tx.rs::Store::transaction_and_cleanup`; `crates/scribe-store/src/store/export.rs`
+**Principles:** CP-1 over CP-4: admit audit starts before commit so a failed audit prevents unlogged writes, and share one kit audit log across Constellation tools (CP-3).
 
 Daniel approved write-ahead audit and full coverage. Single mutations start before
 dispatch. Itemized events admit their actual effects before SQLite commits and settle
@@ -6856,6 +6825,20 @@ Scribe had no release tags at scope review. Daniel’s prerelease direction was
 store once with the current binary before upgrade. Schema 21 then drops the old
 audit table. The root `audit.jsonl` belongs to the kit. Retained archive records
 remain subject to forget.
+
+### Alternatives
+
+- **Keep an in-database SQLite audit table with post-hoc warning-only logging.**
+  Rejected: it diverged from `cw-app`'s write-ahead audit log, could not
+  prevent an unlogged write on audit failure, and left failed commands outside
+  one uniform log.
+
+### Consequences
+
+- Cost: a failed kit audit start blocks the write (`audit_start_failed`, even
+  in hooks), a post-output settlement failure can leave an unmatched `unknown`
+  start in `audit.jsonl`, and schema 21 drops the pre-kit SQLite audit table
+  without an in-place migration.
 
 ## `scribe update` runs supervised children
 
@@ -6877,7 +6860,12 @@ exception; the socket ban and the `std::net` lints stay as they are.
 
 ### Decision
 
-`scribe update` is the one command that runs children.
+At [ORB-32355], `scribe update` was the one command that ran supervised
+children. Later worker work widened the `cw_supervise::run::Run::run` boundary
+to three approved callers (`clippy.toml`, `ARCHITECTURE.md`): `app/update/child.rs`
+(`scribe update`), `app/work/call.rs` (confined provider calls added in
+[ORB-40709]), and `app/session/timer/manage.rs` (timer service-manager
+requests added in [ORB-41071]).
 
 - **One boundary.** The update app owns a port, `flow::Children`, with four
   operations. Its one production adapter, `apps/update/child.rs` in
@@ -6938,7 +6926,8 @@ exception; the socket ban and the `std::net` lints stay as they are.
   both and verifies the signature against one trusted key before it reads any
   digest, then takes the binary's digest only from that verified list. A
   signature that does not verify replaces nothing. The trusted key is the
-  compiled `scribe-release-key-1` (`release-signing.pub`). With
+  compiled `scribe-release-key-2` (`release-signing.pub`; rotated from
+  `scribe-release-key-1` on 2026-12-19 in [ORB-37961], see `RELEASING.md`). With
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` set, `update` trusts the PEM it names for
   that run instead, but reads the override when an installer-owned or npm-owned
   installation needs a new release. On that path, a missing
@@ -7269,7 +7258,9 @@ importer, the migrations and the legacy readers spread across `db/`.
 
 ## Session passes catch up after hooks miss turns
 
-**Recorded** 2026-12-06 · [ORB-32987] · **Daniel's direction** (g-11 receipt 508)
+**Recorded:** 2026-12-06 · [ORB-32987] · **Daniel's direction** (g-11 receipt 508)
+**Code anchors:** `crates/scribe-core/src/app/session/pass/run/workflow/selection.rs`
+**Principles:** CP-1 over CP-4: spend a bounded tail probe per run so missed hooks cannot silently strand switched-on chats, while capping the sample to keep prepare fast.
 
 ### Context
 
@@ -7294,6 +7285,22 @@ and error code. Any session it finds still goes through normal preparation
 and window validation. Catch-up failures use the same retry delays as
 hook-marked failures. Catch-up never sets the hook's due flag, so later runs
 check whether evidence for the work is still present.
+
+### Alternatives
+
+- **Rely solely on `Stop` / `SessionEnd` hooks to set `due`.** Rejected: any
+  hook outage strands switched-on sessions indefinitely until a user runs an
+  explicit pass by hand.
+- **Scan every switched-on transcript in full on each tick.** Rejected:
+  unbounded full reads would slow prepare and risk stalling the 5-minute
+  routine on large stores.
+
+### Consequences
+
+- Cost: each prepare run reads up to 64 crewed and 64 uncrewed transcript
+  tails (256 KiB each), and the bounded tail sample can miss turns hidden
+  behind an oversized trailing tool record until a hook or explicit pass
+  triggers a full read.
 
 ## An inferred preference is omitted only on positive evidence
 
@@ -7781,7 +7788,7 @@ timed-out window once on the other model before backing off.
   names no alternate, and other failures back off as before. Both attempts
   share one basis, so the window commits at most once and a late duplicate is
   refused as `record_changed`. The pass and catalog jobs retry this way; the
-  rebuild job draws its crew from the same pool but has no failover step.
+  (since-removed, [ORB-38973]) rebuild job drew its crew from the same pool without a failover step.
 - Apply reports `attempts` (stage, crew, provider, duration and outcome per
   model attempt) and `answered_by` (the crew whose answer it checked, or
   `null`), so each crew's latency and completion are measured separately. Fail
@@ -7839,8 +7846,8 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - `session_provider_only`, true by default in both packages, binds each
   session window to `session_claude_code_crew` (`haiku`), `session_codex_crew`
   (`luna`) or `session_antigravity_crew` (empty), chosen by the provider the
-  store recorded for it: the switch sealed into the pass basis, or the
-  record's provider for a rebuild. The first, header and correction calls use
+  store recorded for it: the switch sealed into the pass basis (historically
+  also the record's provider for the rebuild job removed in [ORB-38973]). The first, header and correction calls use
   that crew; there is no alternate crew and the failover never retries.
 - Each of those calls also names the window's Orbit provider (`claude`,
   `codex` or `antigravity`) as the activity input `required_provider`
@@ -7862,8 +7869,8 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
 - The automatic pass skips sessions whose provider has no crew; they stay due
   and run once it is set. `remaining` counts only the due ones, found by the
   same tail probe as any other session, apart from the crewed sessions' probe
-  budget. A named session, catalog or rebuild of such a
-  provider, a window with no provider, one crew named for two providers and a
+  budget. A named session or catalog of such a
+  provider (and historically a rebuild before [ORB-38973]), a window with no provider, one crew named for two providers and a
   non-boolean switch are refused as `not_configured` before any model call.
   Steps that need no model run unchanged.
 - The group close, portrait and memory refresh prepares refuse while bound:
@@ -7987,6 +7994,7 @@ therefore write a standing rule that later sessions followed as the user's.
 
 **Recorded:** 2026-12-21 · [ORB-40359]
 **Code anchors:** `crates/scribe/src/command/entry/tag/mod.rs`; `crates/scribe-core/src/app/tag/mod.rs::warn_moved`
+**Principles:** CP-6 over CP-4: group tag management under `entry`, the subject it belongs to, while carrying one release of hidden alias deprecation so existing callers do not break abruptly.
 
 ### Context
 
@@ -8010,8 +8018,9 @@ root as if it were a record of its own.
 
 ### Consequences
 
-- A caller that reads stderr as one JSON error document must move to the new
-  spelling, because the warning prints above the error.
+- Cost: a caller that reads stderr as one JSON error document must move to the
+  new spelling, because the deprecation warning prints above the error, and
+  both command paths stay wired for one release.
 
 ## Where Scribe stands against STD-02 R58 to R61
 
@@ -8078,3 +8087,111 @@ narrows or closes the scope below.
   can still reach a sibling's leaf through a forwarding name and combine
   helpers no type orders for it; the `Store` still reads the clock itself, so
   a caller cannot supply the time a transaction stamps.
+
+## Task References
+
+- [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.
+- [ORB-31052] — added the npm proxy for the release binaries.
+- [ORB-13117] — built the Rust CLI template this project was created from.
+- [ORB-13134] — brought the template to STD-01..03 v2 and STD-04/05 v1.
+- [ORB-21753] — S1: built the domain, the frontmatter store and the read-only CLI.
+- [ORB-21764] — S2: built `#scribe` capture (no model) and the Claude Code package.
+- [ORB-21760] — the operator's live check of the S2 package.
+- [ORB-21778] — S3: referents (form 3), the `Models` port and `ClaudeCliModels`.
+- [ORB-21784] — S4: `/scribe on|off|status`, session-pass cadence and session records.
+- [ORB-21787] — S5: the Orbit plugin tree and `ask`.
+- [ORB-21795] — S6: the consistency routine, the settling verbs and the routines.
+- [ORB-23849] — session links (`spawned_from`, `continues`) between session records.
+- [ORB-23892] — session records with a log, the `active` flag, the CLI agent
+  surface and skill, the tmux popup and backfill by name (designed).
+- [ORB-24006] — store state refuses any group or other mode bit; the
+  redaction script takes its key on stdin.
+- [ORB-24003] — `rebuilt_by` on session records (format 6) and the author and
+  resolved target on audit lines, including refusals (audit format 2).
+- [ORB-24030] — host-controlled identity: Daniel's writes only through his
+  typed prompt, agent author names as attribution only.
+- [ORB-25080] — `#scribe/global` records a typed line with `project: global`.
+- [ORB-25112] — owner-host SSH reads and pickups for action entries.
+- [ORB-26204] — an agent Daniel instructs settles claims and deletes
+  records through the CLI (proposed).
+- [ORB-26240] — the personal memory base and the per-session work layer,
+  `people`, recurring dates and light catalog entries (proposed).
+- [ORB-26349] — extended the duplicate check's negation markers, and made
+  Stop recovery decide coverage as of the turn.
+- [ORB-26360] — entry `inactive_since` (format 12), whole-second Stop
+  coverage, and the coverage check for resolved referents.
+- [ORB-26640] — proposed tags as catchers, the fixed three-part memory and
+  one SQLite store, with the four decisions of the accepted proposal.
+- [ORB-26657] — imported file-store archives into `scribe.db` once and removed legacy file decoders.
+- [ORB-26869] — typed project-group consent and session deletion directions.
+- [ORB-27114] — typed `/scribe group add <slug> <session-id>...` hook path.
+- [ORB-27121] — permanent session deletion via typed `#scribe forget <session-id>`.
+- [ORB-27143] — added bundled skill digests to init installation receipts.
+- [ORB-27179] — versioned init receipts (format 2) before parsing.
+- [ORB-27567] — allowed the current holder of the opener's seat to close a group.
+- [ORB-27571] — refused group- or other-writable Claude transcripts.
+- [ORB-27597] — allowed a quoted request to close a group from any session.
+- [ORB-27633] — captured group members' typed turns from the start of their own session.
+- [ORB-27638] — restored `decision` and added `open-item` records in scribe.
+- [ORB-27644] — stamped join time before transcript read on `group join`.
+- [ORB-27655] — built the decision and open-item entry records.
+- [ORB-27656] — built open-item answer, close and state commands.
+- [ORB-27668] — preserved restarted backfill window on displaced seat holders.
+- [ORB-27684] — excluded built-in settings commands' arguments from typed words.
+- [ORB-27709] — marked potentially restored seats during schema 19 upgrade.
+- [ORB-27911] — removed `ask`, Orbit task search, the tmux popup, and model calls in Stop and consistency scan.
+- [ORB-28109] — Daniel's approval of §19 Orbit job architecture and its four open questions.
+- [ORB-28127] — preserved the nine zeroed `--json` consistency counters under STD-01 §R10.
+- [ORB-28142] — ran the session pass as an Orbit job of prepare, apply and fail steps.
+- [ORB-28144] — deleted in-process model adapters and moved model work to Orbit jobs.
+- [ORB-28629] — moved command audit to the kit's write-ahead log (`cw_app::AuditLog`).
+- [ORB-28889] — recorded the provider spawn adapter's statement-scoped STD-02 §R6 deviation.
+- [ORB-28904] — recorded the store file adapter's scoped STD-02 §R6 deviation.
+- [ORB-20383] — removed the `orbit run agent` command, the `orbit.agent.invoke` tool and the worker behind them from Orbit.
+- [ORB-29305] — brought the entries to STD-06@3 §R10 and §R11: `Cost:` lines, alternatives, and `**Superseded by:**` title links.
+- [ORB-29933] — added Antigravity as a transcript-only provider (settled in [ORB-30023]).
+- [ORB-30023] — settled Antigravity's transcript-only model routing.
+- [ORB-30262] — designed terminal-table prose width sharing and optional-column drop order.
+- [ORB-30359] — standardized human views on one short UTC time while keeping piped RFC 3339 instants.
+- [ORB-30443] — recorded the narrow STD-01@6 §R37 deviation for cutting an entry ID wider than the terminal.
+- [ORB-30525] — moved the session-pass start deadline to the workflow cursor and deleted `RunLimits`.
+- [ORB-32355] — added `scribe update` with supervised child runs.
+- [ORB-32987] — added bounded session-pass catch-up probes after missed hooks.
+- [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
+- [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
+- [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
+- [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
+- [ORB-33326] — defined the follow-up design distinguishing same-kind recurrence from broader applicability on `f02-planner-hold`, evaluated the recorded datasets, and gated any prompt change on an approved plan and bounded 22-fixture replay.
+- [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
+- [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
+- [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
+- [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
+- [ORB-36347] — avoided emitting an `s-<n>` session alias when another session's literal id shadows it.
+- [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
+- [ORB-37507] — bound session windows to their transcript provider's crew (`session_provider_only`).
+- [ORB-37945] — added `required_provider` enforcement to Orbit activity launch.
+- [ORB-37959] — restricted followed preferences to user-backed entries at read time.
+- [ORB-37961] — rotated the compiled release signing key to generation 2 (`scribe-release-key-2`).
+- [ORB-37963] — made `scribe update` forward-only without `--version`.
+- [ORB-37997] — wired `required_provider` through Scribe's session-pass and catalog jobs.
+- [ORB-38052] — scoped provider-bound topics, terms and `now` items to the window's provider and erased shared memory on session forget.
+- [ORB-38973] — removed `session rebuild` and its job/tools.
+- [ORB-38975] — removed plugin group prepare/apply and the separate `backfill_group_turns` path.
+- [ORB-38977] — withdrew the portrait job, tools and view.
+- [ORB-38979] — removed the consistency scan and routine.
+- [ORB-39042] — allowed `scribe.memory-refresh-prepare` to run under `session_provider_only`.
+- [ORB-39144] — set explicit `0755`/`0644` modes when `scribe update` stages the binary and receipt.
+- [ORB-40359] — moved tag management under `scribe entry tag`.
+- [ORB-40709] — added the confined provider call adapter (`app/work/call.rs`).
+- [ORB-41071] — added the timer service-manager adapter (`app/session/timer/manage.rs`).
+- [ORB-41126] — synced the vendored constellation standards including STD-02 v21.
+- [ORB-41506] — passed `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` to the new binary during `scribe update`.
+- [ORB-41738] — recorded where Scribe stands against STD-02@21 §§R58–R61 and registered its four waivers.
+- [ORB-41987] — removed the `command/hook/group_turn.rs` forwarder.
+- [ORB-42003] — preserved the verified quote's transcript provider on `scribe entry add`.
+- [ORB-42669] — approved building the session-label design under which this capture change lands.
+- [ORB-42771] — captured a group member until it leaves, moving capture on only on a verified clear, with the predecessor's end stored.
+- [ORB-42772] — closed a linked group with one reference to Formation's handoff, and passed the close on only over proved clears.
+- [ORB-43138] — added hidden `summary refresh` so the new binary rewrites its own timer job after `scribe update`.
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
