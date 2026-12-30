@@ -77,7 +77,8 @@ pub struct SessionPassInput {
 pub struct CatalogSelection {
     /// The agent cataloging it, named on the audit lines.
     pub author: crate::AuthorName,
-    /// The project of the first record (`--project`); else attributed.
+    /// An explicit first-record project. If omitted, use the saved catalog
+    /// project or transcript attribution.
     #[serde(default)]
     pub project: Option<crate::Project>,
 }

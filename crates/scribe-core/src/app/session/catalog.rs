@@ -36,7 +36,8 @@ pub struct CatalogBeginInput {
     pub session: SessionId,
     /// The agent cataloging it.
     pub author: AuthorName,
-    /// The project of the first record; else attributed.
+    /// An explicit project for the first record. If omitted, use the saved
+    /// catalog project or transcript attribution.
     #[serde(default)]
     pub project: Option<Project>,
     /// The provider whose transcript it is; the host's default when absent.
@@ -189,8 +190,7 @@ pub fn run<E: PortError>(
         Author::agent(author.clone()),
         project.as_ref(),
     )?;
-    let job_project = project.as_ref().or(begun.switch.catalog_project.as_ref());
-    let job_input = catalog_job_input(&begun.id, author, job_project, provider);
+    let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
     let writer = begun.writer;
     Ok(PassReport {
         passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],

@@ -816,13 +816,9 @@ fn a_basis_an_earlier_scribe_sealed_is_refused_with_the_prepare_again_route() {
     assert_eq!(reply["status"], "written", "{reply}");
 }
 
-/// Without requiring Bubblewrap, verify the exact saved-switch contract the
-/// local worker reads (`catalog: None` passes): retrying `session catalog`
-/// with `--project` before the first record updates `catalog_project` while
-/// keeping `since` and `cataloged_by`. Only a change adds an audit item. Retrying
-/// without `--project` is an idempotent no-op that retains any saved choice;
-/// retrying after the first record leaves `control` and `record.project`
-/// unchanged.
+/// Check the saved-switch contract through the CLI, Orbit job tools, and
+/// local pass. Only a project change before the first record adds an audit
+/// item. A delayed handoff without a project uses the current saved choice.
 #[test]
 fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
     let recent = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
@@ -847,15 +843,17 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
         text(&out.stderr).to_owned()
     };
 
-    for (job, initial, retry_before, saved) in [
-        (false, None, Some("override"), Some("override")),
-        (false, Some("first"), None, Some("first")),
-        (false, Some("first"), Some("first"), Some("first")),
-        (false, Some("first"), Some("second"), Some("second")),
-        (false, None, None, None),
-        (true, Some("first"), Some("second"), Some("second")),
+    for (job, initial, retry_before, saved, project_before_replay) in [
+        (false, Some("alpha"), None, Some("alpha"), Some("beta")),
+        (false, None, Some("override"), Some("override"), None),
+        (false, Some("first"), None, Some("first"), None),
+        (false, Some("first"), Some("first"), Some("first"), None),
+        (false, Some("first"), Some("second"), Some("second"), None),
+        (false, None, None, None, None),
+        (true, Some("first"), Some("second"), Some("second"), None),
     ] {
-        let expected_project = saved.unwrap_or("scribe");
+        let saved_at_replay = project_before_replay.or(saved);
+        let expected_project = saved_at_replay.unwrap_or("scribe");
         let setup = Setup::new();
         setup.write(
             NEVER,
@@ -915,11 +913,6 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
                 let (key, value) = pair[1].split_once('=').unwrap();
                 inputs.insert(key.to_owned(), json!(value));
             }
-            assert_eq!(
-                inputs.get("project"),
-                saved.map(|project| json!(project)).as_ref(),
-                "{notice}"
-            );
             printed_input = Some(Value::Object(inputs));
         }
         let resumed_switch = setup.switch_of(NEVER);
@@ -941,14 +934,33 @@ fn a_catalog_retry_updates_saved_project_only_before_the_first_record() {
         }
 
         let pass = if let Some(inputs) = printed_input {
+            if let Some(project) = project_before_replay {
+                catalog(&setup, Some(project));
+                assert!(setup.record(NEVER).is_none());
+                assert_eq!(setup.switch_of(NEVER)["catalog_project"], json!(project));
+            }
+            let before_begin = setup.control_bytes();
+            let audit_before_begin = setup.audit_lines();
             let begun = pass::plugin_tool(
                 &setup.fx,
                 &[],
                 "session-catalog-begin",
-                inputs,
+                inputs.clone(),
                 &pass::claude_config(&setup.fx),
             )
             .unwrap();
+            assert_eq!(
+                setup.switch_of(NEVER)["catalog_project"],
+                json!(saved_at_replay),
+                "replaying the printed handoff changed the saved project"
+            );
+            assert_eq!(setup.control_bytes(), before_begin);
+            assert_eq!(setup.audit_lines(), audit_before_begin);
+            assert_eq!(
+                inputs.get("project"),
+                retry_before.map(|project| json!(project)).as_ref(),
+                "{inputs}"
+            );
             let prepared = plugin_pass(
                 &setup,
                 "prepare",
