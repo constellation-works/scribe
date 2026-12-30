@@ -11,6 +11,7 @@ use std::time::Duration;
 use super::private_tempdir;
 use crate::GroupVerbs;
 use crate::ProposalVerbs;
+use crate::app::group::CloseRecord;
 use crate::entry::Speaker;
 use crate::error::Error;
 use crate::group::{GroupCloser, SeatStart};
@@ -1086,8 +1087,8 @@ fn backfill_keeps_a_turn_appended_after_the_snapshot_but_dated_before_the_join()
 }
 
 /// A standalone close's record.
-fn supplied(text: Option<&str>, if_evidence: Option<&str>) -> crate::app::group::CloseRecord {
-    crate::app::group::CloseRecord::Summary {
+fn supplied(text: Option<&str>, if_evidence: Option<&str>) -> CloseRecord {
+    CloseRecord::Summary {
         text: text.map(str::to_owned),
         if_evidence: if_evidence.map(str::to_owned),
     }
@@ -1121,7 +1122,7 @@ fn a_capture_that_raced_the_end_of_its_membership_stores_nothing() {
                     supplied(None, None)
                 } else {
                     let handoff = format!("{group}@7");
-                    crate::app::group::CloseRecord::Handoff(handoff.parse().unwrap())
+                    CloseRecord::Handoff(handoff.parse().unwrap())
                 };
                 store
                     .close_group_with_outcome(
