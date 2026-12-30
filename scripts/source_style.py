@@ -68,13 +68,25 @@ def matching_delimiters(tokens):
 
 def item_end(tokens, matching, start, stop, brace_ends_item):
     index = start
+    probe = start
+    while probe < stop and (
+        tokens[probe].text in ("const", "async", "unsafe", "extern", "default")
+        or tokens[probe].kind == "STRING"
+    ):
+        probe += 1
+    function = probe < stop and tokens[probe].text == "fn"
+    depth = 0
     while index < stop:
         text = tokens[index].text
-        if text == ";":
+        if text == ";" and depth == 0:
             return index + 1
+        if function and text == "<":
+            depth += 1
+        elif function and text == ">" and (index == start or tokens[index - 1].text != "-"):
+            depth = max(0, depth - 1)
         if index in matching:
             index = matching[index] + 1
-            if text == "{" and brace_ends_item:
+            if text == "{" and brace_ends_item and depth == 0:
                 if index < stop and tokens[index].text == ";":
                     index += 1
                 return index

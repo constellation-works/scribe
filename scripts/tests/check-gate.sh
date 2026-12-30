@@ -1498,6 +1498,65 @@ reject_r22() {
   fi
 }
 
+# A method's generic bound can contain a braced const before its parameter
+# list. The blank line makes a prematurely split header visible to R12 too.
+cat >"$r22_file" <<'RS'
+#![allow(dead_code)]
+
+trait Trait<const N: usize> {}
+
+struct Record;
+
+impl Record {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn generic<T: Trait<{ 1 + 1 }
+
+    >>(&self) {}
+}
+RS
+case_count=$((case_count + 1))
+if ! rustc --edition=2024 --crate-type lib --emit=metadata \
+  -o "$work/r22-const-generic.rmeta" "$r22_file" >"$work/out" 2>&1; then
+  echo "check-gate: FAIL: ordered braced method bound fixture did not compile" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+expect pass check-source-style.sh "$style_r22" \
+  "an ordered impl with a braced const method bound"
+cat >"$r22_file" <<'RS'
+#![allow(dead_code)]
+
+trait Trait<const N: usize> {}
+
+struct Record;
+
+impl Record {
+    pub fn generic<T: Trait<{ 1 + 1 }
+
+    >>(&self) {}
+
+    pub fn new() -> Self {
+        Self
+    }
+}
+RS
+case_count=$((case_count + 1))
+if ! rustc --edition=2024 --crate-type lib --emit=metadata \
+  -o "$work/r22-const-generic.rmeta" "$r22_file" >"$work/out" 2>&1; then
+  echo "check-gate: FAIL: reordered braced method bound fixture did not compile" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+expect fail check-source-style.sh "$style_r22" \
+  "a constructor after a method with a braced const bound"
+if ! grep -Fq "STD-12 R22" "$work/out" || grep -Eq 'Traceback|STD-12 R12' "$work/out"; then
+  echo "check-gate: FAIL: braced method bound lacks R22 or reports a traceback or R12" >&2
+  fail=1
+fi
+
 reject_r22 "a constructor after a &self method" <<'RS'
 struct Record;
 
