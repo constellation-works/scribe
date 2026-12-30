@@ -10,10 +10,12 @@
 //! tag loses the word, and `tag list` warns ("Config tags merge with the
 //! shipped set").
 //! An action tag's entries are work items a consumer outside scribe picks
-//! up; `ask` leaves them out unless asked. A memory tag configured with
-//! `require_evidence = true` (such as `finding` when configured) records an
+//! up; `search` can find them like other entries, subject to its filters. A
+//! memory tag configured with `require_evidence = true` (such as `finding`
+//! when configured) records an
 //! agent's measured or verified result with an evidence pointer: no consumer,
-//! no transcript window, found again only through `ask` or search.
+//! no transcript window; `search` can find these entries by words and filter
+//! them by tag.
 //! A tag's capture rules make it a catcher (2_design.md §15.2: `from`,
 //! `route`, `triggers`, `criteria`, `not`, `max_open`): they decide which
 //! turns, the user's, the assistant's or both, the session pass may claim

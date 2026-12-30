@@ -222,8 +222,9 @@ impl From<EntryId> for String {
     }
 }
 
-/// Where an entry stands. Only `active` entries are `ask` evidence by
-/// default; the others are hidden, never deleted.
+/// Where an entry stands. `search` includes active entries by default;
+/// `--include-hidden` also includes superseded and retired entries. Forgotten
+/// entries are never search results. Status does not itself delete an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryStatus {
@@ -255,7 +256,8 @@ impl EntryStatus {
         }
     }
 
-    /// Whether `ask` leaves it out unless asked for hidden records.
+    /// Whether this status is hidden by default in `search`. Forgotten entries
+    /// are excluded even with `--include-hidden`.
     #[must_use]
     pub fn is_hidden(self) -> bool {
         !matches!(self, Self::Active)
