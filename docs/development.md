@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -82,6 +82,8 @@ On pull requests to any branch, including `agent-main`, [ci.yml](../.github/work
 On pushes that require macOS, it runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux runs per commit, and a merged commit may have no completed macOS result if its pending run was replaced.
 
 For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result or its Linux job ran only the documentation checks. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
+
+To check Windows compilation, open [Windows compile](../.github/workflows/windows-compile.yml) in GitHub Actions and choose **Run workflow**. It runs `cargo check` for all workspace targets on `windows-latest` with `x86_64-pc-windows-msvc`. Download the `windows-compile` artifact from the run summary for the compiler log, even when the check fails. This manual check does not gate pull requests or releases.
 
 ## Repository layout
 
