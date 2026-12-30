@@ -13,8 +13,10 @@ spec:
     project: null
     provider: null
   steps:
-    # The catalog switch, as `scribe session catalog` writes it; a switch
-    # a failed or interrupted catalog left is resumed, not rewritten.
+    # Resume an on/due catalog switch after failure or interruption. Before
+    # the first record, a different explicit project updates the switch;
+    # a replay without a project change leaves it intact. After the first
+    # record, the saved project stays intact.
     - id: begin
       timeout_seconds: 60
       spec:
