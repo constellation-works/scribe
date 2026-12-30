@@ -90,7 +90,7 @@ The hook that passes the last retained text reports the step number once. If `Pr
 
 If Antigravity cuts a message short in the repeated step, Scribe includes advice to send it again in shorter messages when the chat is recorded or the cut text contains a scribe line. For the current message, a scribe line in your submitted prompt also counts. Scribe never records the cut text.
 
-If Scribe starts mid-chat, the notice can still cover a cut earlier in the same step. With no cursor, Scribe checks that step without replaying old commands. With a cursor on a later turn, Scribe includes the advice on the first repeat. If the cursor is on the cut message itself, Scribe gives only the repeated-step notice because it may already have given the advice there.
+The hook combines the notices when the pass that closes the repeated step encounters a qualifying shortened input of that step. If Scribe starts mid-chat, the notice can also cover a cut earlier in the same step: with no cursor, Scribe checks that step without replaying old commands; with a cursor on a later turn, it includes the advice on the first repeat. If the cursor is on a cut message already reported, a later plain copy gets only the repeated-step notice. A later copy that is itself shortened and qualifies for advice produces the combined notice.
 
 The combined notice uses the same channels: a blocking `PreInvocation` answer shows it to you before the agent can respond; a non-blocking `PreInvocation`, including a successful `/scribe continue`, sends it only to the agent as a system message. When `Stop` emits it, the agent receives it as the continuation reason.
 
