@@ -540,7 +540,9 @@ pub struct SessionRecord {
     /// When the session started; it also names the `<yyyy>/<mm>` directory.
     #[serde(with = "time::serde::rfc3339")]
     pub started: OffsetDateTime,
-    /// The switch's `since` timestamp, or the pass time if absent.
+    /// For a pass-written record, the switch's `since` timestamp, or the
+    /// pass time if absent. A forgotten session view uses the tombstone's
+    /// erasure time instead.
     /// A normal pass can use the time of `/scribe on`. A catalog pass
     /// can use the time the user ran `/scribe catalog <id>` or an agent
     /// started `session catalog`. A retry preserves the saved `since` value.

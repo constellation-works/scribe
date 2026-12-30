@@ -1426,7 +1426,8 @@ As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
   text; its `message` must name that turn, up through the current window.
   A term already in the record is not repeated.
 - The previous record keeps its `created`, `started`, `cwd`, `project`,
-  `provider` and `host`; `on_since` is the switch's `since`; `passes`
+  `provider` and `host`; `on_since` is the switch's `since`, or the pass
+  time when `since` is absent; `passes`
   counts up, `scribed_through` becomes the
   window's last message, and only the last window of the final pass sets
   `status: final`. Each window is checkpointed under the lock; the last
@@ -1875,7 +1876,8 @@ Once the switch is set, the reply names the other writer instead
   no 50 s routine deadline and no five-session cap; with summaries off
   nobody runs them. Segments are `origin: catalog`.
 - `project` is `--project`, else the `transcript list` attribution. The
-  record's `on_since` is the switch's `since`; `started` is the
+  record's `on_since` is the switch's `since`, or the pass time when
+  `since` is absent; `started` is the
   transcript's first message.
 - When the transcript has not been written for 24 hours the session has
   ended: the last window marks the record `final` and the switch off, so

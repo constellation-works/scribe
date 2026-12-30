@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-29
+updated_date: 2026-12-30
 last_validated: 2026-11-29
 ---
 
@@ -341,6 +341,10 @@ have moved, from `control.json` before). The `outcome` field is an empty string
 for compatibility; `summary`, `goals`, and `next` are model-written.
 `links` and `children` were added with session links (store format 3);
 every other field is unchanged.
+
+For a pass-written record, `on_since` is the switch's `since` timestamp,
+or the pass time when `since` is absent. A forgotten session view uses
+the tombstone's erasure time for `on_since`.
 
 Database version 25 adds `failures` (the switch's consecutive pass
 failures, `0` without a switch), `retry_after` (the automatic retry time
