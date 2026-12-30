@@ -64,7 +64,12 @@ The tests of one of Scribe's own confined provider runs need a machine that can 
 
 For a pull request or an `agent-main` push, Linux CI skips compilation when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes, the documentation index and Markdown pages directly under `wiki/`. The check inspects both sides of moves and rejects binary files, symlinks and executable modes.
 
-This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The standalone `doc-updated-date` target enforces STD-09 R29 on covered Markdown files. It compares against the pull request base or the branch tip before the push, so it checks edits across all commits in a push. The full `make structure` gate also runs the target.
+This shortcut runs `make doc-updated-date readme-links docs-index-check feature-board-check standards-check`. The full `make structure` gate also runs [the date check](../scripts/check-doc-updated-date.py). In CI it compares the checkout with the pull request base or the branch tip before the push, covering all commits in the push. It checks changed Markdown files at the repository root and under `docs/`, excluding vendored `docs/standards/`. Files under `wiki/` are outside its scope.
+
+[STD-09 §R29](standards/STD-09-project-docs/STD-09.md) requires both `created_date` and `updated_date` in `YYYY-MM-DD` format on every project document with YAML frontmatter. Add both when creating a page. The target enforces only part of this rule.
+
+- For a new path or a base version missing either date key, the check only flags the legacy keys `created`, `updated` and `last_updated`. A new page with frontmatter but no dates passes.
+- If the same path already had both keys at the base, the check also requires both to remain, preserves `created_date` and rejects an invalid or earlier `updated_date`. When content changes and the base date is before today in UTC, `updated_date` must advance. A same-day edit can keep today's date. The comparison ignores the `updated_date` and `last_validated` frontmatter lines.
 
 A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, dispatch full CI on the exact release commit.
 
