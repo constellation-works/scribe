@@ -322,10 +322,11 @@ fn drive(
                 applied = apply(input);
             }
             if let Some(mut payload) = applied.pass {
-                if let Some(previous) = passes
-                    .pop()
-                    .filter(|previous| previous.session == payload.session)
+                if let Some(index) = passes
+                    .iter()
+                    .position(|previous| previous.session == payload.session)
                 {
+                    let previous = passes.remove(index);
                     payload.windows += previous.windows;
                     payload.dropped_terms += previous.dropped_terms;
                     payload.segments_sealed += previous.segments_sealed;
@@ -426,8 +427,19 @@ fn a_due_session_gets_one_record_and_its_terms_are_daniels_words_only() {
     assert_eq!(record.terms[0].message, "u-1");
     assert!(!view.control.unwrap().due, "due is cleared");
     assert!(
+        setup
+            .ctx
+            .store()
+            .list_entries(&scribe_core::EntryFilter::default())
+            .unwrap()
+            .listing
+            .items
+            .is_empty(),
+        "a pass writes no entries to the store"
+    );
+    assert!(
         !setup.dir.path().join("root/entries").exists(),
-        "a pass writes no entries"
+        "a pass writes no legacy entries directory"
     );
 
     // The never-on session: not asked about, not recorded, untouched.
@@ -587,8 +599,33 @@ fn catch_up_lists_once_when_one_unrelated_id_is_duplicated() {
 
     let models = fixed(Ok(answer()));
     let (passes, logged) = run_logged(&setup, &models);
-    assert_eq!(passes.len(), 1);
-    assert_eq!(passes[0].result, "written", "{:?}", passes[0]);
+    let mut written: Vec<&str> = passes.iter().map(|pass| pass.session.as_str()).collect();
+    written.sort_unstable();
+    let expected = [
+        ON,
+        "0a1b2c3d-0000-4000-8000-000000000100",
+        "0a1b2c3d-0000-4000-8000-000000000101",
+        "0a1b2c3d-0000-4000-8000-000000000102",
+        "0a1b2c3d-0000-4000-8000-000000000104",
+    ];
+    assert_eq!(written, expected, "{passes:?}");
+    for pass in &passes {
+        assert_eq!(pass.result, "written", "{pass:?}");
+        assert!(
+            setup
+                .ctx
+                .store()
+                .session(&pass.session.parse().unwrap())
+                .is_ok(),
+            "missing stored record for {}",
+            pass.session
+        );
+    }
+    let ambiguous: SessionId = "0a1b2c3d-0000-4000-8000-000000000103".parse().unwrap();
+    assert!(
+        setup.ctx.store().session(&ambiguous).is_err(),
+        "ambiguous session must not be written"
+    );
     // The ambiguous session alone is skipped, from the one listing.
     assert_eq!(logged.count("catch-up skipped the transcript"), 1);
     assert_eq!(logged.count("ambiguous_transcript"), 1);

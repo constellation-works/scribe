@@ -651,34 +651,86 @@ fn each_provider_off_stops_the_plugin_profile_and_names_its_scope() {
 /// is off itself, nothing of these chats is sent and the notice says so.
 #[test]
 fn an_off_names_the_provider_that_still_reads_these_chats_for_the_profile() {
-    for (writer, claude, off, reads) in [
-        ("claude-code", "on", "codex", true),
-        ("claude-code", "off", "codex", false),
-        ("none", "on", "codex", false),
-        ("claude-code", "on", "claude-code", false),
+    for (writer, claude, off, corrupt_ran, reads) in [
+        ("claude-code", "on", "codex", false, Some(true)),
+        ("claude-code", "off", "codex", false, Some(false)),
+        ("none", "on", "codex", false, Some(false)),
+        ("claude-code", "on", "claude-code", false, Some(false)),
+        ("claude-code", "on", "codex", true, None),
     ] {
-        let case = format!("{writer} writes, claude-code {claude}, {off} is turned off");
+        let case = format!(
+            "{writer} writes, claude-code {claude}, {off} is turned off, corrupt_ran={corrupt_ran}"
+        );
         let setup = Setup::new();
         set_summaries(&setup, &[claude]);
         let chosen = switched(&setup, &["summary", "profile", "--writer", writer]);
         assert!(chosen.status.success(), "{case}: {}", text(&chosen.stderr));
+        if corrupt_ran {
+            support::sql(
+                &setup.fx.root(),
+                "UPDATE summary_profile SET ran = 'not-a-timestamp' WHERE id = 1",
+            );
+        }
 
-        let out = switched(&setup, &["--provider", off, "summary", "off"]);
+        let out = switched(&setup, &["--provider", off, "summary", "off", "--json"]);
 
         assert!(out.status.success(), "{case}: {}", text(&out.stderr));
+        let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(json["provider"], off, "{case}: {json}");
+        assert_eq!(json["summaries"], "off", "{case}: {json}");
         let said = text(&out.stderr);
-        assert_eq!(
-            said.contains("claude-code still reads some of their text")
-                && said.contains("scribe summary profile --writer none"),
-            reads,
-            "{case}: {said}"
-        );
-        assert_eq!(
-            said.contains("nothing more is prepared or sent"),
-            !reads,
-            "{case}: {said}"
-        );
+        match reads {
+            Some(reads) => {
+                assert_eq!(
+                    said.contains("claude-code still reads some of their text")
+                        && said.contains("scribe summary profile --writer none"),
+                    reads,
+                    "{case}: {said}"
+                );
+                assert_eq!(
+                    said.contains("nothing more is prepared or sent"),
+                    !reads,
+                    "{case}: {said}"
+                );
+            }
+            None => {
+                assert!(said.contains("could not check"), "{case}: {said}");
+                assert!(
+                    said.contains("scribe summary profile --writer none"),
+                    "{case}: {said}"
+                );
+                assert!(
+                    !said.contains("nothing more is prepared or sent"),
+                    "{case}: {said}"
+                );
+            }
+        }
     }
+
+    // Turning claude-code off with --forget-sign-in and an unreadable profile
+    // timestamp still reports the committed switch and the sign-in removal.
+    let setup = Setup::new();
+    set_summaries(&setup, &["on"]);
+    let sign_in_dir = setup.fx.root().join("sign-in");
+    support::private_dir_all(&sign_in_dir);
+    let sign_in = sign_in_dir.join("claude-code");
+    std::fs::write(&sign_in, "not-a-real-token\n").unwrap();
+    make_private(&sign_in);
+    let chosen = switched(&setup, &["summary", "profile", "--writer", "claude-code"]);
+    assert!(chosen.status.success(), "{}", text(&chosen.stderr));
+    support::sql(
+        &setup.fx.root(),
+        "UPDATE summary_profile SET ran = 'not-a-timestamp' WHERE id = 1",
+    );
+    let out = switched(&setup, &["summary", "off", "--forget-sign-in", "--json"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["summaries"], "off", "{json}");
+    assert_eq!(json["sign_in"]["state"], "removed", "{json}");
+    let said = text(&out.stderr);
+    assert!(said.contains("could not check"), "{said}");
+    assert!(!said.contains("nothing more is prepared or sent"), "{said}");
+    assert!(said.contains("deleted"), "{said}");
 }
 
 /// A `memory apply` conflict names `prepare`/`apply` once any provider's

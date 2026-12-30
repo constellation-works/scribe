@@ -223,11 +223,18 @@ fn every_documented_command_line_parses() {
     let mut documented: Vec<(String, String)> = Vec::new();
     for (path, mut cmd) in every_command() {
         let help = cmd.render_long_help().to_string();
-        let examples = help.split("Examples:").nth(1).unwrap_or_default();
+        let source = format!("`{path} --help`");
+        if let Some(examples) = help.split("Examples:").nth(1) {
+            documented.extend(
+                examples
+                    .lines()
+                    .map(|line| (source.clone(), line.to_owned())),
+            );
+        }
         documented.extend(
-            examples
-                .lines()
-                .map(|line| (format!("`{path} --help`"), line.to_owned())),
+            help.lines()
+                .filter_map(|line| line.trim_start().strip_prefix("Example:"))
+                .map(|line| (source.clone(), line.to_owned())),
         );
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

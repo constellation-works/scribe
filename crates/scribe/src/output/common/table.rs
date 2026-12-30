@@ -171,9 +171,13 @@ pub(crate) fn short_time(at: OffsetDateTime, now: OffsetDateTime) -> String {
     }
 }
 
-/// A UTC day for a heading a person reads: `23 Nov 2026`.
+/// A UTC day for a heading a person reads: `23 Nov 2026`, or `-` when the
+/// offset puts the UTC time outside the supported range.
 pub(crate) fn day(at: OffsetDateTime) -> String {
-    let date = at.to_offset(UtcOffset::UTC).date();
+    let Some(at) = at.checked_to_offset(UtcOffset::UTC) else {
+        return String::from("-");
+    };
+    let date = at.date();
     let month = date.month().to_string();
     format!("{} {} {}", date.day(), &month[..3], date.year())
 }

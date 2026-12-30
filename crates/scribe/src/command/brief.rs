@@ -5,10 +5,11 @@
 //! sessions, this project's first. `--json` also carries every open claim,
 //! grouped by tag with the id that settles it.
 //!
-//! Model-free and read-only: it reads the memory files, the session records
-//! and `proposals.json`, takes no lock, writes nothing and is not audited
-//! (STD-01 R31). The reads are the brief app's, which the
-//! `SessionStart` hook also uses for an interactive session's context.
+//! Model-free and read-only: it reads the memory files and the SQLite store
+//! (session records, entries, proposals and groups), takes no lock, writes
+//! nothing and is not audited (STD-01 R31). The reads are the brief app's,
+//! which the `SessionStart` hook also uses for an interactive session's
+//! context.
 
 use clap::Args;
 use scribe_core::Project;

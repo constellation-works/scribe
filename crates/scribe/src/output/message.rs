@@ -122,7 +122,8 @@ pub(super) fn emit<O: Write, E: Write>(
         let mut last = None;
         for turn in &page.messages {
             let session = &turn.record.session;
-            let at = turn.record.at.to_offset(UtcOffset::UTC);
+            let at = turn.record.at.checked_to_offset(UtcOffset::UTC);
+            let date = at.map(OffsetDateTime::date);
             let same = last.is_some_and(|(id, _)| id == session);
             if !same {
                 if last.is_some() {
@@ -135,13 +136,13 @@ pub(super) fn emit<O: Write, E: Write>(
                     }
                     words.push(heading.project.clone());
                 }
-                words.push(day(at));
+                words.push(at.map_or_else(|| String::from("-"), day));
                 let line = wrap(&words.join("  "), out.width(), 2);
                 writeln!(out, "{line}")?;
-            } else if last.is_some_and(|(_, date)| date != at.date()) {
-                writeln!(out, "  {}", day(at))?;
+            } else if last.is_some_and(|(_, prev)| prev != date) {
+                writeln!(out, "  {}", at.map_or_else(|| String::from("-"), day))?;
             }
-            last = Some((session, at.date()));
+            last = Some((session, date));
             // Among neighbours, point at the turn that was asked for.
             let mark = if context && !turn.context { ">" } else { " " };
             row(out, turn, at, mark, listing)?;
@@ -167,19 +168,22 @@ pub(super) fn emit<O: Write, E: Write>(
 fn row(
     out: &mut Detail,
     turn: &Turn,
-    at: OffsetDateTime,
+    at: Option<OffsetDateTime>,
     mark: &str,
     listing: Option<&Listing>,
 ) -> fmt::Result {
     let item = &turn.record;
-    write!(
-        out,
-        "{mark} {:02}:{:02}  {}  {}",
-        at.hour(),
-        at.minute(),
-        item.role.as_str(),
-        item.message
-    )?;
+    match at {
+        Some(at) => write!(
+            out,
+            "{mark} {:02}:{:02}  {}  {}",
+            at.hour(),
+            at.minute(),
+            item.role.as_str(),
+            item.message
+        )?,
+        None => write!(out, "{mark} -  {}  {}", item.role.as_str(), item.message)?,
+    }
     match item.fidelity {
         MessageFidelity::Stored => {}
         MessageFidelity::Masked => write!(out, "  (secrets masked)")?,

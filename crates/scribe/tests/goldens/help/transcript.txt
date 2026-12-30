@@ -18,7 +18,7 @@ Global options:
       --json             Same as --format json
 
 Lists provider transcripts that have no session record and no switch,
-selected with --provider codex or claude-code (the default),
+selected with --provider codex, antigravity or claude-code (the default),
 newest first, and writes nothing. --min-turns defaults to 20. project is
 the configured [projects.<slug>] path with the most mentions, else the
 cwd's project. show prints one transcript with the user's first five turns.

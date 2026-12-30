@@ -2,7 +2,7 @@
 type: guide
 summary: Bring scribe to the newest published release and rerun init for the projects scribe init recorded.
 created_date: 2026-12-09
-updated_date: 2026-12-28
+updated_date: 2026-12-30
 reader: someone who has scribe installed and wants the newest release
 question: how do I update scribe and the projects I set up with it?
 ---
@@ -37,13 +37,20 @@ With no `--version`, `scribe update` looks up the newest release once on the Git
 
 If Orbit writes your summaries, upgrade Scribe's Orbit plugin whenever you upgrade Scribe. An older plugin can refuse a newer Scribe's answers, and then no chat is summarised.
 
-Run this from the Orbit workspace that hosts Scribe's routines, with `<checkout>` a checkout of the same Scribe release outside that workspace:
+Run this from the Orbit workspace that hosts Scribe's routines, using a copy of `<checkout>/plugin/.orbit-plugin` from a checkout of the same Scribe release made outside every repository (Orbit refuses a source inside the repository it resolves, and reads only a directory named `.orbit-plugin`):
 
 ```sh
-orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs
+PLUGIN_TMP="$(TMPDIR=/tmp mktemp -d)"
+if git -C "$PLUGIN_TMP" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "$PLUGIN_TMP is inside a repository" >&2
+else
+  PLUGIN_SRC="$PLUGIN_TMP/.orbit-plugin"
+  cp -R <checkout>/plugin/.orbit-plugin "$PLUGIN_SRC" &&
+    orbit plugin upgrade scribe "$PLUGIN_SRC" --grant fs
+fi
 ```
 
-The [plugin README](../../plugin/.orbit-plugin/README.md) covers copying the plugin out of a checkout Orbit refuses.
+See the [plugin README](../../plugin/.orbit-plugin/README.md) for more details on keeping the routines in one workspace per host.
 
 `scribe status` then shows whether summaries work: the last one that succeeded, the chats waiting and what to do next. The brief shows one line when chats have waited through two hours of your activity, or one chat failed three times in a row.
 

@@ -67,8 +67,8 @@ const REDACT_ENV: [&str; 3] = [
         "Or give the names to the service manager, where every program of your session can \
          read them: systemctl --user set-environment <NAME>=<value>"
     },
-    "Or take the names out of [redact] env, and Scribe no longer masks their values: scribe \
-     config edit",
+    "Or take the names out of [redact] env in config.toml under the store root, and Scribe no \
+     longer masks their values",
 ];
 
 /// The worker that runs now.
@@ -442,7 +442,7 @@ fn summary_steps(health: &Health, problem: Option<Cause>) -> Vec<String> {
                 "In the workspace that runs Scribe's routine, check that it is enabled: orbit routine list",
             ),
             String::from(
-                "Upgrade Scribe's Orbit plugin to this Scribe's version, from a checkout of the same release: orbit plugin upgrade scribe <checkout>/plugin/.orbit-plugin --grant fs",
+                "In the workspace that owns Scribe's routines, upgrade Scribe's Orbit plugin from a copy of <checkout>/plugin/.orbit-plugin made outside every repository (keeping the .orbit-plugin directory name; Orbit refuses a source inside the repository it resolves): PLUGIN_TMP=\"$(TMPDIR=/tmp mktemp -d)\"; if git -C \"$PLUGIN_TMP\" rev-parse --git-dir >/dev/null 2>&1; then echo \"$PLUGIN_TMP is inside a repository\" >&2; else PLUGIN_SRC=\"$PLUGIN_TMP/.orbit-plugin\"; cp -R <checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\" && orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs; fi",
             ),
         ],
         Some(Cause::Failing) => {
@@ -495,9 +495,11 @@ pub(crate) fn emit_timer_refresh<O: Write, E: Write>(
     })
 }
 
-/// `at` in UTC, to the minute.
+/// `at` in UTC, to the minute, or `-` when conversion leaves the supported range.
 fn short(at: Timestamp) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
+    let Some(at) = at.checked_to_offset(time::UtcOffset::UTC) else {
+        return String::from("-");
+    };
     format!("{} {:02}:{:02}Z", at.date(), at.hour(), at.minute())
 }
 
@@ -609,12 +611,7 @@ pub(crate) fn show<O: Write, E: Write>(
         if mode == Mode::Json {
             return Ok(());
         }
-        let at = |at: Option<Timestamp>| {
-            at.map_or_else(
-                || String::from("never"),
-                |at| format!("{} {:02}:{:02}Z", at.date(), at.hour(), at.minute()),
-            )
-        };
+        let at = |at: Option<Timestamp>| at.map_or_else(|| String::from("never"), short);
         let stands = match status.summaries {
             "on" => "on, no chat summarised yet",
             other => &other.replace('_', " "),

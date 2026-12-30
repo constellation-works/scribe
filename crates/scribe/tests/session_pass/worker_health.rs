@@ -316,6 +316,11 @@ fn status_shows_the_switch_the_timer_the_last_end_and_the_days_calls() {
         ways[2].as_str().unwrap().contains("no longer masks"),
         "{ways}"
     );
+    assert!(ways[2].as_str().unwrap().contains("config.toml"), "{ways}");
+    assert!(
+        !ways[2].as_str().unwrap().contains("scribe config edit"),
+        "{ways}"
+    );
 
     // An end kept before summaries were last turned on says nothing now.
     set_summaries(&setup, &["off", "on"]);

@@ -21,7 +21,7 @@ const DEFAULT_MIN_TURNS: u32 = 20;
 
 pub(super) const EXAMPLES: &str = "\
 Lists provider transcripts that have no session record and no switch,
-selected with --provider codex or claude-code (the default),
+selected with --provider codex, antigravity or claude-code (the default),
 newest first, and writes nothing. --min-turns defaults to 20. project is
 the configured [projects.<slug>] path with the most mentions, else the
 cwd's project. show prints one transcript with the user's first five turns.
@@ -140,7 +140,7 @@ fn listed(listed: Option<Box<Listed>>, criteria: &[String]) -> Output {
     let Some(listed) = listed else {
         return Output::List {
             notices: vec![String::from(
-                "no transcripts directory: set HOME, CLAUDE_CONFIG_DIR or CODEX_HOME for the selected provider",
+                "no transcripts directory: set HOME, CLAUDE_CONFIG_DIR, CODEX_HOME or ANTIGRAVITY_APP_DATA_DIR for the selected provider",
             )],
             records: Records::Transcripts(Vec::new()),
             total: 0,

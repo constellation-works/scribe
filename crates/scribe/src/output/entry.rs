@@ -189,7 +189,7 @@ pub(crate) struct EntryPayload {
     pub(crate) superseded_by: Option<String>,
     /// `YYYY-MM-DD`.
     pub(crate) review_after: Option<String>,
-    /// Who wrote it; `daniel` for a typed `#scribe` line.
+    /// Who wrote it; `user` for a typed `#scribe` line.
     pub(crate) author: AuthorPayload,
     /// Who last updated or retired it through a CLI verb.
     pub(crate) updated_by: Option<AuthorPayload>,

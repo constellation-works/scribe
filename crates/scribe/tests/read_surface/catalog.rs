@@ -450,6 +450,28 @@ fn search_prints_a_command_that_opens_each_kind_of_hit() {
          VALUES ('2026-01-02-zeppelin', 'now', 'Zeppelin ride', '[]', '2026-01-03T00:00:00Z');",
     );
     assert_eq!(open_command(&fixture, "zeppelin", "memory"), None);
+
+    // A retained offset timestamp whose UTC instant overflows year 9999 renders
+    // a `-` day label in table search without panicking, while plain and JSON
+    // preserve the retained instant.
+    let edge = "9999-12-31T23:00:00-01:00";
+    sql(
+        &fixture.root(),
+        &format!("UPDATE messages SET at='{edge}' WHERE message='turn-0'"),
+    );
+    let table_search = Success.observe(&mut fixture.cmd(&[
+        "search", "squash", "--kind", "message", "--limit", "1", "--format", "table",
+    ]));
+    let table_search = support::text(&table_search.stdout);
+    assert!(
+        table_search.contains("turn-0") && table_search.contains("  -  "),
+        "{table_search}"
+    );
+    let json_search = read(
+        &fixture,
+        &["search", "squash", "--kind", "message", "--limit", "1"],
+    );
+    assert_eq!(json_search["hits"][0]["updated"], edge);
 }
 
 #[test]
@@ -717,4 +739,35 @@ fn pages_match_the_cursor_chain_and_refuse_a_page_past_the_end() {
     let shown = support::text(&rest.stdout);
     assert!(shown.ends_with("\nmessages 3 to 5 of 5\n"), "{shown}");
     assert!(support::text(&rest.stderr).contains("'--cursor' is deprecated"));
+
+    // Mixed limit: cursor at offset 1 with limit 1, read with limit 2 gives
+    // [1, 3) of 5. Do not suggest --page 2 (which starts at offset 2 and
+    // repeats turn-2).
+    let one = read(&fixture, &["message", "list", "--limit", "1"]);
+    let unaligned = one["next_cursor"].as_str().unwrap();
+    let args = [
+        "message", "list", "--limit", "2", "--cursor", unaligned, "--format", "table",
+    ];
+    let mixed = Success.observe(&mut fixture.cmd(&args));
+    let shown = support::text(&mixed.stdout);
+    assert!(shown.ends_with("\nmessages 2 to 3 of 5\n"), "{shown}");
+    assert!(!shown.contains("next:"), "{shown}");
+
+    // Retained offset timestamp whose UTC instant overflows year 9999 renders
+    // cleanly in table mode without panicking, while plain and JSON keep the
+    // retained RFC 3339 offset.
+    let edge = "9999-12-31T23:00:00-01:00";
+    sql(
+        &fixture.root(),
+        &format!("UPDATE messages SET at='{edge}' WHERE message='turn-0'"),
+    );
+    let table_msg =
+        Success.observe(&mut fixture.cmd(&["message", "show", "turn-0", "--format", "table"]));
+    let table_msg = support::text(&table_msg.stdout);
+    assert!(
+        table_msg.contains("turn-0") && table_msg.contains(" -  user  turn-0"),
+        "{table_msg}"
+    );
+    let json_msg = read(&fixture, &["message", "show", "turn-0"]);
+    assert_eq!(json_msg["messages"][0]["at"], edge);
 }
