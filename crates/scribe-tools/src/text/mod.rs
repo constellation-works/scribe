@@ -1,10 +1,9 @@
 //! Text primitives every layer may use: the ranking tokens search and the
 //! consistency routine compare (§6.2), the sensitive and finance words the
-//! memory rules and stored messages check (§13.8). Pure functions and
-//! constants over text; no I/O (STD-02 R5). Each is re-exported from the
-//! module that first owned it (scribe-core's `memory` and `capture`). The
-//! SHA-256 hashes a cite and a transcript boundary carry are the store's
-//! (`scribe_store::digest`).
+//! memory rules and stored messages check (§13.8), and word splitting and
+//! whole-word phrase matching. These pure functions and constants perform
+//! no I/O (STD-02 R5). The SHA-256 hashes a cite and a transcript boundary
+//! carry are the store's (`scribe_store::digest`).
 //!
 //! Beside them: the quote check ([`verbatim`]), the claim checks
 //! ([`claim`]), the trigger phrases ([`trigger`]), the Markdown code fence
@@ -188,20 +187,31 @@ fn stem(word: &str) -> String {
     stem.to_owned()
 }
 
-/// Whether `text` holds `phrase` as whole words, case aside.
+/// Lowercase `text`, then collect its nonempty runs of letters and digits.
 #[must_use]
-pub fn has_phrase(text: &str, phrase: &str) -> bool {
-    let words: Vec<String> = text
-        .to_lowercase()
+pub fn folded_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
         .split(|ch: char| !ch.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_owned)
-        .collect();
+        .collect()
+}
+
+/// Whether `phrase` matches consecutive prepared `tokens` exactly. Each
+/// literal space separates parts, including empty parts at adjacent spaces
+/// or at the ends. Comparison preserves case and punctuation in both inputs.
+#[must_use]
+pub fn has_token_phrase(tokens: &[String], phrase: &str) -> bool {
     let wanted: Vec<&str> = phrase.split(' ').collect();
-    !wanted.is_empty()
-        && words
-            .windows(wanted.len())
-            .any(|items| items.iter().zip(&wanted).all(|(left, right)| left == right))
+    tokens
+        .windows(wanted.len())
+        .any(|items| items.iter().zip(&wanted).all(|(left, right)| left == right))
+}
+
+/// Whether the lowercased words in `text` contain `phrase` as supplied.
+#[must_use]
+pub fn has_phrase(text: &str, phrase: &str) -> bool {
+    has_token_phrase(&folded_words(text), phrase)
 }
 
 /// The kind of the first sensitive word in `text`, if any.

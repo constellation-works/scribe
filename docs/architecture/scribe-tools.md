@@ -4,7 +4,7 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-25
+updated_date: 2026-12-30
 last_validated: 2026-12-28
 ---
 
@@ -21,6 +21,7 @@ A **tool** here is a pure or host helper that decides no product policy and neve
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
 - **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, triggers, Markdown code fences (`Fence`), and POSIX shell-word quoting (`shell_word`, and `replay_word` and `printf_word` for a printed command that must survive output escaping).
+  `folded_words` lowercases before splitting on non-alphanumeric characters. `has_token_phrase` compares literal space-delimited phrase parts with consecutive prepared tokens. `has_phrase` composes the two.
 
 ## Main modules
 
@@ -39,7 +40,7 @@ memory_refresh.rs                pure memory-refresh request, answer, basis and 
 session_distill.rs               shared inputs, output contracts and prompting rules for session distillation
 session_distill/                 the distillation checks (check.rs, check/repair.rs)
 voice.rs                         the user noun and configurable instruction text for model requests
-text/                            tokens, normalization, verbatim comparison, claims, triggers, shell-word quoting
+text/                            tokens, normalization, whole-word phrase matching, verbatim comparison, claims, triggers, shell-word quoting
 ```
 
 ### In-layer module order

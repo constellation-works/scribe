@@ -17,6 +17,7 @@
 //! understand meaning.
 
 use scribe_store::digest::prompt_sha256;
+use scribe_tools::text::has_token_phrase;
 use scribe_tools::{marker, origin};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -513,17 +514,27 @@ fn mentions(text: &str, id: &str) -> bool {
 #[must_use]
 pub fn names_act(words: &str, reply: Option<&str>, act: Act, target: &Target) -> bool {
     let tokens = tokens_of(words);
-    if act.words().iter().any(|word| has_phrase(&tokens, word)) {
+    if act
+        .words()
+        .iter()
+        .any(|word| has_token_phrase(&tokens, word))
+    {
         return true;
     }
-    if act != Act::Approve || !AFFIRMATIVES.iter().any(|word| has_phrase(&tokens, word)) {
+    if act != Act::Approve
+        || !AFFIRMATIVES
+            .iter()
+            .any(|word| has_token_phrase(&tokens, word))
+    {
         return false;
     }
     reply.is_some_and(|reply| {
         reply.lines().any(|line| {
             names_target(line, target) && {
                 let line = tokens_of(line);
-                APPROVE_IN_REPLY.iter().any(|word| has_phrase(&line, word))
+                APPROVE_IN_REPLY
+                    .iter()
+                    .any(|word| has_token_phrase(&line, word))
             }
         })
     })
@@ -550,21 +561,13 @@ fn without_codes(reply: &str) -> String {
         .join(" ")
 }
 
-/// Lowercased runs of letters and digits.
+/// Split into runs of letters and digits, then lowercase each token. A
+/// combining mark introduced by lowercasing stays inside its original token.
 fn tokens_of(text: &str) -> Vec<String> {
     text.split(|ch: char| !ch.is_alphanumeric())
         .filter(|token| !token.is_empty())
         .map(str::to_lowercase)
         .collect()
-}
-
-/// Whether `phrase`'s words occur consecutively in `tokens`.
-fn has_phrase(tokens: &[String], phrase: &str) -> bool {
-    let words: Vec<&str> = phrase.split(' ').collect();
-    !words.is_empty()
-        && tokens
-            .windows(words.len())
-            .any(|word| word.iter().zip(&words).all(|(token, part)| token == part))
 }
 
 /// His own words in a typed turn: code fences and blockquotes left out,

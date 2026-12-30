@@ -41,7 +41,7 @@ pub mod profile_limits {
 }
 
 use scribe_tools::session_distill::{MemoryAnswer, PassMessage};
-use scribe_tools::text::has_phrase;
+use scribe_tools::text::{folded_words, has_phrase};
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::Redactor;
@@ -768,16 +768,6 @@ pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &G
         });
     }
     out
-}
-
-/// The words a `next` item or a title is compared by: case-folded, with
-/// punctuation dropped.
-fn folded_words(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
 }
 
 /// Append each of `titles` to the record's `next` (one `- <item>` line per
