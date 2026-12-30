@@ -86,11 +86,11 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 Each row of the log has a step number. If another row repeats a number, Scribe can no longer tell which text you typed. It keeps the texts but ignores their commands, approvals, instructions and `#scribe` markers. An agent cannot quote them as your words. Actions Scribe took before the repeat still stand.
 
-The hook that passes the last retained text tells the agent once, giving only the step number. If a `/scribe` line ends the same prompt, you see the notice in the answer. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
+The hook that passes the last retained text reports the step number once. If `PreInvocation` returns a blocking answer, you see the notice in that answer. Otherwise, a `PreInvocation` notice goes only to the agent as a system message, including when `/scribe continue <handoff-id>` succeeds; a `Stop` notice goes to the agent as a continuation reason. A later typed copy triggers the notice even if the cursor already passed the first text. If only a non-input row repeats the number after that point, there is nothing left to refuse and no notice. Send the message again if it mattered.
 
 If Antigravity cuts a message short in the repeated step, Scribe combines the notices only when the hook encounters that qualifying shortened message as it closes the repeated step: the chat is recorded, or a scribe line appears in the cut text or your submitted prompt. If the hook already passed the shortened message and told you about it in an earlier pass, a later row repeating the step number gets only the repeated-step notice. No text in that step counts as typed. Scribe does not record the cut text. Send it again in shorter messages.
 
-If a `/scribe` line ends the prompt, you see the combined notice in the answer before the agent can respond. Otherwise, only the agent receives it, through a `PreInvocation` system message or the `Stop` reason.
+The combined notice uses the same channels: a blocking `PreInvocation` answer shows it to you before the agent can respond; a non-blocking `PreInvocation`, including a successful `/scribe continue`, sends it only to the agent as a system message. When `Stop` emits it, the agent receives it as the continuation reason.
 
 In a recorded chat, `scribe message list` may still show those texts. Their presence does not establish who typed them. Scribe omits control lines, removes fenced code and excludes empty texts, texts containing finance words and sensitive events.
 

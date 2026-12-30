@@ -8723,11 +8723,13 @@ without standing because its step number was written twice (**Antigravity
 transcript provider**), and a start anchors after the last of them. Such
 a text runs no `/scribe` line, no settling line and no marker echo, and
 the cursor moves past it. The hook that passes the last such text of a
-step tells the agent once, as a system message that names the step and
-quotes nothing of the chat: what Scribe did for a text of that step before
+step reports once, naming the step and quoting nothing of the chat: what
+Scribe did for a text of that step before
 stays done, a text it had not handled by then did nothing, and no text of
-the step counts as typed from now on. A prompt that a `/scribe` line ends
-never reaches the agent, so the user reads the notice in that answer.
+the step counts as typed from now on. A blocking `PreInvocation` answer
+shows the user the notice. An ordinary non-blocking `PreInvocation`,
+including a successful `/scribe continue`, sends it only to the agent as a
+system message; `Stop` sends it as the agent's continuation reason.
 Where the cursor already stands on or past a typed step when its number
 comes again on a row that is no typed input, no hook passes it again and
 nobody is told, since nothing was refused. With the chat switched on, the
@@ -8756,16 +8758,16 @@ recorded, and says to send what mattered again in shorter messages.
 `antigravity::run` puts the notice in both `HookReply.message` and
 `HookReply.context` for an ordinary `PreInvocation`. With no `block`,
 `emit_antigravity` ignores `message` and sends only `context` to the agent
-as a `systemMessage`. If a `/scribe` line ends the prompt, the handler
-keeps the notice in `context` and appends it to `block` in place of
-`message`. The emitter sends only the blocked answer to the user and
-terminates before any model turn. For `Stop`, the handler
+as a `systemMessage`, including after a successful `/scribe continue`.
+When `PreInvocation` has a `block`, the handler keeps the notice in
+`context` and appends it to `block`. The emitter sends only the blocked
+answer to the user and terminates before any model turn. For `Stop`, the handler
 puts the notice in `context` alone and the emitter sends it to the agent
 as the continuation reason.
 
 Typed `@[/scribe]` and `@[/scribe:scribe]` control
 invocations are normalized, and the mirrored skill disables slash activation.
-A `/scribe` control line (or a blocked reply) answers as an
+A blocking `/scribe` control reply answers as an
 `injectSteps` `errorMessage` step (`userMessage`) with
 `terminationBehavior: "terminate"`, which `agy` shows before any model
 call; markers and settling lines do not terminate, and only their
