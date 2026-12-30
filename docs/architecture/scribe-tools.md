@@ -14,7 +14,7 @@ last_validated: 2026-12-28
 
 ## What it owns
 
-A **tool** here is a pure or host helper that decides no product policy and never writes the store; filesystem helpers handle both read-only opens and staged host-file updates outside the store. Callers pass every resolved root, timestamp, and capture position as explicit arguments, keeping every tool deterministic.
+A **tool** here is a pure or host helper that decides no product policy and never writes the store; filesystem helpers handle both read-only opens and staged host-file updates outside the store. Callers pass resolved roots, timestamps, and capture positions as explicit arguments. Staged host-file writes also use the process ID to choose a temporary name.
 
 - **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole production `std::fs` user, handling read-only host opens (beneath a root or without following links) and staged host-file writes, replacements, and removals (`write_file`, `replace_file`, `remove_file`); `host.rs` provides only the host's node name (`host::name`).
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
@@ -71,7 +71,7 @@ activity_output < fs < host < origin < text < voice < marker < project < payload
 
 The `test-support` feature gates prompt text and prompt builders that only tests read: `SessionWindowInput::prompt` and its prompt-only helpers, `SessionHeaderRequest::prompt`, `SESSION_INSTRUCTIONS`, `SEGMENT_TARGET`, `SESSION_HEADER_INSTRUCTIONS`, and `Voice::instructions`. Production builds still serialize `SessionWindowInput` and `SessionHeaderRequest` and supply the model prompt via Orbit activity YAML or `scribe-core`'s `crates/scribe-core/src/app/work/prompt.rs` (which embeds the session, header, and profile prompt text). The feature enables no extra dependencies. This crate's dev-dependency on `scribe-store` still enables that crate's `test-support`, and `scribe-core`'s `test-support` forwards this feature.
 
-The schema constants (`MEMORY_PROPERTY`, `SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`) and `session_schema_with_memory` are not gated: `scribe-core`'s work app sends them in production (`crates/scribe-core/src/app/work/run.rs`).
+The schema constants (`SESSION_SCHEMA`, `SESSION_HEADER_SCHEMA`) and `session_schema_with_memory` are not gated. The function combines `SESSION_SCHEMA` with the private `MEMORY_PROPERTY`; `scribe-core`'s work app sends the result and `SESSION_HEADER_SCHEMA` in production (`crates/scribe-core/src/app/work/run.rs`).
 
 ## Entry points
 
