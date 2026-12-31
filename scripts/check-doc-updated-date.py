@@ -21,7 +21,7 @@ def git(*args, check=True):
     )
 
 
-def frontmatter(text):
+def frontmatter_parts(text):
     lines = text.splitlines(keepends=True)
     if not lines or lines[0].strip() != "---":
         return None
@@ -36,7 +36,12 @@ def frontmatter(text):
             fields[match[1]] = match[2].strip("'\"")
         if not match or match[1] not in IGNORED:
             relevant.append(line)
-    return fields, "".join(relevant + lines[end:])
+    return fields, "".join(relevant + lines[end:]), end
+
+
+def frontmatter(text):
+    parsed = frontmatter_parts(text)
+    return (parsed[0], parsed[1]) if parsed is not None else None
 
 
 def covered(path):
@@ -49,6 +54,118 @@ def covered(path):
 
 def parse_date(value):
     return date.fromisoformat(value)
+
+
+def blob_status(rev, path):
+    blob = git("show", f"{rev}:{path}", check=False)
+    if blob.returncode != 0:
+        return "missing", None
+    try:
+        return "ok", blob.stdout.decode("utf-8")
+    except UnicodeError:
+        return "binary", None
+
+
+def normalized_content(text):
+    parsed = frontmatter(text)
+    return parsed[1] if parsed is not None else text
+
+
+def parse_author_date(author_iso):
+    if len(author_iso) < 10:
+        return None
+    try:
+        return parse_date(author_iso[:10])
+    except ValueError:
+        return None
+
+
+def merge_changed_content(sha, parents, path, commit_text):
+    diff = git("diff-tree", "--cc", "--no-commit-id", "-U0", sha, "--", path, check=False)
+    if diff.returncode != 0:
+        return True
+    output = diff.stdout.decode("utf-8", errors="replace")
+    if not output:
+        return False
+    parsed = frontmatter_parts(commit_text)
+    fm_end = parsed[2] if parsed is not None else None
+    width = len(parents)
+    new_line = 0
+    in_hunk = False
+    for line in output.splitlines():
+        if line.startswith("@@@"):
+            parts = line.split()
+            plus = next((part for part in parts if part.startswith("+")), None)
+            if plus is None:
+                return True
+            new_line = int(plus[1:].split(",")[0])
+            in_hunk = True
+            continue
+        if not in_hunk or line.startswith("\\"):
+            continue
+        markers = line[:width]
+        if len(markers) != width or any(char not in "+- " for char in markers):
+            return True
+        if "+" not in markers and "-" not in markers:
+            new_line += 1
+            continue
+        body = line[width:]
+        match = KEY.match(body)
+        is_ignored_key = bool(match and match[1] in IGNORED)
+        if "+" in markers:
+            if not is_ignored_key or fm_end is None or not (1 < new_line <= fm_end):
+                return True
+            new_line += 1
+        elif not is_ignored_key or fm_end is None or not (1 < new_line <= fm_end + 1):
+            return True
+    return False
+
+
+def content_edit_date(base, path, content, fallback):
+    head_state, head_text = blob_status("HEAD", path)
+    if head_state != "ok" or normalized_content(head_text) != content:
+        return fallback
+    log = git("log", "--format=%H%x00%aI%x00%P", f"{base}..HEAD", "--", path, check=False)
+    if log.returncode != 0:
+        return fallback
+    edit_dates = []
+    for entry in log.stdout.decode("utf-8", errors="replace").splitlines():
+        fields = entry.split("\0")
+        if len(fields) != 3:
+            continue
+        sha, author_iso, parent_field = fields
+        author_date = parse_author_date(author_iso)
+        if author_date is None:
+            continue
+        parents = parent_field.split() if parent_field else []
+        commit_state, commit_text = blob_status(sha, path)
+        if commit_state == "missing":
+            continue
+        if commit_state == "binary" or not parents:
+            edit_dates.append(author_date)
+            continue
+        commit_content = normalized_content(commit_text)
+        parent_contents = []
+        uncertain_parent = False
+        for parent in parents:
+            if git("cat-file", "-e", f"{parent}^{{commit}}", check=False).returncode != 0:
+                uncertain_parent = True
+                break
+            parent_state, parent_text = blob_status(parent, path)
+            if parent_state == "binary":
+                uncertain_parent = True
+                break
+            parent_contents.append(
+                normalized_content(parent_text) if parent_state == "ok" else None
+            )
+        if uncertain_parent:
+            edit_dates.append(author_date)
+            continue
+        if commit_content in parent_contents:
+            continue
+        if len(parents) == 1 or merge_changed_content(sha, parents, path, commit_text):
+            edit_dates.append(author_date)
+    return max(edit_dates) if edit_dates else fallback
 
 
 def main():
@@ -115,8 +232,14 @@ def main():
                     f"{path}: invalid updated_date (base {old_date!r}, current {new_date!r})"
                 )
                 continue
-            if after < before or (content != old_content and before == after < args.today):
+            if after < before:
                 errors.append(f"{path}: stale updated_date (base {old_date}, current {new_date})")
+            elif content != old_content and before == after:
+                edit_date = content_edit_date(base, path, content, args.today)
+                if before < edit_date:
+                    errors.append(
+                        f"{path}: stale updated_date (base {old_date}, current {new_date})"
+                    )
         if errors:
             print("\n".join(errors), file=sys.stderr)
             return 1
