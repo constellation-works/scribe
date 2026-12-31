@@ -247,7 +247,8 @@ fn skipped_shortening<E: HookPortError>(
         }
         if row.shortened {
             shortened = true;
-            has_line |= needs_scribe(&row.text);
+            // The outer newlines of a wrapped request are not part of its lines.
+            has_line |= needs_scribe(row.text.trim());
         }
     }
     Ok(shortened && (has_line || recorded()?))
@@ -464,7 +465,7 @@ pub fn run<E: HookPortError>(
                     // last input the log holds, shortened or in full, at
                     // `PreInvocation` and `Stop` alike.
                     let qualifies_shortened = kept.shortened
-                        && (needs_scribe(&kept.text)
+                        && (needs_scribe(kept.text.trim())
                             || (index == last
                                 && needs_scribe(claimed)
                                 && corresponds(kept, claimed))
