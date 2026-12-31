@@ -1774,6 +1774,199 @@ fn a_recorded_antigravity_chat_outside_a_group_saves_its_typed_messages() {
     assert_eq!(saved(&fixture).len(), 3);
 }
 
+#[test]
+fn newline_wrapped_controls_are_excluded_from_saved_messages_and_turn_counts() {
+    // Unrecorded session: `transcript show` counts turns via `user_turn`.
+    let survey_fixture = support::Fixture::new();
+    let mut survey_agy = Agy::new(&survey_fixture);
+    for text in [
+        "\n/scribe on\n",
+        "\n/scribe status\n",
+        "\n@[/scribe] status\n",
+        "\n/scribe status\nI always want short status updates #scribe preferences\n",
+        "\nhello\n/scribe off\n",
+        "\nKeep the logs terse.\n",
+    ] {
+        survey_agy.typed(text);
+    }
+    survey_agy.write();
+    let shown: Value = survey_fixture.check(&["transcript", "show", ID, "--json"][..], Json);
+    assert_eq!(shown["user_turns"], 2, "{shown}");
+
+    // Recorded chat outside any group.
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("\nBefore switching on.\n");
+    agy.typed("\n/scribe on\n");
+    agy.write();
+    let on = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert_eq!(on["terminationBehavior"], "terminate", "{on}");
+
+    for (line, claim) in [
+        ("\n/scribe status\n", "/scribe status"),
+        ("\n@[/scribe] status\n", "@[/scribe] status"),
+        (
+            "\n/scribe session update s-1 title Fix #scribe bug\n",
+            "/scribe session update s-1 title Fix #scribe bug",
+        ),
+        (
+            "\n@[/scribe] session update s-1 title Fix #scribe bug\n",
+            "@[/scribe] session update s-1 title Fix #scribe bug",
+        ),
+        ("\nhello\n/scribe off\n", "hello\n/scribe off"),
+    ] {
+        agy.typed(line);
+        agy.write();
+        Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(claim, 1));
+    }
+    assert_eq!(
+        support::control(&fixture.root())["sessions"][ID]["on"],
+        true,
+        "later-line /scribe off must not switch the session off"
+    );
+
+    agy.typed("\n/scribe off\n");
+    agy.write();
+    let off = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe off", 1),
+    );
+    assert_eq!(off["terminationBehavior"], "terminate", "{off}");
+    assert_eq!(
+        saved(&fixture),
+        [
+            (
+                String::from("antigravity-1"),
+                String::from("Before switching on."),
+            ),
+            (
+                String::from("antigravity-7"),
+                String::from("hello\n/scribe off"),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn newline_wrapped_controls_are_excluded_from_open_group_capture() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    // An ordinary turn before joining sets the group capture cursor so later
+    // synthetic turns (dated before wall-clock join time) are captured.
+    agy.typed("\nPlease open our release review\n");
+    agy.write();
+    let run = |args: &[&str]| {
+        let out = fixture.check(
+            support::command::with_env(args, "ANTIGRAVITY_CONVERSATION_ID", ID),
+            Capture,
+        );
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    run(&[
+        "group",
+        "open",
+        "--kind",
+        "review",
+        "--title",
+        "Release",
+        "--quote",
+        "open our release review",
+        "--json",
+    ]);
+    run(&[
+        "group", "join", "g-1", "--as", "reviewer", "--author", "aide", "--json",
+    ]);
+
+    for (line, claim) in [
+        ("\n/scribe status\n", "/scribe status"),
+        ("\n@[/scribe] status\n", "@[/scribe] status"),
+        (
+            "\n/scribe status\nI always want short status updates #scribe preferences\n",
+            "/scribe status\nI always want short status updates #scribe preferences",
+        ),
+        (
+            "\nordinary text\n/scribe status\n",
+            "ordinary text\n/scribe status",
+        ),
+        ("\nKeep the logs terse.\n", "Keep the logs terse."),
+    ] {
+        agy.typed(line);
+        agy.write();
+        Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(claim, 1));
+    }
+
+    let search_count = |query: &str| -> Value {
+        run(&[
+            "search", query, "--kind", "message", "--group", "g-1", "--json",
+        ])["total"]
+            .clone()
+    };
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT message, text FROM messages WHERE session = ?1 ORDER BY message")
+        .unwrap();
+    let rows: Vec<(String, String)> = stmt
+        .query_map([ID], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (
+                String::from("antigravity-1"),
+                String::from("Please open our release review"),
+            ),
+            (
+                String::from("antigravity-5"),
+                String::from("ordinary text\n/scribe status"),
+            ),
+            (
+                String::from("antigravity-6"),
+                String::from("Keep the logs terse."),
+            ),
+        ]
+    );
+    assert_eq!(search_count("preferences"), 0);
+    assert_eq!(search_count("scribe"), 1);
+    assert_eq!(search_count("ordinary"), 1);
+    assert_eq!(search_count("terse"), 1);
+}
+
+#[test]
+fn stop_skips_markers_in_newline_wrapped_controls_but_keeps_later_line_controls() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    for line in [
+        "\n/scribe status\nI always want short status updates #scribe preferences\n",
+        "\n/scribe session update s-1 title Prefer terse output #scribe preferences\n",
+        "\n@[/scribe] session update s-1 title Prefer terse output #scribe preferences\n",
+    ] {
+        agy.typed(line);
+        agy.reply("Noted.");
+        agy.write();
+        let stop = Agy::hook(&fixture, "stop", &agy.stop(line.trim(), false));
+        assert_eq!(stop, json!({}), "{line}: {stop}");
+        assert!(marks_json(&fixture).is_empty(), "{line}");
+    }
+
+    // A `/scribe` line after non-empty text is an ordinary turn, so Stop hands off its marker.
+    let ordinary =
+        "\nhello\n/scribe status\nI always want short status updates #scribe preferences\n";
+    agy.typed(ordinary);
+    agy.reply("Noted.");
+    agy.write();
+    let stop = Agy::hook(&fixture, "stop", &agy.stop(ordinary.trim(), false));
+    assert_eq!(stop["decision"], "continue", "{stop}");
+    assert_eq!(marks_json(&fixture).len(), 1, "{stop}");
+}
+
 include!("antigravity/step_twice.rs");
 
 include!("antigravity/shortened.rs");

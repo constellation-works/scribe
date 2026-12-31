@@ -215,7 +215,9 @@ pub fn run<E: PortError>(
         // host-attributed typed inputs.
         let cwd = match &codex_cwd {
             Some(cwd) => {
-                if is_control(&message.text()) {
+                // Antigravity wraps USER_REQUEST content in outer newlines; trim
+                // before matching controls while preserving inner line breaks.
+                if is_control(message.text().trim()) {
                     continue;
                 }
                 cwd.clone()
