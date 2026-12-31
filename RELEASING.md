@@ -2,7 +2,7 @@
 type: guide
 summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-30
+updated_date: 2026-12-31
 last_validated: 2026-12-13
 ---
 
@@ -88,6 +88,14 @@ sh docs/standards/check.sh
 ```
 
 `make ci` includes `standards-check`, `fmt-check`, `readme-links` and the feature-board check. After a help or output change, review `make goldens UPDATE=1` as a contract change.
+
+Before tagging, also run the plugin check on the release candidate:
+
+```sh
+make validate-plugin   # claude plugin validate plugin/claude-code
+```
+
+It needs the Claude Code program on `PATH`, so it runs locally as part of release preparation and is no CI requirement. Without the program it says so and fails; install Claude Code and rerun it rather than skipping the step.
 
 ### 5. Merge the release-prep PR
 

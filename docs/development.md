@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-30
+updated_date: 2026-12-31
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -48,6 +48,7 @@ Each Makefile target covers one slice of CI:
 | `make docs-index` | Regenerates [docs/INDEX.md](INDEX.md) from document frontmatter. |
 | `make feature-board` | Regenerates [docs/design/FEATURES.md](design/FEATURES.md) from feature overview frontmatter. |
 | `make standards-check` | Runs `docs/standards/check.sh` against the vendored standards. |
+| `make validate-plugin` | Runs `claude plugin validate plugin/claude-code`. A local release-preparation step ([RELEASING.md](../RELEASING.md) step 4), not part of `make ci`: it needs the `claude` program on `PATH` and fails with a clear message when the program is missing. |
 | `make ci` | Runs `ci-fast`, `ci-lint`, `check-bin`, `test`, and `goldens`, matching CI. |
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.

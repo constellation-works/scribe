@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure doc-updated-date readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
+.PHONY: help build test goldens fmt fmt-check clippy check-bin deny structure doc-updated-date readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins validate-plugin clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -52,6 +52,7 @@ help:
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
+	@echo "  make validate-plugin  Run claude plugin validate on plugin/claude-code (local release step; needs the claude program on PATH)"
 	@echo "  make cleanup-branches  Dry run: list every linked worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches, mark what --confirm would keep or lose, and change nothing"
 	@echo "                         CONFIRM=1 (DESTRUCTIVE): save uncommitted changes (.staged.patch/.patch) and ignored files (.ignored.tar, skipping CACHEDIR.TAG build output; CLEANUP_BRANCHES_IGNORED_MAX_BYTES defaults to 268435456 and refuses 0) outside removed worktrees, pin unmerged tips (missing worktrees included) under refs/cleanup-backups/, recheck each worktree and its pinned HEAD commit before removal, keep locked and damaged worktrees, hidden edits (skip-worktree/assume-unchanged), unsaved submodule work, worktrees that cannot be backed up, worktrees containing a kept or protected checkout and the branches kept worktrees hold, then remove the rest; do not run during an Orbit drain"
 	@echo "  make build | fmt | install | clean"
@@ -293,6 +294,18 @@ update-plugins:
 		agy plugin install ./plugin/antigravity; \
 	else \
 		echo "update-plugins: agy is not on PATH; skipped." >&2; \
+	fi
+
+# Release-preparation step (RELEASING.md step 4): validate the Claude Code
+# plugin layout. It needs the Claude Code program, so it runs locally before
+# a release and is no CI requirement; without the program it fails instead of
+# skipping, so a release never silently loses the check.
+validate-plugin:
+	@if command -v claude >/dev/null 2>&1; then \
+		claude plugin validate plugin/claude-code; \
+	else \
+		echo "error: validate-plugin needs the Claude Code program (claude) on PATH; install Claude Code, then rerun make validate-plugin." >&2; \
+		exit 1; \
 	fi
 
 clean:
