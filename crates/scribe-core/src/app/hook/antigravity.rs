@@ -55,7 +55,7 @@
 //! the bound, that log is read instead; a plain log that fails a check is
 //! refused and never read.
 
-use scribe_tools::marker::control::command_text;
+use scribe_tools::marker::control::{command_text, is_control};
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde::Deserialize;
 use serde_json::Value;
@@ -554,7 +554,9 @@ pub fn run<E: HookPortError>(
                     break;
                 }
             }
-            if !stop && index == last {
+            // Stop skips a control turn, so echoing its markers here would
+            // promise a hand-off that never happens.
+            if !stop && index == last && !is_control(prompt) {
                 for (echo, context) in mark_echoes(&text) {
                     replies.push(echo);
                     contexts.push(context);

@@ -886,6 +886,83 @@ fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
 }
 
 #[test]
+fn successful_continue_with_a_later_marker_does_not_echo_the_marker() {
+    let fixture = support::Fixture::new();
+    let parent_id = "11111111-2222-4333-8444-555555555555";
+    let mut parent = Agy::new_for_session(&fixture, parent_id);
+    parent.typed("Please hand this session off to the next agent.");
+    parent.write();
+    add_continue_handoff(&fixture, parent_id);
+
+    let mut agy = Agy::new(&fixture);
+    let line = "/scribe continue handoff-1\nAlways run the fast gate first #scribe preferences";
+    agy.typed(line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    assert!(
+        injected_system(&reply).contains("Paused before release."),
+        "{reply}"
+    );
+    assert!(
+        !injected_system(&reply).contains("marked — cataloged after the reply"),
+        "{reply}"
+    );
+    assert!(
+        !reply
+            .to_string()
+            .contains("record nothing for it before then"),
+        "{reply}"
+    );
+    assert_eq!(
+        Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2)),
+        json!({})
+    );
+
+    agy.reply("Running the fast gate first.");
+    agy.write();
+    let stop = Agy::hook(&fixture, "stop", &agy.stop(line, false));
+    assert_eq!(stop, json!({}), "{stop}");
+    assert!(marks_json(&fixture).is_empty());
+}
+
+#[test]
+fn marker_after_an_interior_scribe_line_still_echoes_and_hands_off() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    let line = concat!(
+        "Please keep updates short.\n",
+        "/scribe status\n",
+        "Always run the fast gate first #scribe preferences",
+    );
+    agy.typed(line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    assert!(
+        injected_system(&reply).contains("marked — cataloged after the reply"),
+        "{reply}"
+    );
+    assert!(
+        injected_system(&reply).contains("record nothing for it before then"),
+        "{reply}"
+    );
+
+    agy.reply("Short updates it is.");
+    agy.write();
+    let stop = Agy::hook(&fixture, "stop", &agy.stop(line, false));
+    assert_eq!(stop["decision"], "continue", "{stop}");
+    let reason = stop["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("Always run the fast gate first"),
+        "{reason}"
+    );
+    let marks = marks_json(&fixture);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0]["code"], "agent_handoff");
+}
+
+#[test]
 fn settling_lines_apply_once_across_invocations() {
     let fixture = support::Fixture::new();
     open_proposal(&fixture);
