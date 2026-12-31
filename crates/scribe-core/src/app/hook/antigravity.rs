@@ -168,8 +168,11 @@ fn repeated_step(step: u64) -> String {
     )
 }
 
-/// What the user and the agent are told when the cursor passes a typed input
-/// the log holds shortened. It names no text of the chat.
+/// The notice when the cursor passes a typed input the log holds shortened. It
+/// names no text of the chat. One reply sends it to one destination: the user
+/// as the blocking reply when a Scribe line ends the prompt, the agent as a
+/// nonblocking system message when the prompt passes, or the agent as the
+/// `Stop` continuation reason.
 fn shortened_step(step: u64) -> String {
     format!(
         "scribe: the message at step {step} of this chat is not recorded. Antigravity keeps it \
@@ -179,9 +182,12 @@ fn shortened_step(step: u64) -> String {
     )
 }
 
-/// What the user and the agent are told when the cursor passes the last text
-/// of a step that was written more than once and holds a qualifying shortened
-/// input. It names no text of the chat.
+/// The notice when the cursor passes the last text of a step that was written
+/// more than once and holds a qualifying shortened input. It names no text of
+/// the chat. One reply sends it to one destination: the user as the blocking
+/// reply when a Scribe line ends the prompt, the agent as a nonblocking system
+/// message when the prompt passes, or the agent as the `Stop` continuation
+/// reason.
 fn repeated_and_shortened_step(step: u64) -> String {
     format!(
         "scribe: step {step} of this chat was written more than once and holds a message \
