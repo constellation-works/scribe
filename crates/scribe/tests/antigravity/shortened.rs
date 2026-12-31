@@ -9,6 +9,12 @@ fn long(first: &str, middle: &str) -> String {
     format!("{first}\n{filler}\n{middle}\n{filler}\nThat is all.")
 }
 
+/// A typed request as Antigravity writes it: the newlines it wraps around the
+/// text stay in the retained text (ORB-44531).
+fn wrapped(text: &str) -> String {
+    format!("\n{text}\n")
+}
+
 #[test]
 fn a_shortened_message_runs_no_line_is_not_saved_and_is_told_once() {
     // Each line has its effect in a message the log holds whole.
@@ -132,6 +138,130 @@ fn an_unrecorded_stop_hears_of_a_shortened_message_only_when_its_claim_correspon
         );
         assert_eq!(cursor(&fixture), "antigravity-1", "{claim}");
     }
+}
+
+// A `/scribe` line that opens a cut message, between the newlines Antigravity
+// wraps a request in. The chat is unrecorded on purpose: a recorded chat
+// qualifies every cut whatever its text says, so it hides the line check.
+
+#[test]
+fn a_newline_wrapped_control_in_a_cut_message_is_heard_when_replayed_before_a_later_turn() {
+    // Only a control on the first line counts, as it does for a typed turn.
+    let later_line = format!(
+        "{}\n/scribe off",
+        long("Please read this.", "Nothing here.")
+    );
+    for (text, heard) in [
+        (long("/scribe off", "Nothing here."), true),
+        (later_line, false),
+    ] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.write();
+        assert_eq!(
+            Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+            json!({})
+        );
+        agy.typed(&wrapped(&text));
+        agy.typed("Short again.");
+        agy.write_plain();
+        agy.write_oversize_full();
+
+        // The cut is not the last input, so only its own text can qualify it.
+        let reply = Agy::hook(
+            &fixture,
+            "user-prompt-submit",
+            &agy.invocation("Short again.", 1),
+        );
+        if heard {
+            let told = injected_system(&reply);
+            assert!(told.contains("step 1 of this chat"), "{reply}");
+            assert!(told.contains(CUT), "{reply}");
+            assert!(!told.contains("/scribe off"), "{reply}");
+        } else {
+            assert_eq!(reply, json!({}), "{reply}");
+        }
+        assert!(saved(&fixture).iter().all(|(id, _)| id != "antigravity-1"));
+        assert_eq!(cursor(&fixture), "antigravity-2");
+    }
+}
+
+#[test]
+fn a_newline_wrapped_control_in_a_cut_message_is_heard_by_a_stop_whose_claim_differs() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.write();
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    agy.typed(&wrapped(&long("/scribe off", "Nothing here.")));
+    agy.write_plain();
+    agy.write_oversize_full();
+
+    // The claim does not correspond to the cut, so only its own text can
+    // qualify it.
+    let reply = Agy::hook(&fixture, "stop", &agy.stop("Ship them later.", false));
+    assert_eq!(reply["decision"], "continue", "{reply}");
+    let reason = reply["reason"].as_str().unwrap();
+    assert!(reason.contains(CUT), "{reply}");
+    assert!(!reason.contains("/scribe off"), "{reply}");
+    assert!(saved(&fixture).iter().all(|(id, _)| id != "antigravity-1"));
+    assert_eq!(cursor(&fixture), "antigravity-1");
+}
+
+#[test]
+fn a_newline_wrapped_control_in_a_step_written_twice_is_heard_when_replay_closes_the_step() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.write();
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    agy.typed(&wrapped(&long("/scribe off", "Nothing here.")));
+    agy.typed_at(1, "Ship them later.");
+    agy.write_plain();
+    agy.write_oversize_full();
+
+    // Replay visits the cut before the repeated copy closes step 1.
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Ship them later.", 1),
+    );
+    let told = injected_system(&reply);
+    assert_eq!(told.matches(TWICE).count(), 1, "{reply}");
+    assert_eq!(told.matches(CUT).count(), 1, "{reply}");
+    assert!(!told.contains("/scribe off"), "{reply}");
+    assert_eq!(cursor(&fixture), "antigravity-1-2");
+}
+
+#[test]
+fn a_newline_wrapped_control_skipped_before_the_cursor_is_heard_when_its_step_closes() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed(&wrapped(&long("/scribe off", "Nothing here.")));
+    agy.typed("Nothing else.");
+    agy.write_plain();
+    agy.write_oversize_full();
+    // Anchoring after the cut skips it, so only `skipped_shortening` can see it.
+    Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
+    assert_eq!(cursor(&fixture), "antigravity-2");
+
+    agy.typed_at(1, "Ship them later.");
+    agy.write_plain();
+    agy.write_oversize_full();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Ship them later.", 1),
+    );
+    let told = injected_system(&reply);
+    assert_eq!(told.matches(TWICE).count(), 1, "{reply}");
+    assert_eq!(told.matches(CUT).count(), 1, "{reply}");
+    assert!(!told.contains("/scribe off"), "{reply}");
+    assert_eq!(cursor(&fixture), "antigravity-1-2");
 }
 
 /// A recorded chat opened mid-conversation, with an earlier cut at step 5.
