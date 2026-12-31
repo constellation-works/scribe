@@ -5,7 +5,7 @@ reader: a contributor changing persistence, a record shape, a migration, or lega
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
 updated_date: 2026-12-30
-last_validated: 2026-12-30
+last_validated: 2026-12-31
 ---
 
 # `scribe-store`
