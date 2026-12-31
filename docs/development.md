@@ -76,7 +76,15 @@ The gate checks changed Markdown files at the repository root and under `docs/`,
 [STD-09 §R29](standards/STD-09-project-docs/STD-09.md) requires both `created_date` and `updated_date` in `YYYY-MM-DD` format on every project document with YAML frontmatter. Add both when creating a page. The target enforces only part of this rule.
 
 - For a new path or a base version missing either date key, the check only flags the legacy keys `created`, `updated` and `last_updated`. A new page with frontmatter but no dates passes.
-- If the same path already had both keys at the base, the check also requires both to remain, preserves `created_date` and rejects an invalid or earlier `updated_date`. When content changes and the base date is before today in UTC, `updated_date` must advance. A same-day edit can keep today's date. The comparison ignores the `updated_date` and `last_validated` frontmatter lines.
+- If the same path already had both keys at the base, the check also requires both to remain, preserves `created_date` and rejects an invalid or earlier `updated_date`. The comparison ignores the `updated_date` and `last_validated` frontmatter lines.
+- When content changes and `updated_date` equals the base date, the gate compares that date against the content-edit day rather than the runner's UTC day. Same-day edits keep that date even when verification runs after UTC midnight.
+
+| Situation | Content-edit day source | Limitation or fallback |
+| --- | --- | --- |
+| Committed change in `base..HEAD` | Latest recorded author calendar date (`%aI`) among commits changing non-ignored content. | Ignores later metadata-only commits and `CommitDate` from rebases or delayed merges. |
+| Clean merge or 3-way auto-merge | Skips merge commits whose combined diff (`diff-tree --cc`) adds no content. | Still checks manual conflict resolutions that introduce non-ignored content. |
+| Squash merge preserving author date or author-local day | Uses the squash commit's recorded `%aI` date, matching delayed timezone-crossing merges like `#1707`. | If a squash discards branch commits and overwrites `%aI` to a later day, Git holds no earlier date, so the gate fails conservatively. |
+| Uncommitted edit or missing history | Falls back to `--today` (defaulting to today in UTC). | Also used when `git log` fails or finds no content-changing commit with a parseable `%aI` date. |
 
 A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, dispatch full CI on the exact release commit.
 

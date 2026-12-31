@@ -140,10 +140,12 @@ ci_date_expect() { # ci_date_expect <event> <base> <pass|fail> <description> [di
 # forces full CI, where the remote tracking ref already names HEAD.
 push_base=$(git -C "$date_tree" rev-parse HEAD)
 printf 'Earlier edit.\n' >>"$date_tree/docs/example.md"
-git -C "$date_tree" commit -qm edit -- docs/example.md
+GIT_AUTHOR_DATE="2026-01-04T02:00:00Z" GIT_COMMITTER_DATE="2026-01-04T02:00:00Z" \
+  git -C "$date_tree" commit -qm edit -- docs/example.md
 printf 'fn main() {}\n' >"$date_tree/build.rs"
 git -C "$date_tree" add .
-git -C "$date_tree" commit -qm second
+GIT_AUTHOR_DATE="2026-01-04T03:00:00Z" GIT_COMMITTER_DATE="2026-01-04T03:00:00Z" \
+  git -C "$date_tree" commit -qm second
 git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
 stale_date="docs/example.md: stale updated_date"
 ci_date_expect push "$push_base" fail "push with stale first edit" "$stale_date"
@@ -164,9 +166,220 @@ ci_date_expect workflow_dispatch "" fail "manual run" "$stale_date"
 
 sed -i.bak 's/updated_date: 2026-01-03/updated_date: 2026-01-04/' "$date_tree/docs/example.md"
 git -C "$date_tree" add .
-git -C "$date_tree" commit -qm corrected
+GIT_AUTHOR_DATE="2026-01-04T04:00:00Z" GIT_COMMITTER_DATE="2026-01-04T04:00:00Z" \
+  git -C "$date_tree" commit -qm corrected
 git -C "$date_tree" update-ref refs/remotes/origin/agent-main HEAD
 ci_date_expect push "$push_base" pass "push with current date"
+
+# Controlled invalid date check.
+sed -i.bak 's/updated_date: 2026-01-04/updated_date: not-a-date/' "$date_tree/docs/example.md"
+date_expect fail "invalid updated_date" \
+  "docs/example.md: invalid updated_date (base '2026-01-04', current 'not-a-date')"
+git -C "$date_tree" checkout -- docs/example.md
+
+# Content-edit evidence across UTC midnight, squash integration, merges, and metadata edits.
+midnight_expect() { # midnight_expect <repo> <base> <today> <pass|fail> <desc> [diagnostic]
+  local got=pass
+  case_count=$((case_count + 1))
+  (cd "$1" && python3 -I "$GATES/check-doc-updated-date.py" \
+    --base "$2" --today "$3") >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$4" ]] || { [[ -n "${6:-}" ]] && ! grep -Fq "$6" "$work/out"; }; then
+    echo "check-gate: FAIL: midnight doc date $5: expected $4 and ${6:-no diagnostic}, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+new_date_repo() { # new_date_repo <dir>
+  mkdir -p "$1/docs"
+  git -C "$1" init -q -b main
+  git -C "$1" config user.email fixture@example.invalid
+  git -C "$1" config user.name Fixture
+  cat >"$1/docs/page.md" <<'DOC'
+---
+type: guide
+created_date: 2026-12-01
+updated_date: 2026-12-30
+last_validated: 2026-12-30
+---
+Line one.
+Line two.
+Line three.
+Line four.
+DOC
+  git -C "$1" add docs/page.md
+  GIT_AUTHOR_DATE="2026-12-30T15:00:00-08:00" GIT_COMMITTER_DATE="2026-12-30T15:00:00-08:00" \
+    git -C "$1" commit -qm base
+}
+
+# Same Dec 30 edit checked before and after UTC midnight, plus metadata-only follow-up.
+dec_repo="$work/doc-dates-midnight"
+new_date_repo "$dec_repo"
+dec_base=$(git -C "$dec_repo" rev-parse HEAD)
+sed -i.bak 's/Line one\./Line one edited./' "$dec_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T23:30:00Z" GIT_COMMITTER_DATE="2026-12-30T23:30:00Z" \
+  git -C "$dec_repo" commit -qm "dec 30 edit" -- docs/page.md
+midnight_expect "$dec_repo" "$dec_base" 2026-12-30 pass "Dec 30 commit checked Dec 30"
+midnight_expect "$dec_repo" "$dec_base" 2026-12-31 pass "Dec 30 commit checked Dec 31"
+midnight_expect "$dec_repo" "$dec_base" 2027-01-05 pass "Dec 30 commit checked days later"
+
+# Dec 31 metadata-only edit (uncommitted and committed) preserves the Dec 30 edit date.
+sed -i.bak 's/last_validated: 2026-12-30/last_validated: 2026-12-31/' "$dec_repo/docs/page.md"
+midnight_expect "$dec_repo" "$dec_base" 2026-12-31 pass \
+  "Dec 30 content edit with uncommitted Dec 31 metadata-only edit"
+GIT_AUTHOR_DATE="2026-12-31T02:00:00Z" GIT_COMMITTER_DATE="2026-12-31T02:00:00Z" \
+  git -C "$dec_repo" commit -qm "dec 31 metadata" -- docs/page.md
+midnight_expect "$dec_repo" "$dec_base" 2026-12-31 pass \
+  "Dec 30 content edit with committed Dec 31 metadata-only edit"
+
+# Uncommitted Dec 31 content edit on top of committed Dec 30 edit falls back to --today.
+printf 'Uncommitted Dec 31.\n' >>"$dec_repo/docs/page.md"
+midnight_expect "$dec_repo" "$dec_base" 2026-12-31 fail \
+  "Dec 31 uncommitted content edit on top of Dec 30 commit" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+git -C "$dec_repo" checkout -- docs/page.md
+
+# Committed Dec 31 content edit retaining Dec 30 fails even if checked with --today 2026-12-30.
+printf 'Committed Dec 31.\n' >>"$dec_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-31T00:15:00Z" GIT_COMMITTER_DATE="2026-12-31T00:15:00Z" \
+  git -C "$dec_repo" commit -qm "dec 31 edit" -- docs/page.md
+midnight_expect "$dec_repo" "$dec_base" 2026-12-31 fail \
+  "Dec 31 commit retaining Dec 30 fails on Dec 31" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+midnight_expect "$dec_repo" "$dec_base" 2026-12-30 fail \
+  "Dec 31 commit retaining Dec 30 fails regardless of --today" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+
+# Squash integration preserving the Dec 30 author date passes when committed on Dec 31.
+squash_repo="$work/doc-dates-squash"
+new_date_repo "$squash_repo"
+squash_base=$(git -C "$squash_repo" rev-parse HEAD)
+git -C "$squash_repo" checkout -q -b topic
+sed -i.bak 's/Line one\./Line one squashed./' "$squash_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T23:00:00Z" GIT_COMMITTER_DATE="2026-12-30T23:00:00Z" \
+  git -C "$squash_repo" commit -qm "topic edit" -- docs/page.md
+git -C "$squash_repo" checkout -q main
+git -C "$squash_repo" merge -q --squash topic
+GIT_AUTHOR_DATE="2026-12-30T23:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z" \
+  git -C "$squash_repo" commit -qm "squash integration"
+midnight_expect "$squash_repo" "$squash_base" 2026-12-31 pass \
+  "Dec 30 squash integration preserving author date"
+
+# Timezone-crossing squash commit matching #1707 (Dec 30 PST == Dec 31 UTC).
+tz_repo="$work/doc-dates-tz-squash"
+new_date_repo "$tz_repo"
+tz_base=$(git -C "$tz_repo" rev-parse HEAD)
+sed -i.bak 's/Line one\./Line one tz squash./' "$tz_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T16:13:20-08:00" GIT_COMMITTER_DATE="2026-12-30T16:13:20-08:00" \
+  git -C "$tz_repo" commit -qm "tz squash (#1707)" -- docs/page.md
+midnight_expect "$tz_repo" "$tz_base" 2026-12-31 pass \
+  "Dec 30 author-local squash commit after UTC midnight"
+
+# Squash commit whose author date itself is Dec 31 fails conservatively.
+squash_late_repo="$work/doc-dates-squash-late"
+new_date_repo "$squash_late_repo"
+squash_late_base=$(git -C "$squash_late_repo" rev-parse HEAD)
+sed -i.bak 's/Line one\./Line one dec 31./' "$squash_late_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-31T10:00:00Z" GIT_COMMITTER_DATE="2026-12-31T10:00:00Z" \
+  git -C "$squash_late_repo" commit -qm "late squash" -- docs/page.md
+midnight_expect "$squash_late_repo" "$squash_late_base" 2026-12-31 fail \
+  "Dec 31 author-dated squash commit fails conservatively" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+
+# Clean --no-ff merge and clean 3-way auto-merge on Dec 31 pass; manual conflict edit fails.
+merge_repo="$work/doc-dates-merge"
+new_date_repo "$merge_repo"
+merge_base=$(git -C "$merge_repo" rev-parse HEAD)
+git -C "$merge_repo" checkout -q -b branch-a
+sed -i.bak 's/Line one\./Line one from A./' "$merge_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:00:00Z" GIT_COMMITTER_DATE="2026-12-30T22:00:00Z" \
+  git -C "$merge_repo" commit -qm "branch-a dec 30" -- docs/page.md
+git -C "$merge_repo" checkout -q main
+GIT_AUTHOR_DATE="2026-12-31T01:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z" \
+  git -C "$merge_repo" merge -q --no-ff -m "clean merge" branch-a
+midnight_expect "$merge_repo" "$merge_base" 2026-12-31 pass \
+  "clean --no-ff merge on Dec 31 of Dec 30 edit"
+
+auto_merge_repo="$work/doc-dates-auto-merge"
+new_date_repo "$auto_merge_repo"
+auto_merge_base=$(git -C "$auto_merge_repo" rev-parse HEAD)
+git -C "$auto_merge_repo" checkout -q -b side
+sed -i.bak 's/Line four\./Line four from side./' "$auto_merge_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:00:00Z" GIT_COMMITTER_DATE="2026-12-30T22:00:00Z" \
+  git -C "$auto_merge_repo" commit -qm "side dec 30" -- docs/page.md
+git -C "$auto_merge_repo" checkout -q main
+sed -i.bak 's/Line one\./Line one from main./' "$auto_merge_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:30:00Z" GIT_COMMITTER_DATE="2026-12-30T22:30:00Z" \
+  git -C "$auto_merge_repo" commit -qm "main dec 30" -- docs/page.md
+GIT_AUTHOR_DATE="2026-12-31T01:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z" \
+  git -C "$auto_merge_repo" merge -q --no-ff -m "auto merge" side
+midnight_expect "$auto_merge_repo" "$auto_merge_base" 2026-12-31 pass \
+  "clean 3-way auto-merge on Dec 31 of two Dec 30 edits"
+
+conflict_repo="$work/doc-dates-conflict-merge"
+new_date_repo "$conflict_repo"
+conflict_base=$(git -C "$conflict_repo" rev-parse HEAD)
+git -C "$conflict_repo" checkout -q -b conflict-side
+sed -i.bak 's/Line one\./Line one side./' "$conflict_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:00:00Z" GIT_COMMITTER_DATE="2026-12-30T22:00:00Z" \
+  git -C "$conflict_repo" commit -qm "side dec 30" -- docs/page.md
+git -C "$conflict_repo" checkout -q main
+sed -i.bak 's/Line one\./Line one main./' "$conflict_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:30:00Z" GIT_COMMITTER_DATE="2026-12-30T22:30:00Z" \
+  git -C "$conflict_repo" commit -qm "main dec 30" -- docs/page.md
+git -C "$conflict_repo" merge -q --no-commit conflict-side >/dev/null 2>&1 || true
+cat >"$conflict_repo/docs/page.md" <<'DOC'
+---
+type: guide
+created_date: 2026-12-01
+updated_date: 2026-12-30
+last_validated: 2026-12-30
+---
+Line one resolved dec 31.
+Line two.
+Line three.
+Line four.
+DOC
+git -C "$conflict_repo" add docs/page.md
+GIT_AUTHOR_DATE="2026-12-31T01:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z" \
+  git -C "$conflict_repo" commit -qm "resolve conflict dec 31"
+midnight_expect "$conflict_repo" "$conflict_base" 2026-12-31 fail \
+  "merge commit introducing new content on Dec 31 fails" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+
+meta_merge_repo="$work/doc-dates-meta-merge"
+new_date_repo "$meta_merge_repo"
+meta_merge_base=$(git -C "$meta_merge_repo" rev-parse HEAD)
+git -C "$meta_merge_repo" checkout -q -b meta-side
+sed -i.bak 's/last_validated: 2026-12-30/last_validated: 2026-12-29/' \
+  "$meta_merge_repo/docs/page.md"
+sed -i.bak 's/Line four\./Line four meta-side./' "$meta_merge_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:00:00Z" GIT_COMMITTER_DATE="2026-12-30T22:00:00Z" \
+  git -C "$meta_merge_repo" commit -qm "meta-side dec 30" -- docs/page.md
+git -C "$meta_merge_repo" checkout -q main
+sed -i.bak 's/last_validated: 2026-12-30/last_validated: 2026-12-30a/' \
+  "$meta_merge_repo/docs/page.md"
+sed -i.bak 's/Line one\./Line one meta-main./' "$meta_merge_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T22:30:00Z" GIT_COMMITTER_DATE="2026-12-30T22:30:00Z" \
+  git -C "$meta_merge_repo" commit -qm "meta-main dec 30" -- docs/page.md
+git -C "$meta_merge_repo" merge -q --no-commit meta-side >/dev/null 2>&1 || true
+cat >"$meta_merge_repo/docs/page.md" <<'DOC'
+---
+type: guide
+created_date: 2026-12-01
+updated_date: 2026-12-30
+last_validated: 2026-12-31
+---
+Line one meta-main.
+Line two.
+Line three.
+Line four meta-side.
+DOC
+git -C "$meta_merge_repo" add docs/page.md
+GIT_AUTHOR_DATE="2026-12-31T01:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z" \
+  git -C "$meta_merge_repo" commit -qm "resolve metadata only dec 31"
+midnight_expect "$meta_merge_repo" "$meta_merge_base" 2026-12-31 pass \
+  "merge commit resolving only last_validated on Dec 31 passes"
 
 # --- check-architecture-map.sh: STD-02 R43 survives a non-bash invocation --
 architecture_map_tree() { # architecture_map_tree <root>
