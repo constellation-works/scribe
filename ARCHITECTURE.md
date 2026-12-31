@@ -60,7 +60,7 @@ Automated checks keep these crate boundaries and lints from eroding over time.
 | Channels and sockets | `std::sync::mpsc::channel`, `std::net::{TcpStream, TcpListener, UdpSocket}` |
 | Database and streams | `rusqlite::Connection::open*`, `std::io::{stdout,stderr}`, `IsTerminal::is_terminal` |
 
-Production code may override these bans only with narrowly item-scoped `#[expect]` attributes carrying a reason on approved boundary items—never module-wide. Each component page names its approved boundary items. Test modules and `scribe-store`'s test-support module are the only exception and carry module-wide `#![expect]` attributes.
+Production code may override these bans only with narrowly item- or statement-scoped `#[expect]` attributes carrying a reason on approved boundary items—never module-wide. Each component page names its approved boundary items. Test modules and `scribe-store`'s test-support module are the only exception and carry module-wide `#![expect]` attributes.
 
 ### History and upgrade rules
 
