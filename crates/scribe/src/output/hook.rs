@@ -114,14 +114,17 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 ///   (`block` is set: `/scribe` controls other than a successful `continue`,
 ///   and refused `/scribe continue` attempts) to the user as an
 ///   `errorMessage` step and terminates the invocation, spending no model
-///   turn. When `block` is absent—a successful `/scribe continue`, a `#scribe`
-///   marker or settling note, a prompt-provenance refusal or the notice of
-///   a step written twice placed in `context`—it injects `context` as the
+///   turn. A shortening or written-twice notice raised in the same pass is
+///   appended to `block`, so the user reads it there and the agent never
+///   does. When `block` is absent—a successful `/scribe continue`, a `#scribe`
+///   marker or settling note, a prompt-provenance refusal, or a shortening or
+///   written-twice notice placed in `context`—it injects `context` as the
 ///   system message without terminating and drops the user-only `message`
 ///   echoes.
 /// - `Stop` asks the agent to continue only to record handed-over
-///   `#scribe` markers or to tell it of a step written twice, with the
-///   hand-over or the notice as the reason. Its message (a
+///   `#scribe` markers or to tell it of a step written twice, or of a
+///   shortened input, standalone or combined with a step written twice, with
+///   the hand-over or the notice as the reason. Its message (a
 ///   refusal, a failed check, a marker echo or a replayed control answer)
 ///   has no channel there (`Stop` accepts only `decision` and `reason`), so
 ///   it is not printed and never asks for a continuation.
