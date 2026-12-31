@@ -111,6 +111,338 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
     assert!(hit.contains("the assistant's turn"), "{hit}");
     assert!(hit.contains("The assistant's words:"), "{hit}");
     assert!(!hit.contains("The user's words:"), "{hit}");
+
+    // Cross-window per-tag write allowances: three writes for tag A leave
+    // tag B its full three in later windows, regardless of tag order or
+    // window split; a fourth write for A stays out; a drafted-but-unwritten
+    // claim (outcome = task) spends no slot; proposals keep their shared
+    // three-slot cap across tags; catalog mode and per-session reset obey
+    // the same rules.
+    let orbit_turns = [
+        (
+            "u-o1",
+            "The orbit scheduler drops idle workers during nightly drains.",
+            "The user noted the Orbit scheduler drops idle workers during nightly drains.",
+        ),
+        (
+            "u-o2",
+            "The orbit dashboard hides retry timestamps on failed receipts.",
+            "The user noted the Orbit dashboard hides retry timestamps on failed receipts.",
+        ),
+        (
+            "u-o3",
+            "The orbit lockfile lingers after a killed subshell on Linux.",
+            "The user noted the Orbit lockfile lingers after a killed subshell on Linux.",
+        ),
+        (
+            "u-o4",
+            "The orbit CLI prints ANSI escapes into piped JSON logs.",
+            "The user noted the Orbit CLI prints ANSI escapes into piped JSON logs.",
+        ),
+    ];
+    let todo_turns = [
+        (
+            "a-t1",
+            "You need to rotate the staging webhook secret before Friday.",
+            "The user must rotate the staging webhook secret before Friday.",
+        ),
+        (
+            "a-t2",
+            "You need to confirm the DNS TXT record in the registrar console.",
+            "The user must confirm the DNS TXT record in the registrar console.",
+        ),
+        (
+            "a-t3",
+            "You need to sign the hardware key release manifest manually.",
+            "The user must sign the hardware key release manifest manually.",
+        ),
+        (
+            "a-t4",
+            "You need to archive the deprecated billing bucket in the console.",
+            "The user must archive the deprecated billing bucket in the console.",
+        ),
+    ];
+    let task_turn = (
+        "u-otask",
+        "The orbit queue should expose lag metrics; I filed ORB-9101 for it.",
+        "The user suggested Orbit queue lag metrics and filed ORB-9101.",
+    );
+    let proposal_turns = [
+        (
+            "u-p1",
+            "I prefer single-line commit trailers without emoji.",
+            "preferences",
+        ),
+        (
+            "u-p2",
+            "I always keep migration files numbered sequentially.",
+            "preferences",
+        ),
+        (
+            "u-s1",
+            "As a standard every release notes file lists breaking changes first.",
+            "standard",
+        ),
+        (
+            "u-s2",
+            "As a rule every background daemon writes structured JSON logs.",
+            "standard",
+        ),
+    ];
+
+    let build_answer = |claims: Vec<Value>| {
+        let mut body = answer();
+        body["candidates"] = json!(claims);
+        Some(body)
+    };
+
+    for (reverse, window_messages, use_catalog) in [
+        (false, 3_usize, false),
+        (false, 2_usize, false),
+        (true, 3_usize, false),
+        (false, 3_usize, true),
+    ] {
+        let setup = Setup::new();
+        setup.config(&format!(
+            "[catalog]\nwindow_messages = {window_messages}\n{}\n{}",
+            catcher_example("orbit"),
+            catcher_example("todo"),
+        ));
+        let mut all_lines = Vec::new();
+        let mut all_claims = Vec::new();
+        let push_orbit = |lines: &mut Vec<Value>, claims: &mut Vec<Value>| {
+            // Three distinct orbit writes plus a 4th that must stay out.
+            for (id, quote, statement) in orbit_turns {
+                lines.push(line("user", id, quote));
+                claims.push(written_claim(quote, id, "orbit", statement));
+            }
+        };
+        let push_todo = |lines: &mut Vec<Value>, claims: &mut Vec<Value>| {
+            for (id, quote, statement) in todo_turns {
+                lines.push(line("assistant", id, quote));
+                claims.push(written_claim(quote, id, "todo", statement));
+            }
+        };
+        if reverse {
+            push_todo(&mut all_lines, &mut all_claims);
+            push_orbit(&mut all_lines, &mut all_claims);
+        } else {
+            push_orbit(&mut all_lines, &mut all_claims);
+            push_todo(&mut all_lines, &mut all_claims);
+        }
+        for (id, quote, tag) in proposal_turns {
+            all_lines.push(line("user", id, quote));
+            all_claims.push(json!({"quote": quote, "message": id, "tag": tag}));
+        }
+        setup.write(ON, &all_lines);
+
+        let window_answers: Vec<Option<Value>> = all_claims
+            .chunks(window_messages)
+            .map(|chunk| build_answer(chunk.to_vec()))
+            .collect();
+        setup.answers(&window_answers);
+
+        if use_catalog {
+            let out = setup.run_catalog(&["session", "catalog", ON, "--author", "opus", "--json"]);
+            assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        } else {
+            setup.scribe("/scribe on");
+            setup.pass_session(ON);
+        }
+
+        let orbit_entries = entries_json(&setup, &["--tag", "orbit"]);
+        let todo_entries = entries_json(&setup, &["--tag", "todo"]);
+        let mut orbit_quotes: Vec<&str> = orbit_entries["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["quote"].as_str().unwrap())
+            .collect();
+        orbit_quotes.sort_unstable();
+        let mut expected_orbit: Vec<&str> = orbit_turns[..3]
+            .iter()
+            .map(|(_, quote, _)| *quote)
+            .collect();
+        expected_orbit.sort_unstable();
+        let mut todo_quotes: Vec<&str> = todo_entries["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["quote"].as_str().unwrap())
+            .collect();
+        todo_quotes.sort_unstable();
+        let mut expected_todo: Vec<&str> =
+            todo_turns[..3].iter().map(|(_, quote, _)| *quote).collect();
+        expected_todo.sort_unstable();
+        assert_eq!(
+            orbit_quotes, expected_orbit,
+            "reverse={reverse} window_messages={window_messages} catalog={use_catalog}: {orbit_entries}"
+        );
+        assert_eq!(
+            todo_quotes, expected_todo,
+            "reverse={reverse} window_messages={window_messages} catalog={use_catalog}: {todo_entries}"
+        );
+        assert!(
+            !orbit_quotes.contains(&orbit_turns[3].1),
+            "4th orbit write must stay out"
+        );
+        assert!(
+            !todo_quotes.contains(&todo_turns[3].1),
+            "4th todo write must stay out"
+        );
+        // Proposals retain their shared 3-slot limit across tags.
+        let open_proposals = proposals(&setup);
+        assert_eq!(
+            open_proposals["total"], 3,
+            "reverse={reverse} window_messages={window_messages} catalog={use_catalog}: {open_proposals}"
+        );
+        // When window 1 exhausts orbit (3 orbit in window_messages=3),
+        // window 2 holds [u-o4, a-t1, a-t2]: it must omit exhausted u-o4
+        // while still listing todo's turns.
+        if !reverse && window_messages == 3 && !use_catalog {
+            let prompts = setup.prompts();
+            assert!(
+                !prompts[1].contains("message u-o4"),
+                "exhausted orbit turn should be omitted in window 2:\n{}",
+                prompts[1]
+            );
+            assert!(
+                prompts[1].contains("message a-t1 (the assistant's turn): tag todo"),
+                "todo turn must remain eligible in window 2:\n{}",
+                prompts[1]
+            );
+        }
+    }
+
+    // Only committed entries spend slots: a drafted-but-unwritten task claim
+    // in window 1 leaves all three orbit slots available across later windows,
+    // alongside todo's independent three slots.
+    let setup = Setup::new();
+    setup.config(&format!(
+        "[catalog]\nwindow_messages = 2\n{}\n{}",
+        catcher_example("orbit"),
+        catcher_example("todo"),
+    ));
+    let mut task_claim = written_claim(task_turn.1, task_turn.0, "orbit", task_turn.2);
+    task_claim["outcome"] = json!("task");
+    task_claim["task"] = json!("ORB-9101");
+    setup.write(
+        ON,
+        &[
+            line("user", task_turn.0, task_turn.1),
+            line("user", orbit_turns[0].0, orbit_turns[0].1),
+            line("user", orbit_turns[1].0, orbit_turns[1].1),
+            line("user", orbit_turns[2].0, orbit_turns[2].1),
+            line("assistant", todo_turns[0].0, todo_turns[0].1),
+            line("assistant", todo_turns[1].0, todo_turns[1].1),
+            line("assistant", todo_turns[2].0, todo_turns[2].1),
+        ],
+    );
+    setup.answers(&[
+        build_answer(vec![
+            task_claim,
+            written_claim(
+                orbit_turns[0].1,
+                orbit_turns[0].0,
+                "orbit",
+                orbit_turns[0].2,
+            ),
+        ]),
+        build_answer(vec![
+            written_claim(
+                orbit_turns[1].1,
+                orbit_turns[1].0,
+                "orbit",
+                orbit_turns[1].2,
+            ),
+            written_claim(
+                orbit_turns[2].1,
+                orbit_turns[2].0,
+                "orbit",
+                orbit_turns[2].2,
+            ),
+        ]),
+        build_answer(vec![
+            written_claim(todo_turns[0].1, todo_turns[0].0, "todo", todo_turns[0].2),
+            written_claim(todo_turns[1].1, todo_turns[1].0, "todo", todo_turns[1].2),
+        ]),
+        build_answer(vec![written_claim(
+            todo_turns[2].1,
+            todo_turns[2].0,
+            "todo",
+            todo_turns[2].2,
+        )]),
+    ]);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    assert_eq!(entries_json(&setup, &["--tag", "orbit"])["total"], 3);
+    assert_eq!(entries_json(&setup, &["--tag", "todo"])["total"], 3);
+
+    // Per-session reset: a second session in the same pass run gets its own
+    // full per-tag write allowances after the first session exhausts orbit.
+    let setup = Setup::new();
+    setup.config(&format!(
+        "[catalog]\nwindow_messages = 3\n{}\n{}",
+        catcher_example("orbit"),
+        catcher_example("todo"),
+    ));
+    let session_one_lines: Vec<Value> = orbit_turns[..3]
+        .iter()
+        .map(|(id, quote, _)| line("user", id, quote))
+        .collect();
+    let session_two_lines: Vec<Value> = [
+        line(
+            "user",
+            "c-o1",
+            "The orbit worker cache ignores custom TLS roots.",
+        ),
+        line(
+            "assistant",
+            "c-t1",
+            "You need to verify the staging certificate chain after upload.",
+        ),
+    ]
+    .to_vec();
+    setup.write(ON, &session_one_lines);
+    setup.write(CHILD, &session_two_lines);
+    setup.answers(&[
+        build_answer(
+            orbit_turns[..3]
+                .iter()
+                .map(|(id, quote, statement)| written_claim(quote, id, "orbit", statement))
+                .collect(),
+        ),
+        build_answer(vec![
+            written_claim(
+                "The orbit worker cache ignores custom TLS roots.",
+                "c-o1",
+                "orbit",
+                "The user noted the Orbit worker cache ignores custom TLS roots.",
+            ),
+            written_claim(
+                "You need to verify the staging certificate chain after upload.",
+                "c-t1",
+                "todo",
+                "The user must verify the staging certificate chain after upload.",
+            ),
+        ]),
+    ]);
+    setup.scribe_in(ON, "/scribe on");
+    setup.scribe_in(CHILD, "/scribe on");
+    setup.run(
+        &[
+            "session",
+            "pass",
+            "--session",
+            ON,
+            "--session",
+            CHILD,
+            "--json",
+        ],
+        b"",
+    );
+    assert_eq!(entries_json(&setup, &["--tag", "orbit"])["total"], 4);
+    assert_eq!(entries_json(&setup, &["--tag", "todo"])["total"], 1);
 }
 
 #[test]

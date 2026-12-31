@@ -303,9 +303,13 @@ struct Job<'a, E> {
     id: &'a SessionId,
     switch: &'a SessionControl,
     candidate_slots: usize,
-    /// Ideas the pass may still write itself for this session in this
-    /// invocation (`write` tags, 2_design.md §11.6).
-    write_slots: usize,
+    /// Entries already committed per `write` tag for this session in this
+    /// invocation (`write` tags, 2_design.md §11.6, §15.2).
+    written_by_tag: std::collections::BTreeMap<String, usize>,
+    /// Conservative count of writes spent before upgrading from a legacy cursor
+    /// that tracked one shared remaining allowance instead of per-tag counts.
+    /// Added to every tag's prior count so no tag exceeds `MAX_COLLECTED`.
+    legacy_writes_used: usize,
     /// Memory written and refused across this invocation's windows.
     memory: MemoryTally,
     windows: usize,
@@ -434,16 +438,25 @@ impl<E: PortError> Job<'_, E> {
             .cloned()
             .collect();
         let (turns, rules) = pass::capture_request(&self.config.tags, &eligible);
+        let mut write_limits = std::collections::BTreeMap::new();
+        for rule in &rules {
+            if rule.writes {
+                let used = self
+                    .written_by_tag
+                    .get(&rule.tag)
+                    .copied()
+                    .unwrap_or(0)
+                    .saturating_add(self.legacy_writes_used);
+                write_limits.insert(rule.tag.clone(), pass::MAX_COLLECTED.saturating_sub(used));
+            }
+        }
         request.candidate_limit = if turns.is_empty() {
             0
         } else {
             self.candidate_slots
         };
-        request.write_limit = if turns.is_empty() {
-            0
-        } else {
-            self.write_slots
-        };
+        request.write_limit = write_limits.values().copied().max().unwrap_or(0);
+        request.write_limits = write_limits;
         request.candidate_turns = turns;
         request.candidate_rules = rules;
         let mut project = if data.cwd.is_empty() {
@@ -976,6 +989,8 @@ impl<E: PortError> Job<'_, E> {
             mode,
             super::PassWindow {
                 candidates: &candidates,
+                written_by_tag: &self.written_by_tag,
+                legacy_writes_used: self.legacy_writes_used,
                 memory: Some(&pass_memory),
                 messages: &kept,
                 coverage: coverage.as_ref(),
@@ -988,9 +1003,13 @@ impl<E: PortError> Job<'_, E> {
             // failure leaves none of them to audit.
             Err(err) => return Err(PassError::write(err)),
         };
-        self.write_slots = self
-            .write_slots
-            .saturating_sub(written.written_entries.len());
+        for id in &written.written_entries {
+            let count = self
+                .written_by_tag
+                .entry(id.tag().as_str().to_owned())
+                .or_default();
+            *count = count.saturating_add(1).min(pass::MAX_COLLECTED);
+        }
         let record = written.record;
         self.memory.refuse(checked.refused);
         self.memory.refuse(drafted.refused);

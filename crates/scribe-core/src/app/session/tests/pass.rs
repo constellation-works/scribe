@@ -827,3 +827,359 @@ fn window_digest_pins_field_order_prefix_fallback_and_unselected_raw_messages() 
         crate::text::bytes_sha256(missing_json.as_bytes()),
     );
 }
+
+#[test]
+fn legacy_wire_cursor_enforces_conservative_write_cap_across_windows() {
+    use crate::SessionId;
+    use crate::app::memory::MAX_PER_PASS;
+    use crate::app::session::{self, ApplyInput, ApplyStatus, Command, Outcome, PrepareInput};
+    use crate::composition::{Context, Env as AppEnv};
+    use crate::control::{self, Switch};
+    use crate::testing::StoreTestReads;
+    use serde_json::{Value, json};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    const SESSION: &str = "0a1b2c3d-0000-4000-8000-000000000099";
+    const CONFIG: &str = r#"[catalog]
+window_messages = 3
+
+[tags.orbit]
+description = "Orbit observations"
+[tags.orbit.capture]
+route = "write"
+from = "user"
+triggers = ["orbit"]
+criteria = "Any orbit observation."
+
+[tags.todo]
+description = "Follow-up items"
+[tags.todo.capture]
+route = "write"
+from = "assistant"
+triggers = ["you need to"]
+criteria = "Any follow-up action."
+"#;
+
+    let old_wire_cursor = |writes: usize| {
+        let fields = json!({
+            "sessions": [SESSION],
+            "next": 0,
+            "tally": {
+                "candidates": pass::MAX_CANDIDATES,
+                "writes": writes,
+                "memory": MAX_PER_PASS,
+                "windows": 1,
+            },
+            "remaining": 0,
+            "start_by": null,
+        });
+        let seal = crate::text::bytes_sha256(json!(["cursor", fields]).to_string().as_bytes());
+        let mut object = fields.as_object().unwrap().clone();
+        object.insert(String::from("seal"), Value::String(seal));
+        Value::Object(object)
+    };
+
+    let transcript_line = |role: &str, uuid: &str, text: &str| {
+        let (kind, content) = if role == "user" {
+            ("user", json!(text))
+        } else {
+            ("assistant", json!([{"type": "text", "text": text}]))
+        };
+        json!({
+            "type": kind,
+            "uuid": uuid,
+            "timestamp": "2026-11-01T10:00:00Z",
+            "cwd": "/work",
+            "message": {"role": role, "content": content},
+        })
+    };
+
+    let session_answer_with = |starts_at: &str, candidates: Value| {
+        json!({
+            "candidates": candidates,
+            "memory": [],
+            "signal": null,
+            "title": "Legacy cursor continuation",
+            "summary": "Continued a multi-window session after an upgrade.",
+            "goals": "Exercise legacy write allowances.",
+            "open": null,
+            "new": [{
+                "starts_at": starts_at,
+                "heading": "Resumed window",
+                "text": "Processed a resumed window.",
+                "topics": [],
+                "related": [],
+            }],
+            "next": [],
+            "topics": [],
+            "related": [],
+            "terms": [],
+        })
+    };
+
+    let written_claim_json = |quote: &str, message: &str, tag: &str, subject: &str| {
+        json!({
+            "quote": quote,
+            "message": message,
+            "tag": tag,
+            "subject": subject,
+            "context": format!(
+                "{subject}. The speaker stated this directly during the session."
+            ),
+            "outcome": "open",
+        })
+    };
+
+    let setup_env = |lines: &[Value]| {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let transcript_dir = home.join(".claude/projects/-work");
+        fs::create_dir_all(&transcript_dir).unwrap();
+        let transcript_path = transcript_dir.join(format!("{SESSION}.jsonl"));
+        let body: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        fs::write(&transcript_path, body).unwrap();
+        fs::set_permissions(&transcript_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let root = dir.path().join("root");
+        fs::create_dir_all(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let config_path = root.join("config.toml");
+        fs::write(&config_path, CONFIG).unwrap();
+        fs::set_permissions(&config_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let env = AppEnv {
+            root: None,
+            home: Some(home.into_os_string()),
+            ..Default::default()
+        };
+        let context = Context::resolve(Some(&root), &env).unwrap();
+        let session_id: SessionId = SESSION.parse().unwrap();
+        context
+            .store()
+            .update_control(|state| control::switch(state, &session_id, &Switch::On, context.now()))
+            .unwrap();
+        (dir, context)
+    };
+
+    let prepare_window = |context: &Context, cursor: Value| {
+        let input: PrepareInput = serde_json::from_value(json!({
+            "sessions": [SESSION],
+            "progress": [{"cursor": cursor}],
+        }))
+        .unwrap();
+        session::exec_unaudited(context, Command::PassPrepare(input, context.host())).map(
+            |outcome| {
+                let Outcome::PassPrepared(prepared) = outcome else {
+                    panic!("expected PassPrepared");
+                };
+                prepared
+            },
+        )
+    };
+
+    let apply_window = |context: &Context, basis: Value, cursor: Value, answer: Value| {
+        let input: ApplyInput = serde_json::from_value(json!({
+            "basis": basis,
+            "cursor": cursor,
+            "answer": answer,
+        }))
+        .unwrap();
+        let Outcome::PassApplied(applied) =
+            session::exec_unaudited(context, Command::PassApply(Box::new(input), context.host()))
+                .unwrap()
+        else {
+            panic!("expected PassApplied");
+        };
+        applied
+    };
+
+    let o1 = "The orbit drain stalls when two workers hold the same lock.";
+    let o2 = "The orbit scheduler drops idle workers during nightly drains.";
+    let o3 = "The orbit CLI prints ANSI escapes into piped JSON logs.";
+    let t1 = "You need to rotate the staging webhook secret before Friday.";
+    let t2 = "You need to confirm the DNS TXT record in the registrar console.";
+    let t3 = "You need to sign the hardware key release manifest manually.";
+    let lines = vec![
+        transcript_line("user", "u-o1", o1),
+        transcript_line("user", "u-o2", o2),
+        transcript_line("assistant", "a-t1", t1),
+        transcript_line("user", "u-o3", o3),
+        transcript_line("assistant", "a-t2", t2),
+        transcript_line("assistant", "a-t3", t3),
+    ];
+
+    // 1. Spent pre-upgrade cursor (`writes: 0`, `written_by_tag` omitted).
+    let spent_wire = old_wire_cursor(0);
+    let (_dir_spent, ctx_spent) = setup_env(&lines);
+
+    let mut tampered_spent = spent_wire.clone();
+    tampered_spent["tally"]["writes"] = json!(pass::MAX_COLLECTED);
+    assert!(prepare_window(&ctx_spent, tampered_spent).is_err());
+
+    let prep1 = prepare_window(&ctx_spent, spent_wire).unwrap();
+    let req1: SessionWindowInput =
+        serde_json::from_value(prep1.window_request.clone().unwrap()).unwrap();
+    assert_eq!(req1.write_limit, 0);
+    assert_eq!(req1.write_limits.get("orbit"), Some(&0));
+    assert_eq!(req1.write_limits.get("todo"), Some(&0));
+
+    let applied1 = apply_window(
+        &ctx_spent,
+        serde_json::to_value(&prep1.basis).unwrap(),
+        serde_json::to_value(&prep1.cursor).unwrap(),
+        session_answer_with(
+            "u-o1",
+            json!([
+                written_claim_json(o1, "u-o1", "orbit", "Orbit lock stall"),
+                written_claim_json(t1, "a-t1", "todo", "Rotate webhook secret"),
+            ]),
+        ),
+    );
+    assert_eq!(applied1.status, ApplyStatus::Written);
+    assert!(
+        ctx_spent
+            .store()
+            .list_entries(&Default::default())
+            .unwrap()
+            .listing
+            .items
+            .is_empty()
+    );
+    let cursor_after_w2 = serde_json::to_value(&applied1.cursor).unwrap();
+    assert_eq!(cursor_after_w2["tally"]["writes"], json!(0));
+    assert!(cursor_after_w2["tally"].get("written_by_tag").is_none());
+
+    let mut tampered_cont = cursor_after_w2.clone();
+    tampered_cont["tally"]["writes"] = json!(pass::MAX_COLLECTED);
+    assert!(prepare_window(&ctx_spent, tampered_cont).is_err());
+
+    let prep2 = prepare_window(&ctx_spent, cursor_after_w2).unwrap();
+    let req2: SessionWindowInput =
+        serde_json::from_value(prep2.window_request.clone().unwrap()).unwrap();
+    assert_eq!(req2.write_limit, 0);
+    assert_eq!(req2.write_limits.get("orbit"), Some(&0));
+    assert_eq!(req2.write_limits.get("todo"), Some(&0));
+
+    let applied2 = apply_window(
+        &ctx_spent,
+        serde_json::to_value(&prep2.basis).unwrap(),
+        serde_json::to_value(&prep2.cursor).unwrap(),
+        session_answer_with(
+            "u-o3",
+            json!([
+                written_claim_json(o3, "u-o3", "orbit", "Orbit ANSI escape"),
+                written_claim_json(t2, "a-t2", "todo", "Confirm DNS TXT record"),
+            ]),
+        ),
+    );
+    assert_eq!(applied2.status, ApplyStatus::Written);
+    assert!(
+        ctx_spent
+            .store()
+            .list_entries(&Default::default())
+            .unwrap()
+            .listing
+            .items
+            .is_empty()
+    );
+    let cursor_final = serde_json::to_value(&applied2.cursor).unwrap();
+    assert_eq!(cursor_final["next"], json!(1));
+    assert_eq!(cursor_final["tally"]["writes"], json!(pass::MAX_COLLECTED));
+    assert!(cursor_final["tally"].get("written_by_tag").is_none());
+
+    // 2. Partial pre-upgrade cursor (`writes: 1`, `written_by_tag` omitted).
+    let partial_wire = old_wire_cursor(1);
+    let (_dir_partial, ctx_partial) = setup_env(&lines);
+
+    let mut tampered_partial = partial_wire.clone();
+    tampered_partial["tally"]["writes"] = json!(2);
+    assert!(prepare_window(&ctx_partial, tampered_partial).is_err());
+
+    let prep1 = prepare_window(&ctx_partial, partial_wire).unwrap();
+    let req1: SessionWindowInput =
+        serde_json::from_value(prep1.window_request.clone().unwrap()).unwrap();
+    assert_eq!(req1.write_limit, 1);
+    assert_eq!(req1.write_limits.get("orbit"), Some(&1));
+    assert_eq!(req1.write_limits.get("todo"), Some(&1));
+
+    let applied1 = apply_window(
+        &ctx_partial,
+        serde_json::to_value(&prep1.basis).unwrap(),
+        serde_json::to_value(&prep1.cursor).unwrap(),
+        session_answer_with(
+            "u-o1",
+            json!([
+                written_claim_json(o1, "u-o1", "orbit", "Orbit lock stall"),
+                written_claim_json(o2, "u-o2", "orbit", "Orbit nightly drain drop"),
+            ]),
+        ),
+    );
+    assert_eq!(applied1.status, ApplyStatus::Written);
+    let entries_after_w2 = ctx_partial
+        .store()
+        .list_entries(&Default::default())
+        .unwrap()
+        .listing
+        .items;
+    assert_eq!(entries_after_w2.len(), 1, "{entries_after_w2:?}");
+    assert_eq!(entries_after_w2[0].tag.as_str(), "orbit");
+
+    let cursor_after_w2 = serde_json::to_value(&applied1.cursor).unwrap();
+    assert_eq!(cursor_after_w2["tally"]["writes"], json!(1));
+    assert_eq!(
+        cursor_after_w2["tally"]["written_by_tag"]["orbit"],
+        json!(1)
+    );
+
+    let mut tampered_w = cursor_after_w2.clone();
+    tampered_w["tally"]["writes"] = json!(pass::MAX_COLLECTED);
+    assert!(prepare_window(&ctx_partial, tampered_w).is_err());
+
+    let mut tampered_tag = cursor_after_w2.clone();
+    tampered_tag["tally"]["written_by_tag"]["orbit"] = json!(0);
+    assert!(prepare_window(&ctx_partial, tampered_tag).is_err());
+
+    let prep2 = prepare_window(&ctx_partial, cursor_after_w2).unwrap();
+    let req2: SessionWindowInput =
+        serde_json::from_value(prep2.window_request.clone().unwrap()).unwrap();
+    assert_eq!(req2.write_limit, 1);
+    assert_eq!(req2.write_limits.get("orbit"), Some(&0));
+    assert_eq!(req2.write_limits.get("todo"), Some(&1));
+
+    let applied2 = apply_window(
+        &ctx_partial,
+        serde_json::to_value(&prep2.basis).unwrap(),
+        serde_json::to_value(&prep2.cursor).unwrap(),
+        session_answer_with(
+            "u-o3",
+            json!([
+                written_claim_json(o3, "u-o3", "orbit", "Orbit ANSI escape"),
+                written_claim_json(t2, "a-t2", "todo", "Confirm DNS TXT record"),
+                written_claim_json(t3, "a-t3", "todo", "Sign hardware release manifest"),
+            ]),
+        ),
+    );
+    assert_eq!(applied2.status, ApplyStatus::Written);
+    let entries_final = ctx_partial
+        .store()
+        .list_entries(&Default::default())
+        .unwrap()
+        .listing
+        .items;
+    let orbit_count = entries_final
+        .iter()
+        .filter(|entry| entry.tag.as_str() == "orbit")
+        .count();
+    let todo_count = entries_final
+        .iter()
+        .filter(|entry| entry.tag.as_str() == "todo")
+        .count();
+    assert_eq!(orbit_count, 1, "{entries_final:?}");
+    assert_eq!(todo_count, 1, "{entries_final:?}");
+
+    let cursor_final = serde_json::to_value(&applied2.cursor).unwrap();
+    assert_eq!(cursor_final["next"], json!(1));
+    assert_eq!(cursor_final["tally"]["writes"], json!(pass::MAX_COLLECTED));
+    assert!(cursor_final["tally"].get("written_by_tag").is_none());
+}

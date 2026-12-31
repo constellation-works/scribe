@@ -69,11 +69,14 @@ view prints is one short UTC form: `HH:MM` for a time on the invocation's UTC
 day and `MM-DD HH:MM` for any other day (`09:05`, `11-22 23:59`), both read in
 UTC. That covers the timestamp cells of a list table (`entry list` `created`,
 `session list` `updated` (flat, `--tree` or `--include-inactive`),
-`proposal list` `opened_at`, `scribe search` `updated`, `transcript list`
+`proposal list` `opened_at`, `transcript list`
 `started` and `ended`, `group list` `opened` and `closed`, and `entry mark`
 `at`) and every time in a `show` or write detail view (`session show`,
 `group show` and the other records, including the times inside a field's
-text such as an entry's `from` and `cite`). A time outside the supported
+text such as an entry's `from` and `cite`). `scribe search` is no longer a
+list table: its terminal and `--format table` listing prints a calendar day
+(`2 Nov 2026`; see [specs/terminal-tables.md#32-search](terminal-tables.md#32-search),
+[ORB-40358]). A time outside the supported
 range shows `-`. Table mode is the default on a terminal and `--format table`
 selects it on a pipe too. Plain and JSON output keep the full RFC 3339
 instant, in lists and in `show` alike: plain is the piped form of
@@ -96,7 +99,7 @@ proposal's quote line).
 | `session list` | `id status due project topics updated title` (`due` is `yes` or `no`) |
 | `session list --tree` | `id parent status due project topics updated title` (`parent` is the session the row nests under, its `spawned_from` link else its first `continues` link, or `-`) |
 | `session list --include-inactive` | `id status active due project topics updated title` (`active` is `yes` or `no`); without the flag the columns are unchanged, inactive sessions are left out, and when any matched the notice `<n> inactive session(s) also match and are hidden; --include-inactive lists them` goes to stderr. With `--tree` too, `active` follows `status` |
-| `proposal list` | `id kind state older newer opened_at reason admitted closed_reason` (table header `CLOSED REASON`; format 11: `admitted` is `trigger "<phrase>" matched "<words>"; criteria: <criteria or ->` for a candidate a capture rule admitted, else `-`; `closed_reason` is `tag_retired` when scribe closed it without Daniel, `instructed` when an agent rejected it on Daniel's checked instruction (format 13), `covered` when an approved candidate's entry was missing and an active entry covers it (format 15), `withdrawn` when a typed session forget erased the source, else `-`; format 14: for a candidate with a statement, `reason` is the statement, and the table prints `Daniel's words: "<quote>"` on a row under it in the same column, while plain joins them as `<statement> \| Daniel's words: "<quote>"`; the single-proposal detail a proposal write prints (`proposal add`, `update`, `settle`) and `proposal show <id>` prints adds `statement` and `subject` fields before `quote` in the table, and its JSON carries both on `candidate`; format 24 (2_design.md §15.3): for a candidate with a context, `reason` is the context (plain `<context> \| The user's words: "<quote>"`), and an older claim's (a statement and no context) is `older claim: <statement>`; the detail prints `subject` and then `context` (the context, or `older claim: <statement>`) before `quote`, and for an open candidate a `settle` field, `#scribe approve <id> or #scribe reject <id>`, so a claim is settled from `proposal show` without opening its session; (ORB-26246) a candidate an agent settled on Daniel's instruction adds `<approved\|rejected> by <agent> on your instruction "<quote>" (<session>, <time>)` in table views, using short UTC time (`HH:MM` on the invocation's UTC day, else `MM-DD HH:MM`); plain output uses `(<session>, <date>)`, the recorded calendar date from the instruction. Plain joins it after the reason with ` \| `, the table prints it on a row under, in the same column, and a proposal write's detail adds it as an `instruction` field) |
+| `proposal list` | `id kind state older newer opened_at reason admitted closed_reason` (table header `CLOSED REASON`; format 11: `admitted` is `trigger "<phrase>" matched "<words>"; criteria: <criteria or ->` for a candidate a capture rule admitted, else `-`; `closed_reason` is `tag_retired` when scribe closed it without Daniel, `instructed` when an agent rejected it on Daniel's checked instruction (format 13), `covered` when an approved candidate's entry was missing and an active entry covers it (format 15), `withdrawn` when a typed session forget erased the source, else `-`; format 14: for a candidate with a statement, `reason` is the statement, and the table prints `Daniel's words: "<quote>"` on a row under it in the same column, while plain joins them as `<statement> \| Daniel's words: "<quote>"`; the single-proposal detail a proposal write prints (`proposal add`, `settle`; historical `proposal update` was removed by ORB-38974) and `proposal show <id>` prints adds `statement` and `subject` fields before `quote` in the table, and its JSON carries both on `candidate`; format 24 (2_design.md §15.3): for a candidate with a context, `reason` is the context (plain `<context> \| The user's words: "<quote>"`), and an older claim's (a statement and no context) is `older claim: <statement>`; the detail prints `subject` and then `context` (the context, or `older claim: <statement>`) before `quote`, and for an open candidate a `settle` field, `#scribe approve <id> or #scribe reject <id>`, so a claim is settled from `proposal show` without opening its session; (ORB-26246) a candidate an agent settled on Daniel's instruction adds `<approved\|rejected> by <agent> on your instruction "<quote>" (<session>, <time>)` in table views, using short UTC time (`HH:MM` on the invocation's UTC day, else `MM-DD HH:MM`); plain output uses `(<session>, <date>)`, the recorded calendar date from the instruction. Plain joins it after the reason with ` \| `, the table prints it on a row under, in the same column, and a proposal write's detail adds it as an `instruction` field) |
 | `tag list` | `name entries stale_after_days aliases description`, (S12) `source` (`config` or `store`), then `action` (`free` or `ask-first`, with `,quote` when the tag requires a quote), `retired` and `rejected` (counts of agent entries); the last three are `-` for a tag that is not an action tag; (format 11) then `route` (the tag's capture route, `propose` or `write`, or `-` when it has no capture rules) |
 | `tag show <tag>` (format 11) | one `<field>\t<value>\t<origin>` line each for `tag`, `source`, `aliases`, `description`, `stale_after_days`, `action` (`free`/`ask-first`, with `,quote`, or `-`), then the capture rules `from`, `route`, `triggers` (quoted, comma separated), `criteria`, `not` and (phase 2) `max_open`; `origin` is `shipped`, `config <file>:<line>` or `none` (an unset rule's value is `-`), and `-` for the first six. The table prints `<field> <value>  (<origin>)` |
 | `scribe search` (S11) | `cite kind score updated title snippet` (plain output; `score` to three decimals; a session is cited by its display id, `session:s-<n>` or `session:s-<n>#<n>`, which `session show` accepts. Table mode prints a listing of text instead: [terminal tables](terminal-tables.md#32-search); (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
@@ -317,8 +320,8 @@ The `related` array can contain `doc:<repo>/<path>#<anchor>` and canonical
 `proposal:p-<n>` references. A proposal reference is retained even when its
 target is missing; it does not create or settle a proposal. Missing targets
 produce no startup review cue, as specified in [claim review](./preference-claim-review.md).
-When `decisions` resolves to the shipped `decision` tag, `ask --tag decisions`
-also includes entries filed under the historical `decisions` name.
+(Historical: before [ORB-27911] removed `ask`, `ask --tag decisions` also
+included entries filed under the historical `decisions` name.)
 
 **Session** (`sessions[]`, `session show`): `id` (the provider's session
 id), (phase 6) `short_id` (`s-<n>`, or `null` for a session with no number;
@@ -696,8 +699,9 @@ breaking change and shows up as a golden diff.
 
 (S11) Every command that takes an entry, proposal or session id (`entry
 show|update|retire|answer|close`, `proposal add --older|--newer`, `proposal
-update|settle`, `proposal list --entry`, `session show|deactivate|activate|rebuild`
-and `session pass --session`) also takes a unique prefix of it of at least
+settle`, `proposal list --entry`, `session show|deactivate|activate`
+and `session pass --session`; historical `proposal update` was removed by
+ORB-38974 and `session rebuild` by ORB-38973) also takes a unique prefix of it of at least
 four characters. An exact id wins over a prefix; several matches are
 `id_ambiguous` (exit 2); an input that is not an id and is shorter than
 four characters is `usage_error` (exit 2); none is the noun's not-found
@@ -792,7 +796,7 @@ for and the `list` command that shows the existing ids.
 ## Hook replies
 
 `scribe hook <event>` writes Claude Code hook JSON, the same in every mode
-(`--json` and `--plain` change nothing): one compact line,
+(`--json` and `--format` change nothing): one compact line,
 `{"systemMessage": "...", "hookSpecificOutput": {"hookEventName":
 "UserPromptSubmit", "additionalContext": "..."}}`, or nothing at all when
 there is nothing to say (a prompt without `#scribe`, a `Stop` with
@@ -871,10 +875,12 @@ provider. A child without a switch inherits its parent's on/off state, while
 an existing child switch keeps its state; the continues link retains that
 provider.
 It
-exits 0 whenever the payload parsed, including when every line was refused
+exits 0 whenever the payload parsed and kit command-audit admission succeeded,
+including when every line was refused
 or the store could not be used, so the prompt is never blocked; a payload
 that is not valid JSON, lacks a field or has an invalid `session_id` exits 1
-with `hook_payload_invalid`.
+with `hook_payload_invalid`, and a kit audit start failure exits 1 with
+`audit_start_failed`.
 The `UserPromptSubmit` reply has one echo line per settling line (form 4,
 a whole line; 2_design.md §4.4), then the marker echoes below. A settling line
 echoes `scribe: approved p-<n> — <older> is superseded by <newer>; scribe
@@ -903,8 +909,8 @@ checkpoint; the provider transcript was left untouched` on a repair, or
 change writes one audit line whose `target` is the proposal or entry id (a
 session forget's is `s-<n>`); a
 refusal one line with `target` `session:<id>` and its code. A hook that saved
-typed messages writes one line with `target` `messages:<id>`; a repeat or an
-already-covered approval none. The hooks of a prompt (a `/scribe` line that
+typed messages writes one line with `target` `messages:<id>`; a repeat
+writes none. The hooks of a prompt (a `/scribe` line that
 does not switch the chat off included), of a turn's end and of a chat's end
 save; one whose save failed writes that line as a failure, with
 `transcript_changed`, `provenance_failed` (no second line where the hook
@@ -1224,8 +1230,9 @@ segment index and action, such as `window 1: repaired next: cut at bullet
 boundary (budget 1000 characters)` or `window 2: repaired new segment 1
 starts_at: continued the open segment`. They contain no model prose or
 message ids. They accumulate in persisted-window order, including progress
-before a later failure; failed/unwritten repairs are not reported. Rebuild
-reports only repairs persisted by this invocation, not earlier checkpoints.
+before a later failure; failed/unwritten repairs are not reported. (Historical:
+before [ORB-38973] removed `session rebuild`, rebuild also reported only
+repairs persisted by that invocation, not earlier checkpoints.)
 Each warning also prints on stderr in every CLI mode as `warning: session
 <id>: <warning>`; the plugin reply includes the same `warnings` array.
 Plain and table
@@ -2144,7 +2151,9 @@ the `messages` query.
 The group integration fixture checks a
 turn whose JSON tuple is `["22222222-2222-4222-8222-222222222222", "u",
 "... sprucechecklist ..."]`: the middle value is the provider message id,
-not a timestamp. The plugin prepare output adds `crew` to either CLI response.
+not a timestamp. (Historical: before [ORB-38975] removed the plugin group
+prepare/apply tools, plugin prepare added `crew` to either CLI response;
+group evidence and close are CLI-only.)
 
 `group close --json` prints the updated group record, without a separate
 `changed` field. The CLI's `--if-evidence <sha256>` is optional: when present,
@@ -2153,9 +2162,9 @@ the writer transaction compares the current evidence digest and refuses with
 comparison. `--formation-handoff <group>@<revision>` cannot be combined with a
 summary option, and a malformed one is a usage error. A reference to another
 group, or one that differs from the recorded one, is refused with
-`group_handoff_conflict`. Both CLI and plugin apply recheck authorization and commit the
-close after admitting its success item in the transaction. Drafting happens between evidence
-read and apply, outside that transaction.
+`group_handoff_conflict`. `group close` rechecks authorization and commits the
+close after admitting its success item in the transaction. Drafting happens
+between evidence read and close, outside that transaction.
 
 ## Provider-bound session crews
 

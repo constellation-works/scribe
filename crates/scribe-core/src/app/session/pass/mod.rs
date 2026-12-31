@@ -233,7 +233,8 @@ impl PassVerbs for Store {
         drafts: &[pass::PassClaim],
         redactor: &Redactor,
     ) -> Result<ClaimsWritten> {
-        self.write(|tx| open_candidates(tx, record, drafts, redactor))
+        let prior = std::collections::BTreeMap::new();
+        self.write(|tx| open_candidates(tx, record, drafts, &prior, 0, redactor))
     }
 }
 
@@ -241,6 +242,12 @@ impl PassVerbs for Store {
 pub struct PassWindow<'a> {
     /// Claims to open.
     pub candidates: &'a [pass::PassClaim],
+    /// Entries already written per `write` tag in earlier windows of this
+    /// session run.
+    pub written_by_tag: &'a std::collections::BTreeMap<String, usize>,
+    /// Conservative write count spent before upgrading from a legacy cursor
+    /// that tracked one shared remaining allowance instead of per-tag counts.
+    pub legacy_writes_used: usize,
     /// The window's memory, planned and committed with the record.
     pub memory: Option<&'a WindowMemory>,
     /// The window's messages, upserted with the record.
@@ -465,7 +472,14 @@ fn write_pass_candidates(
                 }
             }
             if let Some(window) = &parts.window {
-                claims = open_candidates(tx, record, window.candidates, redactor)?;
+                claims = open_candidates(
+                    tx,
+                    record,
+                    window.candidates,
+                    window.written_by_tag,
+                    window.legacy_writes_used,
+                    redactor,
+                )?;
             }
         }
         // The closures, written entries, record, messages, memory rows and
@@ -583,6 +597,8 @@ fn open_candidates(
     tx: &Tx<'_>,
     record: &SessionRecord,
     drafts: &[pass::PassClaim],
+    written_by_tag: &std::collections::BTreeMap<String, usize>,
+    legacy_writes_used: usize,
     redactor: &Redactor,
 ) -> Result<ClaimsWritten> {
     if !tx
@@ -648,11 +664,20 @@ fn open_candidates(
         let tag = config.tags.get(&claim.candidate.tag);
         let writes = tag.is_some_and(|tag| tag.capture.writes());
         if writes {
-            // The bound on collected entries applies per tag (§15.2).
-            let collected = written
-                .iter()
-                .filter(|id| id.tag() == &claim.candidate.tag)
-                .count();
+            // The bound on collected entries applies per tag across the
+            // session run (§15.2). Any writes spent before upgrading from a
+            // legacy cursor count conservatively against every tag.
+            let prior = written_by_tag
+                .get(claim.candidate.tag.as_str())
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(legacy_writes_used);
+            let collected = prior.saturating_add(
+                written
+                    .iter()
+                    .filter(|id| id.tag() == &claim.candidate.tag)
+                    .count(),
+            );
             if collected >= MAX_COLLECTED {
                 continue;
             }

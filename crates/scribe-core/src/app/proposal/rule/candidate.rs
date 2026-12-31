@@ -169,7 +169,7 @@ pub fn check(
         let (taken, limit) = if write {
             (
                 written.get(&answer.tag).copied().unwrap_or(0),
-                request.write_limit.min(MAX_COLLECTED),
+                request.write_limit_for(&answer.tag).min(MAX_COLLECTED),
             )
         } else {
             (proposed, request.candidate_limit.min(MAX_CANDIDATES))
@@ -452,13 +452,10 @@ pub fn write_exclusions(
     project: &Project,
     request: &SessionWindowInput,
 ) -> Vec<String> {
-    if request.write_limit == 0 {
-        return Vec::new();
-    }
     let written: Vec<&str> = request
         .candidate_rules
         .iter()
-        .filter(|rule| rule.writes)
+        .filter(|rule| rule.writes && request.write_limit_for(&rule.tag) > 0)
         .map(|rule| rule.tag.as_str())
         .filter(|tag| request.candidate_turns.iter().any(|turn| turn.tag == *tag))
         .collect();

@@ -367,6 +367,8 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &std::collections::BTreeMap::new(),
+                legacy_writes_used: 0,
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
                 coverage: None,
@@ -390,6 +392,8 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &std::collections::BTreeMap::new(),
+                legacy_writes_used: 0,
                 memory: Some(&memory(Vec::new())),
                 messages: &[],
                 coverage: None,
@@ -426,6 +430,8 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
             PassWrite::Settle(false),
             PassWindow {
                 candidates: &[],
+                written_by_tag: &std::collections::BTreeMap::new(),
+                legacy_writes_used: 0,
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
                 coverage: None,
@@ -470,6 +476,8 @@ fn session_forget_removes_every_memory_item_it_is_a_source_of_shared_or_not() {
                 PassWrite::Settle(false),
                 PassWindow {
                     candidates: &[],
+                    written_by_tag: &std::collections::BTreeMap::new(),
+                    legacy_writes_used: 0,
                     memory: Some(&memory(drafts)),
                     messages: &[],
                     coverage: None,
@@ -1045,4 +1053,287 @@ fn forgetting_a_session_erases_its_open_item_answers_live_and_archived() {
         .unwrap_err();
     assert_eq!(code(&refused), "session_forgotten");
     assert!(!on_disk(&root, gone));
+}
+
+#[test]
+fn open_candidates_enforces_legacy_writes_used_alongside_per_tag_counts() {
+    use crate::app::proposal::MAX_COLLECTED;
+    use crate::claim::PassClaim;
+    use crate::entry::Outcome;
+    use crate::proposal::{Admitted, EntryCandidate};
+    use std::collections::BTreeMap;
+
+    let make_claim =
+        |record: &SessionRecord, tag: &str, role: Speaker, msg: &str, quote: &str| PassClaim {
+            candidate: EntryCandidate {
+                tag: tag.parse().unwrap(),
+                role,
+                quote: quote.to_owned(),
+                context: Some(format!(
+                    "The speaker raised this during the session. {quote}"
+                )),
+                statement: None,
+                subject: Some(format!("{tag} item {msg}")),
+                evidence: None,
+                cite: Cite {
+                    session: record.id.clone(),
+                    message: Some(msg.to_owned()),
+                    at: T0,
+                    prompt_sha256: "0".repeat(64),
+                    line: 1,
+                    cwd: record.cwd.clone(),
+                },
+                project: record.project.clone(),
+                provider: record.provider.clone(),
+                host: record.host.clone(),
+                admitted: Some(Admitted {
+                    trigger: String::from(if tag == "orbit" {
+                        "orbit"
+                    } else {
+                        "you need to"
+                    }),
+                    matched: String::from(if tag == "orbit" {
+                        "orbit"
+                    } else {
+                        "You need to"
+                    }),
+                    criteria: None,
+                }),
+            },
+            turn: quote.to_owned(),
+            outcome: Some(Outcome::open()),
+            outcome_turn: None,
+        };
+
+    const CONFIG: &str = r#"[tags.orbit]
+description = "Orbit observations"
+[tags.orbit.capture]
+route = "write"
+from = "user"
+triggers = ["orbit"]
+criteria = "Any orbit observation."
+
+[tags.todo]
+description = "Follow-up items"
+[tags.todo.capture]
+route = "write"
+from = "assistant"
+triggers = ["you need to"]
+criteria = "Any follow-up action."
+"#;
+
+    let setup_store = |name: &str| {
+        let dir = private_tempdir();
+        let root = dir.path().join("store");
+        put(&root, "config.toml", CONFIG);
+        let store = Store::open(&root);
+        let id: SessionId = name.parse().unwrap();
+        store
+            .update_control(|state| control::switch(state, &id, &Switch::On, T0))
+            .unwrap();
+        (dir, store, session(name, T0))
+    };
+
+    let redactor = Redactor::default();
+    let orbit_quotes = [
+        ("u-o1", "The orbit scheduler drops idle workers nightly."),
+        (
+            "u-o2",
+            "The orbit dashboard hides retry timestamps on receipts.",
+        ),
+        (
+            "u-o3",
+            "The orbit lockfile lingers after a killed subshell.",
+        ),
+    ];
+    let todo_quotes = [
+        (
+            "a-t1",
+            "You need to rotate the staging webhook secret soon.",
+        ),
+        ("a-t2", "You need to confirm the DNS TXT record manually."),
+        (
+            "a-t3",
+            "You need to sign the hardware release manifest today.",
+        ),
+    ];
+
+    // Spent legacy cursor (legacy_writes_used == MAX_COLLECTED, writes == 0):
+    // store lock rejects all write claims even when written_by_tag is empty.
+    let (_d0, store0, rec0) = setup_store("s-legacy-spent");
+    let claims0 = vec![
+        make_claim(
+            &rec0,
+            "orbit",
+            Speaker::User,
+            orbit_quotes[0].0,
+            orbit_quotes[0].1,
+        ),
+        make_claim(
+            &rec0,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[0].0,
+            todo_quotes[0].1,
+        ),
+    ];
+    let written0 = store0
+        .write_pass_window(
+            rec0,
+            None,
+            PassWrite::Checkpoint,
+            PassWindow {
+                candidates: &claims0,
+                written_by_tag: &BTreeMap::new(),
+                legacy_writes_used: MAX_COLLECTED,
+                memory: None,
+                messages: &[],
+                coverage: None,
+            },
+            &redactor,
+        )
+        .unwrap();
+    assert!(written0.written_entries.is_empty(), "{written0:?}");
+
+    // Partial legacy cursor (legacy_writes_used == 2, writes == 1):
+    // window 2 writes at most 1 orbit claim; window 3 with written_by_tag["orbit"] == 1
+    // blocks further orbit writes and admits at most 1 todo write.
+    let (_d1, store1, rec1) = setup_store("s-legacy-partial");
+    let claims1_w2 = vec![
+        make_claim(
+            &rec1,
+            "orbit",
+            Speaker::User,
+            orbit_quotes[0].0,
+            orbit_quotes[0].1,
+        ),
+        make_claim(
+            &rec1,
+            "orbit",
+            Speaker::User,
+            orbit_quotes[1].0,
+            orbit_quotes[1].1,
+        ),
+    ];
+    let written1_w2 = store1
+        .write_pass_window(
+            rec1.clone(),
+            None,
+            PassWrite::Checkpoint,
+            PassWindow {
+                candidates: &claims1_w2,
+                written_by_tag: &BTreeMap::new(),
+                legacy_writes_used: MAX_COLLECTED - 1,
+                memory: None,
+                messages: &[],
+                coverage: None,
+            },
+            &redactor,
+        )
+        .unwrap();
+    assert_eq!(written1_w2.written_entries.len(), 1);
+    assert_eq!(written1_w2.written_entries[0].tag().as_str(), "orbit");
+
+    let mut rec1_w3 = rec1.clone();
+    rec1_w3.updated = T0 + time::Duration::minutes(1);
+    let claims1_w3 = vec![
+        make_claim(
+            &rec1_w3,
+            "orbit",
+            Speaker::User,
+            orbit_quotes[2].0,
+            orbit_quotes[2].1,
+        ),
+        make_claim(
+            &rec1_w3,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[0].0,
+            todo_quotes[0].1,
+        ),
+        make_claim(
+            &rec1_w3,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[1].0,
+            todo_quotes[1].1,
+        ),
+    ];
+    let prior_w3 = BTreeMap::from([(String::from("orbit"), 1_usize)]);
+    let written1_w3 = store1
+        .write_pass_window(
+            rec1_w3,
+            Some(rec1.updated),
+            PassWrite::Settle(false),
+            PassWindow {
+                candidates: &claims1_w3,
+                written_by_tag: &prior_w3,
+                legacy_writes_used: MAX_COLLECTED - 1,
+                memory: None,
+                messages: &[],
+                coverage: None,
+            },
+            &redactor,
+        )
+        .unwrap();
+    assert_eq!(written1_w3.written_entries.len(), 1);
+    assert_eq!(written1_w3.written_entries[0].tag().as_str(), "todo");
+
+    // New cursor (legacy_writes_used == 0): exhausted orbit still leaves todo
+    // its full MAX_COLLECTED independent allowance.
+    let (_d2, store2, rec2) = setup_store("s-new-cursor");
+    let claims2 = vec![
+        make_claim(
+            &rec2,
+            "orbit",
+            Speaker::User,
+            orbit_quotes[0].0,
+            orbit_quotes[0].1,
+        ),
+        make_claim(
+            &rec2,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[0].0,
+            todo_quotes[0].1,
+        ),
+        make_claim(
+            &rec2,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[1].0,
+            todo_quotes[1].1,
+        ),
+        make_claim(
+            &rec2,
+            "todo",
+            Speaker::Assistant,
+            todo_quotes[2].0,
+            todo_quotes[2].1,
+        ),
+    ];
+    let prior_new = BTreeMap::from([(String::from("orbit"), MAX_COLLECTED)]);
+    let written2 = store2
+        .write_pass_window(
+            rec2,
+            None,
+            PassWrite::Settle(false),
+            PassWindow {
+                candidates: &claims2,
+                written_by_tag: &prior_new,
+                legacy_writes_used: 0,
+                memory: None,
+                messages: &[],
+                coverage: None,
+            },
+            &redactor,
+        )
+        .unwrap();
+    assert_eq!(written2.written_entries.len(), MAX_COLLECTED);
+    assert!(
+        written2
+            .written_entries
+            .iter()
+            .all(|id| id.tag().as_str() == "todo")
+    );
 }

@@ -61,7 +61,8 @@ and their jobs, listed under `spec.definitions`. The exec backend caps a
 deterministic call at 300 seconds. Model activities run in Orbit.
 
 **One workspace per host hosts the routines.** `orbit plugin enable` seeds
-the three routines, under those fixed names, into the workspace that runs the
+the two routines (`scribe-session-pass` and `scribe-memory-refresh`), under
+those fixed names, into the workspace that runs the
 command. An upgrade seeds them there if the resulting plugin is enabled; an
 upgrade that leaves it disabled does not seed routines. If another workspace
 on the host already loads any of those names, Orbit rejects every loaded
@@ -1273,8 +1274,10 @@ it runs every 5 minutes (`*/5 * * * *`) through the `scribe-session-pass`
 Orbit job. The job takes at most five due sessions per run, including
 sessions discovered by the [catch-up scan](#1932-session-pass-scribe-session-pass-job-and-routine).
 Each model activity attempt has a 300-second budget, and a window whose first
-attempt times out is tried once more on the crew pool's other crew before the
-session backs off ([decision](./4_decisions.md#session-windows-get-300-second-attempts-and-one-alternate-crew-retry)). Daniel reversed the manual-only choice on
+attempt times out is tried once more on an alternate crew only when
+`session_distill_crews` names an alternate and `session_provider_only` is off
+(the default single-crew setting and provider-bound mode name no alternate, so
+failover does not run and the session backs off; [decision](./4_decisions.md#session-windows-get-300-second-attempts-and-one-alternate-crew-retry)). Daniel reversed the manual-only choice on
 2026-11-10: "perhaps routine was not a bad idea then? let's add that back"
 ([4_decisions.md](./4_decisions.md#consecutive-windows-and-bounded-retries-keep-session-passes-cheap)).
 Failures delay automatic retries by 5, 10, 20, 40, then at most 60 minutes.
@@ -1839,8 +1842,9 @@ of its own.
 cataloged-by-name session and runs no window itself. Who writes its
 windows follows the provider's summary switch (the
 [catalog handoff matrix](../../../skills/scribe/references/capture-controls.md#cataloging-sessions)):
-the Orbit job `scribe-session-catalog` runs its passes to the end only
-while that switch was never set (as built, [ORB-28143], [§19.3.3](#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)).
+the Orbit job `scribe-session-catalog` runs up to 100 windows per invocation
+(`max_iterations: 100` in `jobs/session_catalog.yaml`, leaving further windows
+due for the next run) only while that switch was never set (as built, [ORB-28143], [§19.3.3](#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)).
 With summaries on, Scribe's own worker writes them (`scribe summary
 run`); with them off, nothing does until `scribe summary on` where
 Scribe has a run of its own, and Scribe cannot summarise a provider
@@ -1871,10 +1875,11 @@ Once the switch is set, the reply names the other writer instead
   `catalog` wrote (`cataloged_by` set) and still due: then `catalog`
   resumes it.
 - It writes the switch with `since` now, `due`, and `cataloged_by: {at,
-  by}`, then runs every window through whoever the switch names
+  by}`, then runs windows through whoever the switch names
   ([§5.5](#55-the-log-segments-and-sealing)), in the Orbit case with
-  no 50 s routine deadline and no five-session cap; with summaries off
-  nobody runs them. Segments are `origin: catalog`.
+  no 50 s routine deadline and no five-session cap (up to 100 iterations per
+  `scribe-session-catalog` run, leaving any remaining windows due for the next
+  run); with summaries off nobody runs them. Segments are `origin: catalog`.
 - `project` is `--project`, else the `transcript list` attribution. The
   record's `on_since` is the switch's `since`, or the pass time when
   `since` is absent; `started` is the
@@ -1894,7 +1899,9 @@ Once the switch is set, the reply names the other writer instead
   as `model_failed`).
 
 The result is a model-written session record, labelled as a summary
-wherever it is evidence. Cataloging creates no entries. A session only
+wherever it is evidence. The CLI switch writes no entries; its pass and catalog
+windows can save entries through a configured write catcher
+([specs/catchers.md](./specs/catchers.md)), authored by `scribe:session-pass`. A session only
 about a feature since removed is skipped when Daniel picks, or deactivated
 if it was cataloged ([§5.7](#57-active-and-inactive-sessions)). The few that
 matter most are also distilled into discussions ([§4.5](#45-distilling-a-discussion),
@@ -2227,8 +2234,15 @@ proposals'.
 Scribe's deterministic commands prepare, verify and write records. Orbit runs
 the model activities described in [§19](#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
-**Settings the shipped Orbit jobs use.** No scribe command calls a model. Each
-model step is an Orbit `agent_loop` activity, and the crew that runs it is a
+**Settings the shipped Orbit jobs use.** Orbit runs model activities only
+while the relevant provider summary switch was never set (and for memory
+refresh, while no provider's switch has been set). Once a provider's switch is
+set, Scribe's own local worker (`scribe summary run`, when on) and
+`scribe status --check` are the two CLI commands that call a model
+([specs/architecture.md#model-calls](./specs/architecture.md#model-calls)),
+while `off` stops both Scribe's worker and Orbit's jobs for that provider. For
+Orbit's jobs, each model step is an Orbit `agent_loop` activity, and the crew
+that runs it is a
 plugin config key (`plugin/.orbit-plugin/plugin.yaml` `spec.config.defaults`,
 `schemas/config.json`). The job's prepare tool reads the key and returns the
 crew in its output; the job passes that crew to the activity as `crew`. A key
@@ -6460,13 +6474,23 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 ### 15.6 The weekly profile job
 
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
-items. The rebuild is the Orbit job `scribe-memory-refresh`
+items. While no provider's summary switch has been set, the rebuild is the
+Orbit job `scribe-memory-refresh`
 ([§19.3.5](#1935-memory-refresh-scribe-memory-refresh-job-and-routine)),
 which the seeded routine runs weekly (disabled until the user enables it, with
 `missed_run: catch_up_once` so a missed Sunday is caught up once) and
-a user can start with `orbit run job scribe-memory-refresh`. The command
-itself is deterministic: it replays an open journal and archives legacy items,
-and when a model rebuild is due it exits with a usage error naming the job.
+a user can start with `orbit run job scribe-memory-refresh`. Once any
+provider's summary switch has been set (even `off`), Orbit's routine `prepare`
+returns `nothing_new: true` before reading inputs, `apply` refuses held
+routine results with `summaries_changed`, and manual `scribe memory refresh`
+directs the caller to `memory prepare`/`apply`. When summaries are on for an
+eligible provider whose profile writer rule admits it, Scribe's own weekly
+worker (`scribe summary run`) runs the profile refresh through those same
+`prepare`/`apply` steps ([worker design §6](../worker/2_design.md#6-what-the-user-is-told)).
+The `scribe memory refresh` command itself is deterministic: it replays an open
+journal and archives legacy items, and when a model rebuild is due it exits
+with a usage error naming the Orbit job (when no switch is set) or
+`prepare`/`apply` (once any switch is set).
 It writes through a SQLite write transaction and the journal of §15.6, and
 holds the store lock as well until phase 7 retires it. It is audited, and is
 idempotent: a second run with nothing new writes nothing.
@@ -6508,12 +6532,14 @@ anything.
 
 **Model.** The job's steps are:
 
-1. `prepare` (`scribe.memory-refresh-prepare`, 60 s) builds the bounded input
-   above and the basis it was read from, and returns the activity crew:
-   the plugin config key `profile_refresh_crew`, default `haiku` (blank or
-   unset also gives `haiku`). It returns `nothing_new: true` when there is no
-   session after the cursor, no hand edit and no passed item; then no later
-   step runs and nothing is written.
+1. `prepare` (`scribe.memory-refresh-prepare`, 60 s) returns
+   `nothing_new: true` before reading inputs when called by Orbit's routine
+   after any provider's summary switch has been set (even `off`). Otherwise it
+   builds the bounded input above and the basis it was read from, and returns
+   the activity crew: the plugin config key `profile_refresh_crew`, default
+   `haiku` (blank or unset also gives `haiku`). It also returns
+   `nothing_new: true` when there is no session after the cursor, no hand edit
+   and no passed item; then no later step runs and nothing is written.
 2. `refresh` runs the `scribe_profile_refresh` `agent_loop` activity on that
    crew, with no tools (300 s activity wall clock, 360 s step timeout). The crew
    selects the model.
@@ -8270,14 +8296,14 @@ This boundary preserves every security and correctness guarantee of the former i
 
 #### 19.3.1 Shared session distillation (`session pass`, `session catalog`)
 
-`session pass` and `session catalog` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing only in session selection, whether claims/memory are requested, and where the window commits.
+`session pass` and `session catalog` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing in session selection, catalog attribution and origin, and completion handling; both request claims and memory and can write entries through configured `write`-route collectors.
 
 Accordingly, `plugin/.orbit-plugin/` defines two shared `agent_loop` activities:
 
 - `scribe_session_distill`: takes one prepared `SessionWindowInput` (bounded `previous` header + open segment + sealed table of contents, `linked` summaries, `messages` up to the configured `[catalog] window_messages` (default 40) messages / `[catalog] window_chars` (default 15,000) characters, `topics`, `terms`, optional `candidate_turns`/`candidate_rules`/exclusions, optional `memory_now`/`memory_pending`, `budgets`, `final_pass`, `user_noun`, and optional `correction`), with `output_schema_json` set to the `SessionAnswer` schema (making `memory` and `signal` empty/optional when `memory` is `false`).
 - `scribe_session_header_compress`: takes `SessionHeaderRequest` (`title`, `summary`, `goals`, `next`, `budgets`, `correction`) and returns `SessionHeader` (`SESSION_HEADER_SCHEMA`) when the only defect is a header budget overrun.
 
-Why window-by-window in a job `loop:`: window $k + 1$ reads the `previous` record, `scribed_through` cursor, open segment, `memory_pending` candidates, and remaining `candidate_slots` / `write_slots` committed by window $k$.
+Why window-by-window in a job `loop:`: window $k + 1$ reads the `previous` record, `scribed_through` cursor, open segment, `memory_pending` candidates, and remaining `candidate_slots` and per-tag `written_by_tag` counts committed by window $k$.
 
 #### 19.3.2 `session pass` (`scribe-session-pass` job and routine)
 
@@ -8308,7 +8334,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
 
 #### 19.3.3 `session catalog` (`scribe-session-catalog` job and CLI switch)
 
-- **CLI `scribe [--provider <provider>] session catalog <id> --author <name> [--project <slug>]`** runs `catalog::begin` deterministically for Claude Code and Codex. For Antigravity, use the typed control or the Orbit job.
+- **CLI `scribe [--provider <provider>] session catalog <id> --author <name> [--project <slug>]`** runs `catalog::begin` deterministically for Claude Code and Codex. For Antigravity, while its summary switch was never set, use the typed control or the Orbit job (direct CLI catalog is refused); when Antigravity summaries are `off`, a valid direct CLI `session catalog` is admitted and writes the switch, though no windows run (`ORB-41246`).
   1. Resolves the transcript on this host, refuses forgotten sessions, and refuses already-cataloged sessions (`session_cataloged`) unless their catalog switch is still on and due; that switch resumes even when a partial record exists. It then runs the transcript provenance check.
   2. Writes the control switch (`cataloged_by: {at, by: agent(<name>)}`, `on: true`, `due: true`, `provider`, optional `catalog_project` override) and audits the switch write. Scribe’s worker reads the saved override for the first record. Before the first record exists, resuming with an explicit `--project` updates `catalog_project` and preserves `since` and `cataloged_by`. The job reports `wrote_switch: false` on resume. A changed project adds one audit item for the session. Resuming without `--project`, or after the first record exists, keeps the saved choice.
   3. Prints the switch result. When the provider summary switch was never set, it instructs the caller to run `orbit run job scribe-session-catalog`. Claude Code prints `--input session=<id> --input author=<name>` and adds `--input project=<slug>` after `author` only when the CLI received `--project`. It shell-quotes the project input when needed. Codex appends `--input provider=codex`. The caller can also let the `scribe-session-pass` routine pick up the switch on its next run, since `switch.cataloged_by.is_some()` selects catalog mode. In that Orbit case, a typed `/scribe catalog <id>` prints job inputs with the placeholder `author=<name>`. Claude Code omits `provider`. Codex and Antigravity append `--input provider=codex` and `--input provider=antigravity`, respectively.
@@ -8326,7 +8352,7 @@ As built ([ORB-28143]; the later [switch-aware handoff](../../../skills/scribe/r
 The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_once`, seeded `enabled: false`, `policy.overlap: forbid`) targets the workflow job `scribe-memory-refresh` (`max_active_runs: 1`). When a Sunday 05:00 run is missed (for example, while the computer is asleep), Orbit runs one catch-up pass on the next clock tick instead of skipping the week, without stacking multiple missed Sundays. An existing routine copy in a user's workspace is theirs and is not changed or replaced by a plugin upgrade; a user with an older copy changes `missed_run: skip` to `missed_run: catch_up_once` in their workspace's routine YAML under `.orbit/routines/` (check with `orbit routine show scribe-memory-refresh`). The job steps are:
 
 1. **`prepare` (`plugin.tool_call`: `scribe.memory-refresh-prepare`)**:
-   - Replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
+   - When called by Orbit's routine after any provider's summary switch has been set (even `off`), returns `{nothing_new: true}` immediately before reading inputs or checking redactor environment variables (and `apply` refuses any held routine result with `summaries_changed`). Otherwise, replays any open `memory_journal` first, builds `ProfileInputs` and `Basis` (`latest`, `file_sha256`, `cursor`, `now` stems), and returns `{nothing_new: true}` if `sessions.is_empty() && corrections.is_none() && passed.is_empty()`. When `nothing_new` is `true`, the guarded `rebuild` loop is skipped. The prepare transaction can already have committed recovery of an open journal and store cleanup before returning, so the flag means there is no model rebuild to run, not that prepare wrote nothing.
    - Otherwise returns `{nothing_new: false, basis, cursor_to, session_ids, inputs}` (current `profile.md` bounded to 6,000 characters, `corrections` diff, `hints` each bounded to 8,000 characters, up to 40 session summaries + 3 highest-signal verbatim turn sets, `now`, `passed`, `milestones`, `preferences` (the active ones `entry list --user-backed` keeps), `user_noun`). Every free-text input passes the store's redactor before it is bounded; an unset `[redact] env` name refuses `redact_env_unset` before the inputs are read (§15.6).
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
@@ -8336,7 +8362,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, `trigger.missed_run: catch_up_
    - The two agent steps (`refresh`, `refresh_retry`) have a 360-second `timeout_seconds` around the activity's 300-second wall clock; `prepare` and the apply steps have 60. The `rebuild` loop has 840 seconds and the routine `timeout_minutes: 16`, so neither ends before two attempts at their full limit; a conformance test keeps these budgets nested. The routine's timeout does not reach a workspace's existing copy: a user with one that says `timeout_minutes: 6` changes that line too.
    - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh job templates tool inputs under `default_input.input`, as do the session pass and catalog jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
 
-`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming the job. It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
+`scribe memory refresh` runs `prepare`'s deterministic part and, when a model rebuild is due, exits with a usage error naming `orbit run job scribe-memory-refresh` while no provider's summary switch is set, or `memory prepare`/`apply` once any provider's switch is set (even `off`; when an eligible provider's summaries are on and chosen for the profile, `scribe summary run` also runs the weekly profile refresh). It only counts what is due and builds no model input, so it needs no `[redact] env` value. It is stepwise: the journal replay and format-24 archive commit in their own write, so that error does not roll them back.
 
 #### 19.3.6 `group close` summary (`--summary` flag and `group evidence`)
 
