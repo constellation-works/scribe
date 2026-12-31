@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-30
+updated_date: 2026-12-31
 last_validated: 2026-11-29
 ---
 
@@ -1590,8 +1590,9 @@ providers' chats.` Without such a summary it does not ([worker design
 begins `summaries are off for <provider>: `, followed by what stops for its
 chats, then `Other providers go on as their own switches say.`, then that a
 request Orbit already holds may still go out and text already sent cannot be
-recalled. What stops is `nothing more is prepared or sent for its chats`,
-unless the notice names one other provider as well. It does so only when all
+recalled. Where the profile choice and any chosen writer's switch can be read,
+what stops is `nothing more is prepared or sent for its chats`, unless the
+notice names one other provider as well. It does so only when all
 three hold: the user chose that provider to write the weekly profile with
 `scribe summary profile --writer <provider>`, it is not the provider switched
 off, and its summary switch is on. The profile is written from all recorded
@@ -1600,7 +1601,13 @@ text, and names `scribe summary profile --writer none` as what stops that.
 With no choice, with `--writer none`, with a chosen provider whose switch is
 off or was never set, or with the switched-off provider itself as the chosen
 writer, no other provider is named and the notice says `nothing more is
-prepared or sent for its chats`.
+prepared or sent for its chats`. When the profile choice or the chosen
+writer's switch cannot be read, the notice names no provider and makes no
+claim that nothing more is sent. It says that its chats are no longer
+summarised, that Scribe could not check whether another provider still reads
+some of their text for the weekly profile, with the read error in parentheses,
+and to repair the store before relying on the profile setting. It does not
+name `scribe summary profile --writer none`.
 
 ### Who is named
 
