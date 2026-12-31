@@ -864,8 +864,9 @@ fn opening<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// The user's turn, or `None` when `message` is not one: an assistant line,
-/// a synthetic tag, a `/scribe` control line, or a turn with no words. A
-/// typed slash command contributes only its arguments ([`slash_command_args`]).
+/// a synthetic tag, a `/scribe` control line (or single-line skill control),
+/// or a turn with no words. A typed slash command contributes only its
+/// arguments ([`slash_command_args`]).
 #[must_use]
 pub fn user_turn(message: &Message) -> Option<UserTurn> {
     if message.role != Speaker::User {
@@ -876,7 +877,8 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
         Some(args) => args,
         None => {
             let start = text.trim_start();
-            if SYNTHETIC.iter().any(|tag| start.starts_with(tag)) || control::parse(&text).is_some()
+            if SYNTHETIC.iter().any(|tag| start.starts_with(tag))
+                || control::is_control(text.trim())
             {
                 return None;
             }

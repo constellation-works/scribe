@@ -183,7 +183,9 @@ pub fn group_messages<'a>(
 ) -> Vec<NewMessage> {
     messages
         .filter_map(|input| {
-            if is_control(&input.text()) {
+            // Antigravity wraps USER_REQUEST content in outer newlines; trim
+            // before matching controls while preserving inner line breaks.
+            if is_control(input.text().trim()) {
                 return None;
             }
             entry::typed_turn(session, input, &transcript::user_turn(input)?.own)
