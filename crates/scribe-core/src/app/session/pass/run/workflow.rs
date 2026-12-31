@@ -192,6 +192,8 @@ struct CursorFields<'a> {
 struct Tally {
     candidates: usize,
     writes: usize,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    written_by_tag: std::collections::BTreeMap<String, usize>,
     memory: usize,
     windows: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,7 +204,8 @@ impl Tally {
     fn after<E>(job: &Job<'_, E>) -> Self {
         Self {
             candidates: job.candidate_slots,
-            writes: job.write_slots,
+            writes: pass::MAX_COLLECTED.saturating_sub(job.legacy_writes_used),
+            written_by_tag: job.written_by_tag.clone(),
             memory: job.memory.slots,
             windows: job.windows,
             guard: job.guard.clone(),
@@ -215,6 +218,7 @@ impl Default for Tally {
         Self {
             candidates: pass::MAX_CANDIDATES,
             writes: pass::MAX_COLLECTED,
+            written_by_tag: std::collections::BTreeMap::new(),
             memory: memory::MAX_PER_PASS,
             windows: 0,
             guard: None,
@@ -2215,6 +2219,8 @@ fn new_job<'a, E>(
     redactor: &'a Redactor,
     tally: &Tally,
 ) -> Job<'a, E> {
+    let legacy_writes_used =
+        pass::MAX_COLLECTED.saturating_sub(tally.writes.min(pass::MAX_COLLECTED));
     Job {
         ctx,
         provider: switch.provider,
@@ -2224,7 +2230,13 @@ fn new_job<'a, E>(
         id,
         switch,
         candidate_slots: tally.candidates.min(pass::MAX_CANDIDATES),
-        write_slots: tally.writes.min(pass::MAX_COLLECTED),
+        written_by_tag: tally
+            .written_by_tag
+            .iter()
+            .filter(|(_, count)| **count > 0)
+            .map(|(tag, count)| (tag.clone(), (*count).min(pass::MAX_COLLECTED)))
+            .collect(),
+        legacy_writes_used,
         memory: MemoryTally {
             slots: tally.memory.min(memory::MAX_PER_PASS),
             ..MemoryTally::default()
@@ -2295,12 +2307,19 @@ mod guard_tests {
         let mut cursor = Cursor::default();
         let mut first = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
         let original = first.guard("");
+        first.written_by_tag.insert(String::from("orbit"), 3);
         cursor.tally = Tally::after(&first);
         let serialized = serde_json::to_string(&cursor).unwrap();
+        let mut tampered: Value = serde_json::from_str(&serialized).unwrap();
+        tampered["tally"]["written_by_tag"]["orbit"] = json!(0);
+        let tampered_cursor: Cursor = serde_json::from_value(tampered).unwrap();
+        assert!(tampered_cursor.checked::<CommandError>().is_err());
         let mut cursor: Cursor = serde_json::from_str(&serialized).unwrap();
         cursor = cursor.checked::<CommandError>().unwrap();
         locale.0.set(true);
         let mut second = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        assert_eq!(second.written_by_tag.get("orbit"), Some(&3));
+        assert_eq!(second.written_by_tag.get("todo"), None);
         let reused = second.guard("");
         assert_eq!(reused, original);
         assert!(memory::named("Zelda appointment", "the user", &reused));
@@ -2311,11 +2330,163 @@ mod guard_tests {
         );
         cursor.advance();
         let mut fresh = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        assert!(fresh.written_by_tag.is_empty());
+        assert_eq!(fresh.legacy_writes_used, 0);
         let fresh = fresh.guard("");
         assert!(!memory::named("Zelda appointment", "the user", &fresh));
         assert_eq!(
             fresh.local_date(instant),
             datetime!(2026-12-01 00:00 UTC).date()
         );
+    }
+
+    fn old_wire_cursor(session: &str, writes: usize) -> Value {
+        let fields = json!({
+            "sessions": [session],
+            "next": 0,
+            "tally": {
+                "candidates": pass::MAX_CANDIDATES,
+                "writes": writes,
+                "memory": memory::MAX_PER_PASS,
+                "windows": 1,
+            },
+            "remaining": 0,
+            "start_by": null,
+        });
+        let seal = seal("cursor", &fields);
+        let mut object = fields.as_object().unwrap().clone();
+        object.insert(String::from("seal"), Value::String(seal));
+        Value::Object(object)
+    }
+
+    #[test]
+    fn old_wire_cursor_preserves_conservative_write_cap_and_refuses_tampering() {
+        let root = tempfile::tempdir().unwrap();
+        let host_context = Context::at(root.path().into(), None);
+        let ctx = host_context.core();
+        let host = Label::sanitized("host", "host");
+        let id = SessionId::try_from("one".to_owned()).unwrap();
+        let switch = SessionControl {
+            provider: crate::Provider::ClaudeCode,
+            on: true,
+            since: None,
+            due: true,
+            final_pass: false,
+            consecutive_failures: 0,
+            retry_after: None,
+            pending_links: Vec::new(),
+            cataloged_by: None,
+            catalog_project: None,
+        };
+        let config = Config::default();
+        let redactor = Redactor::default();
+
+        // 1. Pre-upgrade spent cursor (`writes: 0`, `written_by_tag` omitted).
+        let spent_wire = old_wire_cursor("one", 0);
+        let spent = serde_json::from_value::<Cursor>(spent_wire.clone())
+            .unwrap()
+            .checked::<CommandError>()
+            .unwrap();
+        assert_eq!(spent.tally.writes, 0);
+        assert!(spent.tally.written_by_tag.is_empty());
+
+        let mut tampered_spent = spent_wire;
+        tampered_spent["tally"]["writes"] = json!(pass::MAX_COLLECTED);
+        let tampered_spent: Cursor = serde_json::from_value(tampered_spent).unwrap();
+        assert!(tampered_spent.checked::<CommandError>().is_err());
+
+        let spent_job = new_job(&ctx, &host, &id, &switch, &config, &redactor, &spent.tally);
+        assert_eq!(spent_job.legacy_writes_used, pass::MAX_COLLECTED);
+        let mut next_spent = spent;
+        next_spent.tally = Tally::after(&spent_job);
+        let serialized_spent = serde_json::to_value(&next_spent).unwrap();
+        assert_eq!(serialized_spent["tally"]["writes"], json!(0));
+        assert!(serialized_spent["tally"].get("written_by_tag").is_none());
+        let resumed_spent = serde_json::from_value::<Cursor>(serialized_spent)
+            .unwrap()
+            .checked::<CommandError>()
+            .unwrap();
+        let resumed_spent_job = new_job(
+            &ctx,
+            &host,
+            &id,
+            &switch,
+            &config,
+            &redactor,
+            &resumed_spent.tally,
+        );
+        assert_eq!(resumed_spent_job.legacy_writes_used, pass::MAX_COLLECTED);
+
+        // 2. Pre-upgrade partial cursor (`writes: 1`, `written_by_tag` omitted).
+        let partial_wire = old_wire_cursor("one", 1);
+        let partial = serde_json::from_value::<Cursor>(partial_wire.clone())
+            .unwrap()
+            .checked::<CommandError>()
+            .unwrap();
+        assert_eq!(partial.tally.writes, 1);
+
+        let mut tampered_partial = partial_wire;
+        tampered_partial["tally"]["writes"] = json!(2);
+        let tampered_partial: Cursor = serde_json::from_value(tampered_partial).unwrap();
+        assert!(tampered_partial.checked::<CommandError>().is_err());
+
+        let mut partial_job = new_job(
+            &ctx,
+            &host,
+            &id,
+            &switch,
+            &config,
+            &redactor,
+            &partial.tally,
+        );
+        assert_eq!(partial_job.legacy_writes_used, pass::MAX_COLLECTED - 1);
+        partial_job.written_by_tag.insert(String::from("orbit"), 1);
+        let mut next_partial = partial;
+        next_partial.tally = Tally::after(&partial_job);
+        let serialized_partial = serde_json::to_value(&next_partial).unwrap();
+        assert_eq!(serialized_partial["tally"]["writes"], json!(1));
+        assert_eq!(
+            serialized_partial["tally"]["written_by_tag"]["orbit"],
+            json!(1)
+        );
+
+        let mut tampered_writes = serialized_partial.clone();
+        tampered_writes["tally"]["writes"] = json!(pass::MAX_COLLECTED);
+        let tampered_writes: Cursor = serde_json::from_value(tampered_writes).unwrap();
+        assert!(tampered_writes.checked::<CommandError>().is_err());
+
+        let mut resumed_partial = serde_json::from_value::<Cursor>(serialized_partial)
+            .unwrap()
+            .checked::<CommandError>()
+            .unwrap();
+        let resumed_partial_job = new_job(
+            &ctx,
+            &host,
+            &id,
+            &switch,
+            &config,
+            &redactor,
+            &resumed_partial.tally,
+        );
+        assert_eq!(
+            resumed_partial_job.legacy_writes_used,
+            pass::MAX_COLLECTED - 1
+        );
+        assert_eq!(resumed_partial_job.written_by_tag.get("orbit"), Some(&1));
+
+        // Advancing to the next session resets both legacy and per-tag counts.
+        resumed_partial.advance();
+        let fresh = new_job(
+            &ctx,
+            &host,
+            &id,
+            &switch,
+            &config,
+            &redactor,
+            &resumed_partial.tally,
+        );
+        assert_eq!(fresh.legacy_writes_used, 0);
+        assert!(fresh.written_by_tag.is_empty());
+        assert_eq!(resumed_partial.tally.writes, pass::MAX_COLLECTED);
     }
 }

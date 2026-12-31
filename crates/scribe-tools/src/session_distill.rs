@@ -240,6 +240,11 @@ pub struct SessionWindowInput {
     /// Maximum claims under `write` tags (2_design.md §11.6) in this
     /// window, apart from `candidate_limit`; zero disables them.
     pub write_limit: usize,
+    /// Remaining write slots per firing `write` tag in this window
+    /// (2_design.md §15.2). Absent on older callers, which fall back to
+    /// `write_limit`.
+    #[serde(default)]
+    pub write_limits: std::collections::BTreeMap<String, usize>,
     /// Bounded active entries of the firing `write` tags in this project,
     /// never to write again, even when phrased differently.
     pub write_exclusions: Vec<String>,
@@ -263,6 +268,19 @@ pub struct SessionWindowInput {
     /// Who the prompt names and the configured instruction text.
     #[serde(flatten)]
     pub voice: Voice,
+}
+
+impl SessionWindowInput {
+    /// Maximum claims under written tag `tag` in this window. Falls back to
+    /// [`Self::write_limit`] when `write_limits` is empty.
+    #[must_use]
+    pub fn write_limit_for(&self, tag: &str) -> usize {
+        if self.write_limits.is_empty() {
+            self.write_limit
+        } else {
+            self.write_limits.get(tag).copied().unwrap_or(0)
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -524,32 +542,52 @@ impl SessionWindowInput {
                 .iter()
                 .any(|rule| rule.tag == tag && rule.writes)
         };
-        let written = self
-            .candidate_turns
-            .iter()
-            .filter(|turn| writes(&turn.tag))
-            .count();
-        let proposed = self.candidate_turns.len() - written;
+        let mut active_write_limits = std::collections::BTreeMap::<&str, usize>::new();
+        let mut proposed = 0_usize;
+        for turn in &self.candidate_turns {
+            if writes(&turn.tag) {
+                let limit = self.write_limit_for(&turn.tag);
+                if limit > 0 {
+                    active_write_limits.insert(turn.tag.as_str(), limit);
+                }
+            } else {
+                proposed += 1;
+            }
+        }
         let propose_limit = if proposed == 0 {
             0
         } else {
             self.candidate_limit
         };
-        let write_limit = if written == 0 { 0 } else { self.write_limit };
-        if propose_limit == 0 && write_limit == 0 {
+        if propose_limit == 0 && active_write_limits.is_empty() {
             out.push_str("\nReturn candidates: [] (none are requested in this window).\n");
             return;
         }
+        let write_allowance = match active_write_limits.len() {
+            0 => String::from("at most 0 under written tags"),
+            1 => format!(
+                "at most {} under written tags",
+                active_write_limits.values().next().copied().unwrap_or(0)
+            ),
+            _ => {
+                let detail = active_write_limits
+                    .iter()
+                    .map(|(tag, limit)| format!("{tag}: {limit}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("per written tag ({detail})")
+            }
+        };
         let _ = writeln!(
             out,
             "\nReturn candidates: at most {propose_limit} in this window under proposed tags \
-             and at most {write_limit} under written tags, from these turns only, \
+             and {write_allowance}, from these turns only, \
              each under the tag named beside it (one of the tag's trigger phrases occurs in \
              the turn; the trigger is a word, not a meaning):"
         );
         for turn in &self.candidate_turns {
             let (route, limit) = if writes(&turn.tag) {
-                ("written", write_limit)
+                ("written", self.write_limit_for(&turn.tag))
             } else {
                 ("proposed", propose_limit)
             };
@@ -613,7 +651,7 @@ impl SessionWindowInput {
              Already recorded or proposed: {:?}",
             self.candidate_exclusions
         );
-        if write_limit > 0 {
+        if !active_write_limits.is_empty() {
             let _ = writeln!(
                 out,
                 "A candidate under a written tag becomes an entry at once, with no approval. \

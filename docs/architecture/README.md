@@ -2,8 +2,8 @@
 type: architecture
 summary: End-to-end data flow across scribe's four crates, test-support layout, and links to each component page.
 created_date: 2026-12-09
-updated_date: 2026-12-25
-last_validated: 2026-12-30
+updated_date: 2026-12-31
+last_validated: 2026-12-31
 ---
 
 # Architecture overview
@@ -17,7 +17,7 @@ Scribe is a CLI and hook binary backed by one local SQLite store. Shared kit cra
 | Step | Layer | What happens |
 |---|---|---|
 | 1. Setup and parse | `scribe` -> `scribe-core::composition` | `main` captures host/config/log env values plus one terminal snapshot via `Env::from_process`, probes help width, parses `clap` args, chooses console mode, starts stderr logging, and builds `Context`. |
-| 2. Dispatch | `scribe` -> `scribe-core::app` | Each noun handler in `crates/scribe/src/command/` maps args into an app's `Command` and calls `scribe_core::app::<app>::exec`, running through `cw_app::exec` in `composition/execute.rs`. |
+| 2. Dispatch | `scribe` -> `scribe-core::app` | Each noun handler in `crates/scribe/src/command/` maps args into an app's `Command` and calls `scribe_core::app::<app>::exec`, running through `cw_app::exec` in `composition/execute.rs` (`scribe init` is staged: `init::run` calls `init::exec`, then `summaries` calls `work::exec` when summaries apply, including a recorded decline). |
 | 3. Load, plan, commit | `scribe-core` -> `scribe-tools`, `scribe-store` | `exec` lends runtime ports (`Ctx`) to `run`, reads a `Snapshot` (`store.read()`), runs app rules and `scribe-tools` helpers, and commits via `store.write` or `store.transaction`. |
 | 4. Render and settle | `scribe` | `crates/scribe/src/output/` renders the returned `Output` via the `cw-cli` sink (table, plain TSV, JSON, or machine hook/plugin JSON); `scribe_core::after_output` settles pending audit outcomes after flush. |
 | 5. Orbit plugin routines | `plugin/.orbit-plugin/` -> `scribe plugin call` | Orbit invokes `scribe plugin call`, which constructs `Context::at` from the envelope and delegates deterministic prepare, apply, or scan steps to the owning app while Orbit runs model activities. |
