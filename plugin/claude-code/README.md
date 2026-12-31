@@ -73,14 +73,19 @@ detected.
 
 The hooks, the markers, and the everyday `scribe` commands (`list`, `show`,
 `search`, entry writes you ask for) call no model and make no network call of
-their own. Three things do read recorded text with a model:
+their own. Four things do read recorded text with a model:
 
 1. **Your Claude Code session itself.** At the start of an interactive
-   session, `SessionStart` injects a brief built from your records —
-   preferences, memory, open items, and recent sessions — into the agent's
-   context, framed as untrusted data. That text is sent to Anthropic as part
-   of the session, under your Claude Code sign-in, like the rest of the
-   session's context.
+   session, `SessionStart` injects a brief built from your records into the
+   agent's context, framed as untrusted data: the memory block (your
+   profile, current `now` items, and milestones), the project's last group
+   when there is one (its title and summary), open items, and recent
+   sessions — including, for a session with no record, the subject of its
+   newest recent handoff — plus any restored `continue` handoff after a
+   clear. Raw preference entries are not injected directly; a preference
+   reaches the brief only as reflected in the memory profile. That text is
+   sent to Anthropic as part of the session, under your Claude Code
+   sign-in, like the rest of the session's context.
 2. **Session passes, by default through Orbit.** Until you set summaries on
    or off for Claude Code, the Orbit jobs `scribe-session-pass` and
    `scribe-session-catalog` write the pass windows with a model call. With
@@ -90,14 +95,34 @@ their own. Three things do read recorded text with a model:
    chats in the window is what is sent. If a window links sessions, the
    linked session's title and summary travel with it, even across providers;
    its transcript text does not.
-3. **Scribe's own summaries, only if you turn them on.** `scribe summary on`
+3. **Orbit's weekly memory refresh (`scribe-memory-refresh`), when its
+   routine is enabled.** Once a week this Orbit job rebuilds your memory
+   profile with a model call under Orbit's sign-in, using the
+   `profile_refresh_crew` crew (`haiku` by default). It sends the current
+   profile, your hand-edit corrections, hints, your saved preferences
+   (user-backed preference entries), the `now`, passed, and milestone
+   items, and recent session summaries — plus your verbatim typed turns
+   from up to three of those sessions. Unlike the session passes it is not
+   bound by `session_provider_only`: it runs regardless of that setting,
+   and it stops once you have set summaries on or off for *any* provider,
+   because the profile is then Scribe's own to write. The routine ships
+   disabled; enabling it is yours to do.
+4. **Scribe's own summaries, only if you turn them on.** `scribe summary on`
    (Claude Code only, for now) asks you first, then lets
    `scribe summary run` send the text of due, switched-on chats to Anthropic
    using Scribe's own sign-in: a token you create with `claude setup-token`
    (it needs a paid Claude plan and is valid for a year; an API key is not
    accepted), saved in `~/.scribe/sign-in/claude-code`. Turning summaries on
    also installs a per-user timer that runs `scribe summary run` every five
-   minutes. Once summaries are on or off for a provider, the Orbit jobs stop
+   minutes. `scribe summary run` also runs a weekly profile refresh of its
+   own under that same Scribe sign-in: once a week it sends your profile,
+   saved preferences, and recent session summaries, with verbatim messages
+   from some sessions, to Anthropic to rebuild the profile. If you choose
+   a provider to write the profile with `scribe summary profile`, that
+   provider's run keeps reading your recorded chats with other providers
+   for this weekly refresh even after you set `scribe summary off` for
+   those providers; `scribe summary profile --writer none` stops that.
+   Once summaries are on or off for a provider, the Orbit jobs stop
    writing that provider's windows. `scribe status --check` sends one
    invented sentence to test the sign-in; it reads no record and writes
    nothing.
@@ -122,8 +147,12 @@ Claude Code runs each hook as a `scribe hook …` command at a session event:
   forgotten marker. The session cannot be cataloged or switched on again,
   and Claude Code's transcript is untouched. `#scribe forget <entry-id>`
   blanks one entry's text; `#scribe retire <entry-id>` hides it.
-- `scribe summary off` — stops Scribe's own summaries and also stops the
-  Orbit jobs from summarising that provider's chats. Add
+- `scribe summary off` — stops Scribe's own summaries for that provider and
+  also stops the Orbit jobs from summarising that provider's chats. One
+  exception: if another provider writes your profile (chosen with
+  `scribe summary profile`), its weekly profile refresh still reads that
+  provider's recorded chats; `scribe summary profile --writer none` stops
+  that too. Add
   `--forget-sign-in` to delete Scribe's copy of the sign-in token; deleting
   the copy does not cancel the token with Anthropic.
 - To delete everything scribe holds, remove the data directory itself —
