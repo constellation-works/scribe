@@ -92,6 +92,48 @@ fn an_unrecorded_chat_hears_of_a_shortened_message_only_with_a_scribe_line() {
     }
 }
 
+#[test]
+fn an_unrecorded_stop_hears_of_a_shortened_message_only_when_its_claim_corresponds_to_it() {
+    // A Scribe line in a claim that does not correspond to the shortened last
+    // input does not qualify it. Only the full form of that input, with the
+    // line cut out of its middle, does. Each claim has its own chat: a Stop
+    // that passes the shortened input moves the cursor past it.
+    let whole = long("Please read this.", MARKED);
+    for (claim, heard) in [
+        ("/scribe status", false),
+        (MARKED, false),
+        (whole.as_str(), true),
+    ] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        agy.write();
+        assert_eq!(
+            Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+            json!({})
+        );
+        agy.typed(&whole);
+        agy.write_plain();
+        agy.write_oversize_full();
+
+        let reply = Agy::hook(&fixture, "stop", &agy.stop(claim, false));
+        if heard {
+            assert_eq!(reply["decision"], "continue", "{claim}: {reply}");
+            assert!(
+                reply["reason"].as_str().unwrap().contains(CUT),
+                "{claim}: {reply}"
+            );
+        } else {
+            assert_eq!(reply, json!({}), "{claim}: {reply}");
+        }
+        assert!(marks_json(&fixture).is_empty(), "{claim}");
+        assert!(
+            saved(&fixture).iter().all(|(id, _)| id != "antigravity-1"),
+            "{claim}"
+        );
+        assert_eq!(cursor(&fixture), "antigravity-1", "{claim}");
+    }
+}
+
 /// A recorded chat opened mid-conversation, with an earlier cut at step 5.
 /// Replaying the intervening turn to find the cut would switch the chat off.
 fn skip_cut_at_startup(fixture: &support::Fixture, agy: &mut Agy, anchor: bool) {
