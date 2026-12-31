@@ -8740,11 +8740,13 @@ turn; a saved text gives no standing. A group member whose capture last
 stored a text that then lost its standing goes on from that text's place.
 
 The cursor also walks a typed input the plain log holds shortened, runs no
-line of it and saves nothing of it. In a recorded chat, or where a scribe
-line is seen in what is left of it or in the prompt the host passes, the
-hook that passes it gives one notice that the step was not recorded and
-asks for shorter messages. It uses the same channels as the combined
-notice below. Elsewhere it passes the input in silence.
+line of it and saves nothing of it. The input qualifies for a notice if the
+chat is recorded or the retained text contains a Scribe line. The claimed
+prompt can supply that line only when it corresponds to the final user
+input in the log and that input is shortened. The hook gives one notice
+saying the step was not recorded and asking for shorter messages. It uses
+the same channels as the combined notice below. Without a qualifying input
+the hook advances in silence.
 `PreInvocation` takes such an input for the prompt when `lastUserInput` is
 longer and starts the same, since the two can never be equal; that match
 only decides who is told, never what runs. A shortened input of a repeated
@@ -8755,8 +8757,7 @@ At the last text of a repeated step, the hook checks for a qualifying
 shortened input of that step. It remembers cuts encountered during replay.
 It also checks the skipped inputs of that step without moving the cursor
 back or applying their lines. A skipped cut qualifies in a recorded chat
-or if its retained text contains a scribe line. The claimed prompt can
-qualify only the current input.
+or if its retained text contains a Scribe line.
 
 Without a cursor, any qualifying cut of the closing step counts. With a
 cursor, the first repeat can include a cut strictly before the cursor.
