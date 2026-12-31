@@ -1,5 +1,4 @@
-//! The memory family's steps: the journal, the cited messages, the pass's
-//! signals and the history reason.
+//! Schema steps supporting durable memory storage.
 
 use cw_sqlite::rusqlite::{self, Transaction};
 
