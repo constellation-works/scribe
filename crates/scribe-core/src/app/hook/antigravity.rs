@@ -28,8 +28,9 @@
 //! out is not known, so no line of it is run and it is not saved. The hook
 //! that passes it says so once if the chat is recorded or the retained
 //! text contains a Scribe line. A Scribe line in the claimed prompt also
-//! counts when that prompt corresponds to the last user input in the log
-//! and that input is shortened.
+//! counts, at `PreInvocation` and at `Stop` alike, when that prompt
+//! corresponds to the last user input in the log and that input is
+//! shortened.
 //!
 //! When a repeated step closes, the hook combines its notice with any
 //! qualifying shortening, including one skipped before the replay boundary
@@ -215,6 +216,12 @@ fn shortens(kept: &Unproven, claimed: &str) -> bool {
     let (kept_text, claimed) = (kept.text.trim(), claimed.trim());
     let start: String = kept_text.chars().take(256).collect();
     kept.shortened && claimed.len() > kept_text.len() && claimed.starts_with(&start)
+}
+
+/// Whether the prompt the host claims corresponds to the last input the log
+/// holds as `kept`: the same text, or the full form of the shortened text.
+fn corresponds(kept: &Unproven, claimed: &str) -> bool {
+    kept.text.trim() == claimed.trim() || shortens(kept, claimed)
 }
 
 /// Consult only the closing step's skipped inputs. With no cursor the
@@ -453,9 +460,14 @@ pub fn run<E: HookPortError>(
                 Input::Typed(turn) => turn,
                 // No line of it is run or echoed; the cursor moves past it.
                 Input::Unproven(kept) => {
+                    // The claim's line counts only when the claim is the
+                    // last input the log holds, shortened or in full, at
+                    // `PreInvocation` and `Stop` alike.
                     let qualifies_shortened = kept.shortened
                         && (needs_scribe(&kept.text)
-                            || (index == last && needs_scribe(claimed))
+                            || (index == last
+                                && needs_scribe(claimed)
+                                && corresponds(kept, claimed))
                             || recorded(ctx, provider, &id)?);
                     let notice = if kept.repeated {
                         if qualifies_shortened {

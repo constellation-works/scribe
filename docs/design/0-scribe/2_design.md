@@ -8743,10 +8743,10 @@ The cursor also walks a typed input the plain log holds shortened, runs no
 line of it and saves nothing of it. The input qualifies for a notice if the
 chat is recorded or the retained text contains a Scribe line. The claimed
 prompt can supply that line only when it corresponds to the final user
-input in the log and that input is shortened. The hook gives one notice
-saying the step was not recorded and asking for shorter messages. It uses
-the same channels as the combined notice below. Without a qualifying input
-the hook advances in silence.
+input in the log and that input is shortened, at `PreInvocation` and at
+`Stop` alike. The hook gives one notice saying the step was not recorded
+and asking for shorter messages. It uses the same channels as the combined
+notice below. Without a qualifying input the hook advances in silence.
 `PreInvocation` takes such an input for the prompt when `lastUserInput` is
 longer and starts the same, since the two can never be equal; that match
 only decides who is told, never what runs. A shortened input of a repeated
