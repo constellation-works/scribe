@@ -46,6 +46,13 @@ def code_fn(type_name, code):
     )
 
 
+def with_arm(type_name, arm):
+    """`code_fn` with `arm` added on line 5, after a literal arm."""
+    return code_fn(type_name, "alpha_code").replace(
+        '"alpha_code",\n', f'"alpha_code",\n            {arm}\n'
+    )
+
+
 def sources(code, store_extra=""):
     """The five expected blocks, all returning `code`, plus optional store text."""
     return {
@@ -78,7 +85,7 @@ def write_tree(root, files):
 
 
 class ErrorCodeDocTests(unittest.TestCase):
-    """The gate's pass, drift, ignored-arm, and missing-block cases."""
+    """The gate's pass, drift, ignored-match, unread-arm and missing-block cases."""
 
     def check_files(self, files):
         """Run the gate on a temporary tree and return its problem list."""
@@ -155,6 +162,55 @@ class ErrorCodeDocTests(unittest.TestCase):
         errors = self.check_files(files)
         self.assertTrue(
             any("LinkError" in error and "fn code(" in error for error in errors),
+            errors,
+        )
+
+    def arm_errors(self, relative, type_name, arm):
+        """The gate's problems when `type_name`'s match gains `arm`."""
+        files = sources("alpha_code")
+        files[SPEC] = contract(["alpha_code"])
+        files[relative] = files[relative].replace(
+            code_fn(type_name, "alpha_code"), with_arm(type_name, arm)
+        )
+        return self.check_files(files)
+
+    def test_accepts_delegations_and_listed_pass_throughs(self):
+        cases = (
+            (RUNTIME, "CommandError", "Self::Core(error) => error.code(),"),
+            (RUNTIME, "CommandError", "Self::Link { inner, .. } => inner.kind().code(),"),
+            (RUNTIME, "CommandError", "Self::Update { code, .. } => code,"),
+            (CLI, "CliError", "Self::TimerFailed(code, _) | Self::SignInLeft(code, _) => code,"),
+        )
+        for relative, type_name, arm in cases:
+            with self.subTest(arm=arm):
+                self.assertEqual(self.arm_errors(relative, type_name, arm), [])
+
+    def test_fails_on_an_arm_it_cannot_read(self):
+        cases = (
+            'Self::Block { .. } => {\n                "block_code"\n            }',
+            'Self::If(x) => if *x { "if_code" } else { "else_code" },',
+            "Self::Constant => Self::CODE,",
+            'Self::Call => "call_code".trim(),',
+            "Self::Variable { code } => code,",
+            "Self::Update { code, .. } | Self::Variable { code } => code,",
+        )
+        for arm in cases:
+            with self.subTest(arm=arm):
+                errors = self.arm_errors(RUNTIME, "CommandError", arm)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith(f"{RUNTIME}:5: "), errors)
+                self.assertIn("cannot read", errors[0])
+
+    def test_fails_when_the_body_is_more_than_one_match(self):
+        files = sources("alpha_code")
+        files[SPEC] = contract(["alpha_code"])
+        files[SESSION] = files[SESSION].replace(
+            "        match self {",
+            '        if self.early() { return "early_code"; }\n        match self {',
+        )
+        errors = self.check_files(files)
+        self.assertTrue(
+            any(f"{SESSION}:2: " in error and "single `match`" in error for error in errors),
             errors,
         )
 

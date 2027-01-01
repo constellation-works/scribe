@@ -2,21 +2,29 @@
 """scripts/check-error-codes-doc.py [root] — every stable error code has a
 backticked token in the output contract.
 
-The codes are the snake_case string literals returned by the `fn code(`
-match in these inherent impls:
+The gate reads the `fn code(` match in these inherent impls:
 
 - crates/scribe-store/src/error.rs: `Error::code`, `WriteRefusal::code`
 - crates/scribe-store/src/contract/session.rs: `LinkError::code`
 - crates/scribe-core/src/runtime/error.rs: `CommandError::code`
 - crates/scribe/src/error.rs: `CliError::code`
 
-An arm that returns another `code()` call, or a variable, is a delegation.
-Its literals are checked on the callee. `as_str` and `Display` matches are
-not codes and are ignored. Each literal must appear as its own backticked
-token inside `## Errors and exit codes` of
-docs/design/0-scribe/specs/output-contract.md. A missing source, inherent
-impl, `fn code(` match, or that heading fails the guard, so deleting the
-block cannot turn it into a no-op.
+Each body must be one `match`, and each of its arms one of:
+
+- a snake_case string literal. The gate checks it: it must appear as its
+  own backticked token inside `## Errors and exit codes` of
+  docs/design/0-scribe/specs/output-contract.md.
+- a `.code()` delegation. The gate does not follow it. A callee in the list
+  above has its own literals checked; the codes of any other callee, such
+  as the kit's `cw_base::Error`, are not checked.
+- `code`, the stored code of a variant listed in `PASS_THROUGH`. The gate
+  does not check these: the literal is set where the error is built, so
+  whoever adds one adds it to the section by hand.
+
+Any other arm fails the guard with its file and line, as does a missing
+source, inherent impl, `fn code(` match, or that heading, so deleting the
+block cannot turn it into a no-op. Codes that no listed `fn code(` returns,
+and `as_str` and `Display` matches, are not checked.
 
 `root` defaults to the repository. Tests point it at a temporary tree.
 """
@@ -33,7 +41,17 @@ SOURCES = (
     ("crates/scribe-core/src/runtime/error.rs", ("CommandError",)),
     ("crates/scribe/src/error.rs", ("CliError",)),
 )
+# The variants whose `fn code(` arm may return the code stored in them.
+PASS_THROUGH = {
+    "CommandError": ("SessionPassStep", "Update", "SignIn"),
+    "CliError": ("TimerFailed", "SignInLeft"),
+}
 SNAKE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+CALL = r"(?:\s*\(\s*\))?"
+DELEGATION = re.compile(
+    rf"{NAME}(?:\s*::\s*{NAME})*{CALL}(?:\s*\.\s*(?:{NAME}|[0-9]+){CALL})*\s*\.\s*code\s*\(\s*\)"
+)
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "0": "\0", "'": "'"}
 
@@ -276,45 +294,135 @@ def decode_string(text, index):
     return None, limit
 
 
-def codes_in_function(text, open_brace, close_brace):
-    """Return `(codes, saw_match, problems)` from one `fn code(` body.
-
-    `codes` is a list of `(literal, line)` for snake_case strings after `=>`.
-    """
-    codes = []
-    problems = []
-    saw_match = False
-    index = open_brace + 1
-    while index < close_brace:
-        index = skip_trivia(text, index)
-        if index >= close_brace:
-            break
-        if text.startswith("=>", index):
-            after = skip_trivia(text, index + 2)
-            if after < close_brace and text[after] == '"':
-                value, end = decode_string(text, after)
-                line = text.count("\n", 0, after) + 1
-                if value is None:
-                    problems.append((line, "malformed string in `fn code(`"))
-                elif SNAKE.fullmatch(value):
-                    codes.append((value, line))
-                else:
-                    problems.append((line, f"returned string {value!r} is not snake_case"))
-                index = end
-                continue
-            index += 2
+def find_at_depth_zero(text, index, end, token):
+    """Return where `token` starts outside brackets in `[index, end)`, or `end`."""
+    depth = 0
+    while index < end:
+        if text.startswith("//", index) or text.startswith("/*", index):
+            index = skip_trivia(text, index)
             continue
         literal_end = skip_literal(text, index)
         if literal_end != index:
             index = literal_end
             continue
         ident = read_ident(text, index)
-        if ident is not None and ident[0] == "match" and ident[1] <= close_brace:
-            saw_match = True
+        if ident is not None:
             index = ident[1]
             continue
-        index = ident[1] if ident is not None else index + 1
-    return codes, saw_match, problems
+        if depth == 0 and text.startswith(token, index):
+            return index
+        if text[index] in "([{":
+            depth += 1
+        elif text[index] in ")]}":
+            depth -= 1
+        index += 1
+    return end
+
+
+def without_comments(text):
+    """Return `text` with each comment replaced by a space."""
+    kept = []
+    index = 0
+    while index < len(text):
+        if text.startswith("//", index) or text.startswith("/*", index):
+            index = skip_trivia(text, index)
+            kept.append(" ")
+            continue
+        end = skip_literal(text, index)
+        if end == index:
+            ident = read_ident(text, index)
+            end = ident[1] if ident is not None else index + 1
+        kept.append(text[index:end])
+        index = end
+    return "".join(kept).strip()
+
+
+def match_arms(text, open_brace, close_brace):
+    """Yield `(pattern, expression, offset)` for each arm of a match block.
+
+    `offset` is where the expression starts. Text with no `=>` is yielded
+    with a `None` pattern, so that it is reported rather than skipped.
+    """
+    index = skip_trivia(text, open_brace + 1)
+    while index < close_brace:
+        arrow = find_at_depth_zero(text, index, close_brace, "=>")
+        if arrow >= close_brace:
+            yield None, without_comments(text[index:close_brace]), index
+            return
+        start = skip_trivia(text, arrow + 2)
+        closed = None
+        if text.startswith("{", start):
+            closed = matching_delimiter(text, start, "{", "}")
+        if closed is None:
+            end = find_at_depth_zero(text, start, close_brace, ",")
+        else:
+            end = closed + 1
+        yield without_comments(text[index:arrow]), without_comments(text[start:end]), start
+        index = skip_trivia(text, end)
+        if text.startswith(",", index):
+            index = skip_trivia(text, index + 1)
+
+
+def passes_stored_code(type_name, pattern):
+    """Whether every alternative of `pattern` is a listed pass-through variant."""
+    listed = PASS_THROUGH.get(type_name, ())
+    for alternative in pattern.split("|"):
+        variant = re.match(rf"\s*(?:Self|{type_name})\s*::\s*({NAME})", alternative)
+        if variant is None or variant.group(1) not in listed:
+            return False
+    return True
+
+
+def read_arm(type_name, pattern, expression):
+    """Return `(code, problem)` for one arm. Both are None for an accepted arm
+    that holds no literal."""
+    if pattern is not None:
+        if expression.startswith('"'):
+            value, end = decode_string(expression, 0)
+            if value is None:
+                return None, "has a malformed string"
+            if end == len(expression):
+                if SNAKE.fullmatch(value):
+                    return value, None
+                return None, f"returned string {value!r} is not snake_case"
+        elif DELEGATION.fullmatch(expression):
+            return None, None
+        elif expression == "code" and passes_stored_code(type_name, pattern):
+            return None, None
+    shown = " ".join(expression.split())
+    if len(shown) > 60:
+        shown = shown[:57] + "..."
+    return None, (
+        f"has an arm the gate cannot read: `{shown}` is not a string literal, "
+        "a `.code()` delegation or a listed pass-through"
+    )
+
+
+def codes_in_function(text, type_name, open_brace, close_brace):
+    """Return `(codes, saw_match, problems)` from one `fn code(` body.
+
+    `codes` is a list of `(literal, line)` for the arms that return one.
+    `saw_match` is False unless the body is exactly one `match` block.
+    """
+    codes = []
+    problems = []
+    keyword = read_ident(text, skip_trivia(text, open_brace + 1))
+    if keyword is None or keyword[0] != "match":
+        return codes, False, problems
+    match_open = find_at_depth_zero(text, keyword[1], close_brace, "{")
+    if match_open >= close_brace:
+        return codes, False, problems
+    match_close = matching_delimiter(text, match_open, "{", "}")
+    if match_close is None or skip_trivia(text, match_close + 1) != close_brace:
+        return codes, False, problems
+    for pattern, expression, offset in match_arms(text, match_open, match_close):
+        line = text.count("\n", 0, offset) + 1
+        code, problem = read_arm(type_name, pattern, expression)
+        if problem is not None:
+            problems.append((line, problem))
+        elif code is not None:
+            codes.append((code, line))
+    return codes, True, problems
 
 
 def locate_fn_code(text, type_name):
@@ -382,9 +490,12 @@ def extract_file(text, relative, type_names):
         if located is None:
             errors.append(f"{relative}: no inherent `impl {type_name}` with a `fn code(` block")
             continue
-        codes, saw_match, problems = codes_in_function(text, located[0], located[1])
+        codes, saw_match, problems = codes_in_function(text, type_name, *located)
         if not saw_match:
-            errors.append(f"{relative}: `{type_name}::code` has no match block")
+            line = text.count("\n", 0, located[0]) + 1
+            errors.append(
+                f"{relative}:{line}: `{type_name}::code` body is not a single `match` block"
+            )
         for line, problem in problems:
             errors.append(f"{relative}:{line}: `{type_name}::code` {problem}")
         for code, line in codes:
