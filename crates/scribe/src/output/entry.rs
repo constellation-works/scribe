@@ -1,7 +1,7 @@
 //! Payloads and rendering for `scribe entry`.
 
 use cw_cli::{Column, Mode};
-use scribe_core::{ContentFrom, Entry, ShortIds};
+use scribe_core::{ContentFrom, DateRange, Entry, ShortIds};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -12,7 +12,7 @@ use super::common::console::Sink;
 use super::common::detail::{Detail, emit_wrapped_detail, field, field_role, joined_lines};
 use super::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, Timestamp, WarningPayload, admitted, author,
-    date, envelope, strings,
+    envelope, strings,
 };
 use super::common::table::{
     Cell, Clock, Result, cut, joined, left, list_timestamp, one_line, or_dash, plain_line, right,
@@ -311,13 +311,13 @@ impl From<&Entry> for EntryPayload {
             content_from: ContentFromPayload::from(&entry.content_from),
             cite: entry.cite.as_ref().map(CitePayload::from),
             superseded_by: entry.superseded_by.as_ref().map(ToString::to_string),
-            review_after: entry.review_after.map(date),
+            review_after: entry.review_after.map(DateRange::day),
             author: AuthorPayload::from(&entry.author),
             updated_by: entry.updated_by.as_ref().map(AuthorPayload::from),
             retirement_reason: entry.retirement_reason.clone(),
             quote: entry.quote.clone(),
             evidence: entry.evidence.clone(),
-            as_of: entry.as_of.map(date),
+            as_of: entry.as_of.map(DateRange::day),
             window_turns: entry.window.as_ref().map(|window| window.turns.len()),
             window: None,
             window_requested: false,

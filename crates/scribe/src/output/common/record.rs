@@ -188,16 +188,6 @@ pub(crate) fn strings<T: ToString>(items: &[T]) -> Vec<String> {
     items.iter().map(ToString::to_string).collect()
 }
 
-/// `YYYY-MM-DD`.
-pub(crate) fn date(date: time::Date) -> String {
-    format!(
-        "{:04}-{:02}-{:02}",
-        date.year(),
-        u8::from(date.month()),
-        date.day()
-    )
-}
-
 /// `user`, or `<kind>:<name>` for an agent's or scribe's entry.
 pub(crate) fn author(payload: &AuthorPayload) -> String {
     if payload.kind == "user" {
