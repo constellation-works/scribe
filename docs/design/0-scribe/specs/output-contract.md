@@ -874,11 +874,37 @@ Any existing parent or child switch must belong to the hook's transcript
 provider. A child without a switch inherits its parent's on/off state, while
 an existing child switch keeps its state; the continues link retains that
 provider.
-It
-exits 0 whenever the write-compatibility preflight passed, the payload parsed
-and kit command-audit admission succeeded,
-including when every line was refused
-or the store could not otherwise be used, so the prompt is never blocked.
+It exits 0 when the
+prompt was handled as a reply, including when every line was refused. Some
+failures the hooks turn into that reply instead of an error exit, so the rest
+of the prompt still reaches the agent: a settling line
+`proposal_command::run` could not apply and a `/scribe` switch
+`scribe_command::run` could not apply each echo the failure and audit it. A
+typed-turn save `typed::claude` refused always audits its outcome; only
+`stop` also echoes the refusal, by adding `save.refusal` to its reply
+message, while `user_prompt_submit` (capturing the typed turn and saving
+after a `/scribe` line) and `session_end` record the outcome without
+echoing the refusal. `session_start::run` never fails: a store read it
+cannot complete only drops the part it would have reported. Other
+post-preflight failures still exit 1 with no reply: in
+`user_prompt_submit`, reading the session control, capturing the Claude
+turns (`group::claude_turns`), and the group-line paths
+(`config_and_redactor`, `groups().all()`) propagate store, config and
+redaction (`RedactEnvUnset`) errors; in `stop`, `refuse_forgotten` on any
+store error other than `session_forgotten` and `group::claude_turns` do
+the same; in `session_end`, reading the control or marking the pass final
+does the same. Usage errors exit 2 with `usage_error`, scoped to their
+entry points: in `user_prompt_submit`, any existing `control.json` switch
+entry for the session owned by another transcript provider — even if it
+was later switched off — exits 2, whereas the Codex and Antigravity
+adapters return an exit-0 refused reply for the same mismatch; an
+Antigravity `session-end` exits 2 through the Antigravity entry point
+(Antigravity registers no `SessionEnd` hook, and the CLI always constructs
+the Antigravity event for `--provider antigravity`, so its `session-end`
+reaches that case); and `scribe_core` dispatch (`stdin::run_event`) called
+with a non-Antigravity `Event` and `Provider::Antigravity` also exits 2 —
+a library-API dispatch case ordinary CLI `--provider antigravity` calls
+do not construct.
 Every hook event is audited, so `composition::declare_audit` runs
 `Store::preflight_write` before stdin is parsed and before audit admission: on
 a store with a newer schema or format stamp (or an unsettled newer schema) it
