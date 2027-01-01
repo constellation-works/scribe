@@ -1,6 +1,7 @@
 //! Payloads and rendering for `scribe memory`.
 
 use cw_cli::{Column, Mode, Table};
+use scribe_core::DateRange;
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -61,7 +62,7 @@ impl MemoryPayload {
             sources: Vec::new(),
             updated: None,
             raised: None,
-            as_of: view.as_of.map(day),
+            as_of: view.as_of.map(DateRange::day),
         }
     }
 
@@ -69,7 +70,7 @@ impl MemoryPayload {
         Self {
             id: item.stem.to_string(),
             kind: "now",
-            date: Some(day(item.date)),
+            date: Some(DateRange::day(item.date)),
             now_kind: Some(item.kind.as_str()),
             title: Some(item.title.clone()),
             text: item.text.clone(),
@@ -106,7 +107,7 @@ impl MemoryPayload {
         Self {
             id: milestone.stem.to_string(),
             kind: "milestone",
-            date: Some(day(milestone.date)),
+            date: Some(DateRange::day(milestone.date)),
             now_kind: None,
             title: Some(milestone.title.clone()),
             text: milestone.text.clone(),
@@ -171,13 +172,13 @@ impl MemoryBlockPayload {
         Self {
             profile: view.profile.as_ref().map(|profile| ProfileBlockPayload {
                 text: profile.text.clone(),
-                as_of: profile.as_of.map(day),
+                as_of: profile.as_of.map(DateRange::day),
             }),
             now: now
                 .iter()
                 .map(|item| MemoryLinePayload {
                     id: item.stem.to_string(),
-                    date: day(item.date),
+                    date: DateRange::day(item.date),
                     title: item.title.clone(),
                 })
                 .collect(),
@@ -185,7 +186,7 @@ impl MemoryBlockPayload {
                 .into_iter()
                 .map(|milestone| MemoryLinePayload {
                     id: milestone.stem.to_string(),
-                    date: day(milestone.date),
+                    date: DateRange::day(milestone.date),
                     title: milestone.title.clone(),
                 })
                 .collect(),
@@ -565,9 +566,4 @@ fn memory_rules(mode: Mode, rules: &MemoryRulesPayload) -> Table {
     let mut columns = memory_rule_columns();
     columns.truncate(rows.first().map_or(0, Vec::len));
     table(mode, columns, rows)
-}
-
-fn day(date: time::Date) -> String {
-    date.format(time::macros::format_description!("[year]-[month]-[day]"))
-        .unwrap_or_default()
 }

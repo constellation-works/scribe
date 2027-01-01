@@ -1,8 +1,8 @@
 //! Payloads and rendering for `scribe search`.
 
 use cw_cli::{Column, Mode, Role, wrap};
-use scribe_core::ShortIds;
 use scribe_core::app::message::Holders;
+use scribe_core::{DateRange, ShortIds};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_wrapped_detail};
 use super::common::record::{
-    AuthorPayload, Envelope, Timestamp, WarningPayload, date, envelope, strings,
+    AuthorPayload, Envelope, Timestamp, WarningPayload, envelope, strings,
 };
 use super::common::replay::show_command;
 use super::common::table::{Cell, Result, day, left, list_timestamp, one_line, shown_cite, table};
@@ -78,7 +78,7 @@ impl From<&scribe_core::search::Hit> for HitPayload {
             updated: hit.updated,
             status: hit.status,
             evidence: hit.evidence.clone(),
-            as_of: hit.as_of.map(date),
+            as_of: hit.as_of.map(DateRange::day),
         }
     }
 }
