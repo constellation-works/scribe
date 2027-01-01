@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-31
+updated_date: 2027-01-01
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -83,8 +83,13 @@ The gate checks changed Markdown files at the repository root and under `docs/`,
 | --- | --- | --- |
 | Committed change in `base..HEAD` | Latest recorded author calendar date (`%aI`) among commits changing non-ignored content. | Ignores later metadata-only commits and `CommitDate` from rebases or delayed merges. |
 | Clean merge or 3-way auto-merge | Skips merge commits whose combined diff (`diff-tree --cc`) adds no content. | Still checks manual conflict resolutions that introduce non-ignored content. |
-| Squash merge preserving author date or author-local day | Uses the squash commit's recorded `%aI` date, matching delayed timezone-crossing merges like `#1707`. | If a squash discards branch commits and overwrites `%aI` to a later day, Git holds no earlier date, so the gate fails conservatively. |
+| Squash merge preserving author date | Uses the squash commit's recorded `%aI` date. | Only applies when the integrating tool preserves the branch commit's author date (not GitHub's default squash merge). |
+| GitHub squash merge | Records the merge time as both `%aI` and committer date, discarding branch commits (so `#1707` passed within its author-local day). | A same-day re-edit squash-merged on a later author-local day passes the PR run and fails the `agent-main` push run. |
 | Uncommitted edit or missing history | Falls back to `--today` (defaulting to today in UTC). | Also used when `git log` fails or finds no content-changing commit with a parseable `%aI` date. |
+
+Because GitHub squash merges record the merge time as `%aI`, a re-edit of a document already dated the edit day at base passes the PR run but fails the `agent-main` push run with `stale updated_date` when squash-merged on a later author-local day. Before merging, bump `updated_date` to the merge day, or integrate with a rebase or merge commit that keeps the branch commit's author date.
+
+If such a merge has already landed and failed the push run, bump `updated_date` in a follow-up commit.
 
 A push needs a successful run of the same workflow at the previous branch tip to qualify. Missing evidence keeps the full push checks. Manual runs keep full coverage. Before tagging, dispatch full CI on the exact release commit.
 
