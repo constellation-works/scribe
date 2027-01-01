@@ -747,19 +747,23 @@ Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `store_permissions`, `store_not_regular` (a directory, FIFO, device,
 socket, or a lock file with a second hard link), `store_too_large` (larger
 than the store reads), `store_lock_reentrant` (this thread already holds
-the lock), `init_conflict` (project scaffold would overwrite an unowned or
-modified artifact), `no_data_dir`,
+the lock), `init_conflict` (init cannot proceed because the provider or
+receipt is unsupported, the receipt or hook configuration is invalid, or a
+scaffold artifact or path is invalid, unsafe, the wrong type, foreign-owned,
+unowned or modified), `no_data_dir`,
 `redact_env_unset` (a configured `[redact] env` name has no value, so a
 write would store text that name was meant to mask),
 `output_error`, `usage_error`, `hook_payload_invalid`,
 `segment_not_found`, `sealed_segment_changed`, `record_changed` (the
-session record changed since this pass loaded it; nothing was written),
-`message_identity` (a provider message key or source position named
-contradictory turns), `message_cursor` (a message listing continuation no
-longer matches the current listing), `message_coverage` (the coverage
-window ends at or before its start, its start is negative, or the source
-revision is not 64 hex digits), `summaries_changed` (a pass
-or profile answer that came back after a summary switch was set; nothing
+session record or its pass switch changed since this pass loaded them;
+nothing was written), `message_identity` (a negative source position,
+or a provider message key or source position identifies a different turn,
+including a stored message whose speaker or time changed), `message_cursor`
+(a message listing continuation no longer matches the current listing),
+`message_coverage` (the coverage window ends at or before its start, its
+start is negative, the source revision is not 64 hex digits, or coverage
+names a different session than the record being written), `summaries_changed`
+(a pass or profile answer that came back after a summary switch was set; nothing
 is written), `confirm_required`,
 `transcript_missing`, `session_busy` (exit 1), (S11) `id_ambiguous` (exit 2;
 the message lists up to ten candidates, sorted, and how many more; for a `message show` ID that several sessions hold, one runnable command per session, each on its own line), `user_only`, `reserved_author`, `tag_not_found`, `tag_conflict`, `tag_configured`,
@@ -796,16 +800,20 @@ session already in another group),
 `group_evidence_changed` (`group close --if-evidence` saw an evidence
 digest different from the one just read), `group_handoff_conflict` (the
 Formation handoff names another group, or a different handoff than the
-group records), and `seat_occupied` (another live transcript holds the
-seat). A session link refuses with `link_unknown_session` (the target has
+group records), and `seat_occupied` (the joining session is still a group
+member after another session continued it or an older build displaced it,
+so it no longer holds a seat; run `scribe group leave` before rejoining).
+A session link refuses with `link_unknown_session` (the target has
 no record and was never switched on), `link_self` (a session cannot link
 to itself), `link_cycle` (the target's links lead back here),
 `link_conflict` (a second `spawned_from` parent), or `link_session_off`
 (this session is neither switched on nor recorded). `evidence_required`
 refuses a `require_evidence` tag with no evidence pointer, an empty
 pointer, or a pointer on a tag that does not take one. `finding_cap`
-refuses another finding once the writing session already holds the
-documented per-session maximum. A hook's refusals
+refuses another finding once the maximum is reached for its named session,
+or, when no session is named, for the writing author's same-day unnamed
+findings.
+A hook's refusals
 are not errors and appear only in its reply and audit lines:
 `unknown_tag`, `unparsed_instruction`, `too_many_marks`,
 `provenance_failed` and `unknown_scribe_command`; `agent_handoff` records a
