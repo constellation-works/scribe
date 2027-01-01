@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""scripts/check-error-codes-doc.py [root] — every stable error code has a
+backticked token in the output contract.
+
+The codes are the snake_case string literals returned by the `fn code(`
+match in these inherent impls:
+
+- crates/scribe-store/src/error.rs: `Error::code`, `WriteRefusal::code`
+- crates/scribe-store/src/contract/session.rs: `LinkError::code`
+- crates/scribe-core/src/runtime/error.rs: `CommandError::code`
+- crates/scribe/src/error.rs: `CliError::code`
+
+An arm that returns another `code()` call, or a variable, is a delegation.
+Its literals are checked on the callee. `as_str` and `Display` matches are
+not codes and are ignored. Each literal must appear as its own backticked
+token inside `## Errors and exit codes` of
+docs/design/0-scribe/specs/output-contract.md. A missing source, inherent
+impl, `fn code(` match, or that heading fails the guard, so deleting the
+block cannot turn it into a no-op.
+
+`root` defaults to the repository. Tests point it at a temporary tree.
+"""
+
+from pathlib import Path
+import re
+import sys
+
+SPEC = "docs/design/0-scribe/specs/output-contract.md"
+SECTION_TITLE = "Errors and exit codes"
+SOURCES = (
+    ("crates/scribe-store/src/error.rs", ("Error", "WriteRefusal")),
+    ("crates/scribe-store/src/contract/session.rs", ("LinkError",)),
+    ("crates/scribe-core/src/runtime/error.rs", ("CommandError",)),
+    ("crates/scribe/src/error.rs", ("CliError",)),
+)
+SNAKE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "0": "\0", "'": "'"}
+
+
+def skip_trivia(text, index):
+    """Return the index after comments and whitespace starting at `index`."""
+    limit = len(text)
+    while index < limit:
+        if text.startswith("//", index):
+            newline = text.find("\n", index)
+            index = limit if newline < 0 else newline + 1
+            continue
+        if text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            index = limit if end < 0 else end + 2
+            continue
+        if text[index] in " \t\r\n":
+            index += 1
+            continue
+        break
+    return index
+
+
+def skip_char_or_lifetime(text, index):
+    """Consume a char literal or the quote of a lifetime starting at `index`."""
+    limit = len(text)
+    probe = index + 1
+    if probe >= limit:
+        return limit
+    if text[probe] == "\\":
+        probe += 2
+        while probe < limit and text[probe] != "'":
+            probe += 2 if text[probe] == "\\" else 1
+        return min(limit, probe + 1)
+    if probe + 1 < limit and text[probe + 1] == "'" and text[probe] != "\\":
+        return probe + 2
+    return index + 1
+
+
+def skip_quoted(text, index):
+    """Consume a normal `"` string starting at `index`."""
+    cursor = index + 1
+    limit = len(text)
+    while cursor < limit:
+        if text[cursor] == "\\":
+            cursor += 2
+            continue
+        if text[cursor] == '"':
+            return cursor + 1
+        cursor += 1
+    return limit
+
+
+def skip_raw_string(text, index):
+    """Consume a raw string whose `r` is at `index`, or return `index`."""
+    hashes = 0
+    probe = index + 1
+    limit = len(text)
+    while probe < limit and text[probe] == "#":
+        hashes += 1
+        probe += 1
+    if probe >= limit or text[probe] != '"':
+        return index
+    closer = '"' + ("#" * hashes)
+    end = text.find(closer, probe + 1)
+    if end < 0:
+        return limit
+    return end + len(closer)
+
+
+def skip_literal(text, index):
+    """Consume one string, byte string, or char starting at `index`."""
+    if index >= len(text):
+        return index
+    cursor = index
+    if text[cursor] in "bc" and cursor + 1 < len(text) and text[cursor + 1] in "'\"r":
+        cursor += 1
+    if text.startswith("r", cursor):
+        raw_end = skip_raw_string(text, cursor)
+        if raw_end != cursor:
+            return raw_end
+    if cursor < len(text) and text[cursor] == '"':
+        return skip_quoted(text, cursor)
+    if cursor < len(text) and text[cursor] == "'":
+        return skip_char_or_lifetime(text, cursor)
+    return index
+
+
+def read_ident(text, index):
+    """Return `(name, end)` when an identifier starts at `index`."""
+    if index >= len(text) or not (text[index].isalpha() or text[index] == "_"):
+        return None
+    end = index + 1
+    while end < len(text) and (text[end].isalnum() or text[end] == "_"):
+        end += 1
+    return text[index:end], end
+
+
+def matching_delimiter(text, open_index, open_char, close_char):
+    """Return the index of the delimiter matching `text[open_index]`."""
+    depth = 0
+    index = open_index
+    limit = len(text)
+    while index < limit:
+        if text.startswith("//", index) or text.startswith("/*", index):
+            index = skip_trivia(text, index)
+            continue
+        literal_end = skip_literal(text, index)
+        if literal_end != index:
+            index = literal_end
+            continue
+        char = text[index]
+        if char == open_char:
+            depth += 1
+        elif char == close_char:
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return None
+
+
+def find_inherent_impl(text, type_name, start):
+    """Return the `{` index of the next inherent `impl TypeName` at or after `start`."""
+    index = start
+    limit = len(text)
+    while index < limit:
+        index = skip_trivia(text, index)
+        if index >= limit:
+            return None
+        literal_end = skip_literal(text, index)
+        if literal_end != index:
+            index = literal_end
+            continue
+        ident = read_ident(text, index)
+        if ident is None or ident[0] != "impl":
+            index += 1
+            continue
+        after_impl = skip_trivia(text, ident[1])
+        name = read_ident(text, after_impl)
+        if name is not None and name[0] == type_name:
+            brace = skip_trivia(text, name[1])
+            if brace < limit and text[brace] == "{":
+                return brace
+        index = ident[1]
+    return None
+
+
+def find_fn_code(text, start, end):
+    """Return `(open_brace, close_brace)` of `fn code(` inside `[start, end)`."""
+    index = start
+    while index < end:
+        index = skip_trivia(text, index)
+        if index >= end:
+            return None
+        literal_end = skip_literal(text, index)
+        if literal_end != index:
+            index = literal_end
+            continue
+        ident = read_ident(text, index)
+        if ident is None or ident[0] != "fn" or ident[1] > end:
+            index = ident[1] if ident is not None else index + 1
+            continue
+        after_fn = skip_trivia(text, ident[1])
+        name = read_ident(text, after_fn)
+        if name is None or name[0] != "code" or name[1] > end:
+            index = ident[1]
+            continue
+        paren = skip_trivia(text, name[1])
+        if paren >= end or text[paren] != "(":
+            index = ident[1]
+            continue
+        close_paren = matching_delimiter(text, paren, "(", ")")
+        if close_paren is None or close_paren >= end:
+            return None
+        brace = function_body_brace(text, close_paren + 1, end)
+        if brace is None:
+            return None
+        close_brace = matching_delimiter(text, brace, "{", "}")
+        if close_brace is None or close_brace > end:
+            return None
+        return brace, close_brace
+    return None
+
+
+def function_body_brace(text, index, end):
+    """Return the `{` that opens a function body after its parameter list.
+
+    The return type (`-> &'static str`) sits between the parameter list and
+    the body. A `;` before any brace is a declaration without a body.
+    """
+    paren_depth = 0
+    brace_depth = 0
+    while index < end:
+        index = skip_trivia(text, index)
+        if index >= end:
+            return None
+        literal_end = skip_literal(text, index)
+        if literal_end != index:
+            index = literal_end
+            continue
+        char = text[index]
+        if char == "(":
+            paren_depth += 1
+        elif char == ")":
+            paren_depth = max(0, paren_depth - 1)
+        elif char == "{":
+            if paren_depth == 0 and brace_depth == 0:
+                return index
+            brace_depth += 1
+        elif char == "}":
+            if brace_depth == 0:
+                return None
+            brace_depth -= 1
+        elif char == ";" and paren_depth == 0 and brace_depth == 0:
+            return None
+        index += 1
+    return None
+
+
+def decode_string(text, index):
+    """Return `(value, end)` for a normal string at `index`, or `(None, end)`."""
+    cursor = index + 1
+    chars = []
+    limit = len(text)
+    while cursor < limit:
+        char = text[cursor]
+        if char == "\\":
+            if cursor + 1 >= limit:
+                return None, limit
+            chars.append(ESCAPES.get(text[cursor + 1], "\\" + text[cursor + 1]))
+            cursor += 2
+            continue
+        if char == '"':
+            return "".join(chars), cursor + 1
+        if char == "\n":
+            return None, cursor
+        chars.append(char)
+        cursor += 1
+    return None, limit
+
+
+def codes_in_function(text, open_brace, close_brace):
+    """Return `(codes, saw_match, problems)` from one `fn code(` body.
+
+    `codes` is a list of `(literal, line)` for snake_case strings after `=>`.
+    """
+    codes = []
+    problems = []
+    saw_match = False
+    index = open_brace + 1
+    while index < close_brace:
+        index = skip_trivia(text, index)
+        if index >= close_brace:
+            break
+        if text.startswith("=>", index):
+            after = skip_trivia(text, index + 2)
+            if after < close_brace and text[after] == '"':
+                value, end = decode_string(text, after)
+                line = text.count("\n", 0, after) + 1
+                if value is None:
+                    problems.append((line, "malformed string in `fn code(`"))
+                elif SNAKE.fullmatch(value):
+                    codes.append((value, line))
+                else:
+                    problems.append((line, f"returned string {value!r} is not snake_case"))
+                index = end
+                continue
+            index += 2
+            continue
+        literal_end = skip_literal(text, index)
+        if literal_end != index:
+            index = literal_end
+            continue
+        ident = read_ident(text, index)
+        if ident is not None and ident[0] == "match" and ident[1] <= close_brace:
+            saw_match = True
+            index = ident[1]
+            continue
+        index = ident[1] if ident is not None else index + 1
+    return codes, saw_match, problems
+
+
+def locate_fn_code(text, type_name):
+    """Return the brace pair of `TypeName`'s inherent `fn code(`, or None."""
+    search = 0
+    while search < len(text):
+        open_impl = find_inherent_impl(text, type_name, search)
+        if open_impl is None:
+            return None
+        close_impl = matching_delimiter(text, open_impl, "{", "}")
+        if close_impl is None:
+            return None
+        body = find_fn_code(text, open_impl + 1, close_impl)
+        if body is not None:
+            return body
+        search = close_impl + 1
+    return None
+
+
+def section_body(text):
+    """Return the body under `## Errors and exit codes`, or None when absent."""
+    lines = text.splitlines(keepends=True)
+    start = None
+    for number, line in enumerate(lines):
+        match = HEADING.match(line.rstrip("\r\n"))
+        if match is None:
+            continue
+        level = len(match.group(1))
+        title = match.group(2).strip()
+        if start is None:
+            if level == 2 and title == SECTION_TITLE:
+                start = number + 1
+            continue
+        if level <= 2:
+            return "".join(lines[start:number])
+    if start is None:
+        return None
+    return "".join(lines[start:])
+
+
+def backticked_tokens(section):
+    """Return snake_case tokens that are an entire inline code span."""
+    kept = []
+    fenced = False
+    for line in section.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if not fenced:
+            kept.append(line)
+    tokens = set()
+    for match in re.finditer(r"`([^`\n]*)`", "\n".join(kept)):
+        token = match.group(1).strip()
+        if SNAKE.fullmatch(token):
+            tokens.add(token)
+    return tokens
+
+
+def extract_file(text, relative, type_names):
+    """Return `(found, errors)` for every expected type in one source file."""
+    found = []
+    errors = []
+    for type_name in type_names:
+        located = locate_fn_code(text, type_name)
+        if located is None:
+            errors.append(f"{relative}: no inherent `impl {type_name}` with a `fn code(` block")
+            continue
+        codes, saw_match, problems = codes_in_function(text, located[0], located[1])
+        if not saw_match:
+            errors.append(f"{relative}: `{type_name}::code` has no match block")
+        for line, problem in problems:
+            errors.append(f"{relative}:{line}: `{type_name}::code` {problem}")
+        for code, line in codes:
+            found.append((code, relative, line))
+    return found, errors
+
+
+def check(root):
+    """Return the problems under `root`. An empty list means the contract holds."""
+    errors = []
+    found = []
+    for relative, type_names in SOURCES:
+        path = root / relative
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as err:
+            errors.append(f"error-codes-doc: cannot read {relative}: {err}")
+            continue
+        file_codes, file_errors = extract_file(text, relative, type_names)
+        found.extend(file_codes)
+        errors.extend(file_errors)
+    if not found and not errors:
+        errors.append("error-codes-doc: extracted no stable codes; the guard would check nothing")
+    try:
+        spec = (root / SPEC).read_text(encoding="utf-8")
+    except OSError as err:
+        errors.append(f"error-codes-doc: cannot read {SPEC}: {err}")
+        return errors
+    section = section_body(spec)
+    if section is None:
+        errors.append(f"{SPEC}: no `## {SECTION_TITLE}` section; the guard would check nothing")
+        return errors
+    if not found:
+        return errors
+    tokens = backticked_tokens(section)
+    seen = set()
+    for code, relative, line in found:
+        if code in seen:
+            continue
+        seen.add(code)
+        if code not in tokens:
+            errors.append(
+                f"{SPEC}: `{code}` from {relative}:{line} is missing from `## {SECTION_TITLE}`"
+            )
+    return errors
+
+
+def main():
+    """Check the repository, or the tree passed as the only argument."""
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
+    errors = check(root)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        print(f"error-codes-doc: {len(errors)} problem(s)", file=sys.stderr)
+        return 1
+    # Re-read is unnecessary: `check` already proved every code is present.
+    # Count the distinct codes by running the same extraction for the summary.
+    found = []
+    for relative, type_names in SOURCES:
+        text = (root / relative).read_text(encoding="utf-8")
+        file_codes, _file_errors = extract_file(text, relative, type_names)
+        found.extend(code for code, _relative, _line in file_codes)
+    print(f"error-codes-doc: ok ({len(set(found))} codes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
