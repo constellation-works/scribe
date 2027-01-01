@@ -16,8 +16,9 @@ use super::{
 fn save_typed_symlink_remedies_name_the_refused_path() {
     for root_name in ["store", "sign-in"] {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join(root_name);
-        let missing = temp.path().join("missing-root-target");
+        let base = std::fs::canonicalize(temp.path()).unwrap();
+        let root = base.join(root_name);
+        let missing = base.join("missing-root-target");
         symlink(&missing, &root).unwrap();
 
         let fault = save_typed(
@@ -49,9 +50,10 @@ fn save_typed_symlink_remedies_name_the_refused_path() {
     }
 
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("store");
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let root = base.join("store");
     let sign_in = root.join("sign-in");
-    let target = temp.path().join("sign-in-target");
+    let target = base.join("sign-in-target");
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(&target).unwrap();
@@ -110,10 +112,11 @@ fn sign_in_link_and_foreign_owner_paths_remain_exact() {
 #[test]
 fn save_typed_claude_code_symlink_remedy_names_the_file() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().join("store");
+    let base = std::fs::canonicalize(temp.path()).unwrap();
+    let root = base.join("store");
     let sign_in = root.join("sign-in");
     let file = sign_in.join("claude-code");
-    let missing = temp.path().join("missing-sign-in-target");
+    let missing = base.join("missing-sign-in-target");
     std::fs::create_dir(&root).unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(&sign_in).unwrap();
