@@ -145,6 +145,8 @@ Invariants:
 | Command | App |
 |---|---|
 | `entry` | `entry` |
+| `entry supersede` | `proposal` |
+| `entry tag` | `tag` |
 | `group` | `group` |
 | `session` | `session` |
 | `status` | `session`, except `status --check`, which runs the `work` app's check |
@@ -162,9 +164,10 @@ Invariants:
 | `update` | `update` |
 | `store`, `export` | `store` (both act on the one store resource; see the amendment below) |
 
-Two app commands have special dispatch: `status --check` calls `work`, and
-`init` with summaries reaches `init::run` (`init::exec`) and then `work::exec`
-(including when recording a declined interactive prompt).
+Four app commands have special dispatch: `status --check` calls `work`; `init`
+with summaries reaches `init::run` (`init::exec`) and then `work::exec`
+(including when recording a declined interactive prompt); `entry supersede`
+runs the `proposal` app; and `entry tag` runs the `tag` app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
@@ -777,7 +780,9 @@ invariants.
   crate-private or `test-support` only.
 - **The plugin's routine tools are dispatched by the binary's handler**, not
   by `admin` (#430, #434). It resolves the envelope's root with
-  `Context::at` and calls the owning command's handler.
+  `Context::at` and calls the owning command's handler. The exception is
+  `session-pass-failover`, which is context-free and calls its helper directly
+  ([the plugin paragraph](#scribe-binary)).
 - **The `*Verbs` traits are exported under `test-support`** for tests, not
   removed (#425–#431).
 - **`scribe-tools` bans `tempfile`** as well, and it, like the contracts,
