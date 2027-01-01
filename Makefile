@@ -113,7 +113,8 @@ doc-updated-date:
 # reachability (STD-02 R19),
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
 # Python and shell names, blank lines and line width (STD-12 R2, R4, R5),
-# current-format claims in the store spec against FORMAT, shipped version
+# current-format claims in the store spec against FORMAT, stable error
+# codes in the output contract against `fn code(`, shipped version
 # parity (RELEASING.md step 3), and the cases that test those gates themselves
 # (STD-04 R2, R12). The fixture groups in check-gate.sh are Clippy boundary
 # checks and terminal-guard alias-scoping checks. The Clippy fixtures use cargo
@@ -134,11 +135,13 @@ structure: doc-updated-date
 	./scripts/check-source-style.sh
 	python3 scripts/check-script-style.py
 	python3 scripts/check-store-format-claim.py
+	python3 scripts/check-error-codes-doc.py
 	python3 scripts/check-session-id-outcome.py
 	python3 scripts/check-release-version.py
 	python3 -I scripts/tests/test_direction_lex.py
 	python3 -I scripts/tests/test_check_script_style.py
 	python3 -I scripts/tests/test_check_source_style.py
+	python3 -I scripts/tests/test_check_error_codes_doc.py
 	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
 	python3 scripts/tests/check-release-workflow.py

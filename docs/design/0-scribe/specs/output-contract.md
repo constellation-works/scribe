@@ -744,9 +744,21 @@ Stable codes: `entry_not_found`, `session_not_found`, `io_error`,
 `store_corrupt`, `config_invalid`, `store_too_new`, `store_locked`,
 (phase 4) `store_database`, `store_read_only`, `store_rollback_journal`,
 `store_transaction_ended`, `store_symlink`, `store_foreign_owner`,
-`store_permissions`, `no_data_dir`,
+`store_permissions`, `store_not_regular` (a directory, FIFO, device,
+socket, or a lock file with a second hard link), `store_too_large` (larger
+than the store reads), `store_lock_reentrant` (this thread already holds
+the lock), `init_conflict` (project scaffold would overwrite an unowned or
+modified artifact), `no_data_dir`,
+`redact_env_unset` (a configured `[redact] env` name has no value, so a
+write would store text that name was meant to mask),
 `output_error`, `usage_error`, `hook_payload_invalid`,
-`segment_not_found`, `sealed_segment_changed`, `summaries_changed` (a pass
+`segment_not_found`, `sealed_segment_changed`, `record_changed` (the
+session record changed since this pass loaded it; nothing was written),
+`message_identity` (a provider message key or source position named
+contradictory turns), `message_cursor` (a message listing continuation no
+longer matches the current listing), `message_coverage` (the coverage
+window ends at or before its start, its start is negative, or the source
+revision is not 64 hex digits), `summaries_changed` (a pass
 or profile answer that came back after a summary switch was set; nothing
 is written), `confirm_required`,
 `transcript_missing`, `session_busy` (exit 1), (S11) `id_ambiguous` (exit 2;
@@ -776,7 +788,24 @@ a handoff's `session:` reference),
 decision or spoken-instruction quote that redaction would alter), `not_agent_note`
 (`entry update --content` on an approved claim rather than a direct agent
 note), for `session pass`
-`session_pass_failed`, `session_catch_up_failed` and `session_not_on`. A hook's refusals
+`session_pass_failed`, `session_catch_up_failed` and `session_not_on`.
+Group commands refuse with `group_not_found` (no group has the requested
+id), `group_membership` (the caller's seat or group membership refuses the
+command, including a different seat or group, a closed group, or a
+session already in another group),
+`group_evidence_changed` (`group close --if-evidence` saw an evidence
+digest different from the one just read), `group_handoff_conflict` (the
+Formation handoff names another group, or a different handoff than the
+group records), and `seat_occupied` (another live transcript holds the
+seat). A session link refuses with `link_unknown_session` (the target has
+no record and was never switched on), `link_self` (a session cannot link
+to itself), `link_cycle` (the target's links lead back here),
+`link_conflict` (a second `spawned_from` parent), or `link_session_off`
+(this session is neither switched on nor recorded). `evidence_required`
+refuses a `require_evidence` tag with no evidence pointer, an empty
+pointer, or a pointer on a tag that does not take one. `finding_cap`
+refuses another finding once the writing session already holds the
+documented per-session maximum. A hook's refusals
 are not errors and appear only in its reply and audit lines:
 `unknown_tag`, `unparsed_instruction`, `too_many_marks`,
 `provenance_failed` and `unknown_scribe_command`; `agent_handoff` records a
