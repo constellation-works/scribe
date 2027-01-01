@@ -29,15 +29,19 @@
 //! echoes, each with a note: applied lines say no action is needed,
 //! refused or failed lines say they must be relayed to the user, and markers
 //! say Stop hands them to the agent after the reply, so the agent records
-//! nothing for them before then. Refusals and the failures
-//! [`super::proposal_command`] and [`super::scribe_command`] absorb are
-//! replies, not error exits, so the rest of the prompt still reaches the
-//! agent, and a typed save failure is recorded as an audited outcome
-//! without echoing its refusal here; but a store, config or redaction
-//! failure while reading the session control, capturing Claude turns or
-//! applying a group line propagates as an error exit, and any existing
-//! switch entry for the session owned by another provider — even if later
-//! switched off — exits 2.
+//! nothing for them before then. A failure absorbed by
+//! [`super::proposal_command`] while applying a settling line, or by the
+//! deferred ancestry check, is a non-blocking reply and the rest of the
+//! prompt still reaches the agent. Failures from a `/scribe` switch handled
+//! by [`super::scribe_command`] are blocking replies too, so the prompt does
+//! not reach the agent; a store-read failure for `/scribe status` has no
+//! audit outcome. A typed save failure is audited unless this hook already
+//! reported the same `provenance_failed` transcript refusal for a settling
+//! line or `/scribe` line, in which case it omits the duplicate outcome.
+//! But a store, config or redaction failure while reading the session
+//! control, capturing Claude turns or applying a group line propagates as
+//! an error exit, and any existing switch entry for the session owned by
+//! another transcript provider — even if later switched off — exits 2.
 
 use scribe_tools::marker::{self, Parsed, control};
 use std::path::Path;

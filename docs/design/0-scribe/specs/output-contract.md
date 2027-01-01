@@ -875,25 +875,36 @@ provider. A child without a switch inherits its parent's on/off state, while
 an existing child switch keeps its state; the continues link retains that
 provider.
 It exits 0 when the
-prompt was handled as a reply, including when every line was refused. Some
-failures the hooks turn into that reply instead of an error exit, so the rest
-of the prompt still reaches the agent: a settling line
-`proposal_command::run` could not apply and a `/scribe` switch
-`scribe_command::run` could not apply each echo the failure and audit it. A
-typed-turn save `typed::claude` refused always audits its outcome; only
-`stop` also echoes the refusal, by adding `save.refusal` to its reply
-message, while `user_prompt_submit` (capturing the typed turn and saving
-after a `/scribe` line) and `session_end` record the outcome without
-echoing the refusal. `session_start::run` never fails: a store read it
-cannot complete only drops the part it would have reported. Other
-post-preflight failures still exit 1 with no reply: in
-`user_prompt_submit`, reading the session control, capturing the Claude
-turns (`group::claude_turns`), and the group-line paths
-(`config_and_redactor`, `groups().all()`) propagate store, config and
-redaction (`RedactEnvUnset`) errors; in `stop`, `refuse_forgotten` on any
-store error other than `session_forgotten` and `group::claude_turns` do
-the same; in `session_end`, reading the control or marking the pass final
-does the same. Usage errors exit 2 with `usage_error`, scoped to their
+prompt was handled as a reply, including when every line was refused. A
+failure in `proposal_command::run` while applying a settling line, or in a
+deferred ancestry check, becomes a non-blocking reply, so the rest of the
+prompt still reaches the agent. A first-line `/scribe` switch goes through
+`scribe_command::run`; its failure replies, including a failed named
+`/scribe continue` restore, block the prompt (Claude Code receives
+`decision: "block"`, and Antigravity receives
+`terminationBehavior: "terminate"`). A successful
+`/scribe continue` instead supplies handoff context. A
+store-read failure for `/scribe status` returns no audit outcome. A failed
+typed-turn save `typed::claude` produces an audit outcome unless this hook
+has already reported the same `provenance_failed` transcript refusal:
+`user_prompt_submit` omits that duplicate for a settling line or a `/scribe`
+line. `stop` echoes only a transcript refusal, using `save.refusal`; other
+typed-save failures are audited without an echo. `session_end` records
+typed-save outcomes without echoing a transcript refusal. `session_start::run`
+never fails: a store read it cannot complete only drops the part it would
+have reported. Other post-preflight failures still exit 1 with no reply: in
+`user_prompt_submit`, reading the session control, capturing Claude turns
+(`group::claude_turns`), and the group-line paths (`config_and_redactor`,
+`groups().all()`) propagate store, config and redaction (`RedactEnvUnset`)
+errors; in `stop`, `refuse_forgotten` on any store error other than
+`session_forgotten`, `group::claude_turns` store or transcript `io_error`,
+`fill_cites` store or transcript-read errors, `annotation::run` transcript,
+marks or entries read errors, and `mark_due` control/config reads, store
+writes or transcript `io_error` propagate; in `session_end`, reading the
+control or marking the pass final does the same. The Codex and Antigravity
+adapters also propagate store, ingestion-lock and group-turn errors
+(`group::codex_turns` and `group::message_turns`, respectively) as exit 1.
+Usage errors exit 2 with `usage_error`, scoped to their
 entry points: in `user_prompt_submit`, any existing `control.json` switch
 entry for the session owned by another transcript provider — even if it
 was later switched off — exits 2, whereas the Codex and Antigravity
