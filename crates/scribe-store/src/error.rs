@@ -27,7 +27,9 @@ pub enum Error {
     /// Admission failed before the transaction could commit.
     #[error(transparent)]
     Audit(#[from] cw_base::Error),
-    /// Project scaffold would overwrite an unowned or modified artifact.
+    /// Init cannot proceed because the provider, receipt, hook configuration,
+    /// or scaffold target is unsupported, invalid, unsafe, foreign-owned,
+    /// unowned, or modified.
     #[error("cannot initialize {}: {reason}", path.display())]
     InitConflict {
         /// Conflicting target.
@@ -44,13 +46,13 @@ pub enum Error {
         message: String,
     },
 
-    /// A provider message key or source position named contradictory turns.
+    /// A negative source position or conflicting provider message identity.
     #[error("conflicting provider message identity; reopen the verified transcript")]
     MessageIdentity,
     /// A message listing continuation no longer applies.
     #[error("message cursor does not match the current listing; start from the first page")]
     MessageCursor,
-    /// The provider coverage window is malformed.
+    /// The coverage window is malformed or names a different session.
     #[error("invalid message coverage window")]
     MessageCoverage,
     /// No entry has this id. The message names the place searched, so a
@@ -78,7 +80,7 @@ pub enum Error {
         /// Sealed segment number.
         number: u32,
     },
-    /// The record on disk changed since the pass loaded it.
+    /// The session record or its pass switch changed since the pass loaded it.
     #[error("session {id} record changed since it was loaded; retry from the current record")]
     RecordChanged {
         /// Session whose record changed.
@@ -422,7 +424,8 @@ pub enum WriteRefusal {
     /// The Formation handoff names another group, or the group records a
     /// different one.
     GroupHandoffConflict,
-    /// Another live transcript holds the seat.
+    /// Another session continued or an older build displaced this member, so
+    /// it no longer holds a seat; leave the group before rejoining.
     SeatOccupied,
     /// `user_only`.
     UserOnly,
@@ -470,8 +473,8 @@ pub enum WriteRefusal {
     /// without an evidence pointer, or an evidence pointer was given for a
     /// tag that does not take one.
     EvidenceRequired,
-    /// `finding_cap`: the writing session already holds the documented
-    /// maximum of findings.
+    /// `finding_cap`: the maximum is reached for the named session, or for
+    /// this author's same-day findings when no session is named.
     FindingCap,
     /// `instruction_not_found`: the session's transcript is not on this
     /// host or not readable, or `--instruction` is in no turn the user
