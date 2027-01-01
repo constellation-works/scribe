@@ -880,9 +880,10 @@ failure in `proposal_command::run` while applying a settling line, or in a
 deferred ancestry check, becomes a non-blocking reply, so the rest of the
 prompt still reaches the agent. A first-line `/scribe` switch goes through
 `scribe_command::run`; its failure replies, including a failed named
-`/scribe continue` restore, block the prompt (Claude Code receives
-`decision: "block"`, and Antigravity receives
-`terminationBehavior: "terminate"`). A successful
+`/scribe continue` restore, block the prompt under Claude Code
+(`decision: "block"`) and terminate the submitted prompt under Antigravity
+(`terminationBehavior: "terminate"`). Under Codex, the reply is a message
+and the command text still reaches the model. A successful
 `/scribe continue` instead supplies handoff context. A
 store-read failure for `/scribe status` returns no audit outcome. A failed
 typed-turn save `typed::claude` produces an audit outcome unless this hook
@@ -893,11 +894,13 @@ typed-save failures are audited without an echo. `session_end` records
 typed-save outcomes without echoing a transcript refusal. `session_start::run`
 never fails: a store read it cannot complete only drops the part it would
 have reported. Other post-preflight failures still exit 1 with no reply: in
-`user_prompt_submit`, reading the session control, capturing Claude turns
-(`group::claude_turns`), and the group-line paths (`config_and_redactor`,
-`groups().all()`) propagate store, config and redaction (`RedactEnvUnset`)
-errors; in `stop`, `refuse_forgotten` on any store error other than
-`session_forgotten`, `group::claude_turns` store or transcript `io_error`,
+`user_prompt_submit`, reading the session control and the group-line paths
+(`config_and_redactor`, `groups().all()`) propagate store, config and
+redaction (`redact_env_unset`) errors; `group::claude_turns` propagates
+store, config, redaction (`redact_env_unset`) and transcript-read `io_error`
+errors. In `stop`, `refuse_forgotten` on any store error other than
+`session_forgotten`, and `group::claude_turns` store, config, redaction
+(`redact_env_unset`) and transcript-read `io_error` errors,
 `fill_cites` store or transcript-read errors, `annotation::run` transcript,
 marks or entries read errors, and `mark_due` control/config reads, store
 writes or transcript `io_error` propagate; in `session_end`, reading the

@@ -2,7 +2,7 @@
 type: guide
 summary: Catalog a session, run a pass over it, switch it off and on, and carry it on in another with handoff and link controls.
 created_date: 2026-12-09
-updated_date: 2026-12-30
+updated_date: 2027-01-01
 reader: someone who wants scribe to keep a record of a chat session
 question: how do I catalog a session, run a pass, deactivate or activate it, and link it to another?
 ---
@@ -33,7 +33,11 @@ A chat that ended while its transcript was missing waits for it. When a pass sti
 
 ## Typed controls and links
 
-A prompt whose first line is a `/scribe` control (or `/scribe:scribe …`) is answered by the `UserPromptSubmit` hook (the hook your coding tool runs when you submit a prompt) and never reaches the model.
+A prompt whose first line is a `/scribe` control (or `/scribe:scribe …`) is answered by the
+`UserPromptSubmit` hook (the hook your coding tool runs when you submit a prompt). Claude Code
+blocks the prompt, and Antigravity terminates the submitted prompt; a successful
+`/scribe continue` is the handoff exception. Under Codex, the hook returns the reply as a
+message, so the command text still reaches the model.
 
 | Typed line | What it does |
 | --- | --- |

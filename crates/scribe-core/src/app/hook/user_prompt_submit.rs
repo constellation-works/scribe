@@ -33,15 +33,19 @@
 //! [`super::proposal_command`] while applying a settling line, or by the
 //! deferred ancestry check, is a non-blocking reply and the rest of the
 //! prompt still reaches the agent. Failures from a `/scribe` switch handled
-//! by [`super::scribe_command`] are blocking replies too, so the prompt does
-//! not reach the agent; a store-read failure for `/scribe status` has no
-//! audit outcome. A typed save failure is audited unless this hook already
+//! by [`super::scribe_command`] block the prompt under Claude Code and
+//! terminate the submitted prompt under Antigravity. Under Codex, the adapter
+//! returns the reply as a message, so the command text still reaches the
+//! model. A store-read failure for `/scribe status` has no audit outcome. A
+//! typed save failure is audited unless this hook already
 //! reported the same `provenance_failed` transcript refusal for a settling
 //! line or `/scribe` line, in which case it omits the duplicate outcome.
-//! But a store, config or redaction failure while reading the session
-//! control, capturing Claude turns or applying a group line propagates as
-//! an error exit, and any existing switch entry for the session owned by
-//! another transcript provider — even if later switched off — exits 2.
+//! A store, config, redaction or transcript-read `io_error` from
+//! `group::claude_turns` while capturing Claude turns propagates as an error
+//! exit; store, config and redaction failures while reading the session
+//! control or applying a group line do too. Any existing switch entry for
+//! the session owned by another transcript provider — even if later switched
+//! off — exits 2.
 
 use scribe_tools::marker::{self, Parsed, control};
 use std::path::Path;
