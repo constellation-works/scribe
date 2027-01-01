@@ -36,10 +36,11 @@
 use scribe_store::handoff;
 use scribe_tools::text::{output_escapes, replay_word};
 use std::collections::{BTreeMap, BTreeSet};
-use time::{Date, Duration, OffsetDateTime, UtcOffset};
+use time::{Date, Duration, OffsetDateTime};
 
 use super::subject::{one_line, subject};
 use crate::Project;
+use crate::app::session::short_utc;
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
 use crate::{Proposal, ProposalId, ProposalKind, ProposalState};
 use crate::{SessionId, SessionRecord};
@@ -202,14 +203,14 @@ impl Brief {
                     (true, None) => body.push_str(&format!(
                         "- {} · {} · {} · {}\n",
                         ids.display(session.id.as_str()),
-                        stamp(session.at),
+                        short_utc(session.at),
                         session.project,
                         one_line(&session.title)
                     )),
                     (true, Some(handoff)) => body.push_str(&format!(
                         "- {} · {} · {} · {} [handoff: {}{}]\n",
                         ids.display(session.id.as_str()),
-                        stamp(session.at),
+                        short_utc(session.at),
                         session.project,
                         one_line(&session.title),
                         handoff,
@@ -220,7 +221,7 @@ impl Brief {
                     (false, Some(handoff)) => body.push_str(&format!(
                         "- {} · {} · {} · {} [handoff: {}{}]\n",
                         ids.display(session.id.as_str()),
-                        stamp(session.at),
+                        short_utc(session.at),
                         session.project,
                         session.subject.as_deref().unwrap_or("no session record"),
                         handoff,
@@ -231,7 +232,7 @@ impl Brief {
                     (false, None) => body.push_str(&format!(
                         "- {} · {} · {} · no session record\n",
                         ids.display(session.id.as_str()),
-                        stamp(session.at),
+                        short_utc(session.at),
                         session.project
                     )),
                 }
@@ -642,17 +643,6 @@ fn claim(proposal: &Proposal) -> (TagName, Claim) {
             },
         ),
     }
-}
-
-/// `2026-11-21 18:04Z`.
-fn stamp(at: OffsetDateTime) -> String {
-    let at = at.to_offset(UtcOffset::UTC);
-    format!(
-        "{} {:02}:{:02}Z",
-        scribe_store::record::nullable_date::format(at.date()),
-        at.hour(),
-        at.minute()
-    )
 }
 
 /// `text` on one line, cut at [`QUOTE_CHARS`] characters with `…` last.

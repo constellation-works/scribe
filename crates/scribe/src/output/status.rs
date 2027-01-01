@@ -3,6 +3,7 @@
 use cw_cli::Mode;
 use scribe_core::app::session::{
     Cause, ENDED_SHOWN, Health, PROFILE_COMMAND, ProfileState, Renewer, SignInFault, Worker,
+    short_utc,
 };
 use scribe_core::app::work::{Check, Part, TimerState};
 use serde::Serialize;
@@ -341,7 +342,7 @@ fn worker_steps(health: &Health, problem: Cause) -> Vec<String> {
                 format!(
                     "Process {pid} has held the worker's lock since {}. See what it is, and \
                      end it if it is `scribe summary run`: ps -p {pid}",
-                    short(running.since),
+                    short_utc(running.since),
                     pid = running.pid
                 )
             })
@@ -495,14 +496,6 @@ pub(crate) fn emit_timer_refresh<O: Write, E: Write>(
     })
 }
 
-/// `at` in UTC, to the minute, or `-` when conversion leaves the supported range.
-fn short(at: Timestamp) -> String {
-    let Some(at) = at.checked_to_offset(time::UtcOffset::UTC) else {
-        return String::from("-");
-    };
-    format!("{} {:02}:{:02}Z", at.date(), at.hour(), at.minute())
-}
-
 /// `text` with its first letter in upper case.
 fn capitalised(text: &str) -> String {
     let mut letters = text.chars();
@@ -516,7 +509,7 @@ fn capitalised(text: &str) -> String {
 fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::fmt::Result {
     let since = worker
         .since
-        .map_or_else(String::new, |since| format!(" since {}", short(since)));
+        .map_or_else(String::new, |since| format!(" since {}", short_utc(since)));
     writeln!(
         out,
         "switch:       {} {}{since}",
@@ -536,7 +529,7 @@ fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::
             out,
             "running:      process {} since {}",
             running.pid,
-            short(running.since)
+            short_utc(running.since)
         )?;
     }
     if worker.summaries == "on" {
@@ -545,7 +538,7 @@ fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::
                 out,
                 "last end:     {} since {}",
                 end.code.as_deref().map_or("no work left", one_line_code),
-                short(end.since)
+                short_utc(end.since)
             )?,
             None => writeln!(out, "last end:     none yet")?,
         }
@@ -565,7 +558,7 @@ fn write_worker(out: &mut impl std::fmt::Write, worker: &WorkerPayload) -> std::
 fn write_profile(out: &mut impl std::fmt::Write, profile: &ProfilePayload) -> std::fmt::Result {
     let ran = profile
         .last_run
-        .map_or_else(String::new, |at| format!(" · last run {}", short(at)));
+        .map_or_else(String::new, |at| format!(" · last run {}", short_utc(at)));
     match (profile.writer, profile.waits_for) {
         _ if profile.paused => writeln!(
             out,
@@ -586,7 +579,7 @@ fn write_profile(out: &mut impl std::fmt::Write, profile: &ProfilePayload) -> st
             out,
             "profile run:  failed ({}) on {} · the next is tried a day later",
             one_line_code(&failure.code),
-            short(failure.at)
+            short_utc(failure.at)
         )?;
     }
     Ok(())
@@ -611,7 +604,7 @@ pub(crate) fn show<O: Write, E: Write>(
         if mode == Mode::Json {
             return Ok(());
         }
-        let at = |at: Option<Timestamp>| at.map_or_else(|| String::from("never"), short);
+        let at = |at: Option<Timestamp>| at.map_or_else(|| String::from("never"), short_utc);
         let stands = match status.summaries {
             "on" => "on, no chat summarised yet",
             other => &other.replace('_', " "),
