@@ -8132,6 +8132,7 @@ narrows or closes the scope below.
 - [ORB-30262] — designed terminal table width sharing and optional column drop order.
 - [ORB-30359] — standardized human views on one short UTC time while keeping full RFC 3339 in piped output.
 - [ORB-30443] — recorded the STD-01@6 §R37 deviation for cutting an entry ID wider than the terminal.
+- [ORB-30525] — deleted the unused `RunLimits` type from `scribe-core` and noted that the session-pass deadline lives in the workflow cursor's `start_by` field.
 - [ORB-32340] — designed the `scribe-store` restructure by unit kind.
 - [ORB-32355] — added `scribe update` with signed checksums and supervised children.
 - [ORB-32699] — designed and built memory `now` admission checks in code.

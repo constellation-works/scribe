@@ -1998,7 +1998,9 @@ exits 0.
      settlement failure logs a warning and leaves the already-committed store
      write intact; an unmatched start reads back as `unknown`.
   `scribe export` reads `cw_app::AuditLog` directly and writes logical audit
-  records (`format: 32`+, current export format <!-- current-format -->36).
+  records carrying the kit audit line format (`cw_app::audit::FORMAT`, `6` in
+  the pinned `cw-app` 0.2.0), distinct from the store document and stamp
+  format; store format 32 introduced exporting them.
   *(Historical: pre-ORB-28629 builds wrote format 1–5 audit lines — first in a
   file log with warning-only append failures, then in a SQLite table — carrying
   `{"format": 5, "at", "command", "status", "target", "error_code", "author",
