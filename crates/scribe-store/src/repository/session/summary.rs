@@ -233,17 +233,6 @@ impl Sessions<'_, ReadWrite> {
         })
     }
 
-    /// What was recorded for `provider`'s runs, read inside the write under
-    /// way.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn worker_setup_now(&self, provider: Provider) -> Result<Option<WorkerSetup>> {
-        self.context
-            .step("write to", |conn, path| setup(conn, path, provider))
-    }
-
     /// Keep how `provider`'s worker ended at `at`, with the switch's counter
     /// at `changes`, and say whether anything was written. An end with the
     /// code and the counter already kept writes nothing, so a worker that
