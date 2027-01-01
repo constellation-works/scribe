@@ -822,6 +822,36 @@ found the transcript or its saved place changed), or a store or port code.
 A not-found error names the path it looked
 for and the `list` command that shows the existing ids.
 
+Some codes are stored in the error where it is built, so
+[the error-code gate](../../../footprint-companions.md#error-code-contract-set)
+does not check that they are listed here.
+
+A session pass step reports `internal_error` (a step returned another
+step's result), a port or store code, or one of `provenance_failed`,
+`io_error`, `store_corrupt`, `record_changed`, `mark_missing` or
+`mark_ambiguous` (the last summarised message is gone from the transcript,
+or is in it several times), `session_answer_invalid`, `model_timeout`,
+`model_unavailable`, `model_failed` and `model_malformed`.
+
+`update` refuses or fails with `update_downgrade_refused` (the newest
+published release is older than the running scribe), `binary_unowned`
+(neither `install.sh` nor npm installed the executable, or it changed while
+the release downloaded), `checksum_signature_mismatch` (the signed checksum
+list does not verify), `checksum_mismatch` (the download does not match its
+published SHA-256), `npm_required` (npm owns the executable and is not on
+`PATH`), `npm_not_upgraded` (npm ran and left this package as it was),
+`npm_binary_missing` (the package was upgraded without its native binary),
+`npm_binary_unusable` (that binary cannot be read as a regular file) or
+`update_failed` (any other failed step).
+
+A token that `summary on` refuses or cannot save gives `signin_empty`,
+`signin_malformed`, `signin_api_key`, `signin_permissions`, `signin_link`,
+`signin_owner`, `signin_not_regular` or `signin_not_saved`. A timer failure
+of `summary on` or `off` gives `timer_not_loaded`, `timer_not_unloaded` or
+`timer_failed` (the failure carries no code of its own). `summary off
+--forget-sign-in` that leaves the sign-in in place gives
+`signin_not_removed`.
+
 ## Hook replies
 
 `scribe hook <event>` writes Claude Code hook JSON, the same in every mode
