@@ -655,18 +655,12 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
         ])
     );
     assert!(!backed.is_empty());
+    let future = (time::OffsetDateTime::now_utc().date() + time::Duration::days(2)).to_string();
     let empty = fx.check(
-        &[
-            "entry",
-            "list",
-            "--status",
-            "active",
-            "--since",
-            "2027-01-01",
-        ],
+        &["entry", "list", "--status", "active", "--since", &future],
         Success,
     );
-    assert!(text(&empty.stderr).contains("--since 2027-01-01"));
+    assert!(text(&empty.stderr).contains(&format!("--since {future}")));
 }
 
 #[test]
