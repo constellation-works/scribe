@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-31
+updated_date: 2027-01-01
 last_validated: 2026-11-29
 ---
 
@@ -875,9 +875,16 @@ provider. A child without a switch inherits its parent's on/off state, while
 an existing child switch keeps its state; the continues link retains that
 provider.
 It
-exits 0 whenever the payload parsed and kit command-audit admission succeeded,
+exits 0 whenever the write-compatibility preflight passed, the payload parsed
+and kit command-audit admission succeeded,
 including when every line was refused
-or the store could not be used, so the prompt is never blocked; a payload
+or the store could not otherwise be used, so the prompt is never blocked.
+Every hook event is audited, so `composition::declare_audit` runs
+`Store::preflight_write` before stdin is parsed and before audit admission: on
+a store with a newer schema or format stamp (or an unsettled newer schema) it
+returns `store_too_new` and exits 1 without writing an audit line (other
+preflight refusals, such as an unmigrated file store or an unreadable root,
+likewise exit 1). A payload
 that is not valid JSON, lacks a field or has an invalid `session_id` exits 1
 with `hook_payload_invalid`, and a kit audit start failure exits 1 with
 `audit_start_failed`.

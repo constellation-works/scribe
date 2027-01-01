@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-31
+updated_date: 2027-01-01
 last_validated: 2026-12-31
 ---
 
@@ -1249,8 +1249,9 @@ basis (the latest revision, the profile file's hash, the cursor and the
 item it returns `nothing_new` and the job runs no later step and writes
 nothing. Otherwise the Orbit job runs the `scribe_profile_refresh` activity on
 the crew prepare returns from the plugin key `profile_refresh_crew` (default
-`haiku`), once and without holding a write transaction (and Scribe's worker
-runs its own confined model call instead).
+`haiku`), without holding a write transaction — once, or a second time
+(`refresh_retry`) with the correction when the first apply returns `retry`
+(and Scribe's worker runs its own confined model call instead).
 Apply then writes under the lock only if nothing changed meanwhile (the
 basis; else `memory_changed`). It appends a final newline to the answer if
 needed before validating it. The whole document must have the seven
@@ -1589,12 +1590,20 @@ exits 0.
 - **Reads write nothing.** Read-only commands take no lock, create no
   directory or audit line, and work on a read-only root.
 - **Capture** (S2; live rows in `scribe.db` since phase 7, ORB-26656).
-  `Store::capture` takes the drafts of one prompt, and in its write's
-  transaction finds an entry with the same `cite` session, `prompt_sha256` and
-  `line` before writing; a match is returned as it is and nothing is written.
-  A new entry gets the next number of its tag: one more than the largest
-  number among the tag's entries and reserved candidate claims in `scribe.db`,
-  so a number is never reused. Live entries are stored as rows of `entries` in
+  The prompt-time model-free capture path was retired by ORB-26530 (commit
+  `a8ac8e06d`). Today a `#scribe` marker is echoed at prompt submit, recorded
+  in `marks` at `Stop` (`mark::record_marks`) and handed over to the agent to
+  save with `scribe entry add` (ORB-27911 removed the `Stop` model call). In
+  the session pass, `open_candidates` (inside `write_window` under
+  `Store::write`) opens `candidate` claims in `claims` through
+  `tx.proposals().put_all`, or for `write`-route tags writes active entries
+  directly through `tx.entries().put` after checking `covering_claim` and
+  `written_from` so a retried window cannot write the same turn twice. A new
+  entry gets the next number of its tag via `EntryId::next_in`: one more than
+  the largest number among the tag's entries and reserved candidate claim ids
+  in `scribe.db` (`next_entry_id` in `entry add` also includes skipped ids and
+  `Proposals::reserved_entry_ids`, which adds deleted handoffs), so a number
+  is never reused. Live entries are stored as rows of `entries` in
   `scribe.db` (pre-phase-7 file-backed `entries/<tag>/<tag>-<n>.md` files are
   historical and exported only by `scribe export --as markdown`).
 - **Cite fill** (S2). `Store::has_unfilled_cites` reads only.
@@ -1602,12 +1611,14 @@ exits 0.
   session whose `cite.message` is `null` and for which the caller finds a
   message, setting `cite.message` and `updated`; it does nothing when the
   root does not exist.
-- **Control** (S4). `Store::update_control` changes the switches (rows
-  since phase 6, `control.json` before) in its write's transaction and writes only when
-  the change reports one, so `/scribe on`
-  twice, `off` for a session that is not on, and a `Stop` or `SessionEnd`
-  for a session never switched on write nothing. An off session can hold a switch with a pending
-  `continues` link after restoring a handoff.
+- **Control** (S4). `Sessions::change_control` (inside `Store::write` or
+  `Store::transaction`; `Sessions::change` when updating switches and a
+  session record together) changes the switches (rows since phase 6,
+  `control.json` before) in the write transaction and writes only when the
+  state changed, so `/scribe on` twice, `off` for a session that is not on,
+  and a `Stop` or `SessionEnd` for a session never switched on write nothing.
+  An off session can hold a switch with a pending `continues` link after
+  restoring a handoff.
 - **Session records** (S4; live rows in `scribe.db` since phase 6, ORB-26655).
   `Store::settle_pass` writes a redacted session record into `scribe.db`
   (dated `sessions/<yyyy>/<mm>/` files are now produced only by
@@ -1639,8 +1650,13 @@ exits 0.
   pass starting while not due publishes that obligation before its first
   intermediate checkpoint. A crash after the last record write but before
   settling leaves it due; the next pass sees nothing new and settles it.
-  With no record `settle_pass` only settles. A failure is recorded through
-  `update_control` under the lock. A pass writes no entries except through
+  With no record `settle_pass` only settles. A pass failure is recorded by
+  `record_failure` inside `Store::write` (`app/session/pass/run/workflow.rs`):
+  after checking that the switch and record basis are still current (and
+  gated by the provider's summary switch when applicable), it calls
+  `tx.sessions().change_control` to mark the session due or back it off,
+  `tx.sessions().record_pass_failure` to store only the code and timestamp,
+  and `tx.sessions().set_unread(id, None)`. A pass writes no entries except through
   configured `write`-route collectors ([specs/catchers.md](catchers.md)),
   authored by `scribe:session-pass`.
 - **Proposals** (S6; live rows in `scribe.db`'s `claims` table since phase 7,
