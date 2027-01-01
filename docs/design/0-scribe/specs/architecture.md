@@ -2,16 +2,18 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-31
-last_validated: 2026-12-31
+updated_date: 2027-01-01
+last_validated: 2027-01-01
 ---
 
 # Spec: Architecture
 
-Scribe is a CLI over one store. Every command and hook parses its input, calls
-one `exec` in `scribe-core` (except `scribe init`, which runs `init::run` and
-then calls `work::exec` when summaries apply, including on a recorded decline),
-and renders what comes back. Everything about one
+Scribe is a CLI over one store. Each dispatched command and hook parses its
+input, calls one `exec` in `scribe-core` (except `scribe init`, which runs
+`init::run` and then calls `work::exec` when summaries apply, including on a
+recorded decline), and renders what comes back. `completions <shell>` is
+handled by the binary after CLI parsing but before context resolution or app
+dispatch; it needs no store. Everything about one
 subject (`group`, `entry`, `session`) is in one app folder in the core and one
 repository in the store. Scribe starts a model in two commands only, `scribe summary run`
 and `scribe status --check`, both in the `work` app ([model calls](#model-calls)).
@@ -101,7 +103,7 @@ unconditional `pub(crate) use` declarations.
 ## `scribe` (binary)
 
 ```
-main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, dispatch, map the result to an exit code
+main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, handle completions, decide normal console output from the snapshot, console probe and parsed format, resolve Context, dispatch, map the result to an exit code
 cli.rs               clap declarations
 command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
 command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
@@ -137,7 +139,8 @@ Invariants:
   is a tool and not part of the `hook` app.
 - The binary declares no audit. Each app declares its own (see
   [Apps](#apps)).
-- Every top-level command maps to exactly one app:
+- Every top-level app command maps to exactly one app. `completions <shell>` is
+  CLI-only and returns before context or app dispatch:
 
 | Command | App |
 |---|---|
@@ -159,18 +162,18 @@ Invariants:
 | `update` | `update` |
 | `store`, `export` | `store` (both act on the one store resource; see the amendment below) |
 
-Every top-level command except `plugin` maps to one app, with two exceptions:
-`status --check` calls `work`, and `init` with summaries reaches `init::run`
-(`init::exec`) and then `work::exec` (including when recording a declined
-interactive prompt).
+Two app commands have special dispatch: `status --check` calls `work`, and
+`init` with summaries reaches `init::run` (`init::exec`) and then `work::exec`
+(including when recording a declined interactive prompt).
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
 `memory-refresh-prepare` and `memory-refresh-apply`) has no flow of its own. The binary's `plugin` handler
-resolves the envelope's root (`Context::at`) and calls the app's `exec` (or
-command handler that owns the work). `plugin` is the Orbit backend's transport,
-not a subject, so it has no app and no row in the table; each of its tools calls
-the app that owns the operation.
+resolves the envelope's root (`Context::at`) for tools that need a routine
+context and calls the app's `exec` (or command handler) that owns the work.
+`session-pass-failover` is context-free and calls its helper directly without
+resolving a routine context. `plugin` is the Orbit backend's transport, not a
+subject, so it has no app and no row in the table.
 
 ## `scribe-core`
 
@@ -189,7 +192,7 @@ runtime/
   audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: roots, store and host state; on-demand redactor construction
 composition/host/    the runtime port traits implemented on Context: the clock, transcripts, redactor construction
-composition/execute.rs  dispatch app operations through the kit and settle them after the surface renders
+composition/execute.rs  dispatch app operations through the kit and settle them after the output attempt returns, including when `output::finish` returns a write or flush error
 config.rs            config.toml shapes and parsing
 config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice

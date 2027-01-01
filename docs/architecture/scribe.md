@@ -10,7 +10,7 @@ last_validated: 2027-01-01
 
 # `scribe` (binary)
 
-The `scribe` binary is the CLI, hook, and Orbit-plugin frontend over `scribe-core`: it parses arguments in `cli.rs`, maps each noun in `command/` to one `scribe-core` app, renders outcomes in `output/`, and depends only on `scribe-core`.
+The `scribe` binary is the CLI, hook, and Orbit-plugin frontend over `scribe-core`: it parses arguments in `cli.rs`, maps app commands in `command/` to `scribe-core` apps, handles CLI-only completions before context or app dispatch, renders outcomes in `output/`, and depends only on `scribe-core`.
 
 ## What it owns
 
@@ -20,14 +20,14 @@ An **app** is a subject folder under `scribe-core` that owns one user-facing nou
 - **Command-to-app mapping (`command/`):** Translates parsed arguments into each `scribe-core` app's `Command` and wraps returned `Outcome` values into output payloads.
 - **Rendering and terminal decisions (`output/`):** Drives the `cw-cli` sink—startup help and version to locked stdout, usage errors and logging to stderr, and post-parse console selection from the captured `cw-app` snapshot and terminal probe.
 - **Error mapping (`error.rs`):** Turns `CommandError` and `scribe_core::Error` values into one-line messages, hints, and exit codes.
-- **Post-output audit settlement (`main.rs`):** Runs `scribe_core::after_output` so pending kit audit outcomes settle after stdout flushes.
+- **Post-output audit settlement (`main.rs`):** Runs `scribe_core::after_output` to settle pending kit audit outcomes after the output attempt returns, including when writing or flushing reports an error.
 
 Command handlers declare no audit, read no environment variables directly, open no store, read no transcript, and branch on no record state. Keeping handlers thin guarantees every surface enforces `scribe-core`'s single set of rules.
 
 ## Main modules
 
 ```text
-main.rs              capture env and terminal snapshot (composition), probe help width, parse, detect console, resolve Context, run, render, map exit code, settle audit
+main.rs              capture env and terminal snapshot (composition), probe help width, parse, handle completions, detect console, resolve Context for normal commands, run, render, map exit code, settle audit
 cli.rs               clap declarations
 help.rs              the grouped root help
 command/<noun>.rs    a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
@@ -45,7 +45,7 @@ tests/               the binary's own tests (cfg(test))
 
 `scripts/check-architecture-map.sh` checks the app column against the core app directories and requires the `message` command row to map to `message`.
 
-Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summary` to `work`). `init` is the one command that calls two: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
+Every app command maps to one `scribe-core` app (`store` and `export` both route to the `store` app, `status` to `session` except `status --check` to `work`, and `summary` to `work`). `completions <shell>` is CLI-only: `Cli::from_matches` returns it as `Parsed::Completions`, and `main` handles it before resolving a context or dispatching an app. It needs no store or root. `init` is the one command that calls two apps: its own app, and then the `work` app for what it does about summaries. That second step runs from `main` once init's report is out and its audit line is settled; with `--json` it runs before the one report. Both are in the `summaries` command module.
 
 | Command | App |
 |---|---|
@@ -69,7 +69,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 ### Orbit plugin transport (`plugin call`)
 
-`plugin` is the Orbit backend's stdin/stdout transport, not a user subject, so it has no app of its own. `command/plugin.rs` resolves the envelope's root with `Context::at` and calls the owning app's `exec` (or command handler).
+`plugin` is the Orbit backend's stdin/stdout transport, not a user subject, so it has no app of its own. `command/plugin.rs` resolves the envelope's root with `Context::at` for routine tools that need a context and calls the owning app's `exec` (or command handler). The `session-pass-failover` arm is context-free: it calls the failover helper directly without resolving a routine context.
 
 | Routine family | Tools served by `scribe plugin call` |
 |---|---|
@@ -111,7 +111,7 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 
 ## Entry points
 
-- `crates/scribe/src/main.rs` (`main`, `run`): builds `Env` and `Context`, parses `Cli`, runs `command::run`, computes `command::short_ids`, emits output, and settles the audit outcome.
+- `crates/scribe/src/main.rs` (`main`, `run`): builds `Env`, parses `Cli`, handles completions before context resolution, then builds `Context` for normal app dispatch, computes `command::short_ids`, emits output, and settles the audit outcome after the output attempt returns.
 - Integration test targets live in `crates/scribe/tests/`, loading `support/<subject>.rs` fixtures and `include!` case files.
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md), [the output contract](../design/0-scribe/specs/output-contract.md), and [the terminal tables spec](../design/0-scribe/specs/terminal-tables.md).
