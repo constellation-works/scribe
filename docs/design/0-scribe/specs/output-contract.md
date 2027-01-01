@@ -1770,6 +1770,9 @@ per session, `<p>`'s first, each part newest first (or
 when its newest handoff has a mode. An off session with a handoff and no
 session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> ·
 <subject> [handoff: <entry-id>]`, or with the same mode suffix when set.
+The time in each line is UTC to the minute. It is `-` when the session's time
+cannot be expressed in UTC within the supported range, for a session with a
+record and for one without.
 `<subject>` is the beginning of the first sentence under `## State` of its
 newest active handoff, one plain line of at most 100 characters as printed,
 cut with `…`; a handoff with no words there prints `no session record` in
