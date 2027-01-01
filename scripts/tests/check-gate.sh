@@ -250,7 +250,8 @@ midnight_expect "$dec_repo" "$dec_base" 2026-12-30 fail \
   "Dec 31 commit retaining Dec 30 fails regardless of --today" \
   "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
 
-# Squash integration preserving the Dec 30 author date passes when committed on Dec 31.
+# Squash integration preserving the Dec 30 author date (not GitHub's default squash dates)
+# passes when committed on Dec 31.
 squash_repo="$work/doc-dates-squash"
 new_date_repo "$squash_repo"
 squash_base=$(git -C "$squash_repo" rev-parse HEAD)
@@ -264,6 +265,27 @@ GIT_AUTHOR_DATE="2026-12-30T23:00:00Z" GIT_COMMITTER_DATE="2026-12-31T01:00:00Z"
   git -C "$squash_repo" commit -qm "squash integration"
 midnight_expect "$squash_repo" "$squash_base" 2026-12-31 pass \
   "Dec 30 squash integration preserving author date"
+
+# GitHub squash merge on a later author-local day records the merge time as both author and
+# committer date and discards branch commits. A same-day re-edit of a document already dated
+# Dec 30 passes on the PR branch and fails the push run on main conservatively.
+gh_squash_repo="$work/doc-dates-gh-squash"
+new_date_repo "$gh_squash_repo"
+gh_squash_base=$(git -C "$gh_squash_repo" rev-parse HEAD)
+git -C "$gh_squash_repo" checkout -q -b topic
+sed -i.bak 's/Line one\./Line one gh squash./' "$gh_squash_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T15:42:16-08:00" GIT_COMMITTER_DATE="2026-12-30T15:42:16-08:00" \
+  git -C "$gh_squash_repo" commit -qm "topic dec 30 edit" -- docs/page.md
+midnight_expect "$gh_squash_repo" "$gh_squash_base" 2026-12-31 pass \
+  "PR branch of Dec 30 re-edit checked on Dec 31"
+git -C "$gh_squash_repo" checkout -q main
+git -C "$gh_squash_repo" merge -q --squash topic
+GIT_COMMITTER_NAME="GitHub" GIT_COMMITTER_EMAIL="noreply@github.com" \
+  GIT_AUTHOR_DATE="2026-12-31T15:53:44-08:00" GIT_COMMITTER_DATE="2026-12-31T15:53:44-08:00" \
+  git -C "$gh_squash_repo" commit -qm "github squash merge (#1721)"
+midnight_expect "$gh_squash_repo" "$gh_squash_base" 2026-12-31 fail \
+  "GitHub squash merge on later author-local day fails conservatively" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
 
 # Timezone-crossing squash commit matching #1707 (Dec 30 PST == Dec 31 UTC).
 tz_repo="$work/doc-dates-tz-squash"
