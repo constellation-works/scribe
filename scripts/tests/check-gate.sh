@@ -250,6 +250,28 @@ midnight_expect "$dec_repo" "$dec_base" 2026-12-30 fail \
   "Dec 31 commit retaining Dec 30 fails regardless of --today" \
   "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
 
+# Shallow clone: the Dec 31 metadata-only tip is a shallow boundary commit with
+# no parents in the log, so the gate counts its author date conservatively
+# instead of falling back to --today, and fails; the full-history twin passes.
+shallow_repo="$work/doc-dates-shallow"
+new_date_repo "$shallow_repo"
+shallow_base=$(git -C "$shallow_repo" rev-parse HEAD)
+sed -i.bak 's/Line one\./Line one shallow./' "$shallow_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-30T23:30:00Z" GIT_COMMITTER_DATE="2026-12-30T23:30:00Z" \
+  git -C "$shallow_repo" commit -qm "dec 30 edit" -- docs/page.md
+sed -i.bak 's/last_validated: 2026-12-30/last_validated: 2026-12-31/' \
+  "$shallow_repo/docs/page.md"
+GIT_AUTHOR_DATE="2026-12-31T02:00:00Z" GIT_COMMITTER_DATE="2026-12-31T02:00:00Z" \
+  git -C "$shallow_repo" commit -qm "dec 31 metadata" -- docs/page.md
+midnight_expect "$shallow_repo" "$shallow_base" 2026-12-30 pass \
+  "full history ignores Dec 31 metadata-only commit in shallow twin"
+shallow_clone="$work/doc-dates-shallow-clone"
+git clone -q --depth 1 "file://$shallow_repo" "$shallow_clone"
+git -C "$shallow_clone" fetch -q --depth 1 origin "$shallow_base"
+midnight_expect "$shallow_clone" "$shallow_base" 2026-12-30 fail \
+  "shallow boundary commit counts its Dec 31 author date" \
+  "docs/page.md: stale updated_date (base 2026-12-30, current 2026-12-30)"
+
 # Squash integration preserving the Dec 30 author date (not GitHub's default squash dates)
 # passes when committed on Dec 31.
 squash_repo="$work/doc-dates-squash"
