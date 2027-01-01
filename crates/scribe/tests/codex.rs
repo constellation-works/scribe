@@ -2122,3 +2122,112 @@ fn a_recorded_codex_chat_outside_a_group_saves_its_typed_messages() {
     assert_eq!(stored(&fixture).len(), 4);
     assert_eq!(model_calls(&fixture), 0);
 }
+
+#[test]
+fn skill_controls_with_trailing_lf_or_crlf_switch_on_via_prompt_and_stop_hooks() {
+    let triggers = [
+        "$scribe on",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on",
+        "[$scribe:scribe](/installed/skills/scribe/SKILL.md) on",
+    ];
+    for trigger in triggers {
+        for ending in ["\n", "\r\n"] {
+            let recorded = format!("{trigger}{ending}");
+            for (label, prompt) in [
+                ("matching-ups", Some(recorded.as_str())),
+                ("trimmed-ups", Some(trigger)),
+                ("stop-catchup", None),
+            ] {
+                let fixture = Fixture::new();
+                let mut codex = Codex::new(&fixture);
+                codex.typed("msg-on", "turn-on", &recorded);
+                codex.write();
+
+                let reply = match prompt {
+                    Some(prompt_text) => {
+                        codex.hook(&fixture, "UserPromptSubmit", "turn-on", prompt_text)
+                    }
+                    None => codex.hook(&fixture, "Stop", "turn-on", ""),
+                };
+                let output = text(&reply.stdout);
+                assert!(
+                    output.contains("scribe: on"),
+                    "{label} {recorded:?}: {output}"
+                );
+                let control = support::control(&fixture.root());
+                assert_eq!(
+                    control["sessions"][ID]["on"], true,
+                    "{label} {recorded:?}: {control}"
+                );
+                assert_eq!(
+                    control["sessions"][ID]["provider"], "codex",
+                    "{label} {recorded:?}: {control}"
+                );
+                assert_eq!(
+                    control["codex_cursors"][ID], "msg-on",
+                    "{label} {recorded:?}: {control}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn skill_controls_with_leading_internal_or_double_newlines_stay_rejected() {
+    let rejected = [
+        "$scribe on\nextra",
+        "$scribe on\r\nextra",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\nextra",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\r\nextra",
+        "\n$scribe on",
+        "\r\n$scribe on",
+        "\n[$scribe](/installed/skills/scribe/SKILL.md) on",
+        "\r\n[$scribe](/installed/skills/scribe/SKILL.md) on",
+        "$scribe on\n\n",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\n\n",
+    ];
+    for input in rejected {
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.typed("msg-bad", "turn-bad", input);
+        codex.write();
+
+        let ups = codex.hook(&fixture, "UserPromptSubmit", "turn-bad", input);
+        let stop = codex.hook(&fixture, "Stop", "turn-bad", "");
+        assert!(
+            text(&ups.stdout).is_empty(),
+            "UPS should stay silent for {input:?}: {}",
+            text(&ups.stdout)
+        );
+        assert!(
+            text(&stop.stdout).is_empty(),
+            "Stop should stay silent for {input:?}: {}",
+            text(&stop.stdout)
+        );
+        let control = support::control(&fixture.root());
+        assert!(
+            control["sessions"][ID].is_null(),
+            "switch must stay off for {input:?}: {control}"
+        );
+        assert!(
+            control["codex_cursors"][ID].is_null(),
+            "cursor must stay absent for {input:?}: {control}"
+        );
+    }
+
+    // A leading newline in the rollout must not match an untrimmed UPS claim.
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("msg-lead", "turn-lead", "\n$scribe on");
+    codex.write();
+    let ups = codex.hook(&fixture, "UserPromptSubmit", "turn-lead", "$scribe on");
+    assert!(
+        text(&ups.stdout).contains("not yet verified"),
+        "{}",
+        text(&ups.stdout)
+    );
+    let stop = codex.hook(&fixture, "Stop", "turn-lead", "");
+    assert!(text(&stop.stdout).is_empty(), "{}", text(&stop.stdout));
+    let control = support::control(&fixture.root());
+    assert!(control["sessions"][ID].is_null(), "{control}");
+}
