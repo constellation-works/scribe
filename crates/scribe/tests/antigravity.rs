@@ -2044,6 +2044,125 @@ fn stop_skips_markers_in_newline_wrapped_controls_but_keeps_later_line_controls(
     assert_eq!(marks_json(&fixture).len(), 1, "{stop}");
 }
 
+#[test]
+fn existing_group_cursor_on_excluded_newline_wrapped_control_resumes_capture() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("\nPlease open our release review\n");
+    agy.write();
+
+    let run = |args: &[&str]| {
+        let out = fixture.check(
+            support::command::with_env(args, "ANTIGRAVITY_CONVERSATION_ID", ID),
+            Capture,
+        );
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    run(&[
+        "group",
+        "open",
+        "--kind",
+        "review",
+        "--title",
+        "Release",
+        "--quote",
+        "open our release review",
+        "--json",
+    ]);
+    run(&[
+        "group", "join", "g-1", "--as", "reviewer", "--author", "aide", "--json",
+    ]);
+
+    // Pre-update store fixture: a previously saved newline-wrapped control turn
+    // sits at the member's `turn_cursor`, followed by another now-excluded
+    // control and two ordinary turns.
+    agy.typed("\n/scribe status\n");
+    agy.typed("\n@[/scribe] status\n");
+    agy.write();
+    {
+        let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+        conn.execute(
+            "INSERT INTO messages (session, message, role, at, text, sha256, group_only) \
+             VALUES (?1, ?2, 'user', ?3, ?4, ?5, 1)",
+            rusqlite::params![
+                ID,
+                "antigravity-2",
+                "2026-11-12T00:00:01Z",
+                "/scribe status",
+                "0".repeat(64),
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE group_members SET turn_cursor = ?1 WHERE session = ?2",
+            rusqlite::params!["antigravity-2", ID],
+        )
+        .unwrap();
+    }
+
+    agy.typed("\nKeep the cursor moving.\n");
+    agy.typed("\nCapture the turn after the control.\n");
+    agy.write();
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("Capture the turn after the control.", 1),
+    );
+
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT message, text FROM messages WHERE session = ?1 ORDER BY message")
+        .unwrap();
+    let rows: Vec<(String, String)> = stmt
+        .query_map([ID], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (
+                String::from("antigravity-1"),
+                String::from("Please open our release review"),
+            ),
+            (
+                String::from("antigravity-2"),
+                String::from("/scribe status"),
+            ),
+            (
+                String::from("antigravity-4"),
+                String::from("Keep the cursor moving."),
+            ),
+            (
+                String::from("antigravity-5"),
+                String::from("Capture the turn after the control."),
+            ),
+        ]
+    );
+    let cursor: String = conn
+        .query_row(
+            "SELECT turn_cursor FROM group_members WHERE session = ?1",
+            [ID],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(cursor, "antigravity-5");
+
+    assert_eq!(
+        run(&[
+            "search", "moving", "--kind", "message", "--group", "g-1", "--json",
+        ])["total"],
+        1
+    );
+    assert_eq!(
+        run(&[
+            "search", "capture", "--kind", "message", "--group", "g-1", "--json",
+        ])["total"],
+        1
+    );
+}
+
 include!("antigravity/step_twice.rs");
 
 include!("antigravity/shortened.rs");

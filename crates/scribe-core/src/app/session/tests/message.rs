@@ -25,6 +25,7 @@ fn said(uuid: &str, role: Speaker, text: &str) -> (PassMessage, transcript::Mess
             role,
             at: T0 + Duration::minutes(1),
             blocks: vec![text.to_owned()],
+            provider: crate::Provider::ClaudeCode,
         },
     )
 }

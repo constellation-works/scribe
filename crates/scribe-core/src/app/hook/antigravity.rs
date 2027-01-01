@@ -266,6 +266,7 @@ fn kept_messages(session: &SessionId, kept: &[Unproven]) -> Vec<NewMessage> {
             role: Speaker::User,
             at: kept.at,
             blocks: vec![kept.text.clone()],
+            provider: Provider::Antigravity,
         })
         .collect();
     group::group_messages(session, texts.iter())

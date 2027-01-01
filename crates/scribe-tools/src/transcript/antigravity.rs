@@ -399,6 +399,7 @@ pub fn read(bytes: &[u8]) -> Result<Log, String> {
                 role,
                 at,
                 blocks: vec![text],
+                provider: Provider::Antigravity,
             });
         }
     }

@@ -45,6 +45,7 @@ fn message(uuid: &str, role: Speaker, text: &str) -> Message {
         role,
         at: T0,
         blocks: vec![text.to_owned()],
+        provider: crate::Provider::ClaudeCode,
     }
 }
 
