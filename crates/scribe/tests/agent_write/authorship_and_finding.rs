@@ -217,6 +217,44 @@ fn a_finding_records_its_pointer_as_of_date_and_agent_author() {
 }
 
 #[test]
+fn a_signed_year_finding_keeps_its_entry_and_search_date_spelling() {
+    let fx = Fixture::new();
+    write_finding_config(&fx);
+    let added = json(
+        &fx.check(
+            &[
+                "add",
+                "--tag",
+                "finding",
+                "--author",
+                "opus",
+                "--related",
+                "session:s-9",
+                "--evidence",
+                "exp-signed-year",
+                "--as-of=-0001-01-02",
+                "The signed year preserves the finding date spelling",
+                "--json",
+            ],
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(added["as_of"], "-001-01-02");
+
+    let found = json(
+        &fx.check(
+            Cli(&["search", "signed year finding date spelling", "--json"]),
+            Success,
+        )
+        .stdout,
+    );
+    let hit = &found["hits"][0];
+    assert_eq!(hit["id"], added["id"]);
+    assert_eq!(hit["as_of"], "-001-01-02");
+}
+
+#[test]
 fn the_fourth_finding_of_a_session_is_refused_and_names_the_cap() {
     let fx = Fixture::new();
     write_finding_config(&fx);
