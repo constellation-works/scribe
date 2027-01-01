@@ -29,9 +29,15 @@
 //! echoes, each with a note: applied lines say no action is needed,
 //! refused or failed lines say they must be relayed to the user, and markers
 //! say Stop hands them to the agent after the reply, so the agent records
-//! nothing for them before then. The hook never blocks the
-//! prompt: a refusal or a store failure is a reply, not an error exit, so
-//! the rest of the prompt still reaches the agent.
+//! nothing for them before then. Refusals and the failures
+//! [`super::proposal_command`] and [`super::scribe_command`] absorb are
+//! replies, not error exits, so the rest of the prompt still reaches the
+//! agent, and a typed save failure is recorded as an audited outcome
+//! without echoing its refusal here; but a store, config or redaction
+//! failure while reading the session control, capturing Claude turns or
+//! applying a group line propagates as an error exit, and any existing
+//! switch entry for the session owned by another provider — even if later
+//! switched off — exits 2.
 
 use scribe_tools::marker::{self, Parsed, control};
 use std::path::Path;
