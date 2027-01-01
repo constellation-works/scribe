@@ -139,6 +139,7 @@ structure: doc-updated-date
 	python3 scripts/check-session-id-outcome.py
 	python3 scripts/check-release-version.py
 	python3 -I scripts/tests/test_direction_lex.py
+	python3 -I scripts/tests/test_shell_lex.py
 	python3 -I scripts/tests/test_check_script_style.py
 	python3 -I scripts/tests/test_check_source_style.py
 	python3 -I scripts/tests/test_check_error_codes_doc.py
