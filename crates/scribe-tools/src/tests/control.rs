@@ -90,18 +90,60 @@ fn group_add_names_a_slug_and_at_least_one_session() {
 fn antigravity_skill_mentions_normalize_only_valid_single_line_controls() {
     for prefix in ["@[/scribe]", "@[/scribe:scribe]"] {
         for args in ["on", "off", "status", "on --from s-1", "continue h-1"] {
-            assert_eq!(
-                control::command_text(&format!("{prefix} {args}")),
-                format!("/scribe {args}")
-            );
+            for ending in ["", "\n", "\r\n"] {
+                assert_eq!(
+                    control::command_text(&format!("{prefix} {args}{ending}")),
+                    format!("/scribe {args}")
+                );
+            }
         }
     }
     for input in [
         "@[/scribe] bogus",
         "@[/other] on",
         "@[/scribe] on\nextra",
-        "@[/scribe] on\n",
+        "@[/scribe] on\r\nextra",
+        "@[/scribe] on\n\n",
+        "@[/scribe] on\r",
+        "\n@[/scribe] on",
+        "\r\n@[/scribe] on",
     ] {
-        assert_eq!(control::command_text(input), input);
+        assert_eq!(control::command_text(input), input, "{input:?}");
+    }
+}
+
+#[test]
+fn codex_skill_controls_accept_single_trailing_lf_or_crlf_and_reject_multiline() {
+    for prefix in [
+        "$scribe",
+        "[$scribe](/installed/skills/scribe/SKILL.md)",
+        "[$scribe:scribe](/installed/skills/scribe/SKILL.md)",
+    ] {
+        for args in ["on", "off", "status", "on --from s-1", "group demo"] {
+            for ending in ["", "\n", "\r\n"] {
+                assert_eq!(
+                    control::command_text(&format!("{prefix} {args}{ending}")),
+                    format!("/scribe {args}"),
+                    "{prefix} {args}{ending:?}"
+                );
+            }
+        }
+    }
+    for input in [
+        "$scribe bogus",
+        "$scribe on\nextra",
+        "$scribe on\r\nextra",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\nextra",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\r\nextra",
+        "\n$scribe on",
+        "\r\n$scribe on",
+        "\n[$scribe](/installed/skills/scribe/SKILL.md) on",
+        "\r\n[$scribe](/installed/skills/scribe/SKILL.md) on",
+        "$scribe on\n\n",
+        "$scribe on\r",
+        "[$scribe](/installed/skills/scribe/SKILL.md) on\n\n",
+        "[$scribe](/installed/skills/other/SKILL.md) on\n",
+    ] {
+        assert_eq!(control::command_text(input), input, "{input:?}");
     }
 }

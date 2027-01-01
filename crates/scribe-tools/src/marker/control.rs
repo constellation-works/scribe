@@ -159,11 +159,27 @@ pub fn parse(prompt: &str) -> Option<Switch> {
     })
 }
 
-/// Normalize only exact typed skill-control invocations. Injected skill text
-/// never reaches this function: host content provenance is checked first.
+/// Strip at most one trailing LF (`\n`) or CRLF (`\r\n`) line ending.
+///
+/// Leading newlines, internal line breaks, bare CR and double trailing
+/// newlines are left intact so callers keep rejecting multiline inputs.
+#[must_use]
+pub fn strip_trailing_line_ending(text: &str) -> &str {
+    text.strip_suffix("\r\n")
+        .or_else(|| text.strip_suffix('\n'))
+        .unwrap_or(text)
+}
+
+/// Normalize only exact single-line typed skill-control invocations (with an
+/// optional single trailing LF or CRLF). Injected skill text never reaches
+/// this function: host content provenance is checked first.
 #[must_use]
 pub fn command_text(original: &str) -> String {
-    let text = original.trim();
+    let line = strip_trailing_line_ending(original);
+    if line.contains(['\n', '\r']) {
+        return original.to_owned();
+    }
+    let text = line.trim();
     let args = text
         .strip_prefix("$scribe ")
         .or_else(|| text.strip_prefix("@[/scribe] "))
@@ -181,7 +197,7 @@ pub fn command_text(original: &str) -> String {
             }
             Some(args)
         });
-    if let Some(args) = args.filter(|_| !original.contains(['\n', '\r'])) {
+    if let Some(args) = args {
         let candidate = format!("/scribe {args}");
         if matches!(
             parse(&candidate),

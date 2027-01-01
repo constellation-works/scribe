@@ -12,7 +12,7 @@
 //! `SessionEnd` and `Stop` payloads are decoded up front, and a decode error
 //! is raised where the old adapter decoded them.
 
-use scribe_tools::marker::control::{command_text, is_control};
+use scribe_tools::marker::control::{command_text, is_control, strip_trailing_line_ending};
 use scribe_tools::marker::{self, control};
 use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde_json::Value;
@@ -81,6 +81,13 @@ pub(super) fn needs_scribe(text: &str) -> bool {
 fn relevant(turn: &TypedTurn) -> bool {
     let text = command_text(&turn.message.text());
     control::parse(&text).is_some() || !marker::lines(&text).is_empty()
+}
+
+/// Whether a rollout `input_text` matches the `UserPromptSubmit` `prompt`,
+/// tolerating at most one trailing LF or CRLF difference while preserving
+/// exact leading and internal content verification.
+fn prompt_matches(recorded: &str, prompt: &str) -> bool {
+    strip_trailing_line_ending(recorded) == strip_trailing_line_ending(prompt)
 }
 
 /// A refusal: nothing recorded, `reason` told to the user and the agent.
@@ -323,7 +330,7 @@ where
         if !rollout
             .typed
             .iter()
-            .any(|turn| turn.turn_id == turn_id && turn.message.text() == prompt)
+            .any(|turn| turn.turn_id == turn_id && prompt_matches(&turn.message.text(), prompt))
         {
             if !needs_scribe(prompt) {
                 return Ok(silent(event));
@@ -396,7 +403,10 @@ where
     for turn in &candidates[start..] {
         if event == "UserPromptSubmit"
             && (turn.turn_id != turn_id
-                || turn.message.text() != value["prompt"].as_str().unwrap_or_default())
+                || !prompt_matches(
+                    &turn.message.text(),
+                    value["prompt"].as_str().unwrap_or_default(),
+                ))
         {
             break;
         }
