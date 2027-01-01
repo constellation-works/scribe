@@ -106,7 +106,7 @@ unconditional `pub(crate) use` declarations.
 main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, handle completions, decide normal console output from the snapshot, console probe and parsed format, resolve Context, dispatch, map the result to an exit code
 cli.rs               clap declarations
 command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
-command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session): noun dispatch, per-verb arguments and shared rendering
 command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
 output/              one file per top-level command (STD-02 R48), shared helpers under output/common/, wiring in output/mod.rs; the sink is the kit's cw-cli
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
@@ -115,6 +115,10 @@ output/              one file per top-level command (STD-02 R48), shared helpers
 error.rs             app errors -> one-line message and exit code
 help.rs
 ```
+
+`entry tag` is a verb of the `entry` noun, so its arguments and rendering live
+in `command/entry/tag/`. `tag` has no folder of its own under `command/`. The
+`tag` app that the command runs is listed in the command table below.
 
 A command handler does three things and nothing else:
 
