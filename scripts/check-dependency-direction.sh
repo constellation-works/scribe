@@ -273,7 +273,7 @@ TOOLS_ORDER='activity_output fs host origin text voice marker project payload tr
 COMMANDS_ORDER='instruction store brief mark entry export group hook init update memory
   proposal search message session status summaries work transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
-  session catch_up status store tag transcript brief plugin'
+  session status store tag transcript brief plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
   STORE_ORDER="$STORE_ORDER" \

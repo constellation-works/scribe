@@ -9,7 +9,6 @@
 //! module reads none of it (STD-02 R3, R7).
 
 mod brief;
-mod catch_up;
 pub(crate) mod common;
 mod entry;
 mod export;
@@ -38,7 +37,6 @@ use common::console::{RenderOutput, SinkStyle, emit_list_diagnostics, notice};
 use session::ActiveColumn;
 
 pub(crate) use brief::BriefPayload;
-pub(crate) use catch_up::CatchUpPayload;
 pub(crate) use common::console::{
     Console, Hidden, Sink, ask, ask_hidden, finish, finish_parse_error, help_width, init_logging,
     try_handle_completions, warn,
@@ -58,7 +56,9 @@ pub(crate) use search::HitPayload;
 #[cfg(test)]
 pub(crate) use session::PassPayload;
 pub(crate) use session::pass_failure;
-pub(crate) use session::{Kin, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow};
+pub(crate) use session::{
+    CatchUpPayload, Kin, PassReport, SessionHandoffsPayload, SessionPayload, TreeRow,
+};
 pub(crate) use status::{StatusPayload, TimerRefresh};
 pub(crate) use store::MigratePayload;
 pub(crate) use tag::{TagPayload, TagShowPayload};
@@ -329,7 +329,7 @@ impl RenderOutput for Output {
             Self::Hook(reply) => hook::emit(sink, reply),
             Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
-            Self::CaughtUp(done) => catch_up::emit(sink, now, done),
+            Self::CaughtUp(done) => session::emit_caught_up(sink, now, done),
             Self::PassStep(value) => session::emit_pass_step(sink, value),
             Self::Plugin(reply) => plugin::emit(sink, reply),
         }
