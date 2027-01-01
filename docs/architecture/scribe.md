@@ -4,8 +4,8 @@ summary: Component architecture for the scribe binary crate, covering CLI parsin
 reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-27
-last_validated: 2026-12-28
+updated_date: 2027-01-01
+last_validated: 2027-01-01
 ---
 
 # `scribe` (binary)
@@ -104,7 +104,7 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 | Guard | Rule | Why |
 |---|---|---|
 | Lower-crate ban | The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`. | Keeps persistence, host utilities, and internal ports behind `scribe-core`. |
-| Output isolation | `output/` never imports `app`, `cli`, or `command`. | Stops rendering from pulling in CLI parsing or command logic. |
+| Output isolation | `output/` never imports `crate::app`, `crate::cli`, or `crate::command`. | Stops rendering from pulling in CLI parsing or command logic. |
 | Stream boundary | `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal`; only `stdout_lock`, `stderr_lock`, `asks_a_person`, and `stderr_handle` in `output/common/console.rs` carry item-scoped `#[expect(clippy::disallowed_methods)]`. | Guarantees closed pipes are handled cleanly and terminal detection goes through `cw_cli::Probe::detect`. |
 | Terminal guard | `scripts/check-terminal-guard.sh` confines public stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` to `output/`. | Prevents a second, disagreeing terminal decision elsewhere. |
 | Macro lints | `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`; `Cargo.toml` denies `clippy::dbg_macro`. | Prevents panicking print macros or stray debug output on stdout/stderr. |
