@@ -267,7 +267,7 @@ impl Paused {
         format!(
             "Replace Scribe's sign-in for {}, refused on {}: {}",
             self.provider,
-            short(self.since),
+            short_utc(self.since),
             self.fix
         )
     }
@@ -372,7 +372,7 @@ impl Health {
                 "Scribe summaries are paused (signin_expired): the sign-in for {} was refused \
                  on {}. The user's fix: {}.",
                 paused.provider,
-                short(paused.since),
+                short_utc(paused.since),
                 paused.fix
             ));
         }
@@ -411,7 +411,7 @@ impl Health {
             (Cause::NoPass, Some(stall)) => Some(format!(
                 "Scribe summaries have stopped: {} and none was summarised since {}. {see}",
                 chats(stall.waiting),
-                short(stall.since),
+                short_utc(stall.since),
             )),
             // The worker's own end is the cause that is named, once chats
             // have waited through the user's activity.
@@ -419,7 +419,7 @@ impl Health {
                 "Scribe summaries have stopped ({code}): {} and none was summarised since {}. \
                  {see}",
                 chats(stall.waiting),
-                short(stall.since),
+                short_utc(stall.since),
             )),
             (Cause::NoPass | Cause::Ended(_), None) | (Cause::SignIn | Cause::Profile, _) => None,
             (Cause::Failing, _) => {
@@ -912,7 +912,7 @@ pub fn sign_in_paused(at: OffsetDateTime, path: &Path) -> String {
     format!(
         "the sign-in was refused on {}, and no call is made until it is replaced or `scribe \
          summary on` is run: {}",
-        short(at),
+        short_utc(at),
         new_sign_in(path)
     )
 }
@@ -1017,9 +1017,12 @@ fn typed_after<E: PortError>(
         .collect()
 }
 
-/// `at` in UTC, to the minute.
-fn short(at: OffsetDateTime) -> String {
-    let at = at.checked_to_offset(time::UtcOffset::UTC).unwrap_or(at);
+/// `2026-11-21 18:04Z`: `at` in UTC, to the minute, or `-` when conversion
+/// leaves the supported range.
+pub fn short_utc(at: OffsetDateTime) -> String {
+    let Some(at) = at.checked_to_offset(UtcOffset::UTC) else {
+        return String::from("-");
+    };
     format!("{} {:02}:{:02}Z", at.date(), at.hour(), at.minute())
 }
 

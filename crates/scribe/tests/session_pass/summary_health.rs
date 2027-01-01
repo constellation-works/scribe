@@ -147,6 +147,26 @@ fn summaries_that_stop_without_a_recorded_failure_are_reported() {
     assert_eq!(edge_json["last_success"], edge, "{edge_json}");
     let edge_text = status_text(&setup);
     assert!(edge_text.contains("last success: -\n"), "{edge_text}");
+
+    // The brief shows a chat's last segment end instead, in the same form.
+    let log_to = |at: &str| {
+        support::sql(
+            &setup.fx.root(),
+            &format!(
+                "UPDATE segments SET \"to\" = '{at}' WHERE session =
+                 (SELECT id FROM sessions WHERE provider_session = '{ON}')"
+            ),
+        );
+    };
+    log_to(offset);
+    let offset_brief = brief(&setup);
+    assert!(
+        offset_brief.contains("· 2026-12-20 17:15Z ·"),
+        "{offset_brief}"
+    );
+    log_to(edge);
+    let edge_brief = brief(&setup);
+    assert!(edge_brief.contains("· - ·"), "{edge_brief}");
 }
 
 /// Closing a chat reports it as marked due again. That must not restart a
