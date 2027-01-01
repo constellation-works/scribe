@@ -405,7 +405,7 @@ fn coverage(wanted: &BTreeSet<String>, document: &[String], prefix: bool) -> f64
     count_f64(matched) / count_f64(wanted.len())
 }
 
-fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
+pub(super) fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
     query.kind.is_none_or(|kind| kind == RecordKind::Entry)
         && query.tag.as_ref().is_none_or(|tag| &entry.tag == tag)
         && query
@@ -419,7 +419,11 @@ fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
         && query.dates.contains(entry.created)
 }
 
-fn keeps_unit(query: &SearchQuery, record: &SessionRecord, segment: Option<&Segment>) -> bool {
+pub(super) fn keeps_unit(
+    query: &SearchQuery,
+    record: &SessionRecord,
+    segment: Option<&Segment>,
+) -> bool {
     // A session carries no tag, so a set tag keeps no session or segment.
     let kind_and_project = query.tag.is_none()
         && query.kind.is_none_or(|kind| kind == RecordKind::Session)

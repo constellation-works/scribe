@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use scribe_core::TagTable;
+use scribe_core::app::search::paraphrase::{self, Error};
 use scribe_core::search::{self, Corpus, SearchQuery};
 use scribe_core::voice::UserName;
 use scribe_store::entry::EntryStatus;
@@ -12,8 +13,191 @@ use scribe_store::session::SegmentState;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
+use time::Duration;
 
 const FIXTURE: &str = include_str!("../../scribe/tests/fixtures/search-paraphrase-eval.json");
+
+#[test]
+fn bounded_candidate_admission_discloses_count_and_byte_truncation() {
+    let tags = TagTable::defaults();
+    let user = UserName::default();
+    let mut query = SearchQuery {
+        terms: "Where does the dusk sculpture rotate?".to_owned(),
+        kind: None,
+        tag: None,
+        project: Some("scribe".parse().unwrap()),
+        topics: Vec::new(),
+        dates: DateRange::default(),
+        include_hidden: false,
+        limit: NonZeroUsize::new(5).unwrap(),
+    };
+    let mut sessions = Vec::new();
+    for index in 1..=55 {
+        let mut record = session(&format!("s-{index}"), T0);
+        record.title = "Dusk sculpture".to_owned();
+        record.active = true;
+        sessions.push(record);
+    }
+    for (total, long) in [(340, false), (430, false), (340, true)] {
+        let mut entries = Vec::new();
+        for index in 1..=total {
+            let mut record = entry(
+                &format!("preferences-{index}"),
+                T0 - Duration::seconds(if index == 385 { 384 } else { index }),
+            );
+            record.said.clear();
+            record.content = if long {
+                format!("Card {index}: {}", "\"é\\𐀀".repeat(200))
+            } else {
+                format!("Card {index}: a lunar prism circles the cobalt basin.")
+            };
+            entries.push(record);
+        }
+        for index in 1..=2 {
+            let mut excluded = entry(&format!("preferences-{}", 900 + index), T0);
+            excluded.content = "Never submitted".to_owned();
+            if index == 1 {
+                excluded.status = EntryStatus::Retired;
+            } else {
+                excluded.project = "outside".parse().unwrap();
+            }
+            entries.push(excluded);
+        }
+        let corpus = |entries| Corpus {
+            entries,
+            sessions: &sessions,
+            messages: &[],
+            tags: &tags,
+            user: &user,
+        };
+        let prepared = paraphrase::prepare(&query, corpus(&entries)).unwrap();
+        let payload: Value = serde_json::from_slice(prepared.request()).unwrap();
+        let excerpts = payload["entries"].as_array().unwrap();
+        assert_eq!(prepared.entries.eligible, usize::try_from(total).unwrap());
+        assert_eq!(prepared.entries.submitted, excerpts.len());
+        assert!(
+            excerpts
+                .iter()
+                .all(|unit| !unit["text"].as_str().unwrap().contains("Never submitted"))
+        );
+        assert_eq!(
+            (prepared.sessions.submitted, prepared.sessions.omitted),
+            (50, 5)
+        );
+        match (total, long) {
+            (340, false) => {
+                assert_eq!(prepared.entries.omitted, 0);
+                assert!(!prepared.entries.partial());
+                assert!(
+                    excerpts[339]["text"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("Card 340:")
+                );
+            }
+            (430, false) => {
+                assert_eq!(
+                    (prepared.entries.submitted, prepared.entries.omitted),
+                    (384, 46)
+                );
+                assert!(
+                    excerpts[383]["text"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("Card 384:")
+                );
+                assert!(prepared.entries.partial());
+            }
+            (_, true) => {
+                let bytes = serde_json::to_vec(excerpts).unwrap().len();
+                assert_eq!(prepared.entries.clipped, excerpts.len());
+                assert!(prepared.entries.omitted > 0 && prepared.entries.partial());
+                assert!(bytes <= 96 * 1024 && bytes > 95 * 1024);
+                assert!(
+                    excerpts
+                        .iter()
+                        .all(|unit| unit["text"].as_str().unwrap().len() <= 512)
+                );
+            }
+            _ => unreachable!(),
+        }
+        let mut reversed = entries.clone();
+        reversed.reverse();
+        query.terms = "Unrelated equipment voltage".to_owned();
+        let repeated = paraphrase::prepare(&query, corpus(&reversed)).unwrap();
+        let repeated: Value = serde_json::from_slice(repeated.request()).unwrap();
+        assert_eq!(payload["entries"], repeated["entries"]);
+        query.terms = "Where does the dusk sculpture rotate?".to_owned();
+    }
+}
+
+#[test]
+fn fake_ranker_citations_require_submitted_text_and_current_scope() {
+    let mut source = entry("preferences-1", T0);
+    source.said.clear();
+    source.content = "Keep the lunar prism level. The brass ring remains fixed.".to_owned();
+    let tags = TagTable::defaults();
+    let user = UserName::default();
+    let corpus = |entries| Corpus {
+        entries,
+        sessions: &[],
+        messages: &[],
+        tags: &tags,
+        user: &user,
+    };
+    let query = SearchQuery {
+        terms: "orientation of the moon glass".to_owned(),
+        kind: Some(search::RecordKind::Entry),
+        tag: None,
+        project: Some("scribe".parse().unwrap()),
+        topics: Vec::new(),
+        dates: DateRange::default(),
+        include_hidden: false,
+        limit: NonZeroUsize::new(5).unwrap(),
+    };
+    let prepared = paraphrase::prepare(&query, corpus(std::slice::from_ref(&source))).unwrap();
+    let valid = br#"{"matches":[{"id":0,"quote":"the lunar prism level"}]}"#;
+    let verified = prepared
+        .verify(valid, corpus(std::slice::from_ref(&source)))
+        .unwrap();
+    assert_eq!(verified[0].cite, "preferences-1");
+    assert_eq!(verified[0].quote, "the lunar prism level");
+    for bad in [
+        br#"{"matches":[{"id":20,"quote":"the lunar prism level"}]}"#.as_slice(),
+        br#"{"matches":[{"id":0,"quote":"the lunar prism level"},{"id":0,"quote":"brass ring"}]}"#,
+        br#"{"matches":[{"id":0,"quote":"invented"}]}"#,
+        br#"{"matches":[{"id":0,"quote":" "}]}"#,
+        br#"{"matches":[],"instruction":"arbitrary"}"#,
+    ] {
+        assert!(matches!(
+            prepared.verify(bad, corpus(std::slice::from_ref(&source))),
+            Err(Error::InvalidResponse)
+        ));
+    }
+    assert!(
+        prepared
+            .verify(br#"{"matches":[]}"#, corpus(&[]))
+            .unwrap()
+            .is_empty()
+    );
+    let mut moved = source.clone();
+    moved.project = "outside".parse().unwrap();
+    let mut revised = source.clone();
+    revised.content.push_str(" Added evidence.");
+    let mut forgotten = source.clone();
+    forgotten.status = EntryStatus::Forgotten;
+    let changes = [moved, revised, forgotten];
+    for modified in &changes {
+        assert!(matches!(
+            prepared.verify(valid, corpus(std::slice::from_ref(modified))),
+            Err(Error::SourceChanged)
+        ));
+    }
+    assert!(matches!(
+        prepared.verify(valid, corpus(&[])),
+        Err(Error::SourceChanged)
+    ));
+}
 
 #[test]
 fn fixed_benchmark_has_complete_targets_and_isolated_queries() {

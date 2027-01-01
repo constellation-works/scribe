@@ -3,6 +3,7 @@
 //!
 //! It reads only.
 
+pub mod paraphrase;
 mod query;
 pub(crate) mod rule;
 #[cfg(test)]
