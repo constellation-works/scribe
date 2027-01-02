@@ -19,15 +19,11 @@ pub(crate) enum MessageCommand {
                             scribe message list --tag decision --json")]
     List(List),
     /// Show one turn and optionally its visible neighbors
-    #[command(
-        override_usage = "scribe message show [OPTIONS] <MESSAGE_ID>",
-        after_help = "Examples:\n  scribe message show message-id\n  \
-                      scribe message show message-id --session session-id --around 2 --json"
-    )]
+    #[command(after_help = "Examples:\n  scribe message show message-id\n  \
+                      scribe message show message-id --session session-id --around 2 --json")]
     Show {
-        /// Provider message id (deprecated: a session id before it; use --session)
-        #[arg(num_args = 1..=2, required = true, value_name = "MESSAGE_ID")]
-        ids: Vec<String>,
+        /// Provider message id
+        message_id: String,
         /// Full session id, for a message id that several sessions hold
         #[arg(long)]
         session: Option<SessionId>,
@@ -78,33 +74,17 @@ pub(super) fn run(command: MessageCommand, ctx: &Context) -> Result<Output, CliE
     match command {
         MessageCommand::List(args) => list(args, ctx),
         MessageCommand::Show {
-            mut ids,
-            mut session,
+            message_id,
+            session,
             around,
         } => {
-            let mut notices = Vec::new();
-            let message_id = ids.pop().unwrap_or_default();
-            if let Some(older) = ids.pop() {
-                if session.is_some() {
-                    return Err(CliError::Usage(String::from(
-                        "give one message id with --session",
-                    )));
-                }
-                session = Some(older.parse().map_err(|error| {
-                    CliError::Usage(format!("invalid session id '{older}': {error}"))
-                })?);
-                notices.push(String::from(
-                    "warning: 'message show <session-id> <message-id>' is deprecated; \
-                     use 'message show <message-id> --session <session-id>'",
-                ));
-            }
             let request = Command::Show(session, message_id, around);
             let page = message::exec(ctx, request)
                 .map_err(|error| with_commands(error.into(), around, ctx))?;
             Ok(Output::Messages {
                 page: Box::new(page),
                 listing: None,
-                notices,
+                notices: Vec::new(),
             })
         }
     }

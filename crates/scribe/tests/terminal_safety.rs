@@ -87,21 +87,25 @@ fn a_usage_error_escapes_a_control_character_in_an_unknown_argument() {
         "ESC not escaped on stderr: {stderr}"
     );
 
-    // Legacy `message show <bad-session-id> <message-id>` path escapes controls
-    // on human stderr while keeping JSON error output parseable.
+    // A rejected `--session` value is escaped on human stderr, and JSON error
+    // output stays parseable.
     let bad = "bad\u{1b}[31mred";
-    let text = fx.check(Cli(&["message", "show", bad, "turn-1"]), Code(2));
+    let text = fx.check(
+        Cli(&["message", "show", "turn-1", "--session", bad]),
+        Code(2),
+    );
     assert!(text.stdout.is_empty(), "usage error wrote to stdout");
-    no_control("legacy message show stderr", &text.stderr);
+    no_control("message show --session stderr", &text.stderr);
     let stderr = String::from_utf8_lossy(&text.stderr);
     assert!(
         stderr.contains("\\u{1b}[31mred"),
-        "ESC not escaped on legacy message show stderr: {stderr}"
+        "ESC not escaped on message show --session stderr: {stderr}"
     );
 
-    let json = fx.check(Cli(&["message", "show", bad, "turn-1", "--json"]), Code(2));
+    let args = ["message", "show", "turn-1", "--session", bad, "--json"];
+    let json = fx.check(Cli(&args), Code(2));
     assert!(json.stdout.is_empty(), "usage error wrote to stdout");
-    no_control("legacy message show json stderr", &json.stderr);
+    no_control("message show --session json stderr", &json.stderr);
     let parsed: Value = serde_json::from_slice(&json.stderr).expect("parseable JSON error");
     assert_eq!(parsed["code"], "usage_error");
 }

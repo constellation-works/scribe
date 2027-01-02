@@ -309,9 +309,11 @@ fn a_message_id_alone_names_its_session_unless_several_hold_it() {
     assert_eq!(alone["messages"][0]["text"], "only here");
     assert_eq!(alone, read(&fixture, &named));
 
-    let old = Success.observe(&mut fixture.cmd(&["message", "show", SESSION, "turn-1", "--json"]));
-    assert_eq!(serde_json::from_slice::<Value>(&old.stdout).unwrap(), alone);
-    assert!(support::text(&old.stderr).contains("--session <session-id>"));
+    let old = Capture.observe(&mut fixture.cmd(&["message", "show", SESSION, "turn-1", "--json"]));
+    assert_eq!(old.status.code(), Some(2));
+    assert_eq!(support::text(&old.stdout), "");
+    let old: Value = serde_json::from_slice(&old.stderr).unwrap();
+    assert_eq!(old["code"], "usage_error");
     let quiet = Success.observe(fixture.cmd(&named).arg("--json"));
     assert_eq!(support::text(&quiet.stderr), "");
 
