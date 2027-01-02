@@ -981,8 +981,15 @@ def parse_shell_commands(text):
 
     def flush(sep):
         nonlocal words, raw_words, redirects, completed_heredocs, expect_redir
-        # Preserve a subshell boundary even when there is no preceding command.
-        if words or redirects or completed_heredocs or sep == "(":
+        # Preserve subshell boundaries and operators following `)` even when
+        # there is no preceding command.
+        if (
+            words
+            or redirects
+            or completed_heredocs
+            or sep in ("(", ")")
+            or (sep in ("||", "&&", "|") and commands and commands[-1].sep_after == ")")
+        ):
             commands.append(
                 ShellCommand(
                     tuple(words),
@@ -1094,7 +1101,7 @@ def parse_shell_commands(text):
         raw = text[start:index]
         words.append(word)
         raw_words.append(raw)
-        if len(words) == 1 and raw in ("if", "then", "elif", "else", "do", "{"):
+        if len(words) == 1 and raw in ("if", "then", "elif", "else", "while", "until", "do", "{"):
             flush("")
         elif len(words) == 3 and raw_words[0] == "case" and raw == "in":
             # The first pattern may start on the same line as the header.
@@ -1169,6 +1176,120 @@ def _is_shell_fail_closed(commands, cmd_index):
         return False
     end = _shell_handler_end(commands, cmd_index + 1)
     return end is not None and commands[end].sep_after in (";", "\n", "")
+
+
+def _is_standalone_under_set_eu(commands, set_eu_idx, verify_idx):
+    """Return True when set -eu and verify_idx both run unconditionally at top level."""
+    if not (set_eu_idx < verify_idx < len(commands)):
+        return False
+    if commands[set_eu_idx].sep_after not in (";", "\n"):
+        return False
+    if set_eu_idx > 0 and commands[set_eu_idx - 1].sep_after not in (";", "\n", "&", "("):
+        return False
+    if commands[verify_idx].sep_after not in (";", "\n"):
+        return False
+    if commands[verify_idx - 1].sep_after not in (";", "\n", "&"):
+        return False
+
+    stack = []
+    scopes = []
+    subshell_close = {}
+    for idx, cmd in enumerate(commands):
+        raw = cmd.raw_words
+        if raw == ("}",):
+            if not stack or stack[-1][0] != "brace":
+                return False
+            stack.pop()
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("then",):
+            if not stack or stack[-1][0] not in ("if", "elif"):
+                return False
+            stack[-1] = ("then", stack[-1][1])
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("elif",):
+            if not stack or stack[-1][0] != "then":
+                return False
+            stack[-1] = ("elif", stack[-1][1])
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("else",):
+            if not stack or stack[-1][0] != "then":
+                return False
+            stack[-1] = ("else", stack[-1][1])
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("fi",):
+            if not stack or stack[-1][0] not in ("then", "else"):
+                return False
+            stack.pop()
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("do",):
+            if not stack or stack[-1][0] not in ("for", "while", "until"):
+                return False
+            stack[-1] = ("do", stack[-1][1])
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("done",):
+            if not stack or stack[-1][0] != "do":
+                return False
+            stack.pop()
+            scopes.append(tuple(stack))
+            continue
+        if raw == ("esac",):
+            if not stack or stack[-1][0] not in ("case_pattern", "case_lparen", "case_body"):
+                return False
+            stack.pop()
+            scopes.append(tuple(stack))
+            continue
+
+        scopes.append(tuple(stack))
+
+        if stack and stack[-1][0] == "case_pattern" and not cmd.words and cmd.sep_after == "(":
+            stack[-1] = ("case_lparen", stack[-1][1])
+        elif stack and stack[-1][0] in ("case_pattern", "case_lparen") and cmd.sep_after == ")":
+            stack[-1] = ("case_body", stack[-1][1])
+        elif cmd.sep_after == "(":
+            stack.append(("subshell", idx))
+        elif cmd.sep_after == ")":
+            if not stack or stack[-1][0] != "subshell":
+                return False
+            _, open_idx = stack.pop()
+            subshell_close[open_idx] = idx
+        elif raw == ("{",):
+            stack.append(("brace", idx))
+        elif raw == ("if",):
+            stack.append(("if", idx))
+        elif raw and raw[0] in ("while", "until", "for"):
+            stack.append((raw[0], idx))
+        elif len(raw) == 3 and raw[0] == "case" and raw[2] == "in":
+            stack.append(("case_pattern", idx))
+        elif stack and stack[-1][0] == "case_body" and cmd.sep_after == ";;":
+            stack[-1] = ("case_pattern", stack[-1][1])
+
+    set_scope = scopes[set_eu_idx]
+    if set_scope != scopes[verify_idx]:
+        return False
+    if not set_scope:
+        return True
+    if len(set_scope) != 1 or set_scope[0][0] != "subshell":
+        return False
+    outer_open_idx = set_scope[0][1]
+    if commands[outer_open_idx].words:
+        return False
+    if outer_open_idx > 0 and commands[outer_open_idx - 1].sep_after not in (";", "\n", "&"):
+        return False
+    close_idx = subshell_close.get(outer_open_idx)
+    if close_idx is None:
+        return False
+    after_idx = close_idx + 1
+    if after_idx < len(commands):
+        after = commands[after_idx]
+        if not after.words and after.sep_after in ("||", "&&", "|"):
+            return False
+    return True
 
 
 def _find_openssl_verify(commands, key_token, sig_token, manifest_token):
@@ -2151,7 +2272,7 @@ def check_readme_bootstrap(readme_text):
                 "openssl against $SCRIBE_BOOTSTRAP_KEY (unsigned digest alone is insufficient)"
             )
         # A standalone verify relies on set -e. An explicit handler must halt.
-        standalone = set_eu_idx < verify_idx and commands[verify_idx].sep_after in (";", "\n")
+        standalone = _is_standalone_under_set_eu(commands, set_eu_idx, verify_idx)
         if not standalone and not _is_shell_fail_closed(commands, verify_idx):
             raise AssertionError(
                 "README.md: bootstrap openssl signature verification must not suppress failures"
@@ -3064,6 +3185,34 @@ esac
         handler = "case $? in 1) exit 1 ;; *) echo invalid >&2; exit 2 ;; esac\n"
         check_readme_bootstrap(self.readme.replace(signed_block, signed_prefix + handler, 1))
 
+        # Positive standalone / explicit-handler variants (inert text only).
+        openssl_cmd = openssl_line.strip()
+        check_readme_bootstrap(
+            self.readme.replace(
+                openssl_line,
+                f"  {openssl_cmd} || {{ echo 'Signature failed' >&2; exit 1; }}\n",
+                1,
+            )
+        )
+        check_readme_bootstrap(
+            self.readme.replace(
+                openssl_line,
+                "  ( true; )\n"
+                '  case "$tag" in\n'
+                "    (v*) true ;;\n"
+                "    *) false ;;\n"
+                "  esac\n" + openssl_line,
+                1,
+            )
+        )
+        flat_readme = self.readme.replace("```sh\n(\n", "```sh\n", 1).replace(
+            '  sh "$work/install.sh" "$tag"\n)\n',
+            '  sh "$work/install.sh" "$tag"\n',
+            1,
+        )
+        self.assertNotEqual(flat_readme, self.readme)
+        check_readme_bootstrap(flat_readme)
+
         mutations = (
             (
                 "signed digest default can continue",
@@ -3084,6 +3233,151 @@ esac
                 self.readme.replace(
                     openssl_line,
                     openssl_line.rstrip() + " || case $? in 1) : ;; *) exit 1 ;; esac\n",
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in if condition",
+                self.readme.replace(
+                    openssl_line,
+                    f"  if {openssl_cmd}; then echo verified; fi\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in elif condition",
+                self.readme.replace(
+                    openssl_line,
+                    f"  if false; then\n    true\n  elif {openssl_cmd}; then\n"
+                    "    echo verified\n  fi\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in if body",
+                self.readme.replace(
+                    openssl_line,
+                    f"  if true; then\n    {openssl_cmd}\n  fi\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in while condition",
+                self.readme.replace(
+                    openssl_line,
+                    f"  while {openssl_cmd}; do echo verified; break; done\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in until condition",
+                self.readme.replace(
+                    openssl_line,
+                    f"  until {openssl_cmd}; do echo retrying; break; done\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in for loop body",
+                self.readme.replace(
+                    openssl_line,
+                    f"  for _ in 1; do\n    {openssl_cmd}\n  done\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in case arm",
+                self.readme.replace(
+                    openssl_line,
+                    f'  case "$tag" in\n    v*) {openssl_cmd} ;;\n  esac\n',
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in brace group with || true",
+                self.readme.replace(
+                    openssl_line,
+                    f"  {{ {openssl_cmd}; }} || true\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in nested subshell with || true",
+                self.readme.replace(
+                    openssl_line,
+                    f"  ( {openssl_cmd}; ) || true\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl in nested subshell without semicolon",
+                self.readme.replace(
+                    openssl_line,
+                    f"  ( {openssl_cmd} ) || true\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl after &&",
+                self.readme.replace(
+                    openssl_line,
+                    f"  true && {openssl_cmd}\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl after ||",
+                self.readme.replace(
+                    openssl_line,
+                    f"  false || {openssl_cmd}\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "openssl after pipe",
+                self.readme.replace(
+                    openssl_line,
+                    f"  true | {openssl_cmd}\n",
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "outer subshell followed by || true",
+                self.readme.replace(
+                    '  sh "$work/install.sh" "$tag"\n)\n',
+                    '  sh "$work/install.sh" "$tag"\n) || true\n',
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "outer subshell followed by redirect and &&",
+                self.readme.replace(
+                    '  sh "$work/install.sh" "$tag"\n)\n',
+                    '  sh "$work/install.sh" "$tag"\n) 2>/dev/null && echo done\n',
+                    1,
+                ),
+                "must not suppress failures",
+            ),
+            (
+                "set -eu and openssl both inside if body",
+                flat_readme.replace("  set -eu\n", "  if true; then\n    set -eu\n", 1).replace(
+                    openssl_line,
+                    openssl_line + "  fi\n",
+                    1,
                 ),
                 "must not suppress failures",
             ),
