@@ -607,3 +607,80 @@ fn automatic_project_group_seat_avoids_taken_names_and_survives_a_retry() {
     assert_eq!(held, [automatic.as_str()]);
     assert!(retry["seats"].as_array().unwrap().len() == 2);
 }
+
+#[test]
+fn claude_code_leading_newline_slash_and_codex_skill_stay_ordinary_across_hooks_capture_and_counts()
+{
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_B, "g-1", &[], 0);
+
+    let leading_slash = "\n/scribe status\nI always want short status updates #scribe preferences";
+    let codex_skill = "$scribe on";
+    let claude_path = transcript(
+        &fixture,
+        SESSION_B,
+        &[
+            row(SESSION_B, "c-skill", "user", codex_skill),
+            row(SESSION_B, "a-1", "assistant", "Noted."),
+            row(SESSION_B, "c-lead", "user", leading_slash),
+            row(SESSION_B, "a-2", "assistant", "Noted."),
+        ],
+    );
+
+    for prompt in [leading_slash, codex_skill] {
+        let out = hook(
+            &fixture,
+            &["hook", "user-prompt-submit"],
+            json!({
+                "session_id": SESSION_B,
+                "transcript_path": claude_path,
+                "cwd": fixture.home(),
+                "prompt": prompt
+            }),
+            &[],
+        );
+        let reply = text(&out.stdout);
+        assert!(
+            !reply.contains("\"decision\":\"block\""),
+            "Claude Code must not block ordinary prompt {prompt:?}: {reply}"
+        );
+    }
+    assert!(
+        support::control(&fixture.root())["sessions"][SESSION_B].is_null(),
+        "ordinary prompts must not switch Claude Code session on"
+    );
+
+    let stop_out = hook(
+        &fixture,
+        &["hook", "stop"],
+        json!({
+            "session_id": SESSION_B,
+            "transcript_path": claude_path,
+            "cwd": fixture.home()
+        }),
+        &[],
+    );
+    let stop_text = text(&stop_out.stdout);
+    let shown: Value = fixture.check(
+        &mut fixture.cmd(&["transcript", "show", SESSION_B, "--json"]),
+        support::command::Json,
+    );
+    assert!(
+        stop_text.contains("scribe: #scribe in your message is the agent's to record"),
+        "Claude Code Stop must hand off marker from leading-newline prompt: stdout={stop_text:?} shown={shown}",
+    );
+    assert_eq!(shown["user_turns"], 2, "{shown}");
+
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT message FROM messages WHERE session = ?1 ORDER BY rowid")
+        .unwrap();
+    let ids: Vec<String> = stmt
+        .query_map([SESSION_B], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(ids, ["c-skill", "c-lead"]);
+}

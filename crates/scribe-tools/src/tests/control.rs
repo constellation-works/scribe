@@ -147,3 +147,52 @@ fn codex_skill_controls_accept_single_trailing_lf_or_crlf_and_reject_multiline()
         assert_eq!(control::command_text(input), input, "{input:?}");
     }
 }
+
+#[test]
+fn provider_scoped_control_classification_matches_each_providers_hook_rules() {
+    use scribe_store::Provider;
+
+    let cases = [
+        ("/scribe status", true, true, true),
+        ("/scribe status\n", true, true, true),
+        (
+            "/scribe status\n#scribe preferences: keep logs short",
+            true,
+            true,
+            true,
+        ),
+        ("\n/scribe status\n", true, false, false),
+        (
+            "\n/scribe status\n#scribe preferences: keep logs short",
+            true,
+            false,
+            false,
+        ),
+        ("$scribe on", true, true, false),
+        ("$scribe on\n", true, true, false),
+        ("$scribe on\r\n", true, true, false),
+        ("\n$scribe on", true, false, false),
+        ("@[/scribe] status", true, true, false),
+        ("\n@[/scribe] status\n", true, false, false),
+        ("hello\n/scribe off", false, false, false),
+        ("\nhello\n/scribe off\n", false, false, false),
+    ];
+
+    for (input, antigravity, codex, claude) in cases {
+        assert_eq!(
+            control::is_control_for(Provider::Antigravity, input),
+            antigravity,
+            "antigravity: {input:?}"
+        );
+        assert_eq!(
+            control::is_control_for(Provider::Codex, input),
+            codex,
+            "codex: {input:?}"
+        );
+        assert_eq!(
+            control::is_control_for(Provider::ClaudeCode, input),
+            claude,
+            "claude: {input:?}"
+        );
+    }
+}

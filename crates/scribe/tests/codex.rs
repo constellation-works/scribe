@@ -2231,3 +2231,131 @@ fn skill_controls_with_leading_internal_or_double_newlines_stay_rejected() {
     let control = support::control(&fixture.root());
     assert!(control["sessions"][ID].is_null(), "{control}");
 }
+
+#[test]
+fn leading_newline_control_stays_ordinary_across_codex_hooks_capture_and_counts() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("msg-init", "turn-init", "Please open our release review");
+    codex.write();
+
+    let run = |args: &[&str]| {
+        let out = fixture.check(with_env(args, "CODEX_THREAD_ID", ID), Capture);
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    run(&[
+        "group",
+        "open",
+        "--kind",
+        "review",
+        "--title",
+        "Release",
+        "--quote",
+        "open our release review",
+        "--json",
+    ]);
+    run(&[
+        "group", "join", "g-1", "--as", "reviewer", "--author", "aide", "--json",
+    ]);
+
+    let leading_slash = "\n/scribe status\nI always want short status updates #scribe preferences";
+    let leading_skill = "\n$scribe on";
+    codex.typed("msg-lead-slash", "turn-lead-slash", leading_slash);
+    codex.typed("msg-lead-skill", "turn-lead-skill", leading_skill);
+    codex.write();
+
+    let ups_slash = codex.hook(
+        &fixture,
+        "UserPromptSubmit",
+        "turn-lead-slash",
+        leading_slash,
+    );
+    let ups_skill = codex.hook(
+        &fixture,
+        "UserPromptSubmit",
+        "turn-lead-skill",
+        leading_skill,
+    );
+    assert!(
+        !text(&ups_slash.stdout).contains("scribe: off"),
+        "{}",
+        text(&ups_slash.stdout)
+    );
+    assert!(
+        !text(&ups_skill.stdout).contains("scribe: on"),
+        "{}",
+        text(&ups_skill.stdout)
+    );
+    assert!(
+        support::control(&fixture.root())["sessions"][ID].is_null(),
+        "leading-newline controls must not activate switch"
+    );
+
+    let stop = codex.hook(&fixture, "Stop", "turn-lead-skill", "");
+    let stop_out = text(&stop.stdout);
+    assert!(
+        stop_out.contains("scribe: #scribe in your message is the agent's to record"),
+        "Stop must hand off marker from leading-newline ordinary prompt: {stop_out}"
+    );
+    assert_eq!(marks_json(&fixture).len(), 1);
+
+    let shown: Value = fixture.check(&["transcript", "show", ID, "--json"][..], Json);
+    assert_eq!(shown["user_turns"], 3, "{shown}");
+
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT message FROM messages WHERE session = ?1 ORDER BY rowid")
+        .unwrap();
+    let ids: Vec<String> = stmt
+        .query_map([ID], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(ids, ["msg-init", "msg-lead-slash", "msg-lead-skill"]);
+
+    // Old-store Codex cursor pointing at a trailing-LF skill control now
+    // excluded by ORB-45199 must resume cleanly at the next ordinary turn.
+    codex.typed("msg-ctrl-lf", "turn-ctrl-lf", "$scribe status\n");
+    codex.typed(
+        "msg-after-ctrl",
+        "turn-after-ctrl",
+        "Resume Codex cursor cleanly.",
+    );
+    codex.write();
+    conn.execute(
+        "UPDATE group_members SET turn_cursor = ?1 WHERE session = ?2",
+        rusqlite::params!["msg-ctrl-lf", ID],
+    )
+    .unwrap();
+    drop(stmt);
+    drop(conn);
+
+    codex.hook(&fixture, "Stop", "turn-after-ctrl", "");
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
+    let mut stmt = conn
+        .prepare("SELECT message FROM messages WHERE session = ?1 ORDER BY rowid")
+        .unwrap();
+    let ids_after: Vec<String> = stmt
+        .query_map([ID], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        ids_after,
+        [
+            "msg-init",
+            "msg-lead-slash",
+            "msg-lead-skill",
+            "msg-after-ctrl"
+        ]
+    );
+    let cursor: String = conn
+        .query_row(
+            "SELECT turn_cursor FROM group_members WHERE session = ?1",
+            [ID],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(cursor, "msg-after-ctrl");
+}

@@ -3,7 +3,6 @@
 //! Stop, a Codex rollout's typed turns, and a past session's turns when it
 //! joins.
 
-use scribe_tools::marker::control::is_control;
 use std::path::Path;
 
 use super::HookError;
@@ -135,7 +134,8 @@ pub fn codex<E: PortError>(
     if !ctx.store.captures_group_turns(session)? {
         return Ok(None);
     }
-    save(ctx, session, &codex_messages(session, turns), &[])
+    let (kept, excluded) = split_group_messages(session, turns.iter().map(|turn| &turn.message));
+    save(ctx, session, &kept, &excluded)
 }
 
 /// Capture `session`'s typed `messages` (an Antigravity log's user turns),
@@ -155,20 +155,20 @@ pub fn messages<E: PortError>(
         return Ok(None);
     }
     // A lost turn's place is counted in the log's typed turns; capture
-    // counts in the ones it keeps.
-    let lost: Vec<LostTurn> = lost
+    // counts in the ones it keeps. Verified turns excluded as controls also
+    // keep a position marker (without storing their text) so an existing
+    // cursor pointing at a previously saved control resumes at the next
+    // ordinary turn.
+    let (kept, mut excluded) = split_group_messages(session, messages.iter());
+    let mut all_lost: Vec<LostTurn> = lost
         .iter()
         .map(|turn| LostTurn {
             message: turn.message.clone(),
             before: group_messages(session, messages.iter().take(turn.before)).len(),
         })
         .collect();
-    save(
-        ctx,
-        session,
-        &group_messages(session, messages.iter()),
-        &lost,
-    )
+    all_lost.append(&mut excluded);
+    save(ctx, session, &kept, &all_lost)
 }
 
 /// The messages to keep from a Codex rollout's typed `turns`.
@@ -181,16 +181,30 @@ pub fn group_messages<'a>(
     session: &SessionId,
     messages: impl Iterator<Item = &'a transcript::Message>,
 ) -> Vec<NewMessage> {
-    messages
-        .filter_map(|input| {
-            // Antigravity wraps USER_REQUEST content in outer newlines; trim
-            // before matching controls while preserving inner line breaks.
-            if is_control(input.text().trim()) {
-                return None;
-            }
-            entry::typed_turn(session, input, &transcript::user_turn(input)?.own)
-        })
-        .collect()
+    split_group_messages(session, messages).0
+}
+
+fn split_group_messages<'a>(
+    session: &SessionId,
+    messages: impl Iterator<Item = &'a transcript::Message>,
+) -> (Vec<NewMessage>, Vec<LostTurn>) {
+    let mut kept = Vec::new();
+    let mut excluded = Vec::new();
+    for input in messages {
+        if input.is_control() {
+            excluded.push(LostTurn {
+                message: input.uuid.clone(),
+                before: kept.len(),
+            });
+            continue;
+        }
+        if let Some(message) = transcript::user_turn(input)
+            .and_then(|turn| entry::typed_turn(session, input, &turn.own))
+        {
+            kept.push(message);
+        }
+    }
+    (kept, excluded)
 }
 
 /// The typed turns of a past session whose transcript is at `path`, chosen as

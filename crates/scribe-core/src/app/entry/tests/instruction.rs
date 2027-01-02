@@ -23,6 +23,7 @@ fn said(uuid: &str, role: Speaker, text: &str, ago: i64) -> Spoken {
             role,
             at: T0 - time::Duration::minutes(ago),
             blocks: vec![text.to_owned()],
+            provider: crate::Provider::ClaudeCode,
         },
         typed: (role == Speaker::User).then(|| text.to_owned()),
         entrypoint: Some(String::from("cli")),

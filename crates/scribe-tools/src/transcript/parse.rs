@@ -19,6 +19,7 @@
 //! Bytes in, messages out: no I/O (STD-02 R5). A survey of the same bytes
 //! counts the user's turns the way a pass does, for `transcript list`.
 
+use scribe_store::Provider;
 use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::borrow::Cow;
@@ -134,6 +135,9 @@ pub struct Message {
     pub at: OffsetDateTime,
     /// Its text blocks, in order: one for a string `content`.
     pub blocks: Vec<String>,
+    /// Which provider's transcript produced this message.
+    #[serde(skip)]
+    pub provider: Provider,
 }
 
 impl Message {
@@ -141,6 +145,13 @@ impl Message {
     #[must_use]
     pub fn text(&self) -> String {
         self.blocks.join("\n\n")
+    }
+
+    /// Whether this message is a session control under its provider's hook
+    /// rules ([`control::is_control_for`]).
+    #[must_use]
+    pub fn is_control(&self) -> bool {
+        control::is_control_for(self.provider, &self.text())
     }
 }
 
@@ -725,6 +736,7 @@ fn message_from(line: &RawLine<'_>) -> Option<Message> {
         role,
         at,
         blocks,
+        provider: Provider::ClaudeCode,
     })
 }
 
@@ -760,6 +772,7 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
         role: Speaker::User,
         at,
         blocks: vec![prompt.to_owned()],
+        provider: Provider::ClaudeCode,
     })
 }
 
@@ -796,27 +809,34 @@ fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> b
     if raw.kind.as_deref() == Some("attachment") {
         return origin::agent_originated(&[], words);
     }
-    if SYNTHETIC.iter().any(|tag| words.starts_with(tag)) {
+    if SYNTHETIC
+        .iter()
+        .any(|tag| words.trim_start().starts_with(tag))
+    {
         return false;
     }
     origin::agent_originated(&[], words)
 }
 
-/// `text`, trimmed at the start, with no host context left in it. With
-/// `cut_leading`, its leading run of [`CONTEXT_BLOCKS`] is cut first. A block
-/// is cut through the last closing tag of its name, since its contents (a
-/// selection, a page) may hold that tag themselves: words of his after such a
-/// tag are dropped rather than a block's text admitted. Where the cut could
+/// `text` with no host context left in it. With `cut_leading`, its leading run
+/// of [`CONTEXT_BLOCKS`] is cut first (trimming the whitespace separator after
+/// a cut block). When no context block is cut and none remains, `text` is
+/// returned unchanged so leading newlines stay intact for control matching. A
+/// block is cut through the last closing tag of its name, since its contents
+/// (a selection, a page) may hold that tag themselves: words of his after such
+/// a tag are dropped rather than a block's text admitted. Where the cut could
 /// have ended inside another block, the line has no words of his (empty): the
 /// cut text holds another context block's tag. A run that repeats a block's
 /// name around a different block ends that way too.
 ///
 /// Text that still opens with a context block (one never closed, or any block
-/// when nothing is cut) is returned as it is, so the opening markup refuses
-/// the line. Otherwise any context tag left in it, opening or closing, leaves
-/// no words of his: a block after his words is the host's, closed or not.
+/// when nothing is cut) is returned trimmed at the start, so the opening
+/// markup refuses the line. Otherwise any context tag left in it, opening or
+/// closing, leaves no words of his: a block after his words is the host's,
+/// closed or not.
 fn after_context(text: &str, cut_leading: bool) -> &str {
     let mut rest = text.trim_start();
+    let mut cut_any = false;
     if cut_leading {
         'blocks: loop {
             for name in CONTEXT_BLOCKS {
@@ -839,6 +859,7 @@ fn after_context(text: &str, cut_leading: bool) -> &str {
                     return "";
                 }
                 rest = open[at + close.len()..].trim_start();
+                cut_any = true;
                 continue 'blocks;
             }
             break;
@@ -853,7 +874,13 @@ fn after_context(text: &str, cut_leading: bool) -> &str {
     let leftover = CONTEXT_BLOCKS
         .iter()
         .any(|name| rest.contains(&format!("<{name}")) || rest.contains(&format!("</{name}>")));
-    if leftover { "" } else { rest }
+    if leftover {
+        ""
+    } else if cut_any {
+        rest
+    } else {
+        text
+    }
 }
 
 /// The text after `<name` when `text` opens with that context block's tag.
@@ -878,7 +905,7 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
         None => {
             let start = text.trim_start();
             if SYNTHETIC.iter().any(|tag| start.starts_with(tag))
-                || control::is_control(text.trim())
+                || control::is_control_for(message.provider, &text)
             {
                 return None;
             }

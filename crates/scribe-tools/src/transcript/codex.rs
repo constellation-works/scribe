@@ -417,6 +417,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
             role,
             at,
             blocks,
+            provider: scribe_store::Provider::Codex,
         };
         if let Some(turn_id) = turn {
             typed.push(TypedTurn {

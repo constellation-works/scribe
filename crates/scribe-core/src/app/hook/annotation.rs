@@ -30,7 +30,6 @@
 //! its user messages are the host-attributed typed inputs, its cwd the
 //! session's, and a `$scribe` skill control is skipped as a `/scribe` one is.
 
-use scribe_tools::marker::control::is_control;
 use scribe_tools::marker::{self, Mark};
 use scribe_tools::text::replay_word;
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,17 +214,13 @@ pub fn run<E: PortError>(
         // host-attributed typed inputs.
         let cwd = match &codex_cwd {
             Some(cwd) => {
-                // Antigravity wraps USER_REQUEST content in outer newlines; trim
-                // before matching controls while preserving inner line breaks.
-                if is_control(message.text().trim()) {
+                if message.is_control() {
                     continue;
                 }
                 cwd.clone()
             }
             None => {
-                if !typed.contains(&message.uuid)
-                    || scribe_tools::marker::control::parse(&message.text()).is_some()
-                {
+                if !typed.contains(&message.uuid) || message.is_control() {
                     continue;
                 }
                 // The line's own cwd, else the Stop payload's.

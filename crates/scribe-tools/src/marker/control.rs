@@ -14,6 +14,8 @@
 //! Every session starts off. Restoring a handoff can leave an off switch
 //! holding a pending link. Only an on switch schedules a pass.
 
+use scribe_store::Provider;
+
 use crate::session::{LinkType, SessionId, SessionLink};
 
 /// The command word, as typed.
@@ -226,6 +228,26 @@ pub fn command_text(original: &str) -> String {
 #[must_use]
 pub fn is_control(text: &str) -> bool {
     parse(&command_text(text)).is_some()
+}
+
+/// Whether `text` is a session control for `provider`, matching what each
+/// provider's prompt hook executes.
+///
+/// - Antigravity wraps `<USER_REQUEST>` content in outer newlines, so outer
+///   whitespace is trimmed before matching `/scribe …` and single-line skill
+///   controls (`@[/scribe] …`).
+/// - Codex preserves raw leading bytes and accepts `/scribe …` plus
+///   single-line skill controls (`$scribe …`, `[$scribe](…/scribe/SKILL.md) …`,
+///   with an optional single trailing LF or CRLF).
+/// - Claude Code executes only `/scribe …` (or `/scribe:scribe …`) on the
+///   original first line.
+#[must_use]
+pub fn is_control_for(provider: Provider, text: &str) -> bool {
+    match provider {
+        Provider::Antigravity => is_control(text.trim()),
+        Provider::Codex => is_control(text),
+        Provider::ClaudeCode => parse(text).is_some(),
+    }
 }
 
 /// The words after `on` (`--from <id> [--type <type>]`) or after `link`

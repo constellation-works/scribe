@@ -94,6 +94,7 @@ fn a_quote_is_found_only_in_daniels_typed_turns_pasted_text_left_to_the_provenan
         role,
         at: T0,
         blocks: vec![text.to_owned()],
+        provider: crate::Provider::ClaudeCode,
     };
     let messages = [
         message(Speaker::User, "No — every size needs its unit,  always."),
@@ -133,6 +134,7 @@ fn a_quote_is_not_assembled_across_a_removed_pasted_block() {
             blocks: vec![String::from(
                 "Use narrow <pasted_content>only for the draft </pasted_content>column names.",
             )],
+            provider: crate::Provider::ClaudeCode,
         },
         Message {
             uuid: String::from("m-side"),
@@ -141,6 +143,7 @@ fn a_quote_is_not_assembled_across_a_removed_pasted_block() {
             blocks: vec![String::from(
                 "Always keep progress updates concise <pasted_content>draft</pasted_content> and name units in every column.",
             )],
+            provider: crate::Provider::ClaudeCode,
         },
     ];
     assert!(!action::quote_found(&messages, "Use narrow column names."));
