@@ -424,7 +424,10 @@ fn message_search_hint_matches_goldens() {
     assert_eq!(pass["passes"][0]["result"], "written");
 
     let commands: &[(&str, &[&str])] = &[
-        ("message-show", &["message", "show", SESSION, "u-1"]),
+        (
+            "message-show",
+            &["message", "show", "u-1", "--session", SESSION],
+        ),
         ("search-message-hint", &["search", "rollout"]),
         (
             "search-message-hint-filtered",
